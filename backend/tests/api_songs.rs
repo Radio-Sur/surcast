@@ -505,6 +505,9 @@ async fn test_serve_cover_reads_embedded_art(pool: PgPool) {
     assert_eq!(resp.headers().get("etag").unwrap(), "\"coverhash\"");
     assert_eq!(resp.as_bytes().to_vec(), cover_bytes());
 
+    let public = server.get(&format!("/api/songs/{song_id}/cover")).await;
+    assert_eq!(public.status_code(), 200, "cover art is public for now-playing");
+
     let cached = server
         .get(&format!("/api/songs/{song_id}/cover"))
         .add_header("Authorization", &format!("Bearer {token}"))

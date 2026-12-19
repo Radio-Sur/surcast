@@ -176,6 +176,9 @@ impl StationStreamer {
     pub(crate) fn current_song_index(&self) -> usize {
         self.queue.current_song_index()
     }
+    pub(crate) fn current_song_info(&self) -> Option<SongInfo> {
+        self.queue.current_song_info()
+    }
     pub(crate) fn subscribe_status(&self) -> broadcast::Receiver<StatusEvent> {
         self.status_tx.subscribe()
     }

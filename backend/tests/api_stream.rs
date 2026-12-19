@@ -1,13 +1,19 @@
 mod api_common;
 
+use axum::Router;
 use axum_test::TestServer;
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 async fn setup_with_station(pool: PgPool) -> (TestServer, String, Uuid, sqlx::PgPool) {
+    let (server, _, token, station_id, pool) = setup_with_station_and_app(pool).await;
+    (server, token, station_id, pool)
+}
+
+async fn setup_with_station_and_app(pool: PgPool) -> (TestServer, Router, String, Uuid, PgPool) {
     let app = api_common::create_test_app(pool.clone());
-    let server = TestServer::new(app);
+    let server = TestServer::new(app.clone());
 
     server
         .post("/api/setup/init")
@@ -27,7 +33,7 @@ async fn setup_with_station(pool: PgPool) -> (TestServer, String, Uuid, sqlx::Pg
         .await;
     let station_id: Uuid = station_resp.json::<serde_json::Value>()["id"].as_str().unwrap().parse().unwrap();
 
-    (server, token, station_id, pool)
+    (server, app, token, station_id, pool)
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -117,6 +123,39 @@ async fn test_new_station_defaults_to_stopped(pool: PgPool) {
         .unwrap();
     assert!(!started, "a new station must default to is_started=false");
     drop((server, token));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn public_nowplaying_endpoints_match_the_surradio_contract(pool: PgPool) {
+    let (server, app, _token, _station_id, _pool) = setup_with_station_and_app(pool).await;
+
+    let response = server.get("/api/nowplaying").await;
+    assert_eq!(response.status_code(), 200, "nowplaying is public");
+    let body: Vec<Value> = response.json();
+    assert_eq!(body.len(), 1);
+    assert_eq!(body[0]["station"]["shortcode"], "stream-station");
+    assert!(body[0]["now_playing"].is_null());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut response = reqwest::Client::new()
+        .get(format!("http://{address}/api/sse/nowplaying"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200, "SSE nowplaying is public");
+    assert!(response.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream"));
+    let event = tokio::time::timeout(std::time::Duration::from_secs(2), response.chunk())
+        .await
+        .expect("SSE sends an initial snapshot")
+        .unwrap()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&event).contains("\"station\":\"stream-station\""));
+    server_task.abort();
 }
 
 #[sqlx::test(migrations = "./migrations")]

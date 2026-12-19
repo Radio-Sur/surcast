@@ -278,6 +278,38 @@
         }
       }
     },
+    "/nowplaying": {
+      "get": {
+        "summary": "Get current song metadata for all stations",
+        "description": "Public snapshot; compatible with the now-playing data shape used by surradio.live.",
+        "tags": ["Now Playing"],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Current now-playing snapshot",
+            "content": {
+              "application/json": {
+                "schema": {"type": "array", "items": {"type": "object"}}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sse/nowplaying": {
+      "get": {
+        "summary": "Stream current song metadata updates",
+        "description": "Public Server-Sent Events. Each data event is {station: <slug>, np: <now-playing snapshot>}.",
+        "tags": ["Now Playing"],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events stream",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}}
+          }
+        }
+      }
+    },
     "/setup/status": {
       "get": {
         "summary": "Check if setup is complete",

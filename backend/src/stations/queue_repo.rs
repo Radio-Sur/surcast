@@ -3,6 +3,36 @@ use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
 
+#[derive(Debug, sqlx::FromRow)]
+pub struct CurrentSongMetadata {
+    pub id: Uuid,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration: i32,
+    pub has_cover: bool,
+    pub playlist_name: Option<String>,
+}
+
+pub async fn find_current_song_metadata(
+    db: &PgPool,
+    station_id: Uuid,
+    queue_item_id: Uuid,
+    song_id: Uuid,
+) -> Result<Option<CurrentSongMetadata>, AppError> {
+    sqlx::query_as::<_, CurrentSongMetadata>(
+        "SELECT s.id, s.title, s.artist, s.album, s.duration, s.has_cover, p.name AS playlist_name FROM songs s \
+         LEFT JOIN station_queue q ON q.song_id=s.id AND q.id=$1 AND q.station_id=$2 \
+         LEFT JOIN playlists p ON p.id=q.origin_playlist_id WHERE s.id=$3 LIMIT 1",
+    )
+    .bind(queue_item_id)
+    .bind(station_id)
+    .bind(song_id)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to read current song metadata")
+}
+
 pub async fn delete_station_queue_by_song(db: &PgPool, station_id: Uuid, song_id: Uuid) -> Result<(), AppError> {
     sqlx::query("DELETE FROM station_queue WHERE station_id = $1 AND song_id = $2")
         .bind(station_id)
