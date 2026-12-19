@@ -131,7 +131,6 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
     let protected_routes = Router::new()
         .route("/api/admin/icecast", get(icecast::handlers::get_settings))
         .route("/api/songs/{id}/file", get(songs::handlers::serve_song_file))
-        .route("/api/songs/{id}/cover", get(songs::handlers::serve_song_cover))
         .route("/api/auth/me", get(auth::handlers::me))
         .route(
             "/api/stations",
@@ -313,6 +312,9 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::middleware::auth_middleware));
 
     Router::new()
+        .route("/api/nowplaying", get(stations::handlers::nowplaying::nowplaying))
+        .route("/api/sse/nowplaying", get(stations::handlers::nowplaying::sse_nowplaying))
+        .route("/api/songs/{id}/cover", get(songs::handlers::serve_song_cover))
         .route("/api/health", get(health_check))
         .route("/api/config", get(config_info))
         .route("/api/setup/status", get(auth::handlers::setup_status))

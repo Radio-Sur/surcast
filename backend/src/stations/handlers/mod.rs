@@ -1,4 +1,5 @@
 pub mod library;
+pub mod nowplaying;
 pub mod queue;
 pub mod station;
 pub mod stream;

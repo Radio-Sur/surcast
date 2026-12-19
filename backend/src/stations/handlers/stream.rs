@@ -588,6 +588,7 @@ async fn start_station_runtime(
         tracing::error!(station_id = %station_id, %error, "stream playback failed");
         AppError::from_pipeline(&error, "Stream playback failed".to_string())
     })?;
+    lifecycle.notify_lifecycle_changed(station_id);
     Ok(streamer)
 }
 
@@ -718,9 +719,12 @@ async fn run_committed_stop(
             map.get(&station_id).cloned()
         };
         let Some(streamer) = streamer else {
+            lifecycle.notify_lifecycle_changed(station_id);
             return Ok(());
         };
-        run_terminal_shutdown(&streamers, station_id, streamer).await
+        let result = run_terminal_shutdown(&streamers, station_id, streamer).await;
+        lifecycle.notify_lifecycle_changed(station_id);
+        result
     })
     .await;
     if let Err(error) = &result {
