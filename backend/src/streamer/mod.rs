@@ -29,6 +29,7 @@ use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
 use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
+use crate::events::{watch_queue, Announcer, EventData, SharedOnAir, StationEvents};
 use crate::live::LiveStatus;
 use crate::stations::models::QueueItemKind;
 use crate::stats::history::PlayHistory;
@@ -118,6 +119,9 @@ pub struct StationStreamer {
     announced: SharedAnnounced,
     /// Asks [`OnAir`] to publish the status.
     refresh: Arc<Notify>,
+    pauses: mpsc::UnboundedSender<bool>,
+    events: StationEvents,
+    now_playing: SharedOnAir,
     /// Ends once the play history is complete. Taken by the shutdown.
     on_air: Mutex<Option<JoinHandle<()>>>,
     /// The DJ disconnected last from the panel, and when.
@@ -129,18 +133,19 @@ pub struct StationStreamer {
 const DISMISSAL: Duration = Duration::from_secs(60);
 
 impl StationStreamer {
-    /// Connects `mounts` and broadcasts silence until something plays.
+    /// Without mounts, see [`Self::configure_outputs`]. Broadcasts silence
+    /// until something plays.
     pub(crate) async fn new(
         songs: Vec<SongInfo>,
-        mounts: Vec<MountOutput>,
-        station_id: Uuid,
+        events: StationEvents,
         db: PgPool,
         prebuffer_bytes: i32,
         music_dir: &str,
         factory: Arc<dyn PlaybackPipelineFactory>,
     ) -> Result<Arc<Self>, PipelineError> {
+        let station_id = events.station_id;
         let (status_tx, _) = broadcast::channel(64);
-        let (queue_tx, _) = broadcast::channel(64);
+        let (queue_tx, queue_updates) = broadcast::channel(64);
         let cursor_row = sqlx::query_as::<_, (Option<Uuid>, Vec<Uuid>, i32, i16)>(
             "SELECT current_queue_item_id, consumed_queue_item_ids, current_song_index, current_queue_cursor_format FROM stations WHERE id = $1",
         )
@@ -178,8 +183,8 @@ impl StationStreamer {
         )
         .await?;
         let (title, title_rx) = watch::channel(playout.metadata.borrow().clone());
-        let outputs = OutputSet::new(title_rx);
-        let (engine, events) = ProgramEngine::start(playout.program, {
+        let outputs = OutputSet::new(title_rx, events.clone());
+        let (engine, engine_events) = ProgramEngine::start(playout.program, {
             let outputs = outputs.clone();
             move |block| outputs.push(block)
         })
@@ -188,27 +193,32 @@ impl StationStreamer {
         let runtime = StationRuntime::spawn(controller, playout.events);
         let refresh = Arc::new(Notify::new());
         let (history, entries) = mpsc::unbounded_channel();
+        let (pauses, pauses_rx) = mpsc::unbounded_channel();
+        tokio::spawn(watch_queue(queue.clone(), queue_updates, events.clone()));
         let on_air = OnAir {
             playback: runtime.clone(),
             engine: engine.clone(),
             queue: queue.clone(),
             live: live.clone(),
             announced: announced.clone(),
-            events,
+            events: engine_events,
             playout_status,
             playout_title: playout.metadata,
             refresh: refresh.clone(),
+            pauses: pauses_rx,
+            paused: false,
             status: status_tx.clone(),
             title,
             history,
             logged: Logged::Nothing,
             release: None,
         };
+        let now_playing = SharedOnAir::default();
+        let announcer = Announcer::new(db.clone(), events.clone(), now_playing.clone());
         let history = PlayHistory::new(db, station_id);
         let on_air = tokio::spawn(async move {
-            tokio::join!(on_air.run(), on_air::write_history(history, entries));
+            tokio::join!(on_air.run(), on_air::write_history(history, announcer, entries));
         });
-        outputs.configure(mounts);
         Ok(Arc::new(Self {
             runtime,
             queue,
@@ -219,6 +229,9 @@ impl StationStreamer {
             live,
             announced,
             refresh,
+            pauses,
+            events,
+            now_playing,
             on_air: Mutex::new(Some(on_air)),
             dismissed: Mutex::default(),
         }))
@@ -228,12 +241,15 @@ impl StationStreamer {
         self.runtime.skip().await
     }
     pub(crate) async fn play(&self) -> Result<(), PipelineError> {
+        // Precedes the song that is heard then.
+        let _ = self.pauses.send(false);
         self.runtime.play().await?;
         self.refresh.notify_one();
         Ok(())
     }
     pub(crate) async fn pause(&self) -> Result<(), PipelineError> {
         self.runtime.pause().await?;
+        let _ = self.pauses.send(true);
         self.refresh.notify_one();
         Ok(())
     }
@@ -377,10 +393,20 @@ impl StationStreamer {
         self.live.read().unwrap_or_else(|error| error.into_inner()).clone()
     }
 
+    /// The last `song.changed`, unless nothing is audible now.
+    pub(crate) fn now_playing(&self) -> Option<Arc<EventData>> {
+        self.now_playing.lock().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    pub(crate) fn events(&self) -> &StationEvents {
+        &self.events
+    }
+
     pub(crate) fn output_status(&self) -> Vec<OutputStatus> {
         self.outputs.status()
     }
 
+    /// Connects and disconnects mounts so that they match `outputs`.
     pub(crate) fn configure_outputs(&self, outputs: Vec<MountOutput>) {
         self.outputs.configure(outputs);
     }

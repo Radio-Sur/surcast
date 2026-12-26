@@ -8,9 +8,12 @@ use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedM
 use uuid::Uuid;
 
 use crate::api::StreamersMap;
+use crate::auth::permissions::StationPermission;
 use crate::broadcast::output::{MountOutput, OutputState};
 use crate::config::Config;
-use crate::errors::AppError;
+use crate::errors::{AppError, DbResult};
+use crate::events::{EventBus, EventData, StationEvents};
+use crate::scheduling::service::auto_fill::count_upcoming;
 use crate::stations::models::Station;
 use crate::stations::repository;
 use crate::streamer::gstreamer::GStreamerPipelineFactory;
@@ -54,20 +57,28 @@ pub struct StationLifecycleLocks {
     /// that two rapid changes of different stations cannot collapse into
     /// one wakeup; receivers filter by `station_id` without touching the DB.
     notifications: broadcast::Sender<StationEvent>,
+    /// Goes to every runtime started under these locks.
+    events: Arc<EventBus>,
 }
 
+/// With events that nobody reads.
 impl Default for StationLifecycleLocks {
     fn default() -> Self {
+        Self::new(EventBus::new())
+    }
+}
+
+impl StationLifecycleLocks {
+    pub fn new(events: Arc<EventBus>) -> Self {
         let (notifications, _) = broadcast::channel(64);
         Self {
             locks: TokioMutex::new(HashMap::new()),
             hooks: LifecycleTestHooks::default(),
             notifications,
+            events,
         }
     }
-}
 
-impl StationLifecycleLocks {
     /// Notifies no-runtime subscribers that the station's lifecycle state
     /// may have changed (persisted desired state or station deletion).
     pub(crate) fn notify_lifecycle_changed(&self, station_id: Uuid) {
@@ -290,11 +301,12 @@ async fn get_or_create_streamer(
     db: &PgPool,
     streamers: &StreamersMap,
     music_dir: &str,
-    station_id: Uuid,
+    events: StationEvents,
     mounts: Vec<MountOutput>,
     songs: Vec<SongInfo>,
     prebuffer_bytes: i32,
 ) -> Result<Arc<StationStreamer>, AppError> {
+    let station_id = events.station_id;
     if let Some(existing) = {
         let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
         map.get(&station_id).cloned()
@@ -309,8 +321,7 @@ async fn get_or_create_streamer(
     }
     let streamer = StationStreamer::new(
         songs,
-        mounts,
-        station_id,
+        events,
         db.clone(),
         prebuffer_bytes,
         music_dir,
@@ -321,11 +332,16 @@ async fn get_or_create_streamer(
         tracing::error!(station_id = %station_id, error = %error, "GStreamer pipeline initialization failed");
         AppError::from_pipeline(&error, "Stream initialization failed".to_string())
     })?;
-    let winner = {
-        let mut map = streamers.lock().unwrap_or_else(|e| e.into_inner());
-        map.entry(station_id).or_insert_with(|| streamer.clone()).clone()
-    };
-    Ok(winner)
+    // Precedes everything the station does.
+    if !streamer.events().restored {
+        streamer.events().publish(EventData::StationStarted {});
+    }
+    streamer.configure_outputs(mounts);
+    streamers
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(station_id, streamer.clone());
+    Ok(streamer)
 }
 
 /// Reloads a station's runtime songs after a queue mutation and broadcasts
@@ -364,6 +380,9 @@ pub(crate) async fn sync_streamer_songs(
     };
     if !has_runtime {
         lifecycle.notify_queue_changed(station_id);
+        let mut connection = db.acquire().await.db_error("failed to acquire a connection")?;
+        let songs_ahead = count_upcoming(&mut connection, station_id).await?;
+        lifecycle.events.publish(Some(station_id), EventData::QueueChanged { songs_ahead });
         return Ok(());
     }
 
@@ -457,8 +476,9 @@ pub(crate) async fn get_or_create_streamer_for_station(
     db: &PgPool,
     streamers: &StreamersMap,
     music_dir: &str,
-    station_id: Uuid,
+    events: StationEvents,
 ) -> Result<Arc<StationStreamer>, AppError> {
+    let station_id = events.station_id;
     let station = repository::find_station_by_id(db, station_id)
         .await?
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
@@ -470,7 +490,7 @@ pub(crate) async fn get_or_create_streamer_for_station(
     }
     let mounts = crate::mounts::outputs_for(db, station_id).await?;
 
-    get_or_create_streamer(db, streamers, music_dir, station_id, mounts, songs, station.prebuffer_bytes).await
+    get_or_create_streamer(db, streamers, music_dir, events, mounts, songs, station.prebuffer_bytes).await
 }
 
 /// Control-plane Play shared by REST and WebSocket: persists the user's
@@ -529,7 +549,8 @@ async fn run_committed_start(
     let result = (async {
         repository::set_station_started(&db, station_id, true).await?;
         lifecycle.notify_lifecycle_changed(station_id);
-        start_station_runtime(&db, &streamers, &lifecycle, &music_dir, station_id).await
+        let events = StationEvents::new(lifecycle.events.clone(), station_id, false);
+        start_station_runtime(&db, &streamers, &lifecycle, &music_dir, events).await
     })
     .await;
     if let Err(error) = &result {
@@ -549,10 +570,11 @@ async fn start_station_runtime(
     streamers: &StreamersMap,
     lifecycle: &StationLifecycleLocks,
     music_dir: &str,
-    station_id: Uuid,
+    events: StationEvents,
 ) -> Result<Arc<StationStreamer>, AppError> {
+    let station_id = events.station_id;
     lifecycle.hooks.before_runtime_create.wait().await;
-    let streamer = get_or_create_streamer_for_station(db, streamers, music_dir, station_id).await?;
+    let streamer = get_or_create_streamer_for_station(db, streamers, music_dir, events).await?;
     streamer.play().await.map_err(|error| {
         tracing::error!(station_id = %station_id, %error, "stream playback failed");
         AppError::from_pipeline(&error, "Stream playback failed".to_string())
@@ -602,6 +624,7 @@ fn remove_streamer_if_same(streamers: &StreamersMap, station_id: Uuid, streamer:
     if let Some(current) = map.get(&station_id) {
         if Arc::ptr_eq(current, streamer) {
             map.remove(&station_id);
+            streamer.events().publish(EventData::StationStopped {});
         }
     }
 }
@@ -986,13 +1009,96 @@ async fn restore_station_if_still_started(
     if !still_started {
         return;
     }
-    if let Err(error) = start_station_runtime(db, streamers, lifecycle, music_dir, station_id).await {
+    let events = StationEvents::new(lifecycle.events.clone(), station_id, true);
+    if let Err(error) = start_station_runtime(db, streamers, lifecycle, music_dir, events).await {
         tracing::error!(station_id = %station_id, %error, "startup restore: failed to start station");
     }
 }
 
+/// The commands for a station that the panel and other programs send over a
+/// WebSocket. The REST API has a route for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StationCommand {
+    /// The same as `Start`: a paused station resumes, a stopped one starts.
+    Play,
+    Pause,
+    Skip,
+    Start,
+    Stop,
+}
+
+impl StationCommand {
+    pub fn permission(self) -> StationPermission {
+        match self {
+            Self::Skip => StationPermission::Queue,
+            Self::Play | Self::Pause | Self::Start | Self::Stop => StationPermission::Broadcast,
+        }
+    }
+
+    /// The caller has checked the permission.
+    pub async fn run(
+        self,
+        db: &PgPool,
+        streamers: &StreamersMap,
+        lifecycle: &Arc<StationLifecycleLocks>,
+        music_dir: &str,
+        station_id: Uuid,
+    ) -> Result<(), AppError> {
+        match self {
+            Self::Play | Self::Start => play_station(db, streamers, lifecycle, music_dir, station_id).await,
+            Self::Pause => pause_station(streamers, station_id).await,
+            Self::Skip => skip_station(streamers, station_id).await.map(|_| ()),
+            Self::Stop => stop_station(db, streamers, lifecycle, station_id).await,
+        }
+    }
+}
+
+fn find_streamer(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<StationStreamer>> {
+    let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
+    map.get(&station_id).cloned()
+}
+
+/// The runtime of a started station without a DJ.
+fn controllable_streamer(streamers: &StreamersMap, station_id: Uuid) -> Result<Arc<StationStreamer>, AppError> {
+    let streamer = find_streamer(streamers, station_id)
+        .ok_or_else(|| AppError::bad_request("No active stream".to_string()).with_code("STREAM_NOT_PLAYING"))?;
+    refuse_while_live(&streamer)?;
+    Ok(streamer)
+}
+
+async fn skip_station(streamers: &StreamersMap, station_id: Uuid) -> Result<Arc<StationStreamer>, AppError> {
+    let streamer = controllable_streamer(streamers, station_id)?;
+    streamer
+        .skip()
+        .await
+        .map_err(|error| AppError::from_pipeline(&error, "Stream skip failed".to_string()))?;
+    Ok(streamer)
+}
+
+async fn pause_station(streamers: &StreamersMap, station_id: Uuid) -> Result<(), AppError> {
+    controllable_streamer(streamers, station_id)?
+        .pause()
+        .await
+        .map_err(|error| AppError::from_pipeline(&error, "Stream pause failed".to_string()))
+}
+
+async fn play_station(
+    db: &PgPool,
+    streamers: &StreamersMap,
+    lifecycle: &Arc<StationLifecycleLocks>,
+    music_dir: &str,
+    station_id: Uuid,
+) -> Result<(), AppError> {
+    if let Some(streamer) = find_streamer(streamers, station_id) {
+        refuse_while_live(&streamer)?;
+    }
+    start_station(db, streamers, lifecycle, music_dir, station_id).await?;
+    Ok(())
+}
+
 /// A DJ on air has to be disconnected before the queue can be controlled.
-pub(super) fn refuse_while_live(streamer: &StationStreamer) -> Result<(), AppError> {
+fn refuse_while_live(streamer: &StationStreamer) -> Result<(), AppError> {
     if streamer.live_status().is_some() {
         return Err(AppError::conflict("A DJ is on air".to_string()).with_code("LIVE_ON_AIR"));
     }
@@ -1005,20 +1111,8 @@ pub async fn stream_skip(
     Path(station_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
-    let streamer = {
-        let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(&station_id).cloned()
-    };
-    if let Some(streamer) = streamer {
-        refuse_while_live(&streamer)?;
-        streamer
-            .skip()
-            .await
-            .map_err(|error| AppError::from_pipeline(&error, "Stream skip failed".to_string()))?;
-        Ok(Json(serde_json::json!({ "ok": true, "song_index": streamer.current_song_index() })))
-    } else {
-        Err(AppError::bad_request("No active stream".to_string()).with_code("STREAM_NOT_PLAYING"))
-    }
+    let streamer = skip_station(&streamers, station_id).await?;
+    Ok(Json(serde_json::json!({ "ok": true, "song_index": streamer.current_song_index() })))
 }
 
 pub async fn stream_play(
@@ -1029,14 +1123,7 @@ pub async fn stream_play(
     Path(station_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
-    let streamer = {
-        let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(&station_id).cloned()
-    };
-    if let Some(streamer) = streamer {
-        refuse_while_live(&streamer)?;
-    }
-    start_station(&db, &streamers, &lifecycle, &config.music_dir, station_id).await?;
+    play_station(&db, &streamers, &lifecycle, &config.music_dir, station_id).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -1046,20 +1133,8 @@ pub async fn stream_pause(
     Path(station_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
-    let streamer = {
-        let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(&station_id).cloned()
-    };
-    if let Some(streamer) = streamer {
-        refuse_while_live(&streamer)?;
-        streamer
-            .pause()
-            .await
-            .map_err(|error| AppError::from_pipeline(&error, "Stream pause failed".to_string()))?;
-        Ok(Json(serde_json::json!({ "ok": true })))
-    } else {
-        Err(AppError::bad_request("No active stream".to_string()).with_code("STREAM_NOT_PLAYING"))
-    }
+    pause_station(&streamers, station_id).await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 pub async fn stream_stop(
@@ -1252,8 +1327,7 @@ mod tests {
         let event_senders: Arc<std::sync::Mutex<Vec<mpsc::UnboundedSender<PipelineEvent>>>> = Default::default();
         let streamer = StationStreamer::new(
             Vec::new(),
-            Vec::new(),
-            station_id,
+            StationEvents::new(EventBus::new(), station_id, false),
             pool.clone(),
             1024,
             "/tmp",

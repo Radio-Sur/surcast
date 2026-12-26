@@ -23,10 +23,9 @@ use crate::demo::Workspace;
 use crate::errors::AppError;
 use crate::listeners::ListenersState;
 use crate::stations::repository;
-use crate::streamer::pipeline::PipelineError;
 use crate::streamer::{StationStreamer, StatusEvent};
 
-use super::stream::{refuse_while_live, resolve_station_id, start_station, StationEvent, StationLifecycleLocks};
+use super::stream::{resolve_station_id, StationCommand, StationEvent, StationLifecycleLocks};
 
 #[derive(Deserialize)]
 pub struct WsQuery {
@@ -440,7 +439,7 @@ async fn ws_recv_task(
             }
         };
 
-        let (station, permission) = match &cmd {
+        let (station, command) = match &cmd {
             Inbound::Auth { token } => {
                 let _ = out_tx.send(if *token == session.token {
                     Outbound::AuthOk
@@ -462,10 +461,12 @@ async fn ws_recv_task(
                 }
                 continue;
             }
-            Inbound::Subscribe { station_id } => (station_id, StationPermission::View),
-            Inbound::Skip { station_id } => (station_id, StationPermission::Queue),
-            Inbound::Play { station_id } | Inbound::Pause { station_id } => (station_id, StationPermission::Broadcast),
+            Inbound::Subscribe { station_id } => (station_id, None),
+            Inbound::Skip { station_id } => (station_id, Some(StationCommand::Skip)),
+            Inbound::Play { station_id } => (station_id, Some(StationCommand::Play)),
+            Inbound::Pause { station_id } => (station_id, Some(StationCommand::Pause)),
         };
+        let permission = command.map_or(StationPermission::View, StationCommand::permission);
         let id = match permitted_station(&db, &access, station, permission).await {
             Ok(id) => id,
             Err(refusal) => {
@@ -474,86 +475,61 @@ async fn ws_recv_task(
             }
         };
 
-        match cmd {
-            Inbound::Auth { .. } | Inbound::Unsubscribe { .. } => {}
-            Inbound::Subscribe { .. } => {
-                // Validate the station exists. Observation only: subscribing
-                // must never create a runtime, start the station or change
-                // the desired state.
-                match repository::find_station_by_id(&db, id).await {
-                    Ok(Some(_)) => {}
-                    Ok(None) => {
-                        let _ = out_tx.send(unknown_station());
-                        continue;
-                    }
-                    Err(_) => {
-                        let _ = out_tx.send(Outbound::Error {
-                            station_id: None,
-                            data: "no active stream".into(),
-                            code: "STREAM_NOT_PLAYING",
-                        });
-                        continue;
-                    }
-                }
-                // A finished task lost its station or the right to see it.
-                if subs.get(&id).is_some_and(|task| !task.is_finished()) {
-                    continue;
-                }
-                // `forward_station` is the SINGLE owner of this client's
-                // station snapshot: it sends the initial status/error and
-                // the read-only DB queue snapshot (per-client, never a
-                // broadcast), and a fresh snapshot on every (re-)attach to
-                // a runtime. Nothing is sent here in parallel, so snapshot
-                // and live feed cannot race or interleave.
-                let feed = forward_station(
-                    db.clone(),
-                    music_dir.clone(),
-                    streamers.clone(),
-                    lifecycle.clone(),
-                    id,
-                    out_tx.clone(),
-                );
-                subs.insert(
-                    id,
-                    tokio::spawn(forward_while_visible(feed, session.access.subscribe(), id, out_tx.clone())),
-                );
-            }
-            Inbound::Skip { .. } => {
-                if let Some(s) = get_streamer(&streamers, &id) {
-                    if let Err(error) = control(&s, s.skip()).await {
-                        let _ = out_tx.send(Outbound::Error {
-                            station_id: Some(id),
-                            data: format!("skip failed: {error}"),
-                            code: error.code(),
-                        });
-                    }
-                }
-            }
-            Inbound::Play { .. } => {
-                let started = match get_streamer(&streamers, &id).map_or(Ok(()), |s| refuse_while_live(&s)) {
-                    Ok(()) => start_station(&db, &streamers, &lifecycle, &music_dir, id).await.map(|_| ()),
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = started {
+        if let Some(command) = command {
+            match command.run(&db, &streamers, &lifecycle, &music_dir, id).await {
+                // Nothing to skip or pause: the panel shows a stopped station already.
+                Err(error) if error.code() != "STREAM_NOT_PLAYING" => {
                     let _ = out_tx.send(Outbound::Error {
                         station_id: Some(id),
-                        data: format!("play failed: {error}"),
+                        data: error.to_string(),
                         code: error.code(),
                     });
                 }
+                _ => {}
             }
-            Inbound::Pause { .. } => {
-                if let Some(s) = get_streamer(&streamers, &id) {
-                    if let Err(error) = control(&s, s.pause()).await {
-                        let _ = out_tx.send(Outbound::Error {
-                            station_id: Some(id),
-                            data: format!("pause failed: {error}"),
-                            code: error.code(),
-                        });
-                    }
-                }
+            continue;
+        }
+
+        // Validate the station exists. Observation only: subscribing
+        // must never create a runtime, start the station or change
+        // the desired state.
+        match repository::find_station_by_id(&db, id).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = out_tx.send(unknown_station());
+                continue;
+            }
+            Err(_) => {
+                let _ = out_tx.send(Outbound::Error {
+                    station_id: None,
+                    data: "no active stream".into(),
+                    code: "STREAM_NOT_PLAYING",
+                });
+                continue;
             }
         }
+        // A finished task lost its station or the right to see it.
+        if subs.get(&id).is_some_and(|task| !task.is_finished()) {
+            continue;
+        }
+        // `forward_station` is the SINGLE owner of this client's
+        // station snapshot: it sends the initial status/error and
+        // the read-only DB queue snapshot (per-client, never a
+        // broadcast), and a fresh snapshot on every (re-)attach to
+        // a runtime. Nothing is sent here in parallel, so snapshot
+        // and live feed cannot race or interleave.
+        let feed = forward_station(
+            db.clone(),
+            music_dir.clone(),
+            streamers.clone(),
+            lifecycle.clone(),
+            id,
+            out_tx.clone(),
+        );
+        subs.insert(
+            id,
+            tokio::spawn(forward_while_visible(feed, session.access.subscribe(), id, out_tx.clone())),
+        );
     }
 }
 
@@ -575,12 +551,6 @@ async fn forward_while_visible(
             });
         }
     }
-}
-
-/// Runs a playback command unless a DJ is on air.
-async fn control(streamer: &StationStreamer, command: impl Future<Output = Result<(), PipelineError>>) -> Result<(), AppError> {
-    refuse_while_live(streamer)?;
-    command.await.map_err(|error| AppError::from_pipeline(&error, error.to_string()))
 }
 
 /// Forwards one station's status + queue to the connection.

@@ -15,6 +15,7 @@ use super::queue_manager::QueueManager;
 use super::runtime::StationRuntime;
 use super::{Announced, SharedAnnounced, SharedLive, SongInfo, StatusEvent};
 use crate::broadcast::engine::{EngineEvent, ProgramEngine};
+use crate::events::Announcer;
 use crate::live::LiveStatus;
 use crate::stats::history::PlayHistory;
 
@@ -44,15 +45,30 @@ pub(super) enum HistoryEntry {
     Item(SongInfo),
     Live(LiveStatus),
     End,
+    /// The user paused or resumed the station. Not part of the history.
+    Paused,
+    Resumed,
 }
 
-/// Writes in the background, so a slow database never delays the program.
-pub(super) async fn write_history(history: PlayHistory, mut entries: mpsc::UnboundedReceiver<HistoryEntry>) {
+/// Stores and announces in the background, so a slow database never delays the
+/// program.
+pub(super) async fn write_history(history: PlayHistory, mut announcer: Announcer, mut entries: mpsc::UnboundedReceiver<HistoryEntry>) {
     while let Some(entry) = entries.recv().await {
         match entry {
-            HistoryEntry::Item(song) => history.begin_item(&song).await,
-            HistoryEntry::Live(live) => history.begin_live(&live).await,
-            HistoryEntry::End => history.end().await,
+            HistoryEntry::Item(song) => {
+                history.begin_item(&song).await;
+                announcer.item(&song).await;
+            }
+            HistoryEntry::Live(live) => {
+                history.begin_live(&live).await;
+                announcer.live(&live);
+            }
+            HistoryEntry::End => {
+                history.end().await;
+                announcer.silence();
+            }
+            HistoryEntry::Paused => announcer.paused(),
+            HistoryEntry::Resumed => announcer.resumed(),
         }
     }
 }
@@ -77,6 +93,10 @@ pub(super) struct OnAir<P> {
     pub playout_title: watch::Receiver<Option<TrackMetadata>>,
     /// Signalled after changes the controller does not announce.
     pub refresh: Arc<Notify>,
+    /// Whether the user wants a pause: sent once it is in effect, and before
+    /// playback resumes.
+    pub pauses: mpsc::UnboundedReceiver<bool>,
+    pub paused: bool,
     pub status: broadcast::Sender<StatusEvent>,
     pub title: watch::Sender<Option<TrackMetadata>>,
     pub history: mpsc::UnboundedSender<HistoryEntry>,
@@ -98,6 +118,7 @@ impl<P: Playback> OnAir<P> {
                     Some(EngineEvent::Over(broadcast_id)) => self.hand_back(broadcast_id).await,
                     Some(EngineEvent::Stopped) | None => break,
                 },
+                Some(paused) = self.pauses.recv() => self.set_paused(paused),
                 event = self.playout_status.recv(), if playout_alive => match event {
                     Ok(event) => self.on_playout_status(event).await,
                     Err(broadcast::error::RecvError::Lagged(_)) => self.publish().await,
@@ -294,7 +315,18 @@ impl<P: Playback> OnAir<P> {
         *self.announced.write().unwrap_or_else(|error| error.into_inner()) = announced;
     }
 
+    fn set_paused(&mut self, paused: bool) {
+        if self.paused != paused {
+            self.paused = paused;
+            let _ = self.history.send(if paused { HistoryEntry::Paused } else { HistoryEntry::Resumed });
+        }
+    }
+
     fn log(&mut self, logged: Logged, entry: HistoryEntry) {
+        // The end of a pause precedes what is heard after it.
+        while let Ok(paused) = self.pauses.try_recv() {
+            self.set_paused(paused);
+        }
         if self.logged != logged || logged == Logged::Live {
             self.logged = logged;
             let _ = self.history.send(entry);
@@ -422,6 +454,7 @@ mod tests {
         playout_status: broadcast::Sender<StatusEvent>,
         playout_title: watch::Sender<Option<TrackMetadata>>,
         refresh: Arc<Notify>,
+        pauses: mpsc::UnboundedSender<bool>,
         status: broadcast::Receiver<StatusEvent>,
         title: watch::Receiver<Option<TrackMetadata>>,
         history: mpsc::UnboundedReceiver<HistoryEntry>,
@@ -455,6 +488,7 @@ mod tests {
             let (title_tx, title) = watch::channel(metadata("Song", "Band"));
             let (history_tx, history) = mpsc::unbounded_channel();
             let refresh = Arc::new(Notify::new());
+            let (pauses, pauses_rx) = mpsc::unbounded_channel();
             tokio::spawn(
                 OnAir {
                     playback: playback.clone(),
@@ -466,6 +500,8 @@ mod tests {
                     playout_status: playout_status_rx,
                     playout_title: playout_title_rx,
                     refresh: refresh.clone(),
+                    pauses: pauses_rx,
+                    paused: false,
                     status: status_tx,
                     title: title_tx,
                     history: history_tx,
@@ -480,6 +516,7 @@ mod tests {
                 playout_status,
                 playout_title,
                 refresh,
+                pauses,
                 status,
                 title,
                 history,
@@ -686,6 +723,33 @@ mod tests {
         station.engine.send(EngineEvent::Over(ana.broadcast_id)).unwrap();
         station.next_status().await;
         assert_eq!(announced(&station), None, "the song before the DJ is long gone");
+    }
+
+    #[tokio::test]
+    async fn a_pause_is_over_before_the_next_song_is_heard() {
+        let mut station = Station::start();
+        let (first, second) = (station.songs[0].queue_item_id, station.songs[1].queue_item_id);
+        station.play(true, Some(first));
+        station.settle().await;
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(_)));
+
+        station.play(false, Some(first));
+        station.pauses.send(true).unwrap();
+        station.pauses.send(true).unwrap();
+        station.settle().await;
+        assert!(matches!(station.next_entry().await, HistoryEntry::Paused));
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
+
+        // Resumed with another song.
+        station.queue.reload_songs(vec![station.songs[1].clone()], false);
+        station.play(true, Some(second));
+        station.pauses.send(false).unwrap();
+        station.playout_status.send(song_change(second)).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Resumed));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == second));
+        station.pauses.send(false).unwrap();
+        station.settle().await;
+        assert!(station.history.is_empty());
     }
 
     #[tokio::test]

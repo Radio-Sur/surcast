@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::api::AppState;
 use crate::auth::models::{Claims, Role, TokenPurpose, User};
 use crate::auth::repository;
+use crate::auth::scopes::Scope;
 use crate::errors::{AppError, DbResult};
 
 #[derive(Debug)]
@@ -81,9 +82,17 @@ pub struct AuthUser {
 pub struct TokenGrant {
     pub id: Uuid,
     pub name: String,
-    /// Permission names; `None` means everything.
-    pub scopes: Option<Vec<String>>,
+    /// `None` means everything.
+    pub scopes: Option<Vec<Scope>>,
     pub station_ids: Option<Vec<Uuid>>,
+}
+
+impl TokenGrant {
+    pub fn allows(&self, needed: Scope) -> bool {
+        self.scopes
+            .as_ref()
+            .is_none_or(|scopes| scopes.iter().any(|scope| scope.includes(needed)))
+    }
 }
 
 /// The account behind an API token (`sur_...`).
@@ -117,7 +126,8 @@ pub async fn authenticate_api_token(db: &PgPool, token: &str) -> Result<AuthUser
         token: Some(Arc::new(TokenGrant {
             id: token_id,
             name,
-            scopes,
+            // Unknown names (a scope removed in a later version) grant nothing.
+            scopes: scopes.map(|names| names.iter().filter_map(|name| Scope::parse(name)).collect()),
             station_ids,
         })),
     })

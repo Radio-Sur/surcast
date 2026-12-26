@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::pipeline::TrackKey;
 use super::{
     queue_repository::QueueRepository,
-    queue_state::{QueueAnchor, QueueCursor, QueueState},
+    queue_state::{QueueAnchor, QueueCursor, QueueState, Upcoming},
     SongInfo,
 };
 use crate::errors::AppError;
@@ -170,6 +170,10 @@ impl QueueManager {
 
     pub fn peek_next_song(&self) -> Option<SongInfo> {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).peek_next_song()
+    }
+
+    pub(crate) fn upcoming(&self) -> Upcoming {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).upcoming()
     }
 
     pub fn successor_after(&self, key: &TrackKey) -> Option<SongInfo> {

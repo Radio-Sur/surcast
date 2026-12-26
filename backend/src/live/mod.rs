@@ -15,7 +15,7 @@ mod session;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod testsupport;
+pub(crate) mod testsupport;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,6 +29,7 @@ use uuid::Uuid;
 use crate::api::StreamersMap;
 use crate::config::Config;
 use crate::errors::AppError;
+use crate::events::EventBus;
 use crate::web::TlsService;
 pub use harbor::LiveServer;
 
@@ -60,7 +61,13 @@ fn format_title(artist: &str, title: &str) -> String {
 /// Starts everything live: repairs what a crash left behind, opens the port
 /// for DJ software and deletes old recordings from time to time. `None` when
 /// the port is not available; the stations work without it.
-pub async fn start(db: PgPool, streamers: StreamersMap, tls: Arc<TlsService>, config: &Config) -> Option<LiveServer> {
+pub async fn start(
+    db: PgPool,
+    streamers: StreamersMap,
+    tls: Arc<TlsService>,
+    events: Arc<EventBus>,
+    config: &Config,
+) -> Option<LiveServer> {
     let recordings_dir = PathBuf::from(&config.recordings_dir);
     if let Err(error) = recordings::recover(&db, &recordings_dir).await {
         tracing::error!(%error, "failed to close interrupted live broadcasts");
@@ -71,7 +78,7 @@ pub async fn start(db: PgPool, streamers: StreamersMap, tls: Arc<TlsService>, co
     match tokio::net::TcpListener::bind(address).await {
         Ok(listener) => {
             tracing::info!(port = config.live_port, "waiting for DJ software");
-            Some(LiveServer::start(listener, db, Arc::new(streamers), recordings_dir, tls))
+            Some(LiveServer::start(listener, db, Arc::new(streamers), recordings_dir, tls, events))
         }
         Err(error) => {
             tracing::error!(port = config.live_port, %error, "cannot open the port for DJ software; live broadcasts are unavailable");

@@ -33,7 +33,7 @@ pub(crate) async fn lock_station_queue(connection: &mut PgConnection, station_id
     Ok(())
 }
 
-async fn count_upcoming(connection: &mut PgConnection, station_id: Uuid) -> Result<i64, AppError> {
+pub(crate) async fn count_upcoming(connection: &mut PgConnection, station_id: Uuid) -> Result<i64, AppError> {
     sqlx::query_scalar(
         "SELECT COUNT(*)
          FROM station_queue sq

@@ -22,6 +22,7 @@ use super::harbor::{LiveServer, OnAir, Refusal, Stations};
 use super::recordings;
 use super::testsupport::{duration_of, encode};
 use crate::broadcast::engine::LiveSession;
+use crate::events::EventBus;
 use crate::test_db::run_with_test_db;
 use crate::web::certificate::self_signed;
 use crate::web::TlsService;
@@ -136,6 +137,7 @@ struct Harness {
     port: u16,
     tls: Arc<TlsService>,
     server: LiveServer,
+    events: Arc<EventBus>,
     recordings: tempfile::TempDir,
 }
 
@@ -161,12 +163,14 @@ impl Harness {
         let recordings = tempfile::tempdir().unwrap();
         let station = FakeStation::new();
         let tls = TlsService::new();
+        let events = EventBus::new();
         let server = LiveServer::start(
             listener,
             db.clone(),
             Arc::new(station.clone()),
             recordings.path().to_owned(),
             tls.clone(),
+            events.clone(),
         );
         Self {
             db: db.clone(),
@@ -176,6 +180,7 @@ impl Harness {
             port,
             tls,
             server,
+            events,
             recordings,
         }
     }
@@ -467,6 +472,7 @@ async fn an_account_deactivated_while_connecting_is_refused() {
         assert!(answer.starts_with("HTTP/1.0 403 This DJ account is inactive"), "{answer}");
         assert_eq!(harness.station.state().current, None);
         assert!(harness.broadcasts().await.is_empty());
+        assert_eq!(harness.events.subscribe().0, 0, "nobody was on air");
     })
     .await;
 }

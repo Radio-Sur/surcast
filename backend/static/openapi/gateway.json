@@ -1,4 +1,1488 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/gateway": {
+      "get": {
+        "summary": "Receive events and send commands over a WebSocket",
+        "description": "A WebSocket for programs: events of your stations as they happen, and commands for the stations. The address is `wss://<your server>/api/v1/gateway` (`ws://` without HTTPS). Every message in both directions is one text frame with a JSON object that has the field `op`; its content is in `d`.\n\n## Connecting\n\n1. Open the WebSocket. The server sends `hello` with the interval for heartbeats.\n2. Send `identify` with a token within 10 seconds. Both API tokens (`sur_...`) and access tokens of a session work; an access token ends the connection when it expires, so programs should use an API token. The token never goes into the address.\n3. The server answers `ready` and sends events from then on.\n\n```json\n{ \"op\": \"hello\", \"d\": { \"heartbeat_interval_ms\": 30000 } }\n{ \"op\": \"identify\", \"d\": { \"token\": \"sur_...\", \"events\": [\"song.changed\"], \"station_ids\": [\"0b9f...\"] } }\n{ \"op\": \"ready\", \"d\": { \"session_id\": \"5f0c...\", \"seq\": 812, \"user\": { \"id\": \"77aa...\", \"username\": \"ana\" },\n  \"stations\": [{ \"id\": \"0b9f...\", \"name\": \"Rock FM\", \"slug\": \"rock-fm\", \"is_started\": true, \"now_playing\": { \"kind\": \"song\", \"title\": \"...\" } }] } }\n```\n\n`events` and `station_ids` are filters. Without them you receive everything that the account and the token may see. `ready` lists the stations whose events you receive; `now_playing` is the `data` of the last `song.changed`, or `null` while nothing can be heard.\n\n## Heartbeat\n\nSend `{ \"op\": \"heartbeat\" }` every `heartbeat_interval_ms`. The answer is `{ \"op\": \"heartbeat_ack\" }`. The server closes a connection on which it has received nothing for two intervals. If there is no answer to your heartbeat before the next one is due, the connection is dead: close it and connect again.\n\n## Events\n\n```json\n{ \"op\": \"event\", \"d\": { \"id\": \"e2c1...\", \"seq\": 813, \"time\": \"2026-01-31T12:00:00Z\", \"station_id\": \"0b9f...\", \"type\": \"station.started\", \"data\": {} } }\n```\n\n`seq` increases with every event of the server. Events you may not see leave gaps in it. `id` is unique and the same in webhooks.\n\n| Event | Sent when | Scope of an API token |\n| --- | --- | --- |\n| `song.changed` | Something else is heard: a song, speech, a jingle, a DJ, or a new title of the DJ. Not sent when the same song continues after a pause | `metadata:read` |\n| `station.started`, `station.stopped` | A user starts or stops the station. A restart sends both. Starting also ends a pause | `metadata:read` |\n| `playback.paused`, `playback.resumed` | A user pauses or resumes the station | `metadata:read` |\n| `live.started`, `live.ended` | A DJ connects and leaves. `live.started` precedes the `song.changed` of the DJ, `live.ended` that of the next song | `metadata:read` |\n| `queue.changed` | The songs, speech and jingles that are still to come change, also when the next one starts | `queue:read` |\n| `listeners.changed` | The number of listeners changes. It is read every few seconds | `reports:read` |\n| `mount.connected`, `mount.disconnected` | A mount goes on or off air. An outage is reported once, however often the connection is tried again. `error` is `null` when it was disconnected on purpose | `mounts:read` |\n| `recording.ready` | The recording of a show can be downloaded | `recordings:read` |\n| `backup.completed`, `backup.failed` | Administrators only. These belong to the server: their `station_id` is `null` and the filter `station_ids` does not apply to them | `system:read` |\n\nThe account needs to see the station (`station.view`, which every other permission of a station includes). A token limited to some stations receives the events of those only. Changed permissions, scopes and stations take effect on open connections within about a second.\n\nWhen the server restarts, stations that were running go on without `station.started` and `mount.connected`.\n\n## Changing the filter\n\n`subscribe` replaces the whole filter. A missing field again means everything. The answer lists the event types you now receive; those that the token or the account does not allow are missing.\n\n```json\n{ \"op\": \"subscribe\", \"d\": { \"events\": [\"song.changed\", \"queue.changed\"] } }\n{ \"op\": \"subscribed\", \"d\": { \"events\": [\"song.changed\"], \"station_ids\": null } }\n```\n\n## Commands\n\n```json\n{ \"op\": \"command\", \"id\": 1, \"d\": { \"command\": \"skip\", \"station_id\": \"0b9f...\" } }\n{ \"op\": \"result\", \"id\": 1, \"ok\": true }\n{ \"op\": \"result\", \"id\": 2, \"ok\": false, \"error\": { \"code\": \"LIVE_ON_AIR\", \"message\": \"A DJ is on air\" } }\n```\n\n`id` is any JSON value of your choice and is returned with the result. Commands are executed one after another. An API token needs the scope `playback:write`.\n\n| Command | Effect | Permission of the account |\n| --- | --- | --- |\n| `play`, `start` | Starts a stopped station and resumes a paused one | `station.broadcast` |\n| `pause` | Pauses; the mounts stay connected and send silence | `station.broadcast` |\n| `stop` | Stops the station and disconnects its mounts and its DJ | `station.broadcast` |\n| `skip` | Plays the next item of the queue | `station.queue` |\n\nRefusals use the codes of the REST API: `TOKEN_SCOPE_MISSING`, `PERMISSION_DENIED`, `NOT_FOUND` (also for stations you may not see), `LIVE_ON_AIR` (a DJ is on air; `stop` works anyway), `STREAM_NOT_PLAYING` (the station is stopped).\n\n## Resuming\n\nRemember `session_id` and the `seq` of the last event you received (the one of `ready` before the first event). After an interruption, connect again and send `resume` instead of `identify`:\n\n```json\n{ \"op\": \"resume\", \"d\": { \"token\": \"sur_...\", \"session_id\": \"5f0c...\", \"seq\": 813, \"events\": [\"song.changed\"] } }\n{ \"op\": \"resumed\", \"d\": { \"replayed\": 2 } }\n```\n\nThe missed events follow right after `resumed`, then the new ones, without gaps and duplicates. Filters are not remembered, so send them again. The server keeps the last 1000 events. If yours are gone, or the server has restarted, it answers `{ \"op\": \"invalid_session\" }`: send `identify` on the same connection and take the state of the stations from `ready`.\n\n## Limits and close codes\n\nA message may have 16 KiB. You may send 60 messages at once and 2 per second in the long run. Up to 16 commands may wait, and an account may have 20 connections.\n\n| Code | Meaning | What to do |\n| --- | --- | --- |\n| 1001 | The server is stopping | Connect again after a few seconds |\n| 1011 | Server error | Connect again after a few seconds |\n| 4001 | The token is invalid, expired or revoked, or belongs to a disabled or demo account | Do not try again with this token |\n| 4002 | Invalid message or unknown event type; the reason says which | Fix the program |\n| 4003 | Not identified within 10 seconds, or another message came first | Fix the program |\n| 4004 | No heartbeat | Resume |\n| 4008 | The program reads too slowly, sends too many messages, or the account has too many connections | Wait, then resume |\n\n## Example in JavaScript\n\nRuns in browsers and in Node.js 22 or later.\n\n```js\nconst url = \"wss://radio.example.com/api/v1/gateway\";\nconst token = \"sur_...\";\nconst filter = { events: [\"song.changed\", \"live.started\", \"live.ended\"] };\nlet session = null; // { session_id, seq }\n\nfunction connect() {\n  const socket = new WebSocket(url);\n  const send = (message) => socket.send(JSON.stringify(message));\n  let heartbeat;\n  let alive = true;\n\n  socket.onmessage = ({ data }) => {\n    const { op, d, ...rest } = JSON.parse(data);\n    switch (op) {\n      case \"hello\":\n        if (session) send({ op: \"resume\", d: { token, ...session, ...filter } });\n        else send({ op: \"identify\", d: { token, ...filter } });\n        heartbeat = setInterval(() => {\n          if (!alive) return socket.close();\n          alive = false;\n          send({ op: \"heartbeat\" });\n        }, d.heartbeat_interval_ms);\n        break;\n      case \"heartbeat_ack\":\n        alive = true;\n        break;\n      case \"invalid_session\":\n        session = null;\n        send({ op: \"identify\", d: { token, ...filter } });\n        break;\n      case \"ready\":\n        session = { session_id: d.session_id, seq: d.seq };\n        for (const station of d.stations) console.log(station.name, station.now_playing?.title);\n        // send({ op: \"command\", id: \"skip-1\", d: { command: \"skip\", station_id: d.stations[0].id } });\n        break;\n      case \"event\":\n        session.seq = d.seq;\n        console.log(d.time, d.station_id, d.type, d.data);\n        break;\n      case \"result\":\n        console.log(\"command\", rest.id, rest.ok ? \"done\" : rest.error.code);\n        break;\n    }\n  };\n  socket.onclose = ({ code, reason }) => {\n    clearInterval(heartbeat);\n    console.log(\"closed\", code, reason);\n    if (![4001, 4002, 4003].includes(code)) setTimeout(connect, 5000);\n  };\n}\n\nconnect();\n```\n\n## Example in Python\n\nNeeds `pip install websockets`.\n\n```python\nimport asyncio\nimport json\n\nimport websockets\n\nURL = \"wss://radio.example.com/api/v1/gateway\"\nTOKEN = \"sur_...\"\nFILTER = {\"events\": [\"song.changed\", \"live.started\", \"live.ended\"]}\n\n\nasync def beat(socket, interval):\n    while True:\n        await asyncio.sleep(interval)\n        await socket.send(json.dumps({\"op\": \"heartbeat\"}))\n\n\nasync def listen(session):\n    async with websockets.connect(URL) as socket:\n\n        async def send(op, d):\n            await socket.send(json.dumps({\"op\": op, \"d\": d}))\n\n        heartbeat = None\n        try:\n            while True:\n                # Nothing for two intervals: not even an answer to a heartbeat.\n                message = json.loads(await asyncio.wait_for(socket.recv(), 60))\n                op, d = message[\"op\"], message.get(\"d\")\n                if op == \"hello\":\n                    heartbeat = asyncio.create_task(beat(socket, d[\"heartbeat_interval_ms\"] / 1000))\n                    if session:\n                        await send(\"resume\", {\"token\": TOKEN, **session, **FILTER})\n                    else:\n                        await send(\"identify\", {\"token\": TOKEN, **FILTER})\n                elif op == \"invalid_session\":\n                    session.clear()\n                    await send(\"identify\", {\"token\": TOKEN, **FILTER})\n                elif op == \"ready\":\n                    session.update(session_id=d[\"session_id\"], seq=d[\"seq\"])\n                    for station in d[\"stations\"]:\n                        print(station[\"name\"], station[\"now_playing\"])\n                elif op == \"event\":\n                    session[\"seq\"] = d[\"seq\"]\n                    print(d[\"time\"], d[\"station_id\"], d[\"type\"], d[\"data\"])\n        finally:\n            if heartbeat:\n                heartbeat.cancel()\n\n\nasync def main():\n    session = {}\n    while True:\n        try:\n            await listen(session)\n        except websockets.ConnectionClosed as closed:\n            print(\"closed\", closed.rcvd)\n            if closed.rcvd and closed.rcvd.code in (4001, 4002, 4003):\n                return\n        except (OSError, asyncio.TimeoutError) as error:\n            print(\"connection lost\", error)\n        await asyncio.sleep(5)\n\n\nasyncio.run(main())\n```\n\nThe messages are described by the schemas `GatewayClientMessage` and `GatewayServerMessage`, the events by `Event`.\n",
+        "tags": [
+          "Gateway"
+        ],
+        "security": [],
+        "responses": {
+          "101": {
+            "description": "The connection is a WebSocket now. The server sends `GatewayServerMessage`, the client `GatewayClientMessage`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GatewayServerMessage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GatewayClientMessage"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a WebSocket request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "The connection cannot become a WebSocket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Event": {
+        "description": "Something that happened on the server. The gateway sends it in `d`, a webhook in its body.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EventSongChanged"
+          },
+          {
+            "$ref": "#/components/schemas/EventQueueChanged"
+          },
+          {
+            "$ref": "#/components/schemas/EventStationStarted"
+          },
+          {
+            "$ref": "#/components/schemas/EventStationStopped"
+          },
+          {
+            "$ref": "#/components/schemas/EventPlaybackPaused"
+          },
+          {
+            "$ref": "#/components/schemas/EventPlaybackResumed"
+          },
+          {
+            "$ref": "#/components/schemas/EventLiveStarted"
+          },
+          {
+            "$ref": "#/components/schemas/EventLiveEnded"
+          },
+          {
+            "$ref": "#/components/schemas/EventRecordingReady"
+          },
+          {
+            "$ref": "#/components/schemas/EventListenersChanged"
+          },
+          {
+            "$ref": "#/components/schemas/EventMountConnected"
+          },
+          {
+            "$ref": "#/components/schemas/EventMountDisconnected"
+          },
+          {
+            "$ref": "#/components/schemas/EventBackupCompleted"
+          },
+          {
+            "$ref": "#/components/schemas/EventBackupFailed"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "song.changed": "#/components/schemas/EventSongChanged",
+            "queue.changed": "#/components/schemas/EventQueueChanged",
+            "station.started": "#/components/schemas/EventStationStarted",
+            "station.stopped": "#/components/schemas/EventStationStopped",
+            "playback.paused": "#/components/schemas/EventPlaybackPaused",
+            "playback.resumed": "#/components/schemas/EventPlaybackResumed",
+            "live.started": "#/components/schemas/EventLiveStarted",
+            "live.ended": "#/components/schemas/EventLiveEnded",
+            "recording.ready": "#/components/schemas/EventRecordingReady",
+            "listeners.changed": "#/components/schemas/EventListenersChanged",
+            "mount.connected": "#/components/schemas/EventMountConnected",
+            "mount.disconnected": "#/components/schemas/EventMountDisconnected",
+            "backup.completed": "#/components/schemas/EventBackupCompleted",
+            "backup.failed": "#/components/schemas/EventBackupFailed"
+          }
+        }
+      },
+      "EventSongChangedData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "queue_item_id",
+          "song_id",
+          "title",
+          "artist",
+          "album",
+          "playlist_name",
+          "duration",
+          "started_at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "song",
+              "tts",
+              "jingle",
+              "live"
+            ],
+            "description": "`tts` is speech, `live` a DJ"
+          },
+          "queue_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Row of the queue; `null` for a DJ"
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "`null` unless `kind` is `song`"
+          },
+          "title": {
+            "type": "string",
+            "description": "For `live`: what the DJ's software sends, empty when it sends nothing"
+          },
+          "artist": {
+            "type": "string",
+            "description": "The name of the DJ for `live`"
+          },
+          "album": {
+            "type": "string",
+            "description": "Empty when unknown and unless `kind` is `song`"
+          },
+          "playlist_name": {
+            "type": "string",
+            "description": "The playlist the song was queued from, or empty"
+          },
+          "duration": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds; 0 for a DJ"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EventSongChanged": {
+        "type": "object",
+        "description": "Something else became audible.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "song.changed"
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/EventSongChangedData"
+          }
+        }
+      },
+      "EventQueueChanged": {
+        "type": "object",
+        "description": "What is still to be played changed.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "queue.changed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "songs_ahead"
+            ],
+            "properties": {
+              "songs_ahead": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Songs after the current one"
+              }
+            }
+          }
+        }
+      },
+      "EventStationStarted": {
+        "type": "object",
+        "description": "A user started the station.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "station.started"
+            ]
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "EventStationStopped": {
+        "type": "object",
+        "description": "The station was stopped or deleted.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "station.stopped"
+            ]
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "EventPlaybackPaused": {
+        "type": "object",
+        "description": "A user paused the station.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "playback.paused"
+            ]
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "EventPlaybackResumed": {
+        "type": "object",
+        "description": "A user resumed the station.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "playback.resumed"
+            ]
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "EventLiveStarted": {
+        "type": "object",
+        "description": "A DJ connected.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "live.started"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "broadcast_id",
+              "streamer_id",
+              "streamer_name",
+              "started_at"
+            ],
+            "properties": {
+              "broadcast_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The show in the list of broadcasts"
+              },
+              "streamer_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The DJ account"
+              },
+              "streamer_name": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "EventLiveEnded": {
+        "type": "object",
+        "description": "The DJ left or was disconnected.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "live.ended"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "broadcast_id",
+              "streamer_id",
+              "streamer_name",
+              "started_at",
+              "ended_at"
+            ],
+            "properties": {
+              "broadcast_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The show in the list of broadcasts"
+              },
+              "streamer_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The DJ account"
+              },
+              "streamer_name": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ended_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "EventRecordingReady": {
+        "type": "object",
+        "description": "The recording of a show can be downloaded.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "recording.ready"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "broadcast_id",
+              "streamer_name",
+              "format",
+              "bytes"
+            ],
+            "properties": {
+              "broadcast_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "streamer_name": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "mp3",
+                  "aac",
+                  "vorbis",
+                  "opus",
+                  "flac"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "EventListenersChanged": {
+        "type": "object",
+        "description": "The number of listeners changed.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "listeners.changed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "listeners",
+              "unique",
+              "previous"
+            ],
+            "properties": {
+              "listeners": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Connections to all mounts"
+              },
+              "unique": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Different listeners among them"
+              },
+              "previous": {
+                "type": "integer",
+                "format": "int32",
+                "description": "`listeners` before the change"
+              }
+            }
+          }
+        }
+      },
+      "EventMountConnected": {
+        "type": "object",
+        "description": "A mount is on air.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mount.connected"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "mount_id",
+              "path"
+            ],
+            "properties": {
+              "mount_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "path": {
+                "type": "string",
+                "description": "For example `/rock.mp3`"
+              }
+            }
+          }
+        }
+      },
+      "EventMountDisconnected": {
+        "type": "object",
+        "description": "A mount went off air.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mount.disconnected"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "mount_id",
+              "path",
+              "error"
+            ],
+            "properties": {
+              "mount_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "path": {
+                "type": "string",
+                "description": "For example `/rock.mp3`"
+              },
+              "error": {
+                "type": "string",
+                "nullable": true,
+                "description": "`<code>: <detail>`, or `null` when it was disconnected on purpose"
+              }
+            }
+          }
+        }
+      },
+      "EventBackupCompleted": {
+        "type": "object",
+        "description": "A backup is complete.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Always `null`: the event belongs to the server"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "backup.completed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "file_name",
+              "bytes"
+            ],
+            "properties": {
+              "file_name": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "EventBackupFailed": {
+        "type": "object",
+        "description": "A backup failed.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Increases with every event until the server restarts"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Always `null`: the event belongs to the server"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "backup.failed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "error"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "EventType": {
+        "type": "string",
+        "enum": [
+          "song.changed",
+          "queue.changed",
+          "station.started",
+          "station.stopped",
+          "playback.paused",
+          "playback.resumed",
+          "live.started",
+          "live.ended",
+          "recording.ready",
+          "listeners.changed",
+          "mount.connected",
+          "mount.disconnected",
+          "backup.completed",
+          "backup.failed"
+        ]
+      },
+      "GatewayIdentify": {
+        "type": "object",
+        "description": "Client. The first message of a new session.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "identify"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "API token or access token"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EventType"
+                },
+                "description": "Only these types; missing: all that are allowed"
+              },
+              "station_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Only these stations; missing: all that are allowed"
+              }
+            }
+          }
+        }
+      },
+      "GatewayResume": {
+        "type": "object",
+        "description": "Client. Instead of `identify` after an interruption.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "resume"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "token",
+              "session_id",
+              "seq"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "API token or access token"
+              },
+              "session_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "From `ready`"
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "The last event received"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EventType"
+                },
+                "description": "Only these types; missing: all that are allowed"
+              },
+              "station_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Only these stations; missing: all that are allowed"
+              }
+            }
+          }
+        }
+      },
+      "GatewaySubscribe": {
+        "type": "object",
+        "description": "Client. Replaces the filter.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "subscribe"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EventType"
+                },
+                "description": "Only these types; missing: all that are allowed"
+              },
+              "station_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Only these stations; missing: all that are allowed"
+              }
+            }
+          }
+        }
+      },
+      "GatewayHeartbeat": {
+        "type": "object",
+        "description": "Client. Once per interval.",
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "heartbeat"
+            ]
+          }
+        }
+      },
+      "GatewayCommand": {
+        "type": "object",
+        "description": "Client.",
+        "required": [
+          "op",
+          "id",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "command"
+            ]
+          },
+          "id": {
+            "description": "Any JSON value, returned with the result"
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "command",
+              "station_id"
+            ],
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "play",
+                  "pause",
+                  "skip",
+                  "start",
+                  "stop"
+                ]
+              },
+              "station_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        }
+      },
+      "GatewayClientMessage": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GatewayIdentify"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayResume"
+          },
+          {
+            "$ref": "#/components/schemas/GatewaySubscribe"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayHeartbeat"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayCommand"
+          }
+        ]
+      },
+      "GatewayHello": {
+        "type": "object",
+        "description": "Server. The first message of every connection.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "hello"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "heartbeat_interval_ms"
+            ],
+            "properties": {
+              "heartbeat_interval_ms": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          }
+        }
+      },
+      "GatewayStation": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "is_started",
+          "now_playing"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "is_started": {
+            "type": "boolean"
+          },
+          "now_playing": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventSongChangedData"
+              }
+            ],
+            "description": "`null` while nothing can be heard"
+          }
+        }
+      },
+      "GatewayReady": {
+        "type": "object",
+        "description": "Server. Answers `identify`.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "ready"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "session_id",
+              "seq",
+              "user",
+              "stations"
+            ],
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "For `resume`. Changes when the server restarts"
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The last event before the ones that follow"
+              },
+              "user": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "username"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                }
+              },
+              "stations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GatewayStation"
+                }
+              }
+            }
+          }
+        }
+      },
+      "GatewayResumed": {
+        "type": "object",
+        "description": "Server. Answers `resume`.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "resumed"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "replayed"
+            ],
+            "properties": {
+              "replayed": {
+                "type": "integer",
+                "format": "int32",
+                "description": "How many missed events follow"
+              }
+            }
+          }
+        }
+      },
+      "GatewayInvalidSession": {
+        "type": "object",
+        "description": "Server. The missed events are not known any more: send `identify`.",
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "invalid_session"
+            ]
+          }
+        }
+      },
+      "GatewayEvent": {
+        "type": "object",
+        "description": "Server.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "event"
+            ]
+          },
+          "d": {
+            "$ref": "#/components/schemas/Event"
+          }
+        }
+      },
+      "GatewayHeartbeatAck": {
+        "type": "object",
+        "description": "Server. Answers `heartbeat`.",
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "heartbeat_ack"
+            ]
+          }
+        }
+      },
+      "GatewaySubscribed": {
+        "type": "object",
+        "description": "Server. Answers `subscribe`.",
+        "required": [
+          "op",
+          "d"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "subscribed"
+            ]
+          },
+          "d": {
+            "type": "object",
+            "required": [
+              "events",
+              "station_ids"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EventType"
+                },
+                "description": "The types you receive now"
+              },
+              "station_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "nullable": true,
+                "description": "The filter you sent, or `null`"
+              }
+            }
+          }
+        }
+      },
+      "GatewayResult": {
+        "type": "object",
+        "description": "Server. Answers `command`.",
+        "required": [
+          "op",
+          "id",
+          "ok"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "result"
+            ]
+          },
+          "id": {
+            "description": "From the command"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "object",
+            "description": "Only when `ok` is false",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "description": "In English, for developers"
+              }
+            }
+          }
+        }
+      },
+      "GatewayServerMessage": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GatewayHello"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayReady"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayResumed"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayInvalidSession"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayHeartbeatAck"
+          },
+          {
+            "$ref": "#/components/schemas/GatewaySubscribed"
+          },
+          {
+            "$ref": "#/components/schemas/GatewayResult"
+          }
+        ]
+      }
+    }
+  }
 }

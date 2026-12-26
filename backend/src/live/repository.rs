@@ -298,8 +298,9 @@ pub(super) async fn find_dj(db: &PgPool, id: Uuid) -> Result<Option<Dj>, AppErro
     }))
 }
 
-pub(super) async fn start_broadcast(db: &PgPool, dj: &Dj) -> Result<Uuid, AppError> {
-    sqlx::query_scalar("INSERT INTO live_broadcasts (station_id, streamer_id, streamer_name) VALUES ($1, $2, $3) RETURNING id")
+/// The id and the beginning of the new broadcast.
+pub(super) async fn start_broadcast(db: &PgPool, dj: &Dj) -> Result<(Uuid, DateTime<Utc>), AppError> {
+    sqlx::query_as("INSERT INTO live_broadcasts (station_id, streamer_id, streamer_name) VALUES ($1, $2, $3) RETURNING id, started_at")
         .bind(dj.station_id)
         .bind(dj.id)
         .bind(&dj.name)

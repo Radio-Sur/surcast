@@ -33,6 +33,13 @@ impl QueueCursor {
     }
 }
 
+/// What is still to be played after the current item.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Upcoming {
+    pub items: Vec<Uuid>,
+    pub songs: i64,
+}
+
 pub(crate) struct QueueState {
     items: Vec<SongInfo>,
     current: Option<SongInfo>,
@@ -185,20 +192,34 @@ impl QueueState {
             .map_or(0, |index| index + 1)
     }
 
+    pub(crate) fn upcoming(&self) -> Upcoming {
+        let passed = self.passed_rows();
+        let mut upcoming = Upcoming::default();
+        for (index, item) in self.items.iter().enumerate() {
+            if self.is_unconsumed(item) && (item.kind.is_song() || index >= passed) {
+                upcoming.items.push(item.queue_item_id);
+                upcoming.songs += i64::from(item.kind.is_song());
+            }
+        }
+        upcoming
+    }
+
+    fn is_unconsumed(&self, item: &SongInfo) -> bool {
+        !self.consumed.contains(&item.queue_item_id)
+            && self
+                .current
+                .as_ref()
+                .is_none_or(|current| current.queue_item_id != item.queue_item_id)
+    }
+
     /// Searches from row `start`; blocks (speech, jingles) count only from row
     /// `blocks_from`, because an earlier one has missed its slot.
     fn first_unconsumed(&self, start: usize, blocks_from: usize) -> Option<SongInfo> {
-        let current = self.current.as_ref().map(|song| song.queue_item_id);
         self.items
             .iter()
             .enumerate()
             .skip(start)
-            .find(|(index, item)| {
-                item.playable
-                    && (item.kind.is_song() || *index >= blocks_from)
-                    && !self.consumed.contains(&item.queue_item_id)
-                    && Some(item.queue_item_id) != current
-            })
+            .find(|(index, item)| item.playable && (item.kind.is_song() || *index >= blocks_from) && self.is_unconsumed(item))
             .map(|(_, item)| item.clone())
     }
 }

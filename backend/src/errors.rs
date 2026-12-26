@@ -215,6 +215,14 @@ impl AppError {
         }
     }
 
+    /// The message without server internals.
+    pub fn public_message(&self) -> &str {
+        match self {
+            Self::Internal { .. } => "Internal server error",
+            _ => self.message(),
+        }
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             Self::Unauthorized { code, .. }
@@ -279,12 +287,8 @@ impl IntoResponse for AppError {
         let status = self.status();
         // Never leak server internals: Stream carries only the friendly
         // message plus a code; the cause stays in server logs.
-        let message = match &self {
-            Self::Internal { .. } => "Internal server error",
-            _ => self.message(),
-        };
         let mut body = json!({
-            "error": message,
+            "error": self.public_message(),
             "code": self.code(),
             "category": self.category().as_str(),
         });

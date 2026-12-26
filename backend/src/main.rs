@@ -58,9 +58,9 @@ async fn main() {
     let listeners_state = listeners::ListenersState::new();
     listeners::spawn_poller(pool.clone(), listeners_state.clone(), config.jwt_secret.clone());
     let streamers: StreamersMap = Arc::new(Mutex::new(HashMap::new()));
-    let lifecycle = Arc::new(StationLifecycleLocks::default());
     let demos = Arc::new(surcast_backend::demo::Registry::default());
     let services = Services::with_logs(&config, logs);
+    let lifecycle = Arc::new(StationLifecycleLocks::new(services.events.clone()));
     let app = api::router::create_router_with(
         pool.clone(),
         config.clone(),
@@ -84,15 +84,7 @@ async fn main() {
 
     // Before any station starts, so that no event is missed.
     webhooks::spawn(pool.clone(), services.events.clone());
-    events::spawn_publishers(
-        events::Sources {
-            db: pool.clone(),
-            streamers: streamers.clone(),
-            lifecycle: lifecycle.clone(),
-            listeners: listeners_state.clone(),
-        },
-        services.events.clone(),
-    );
+    events::spawn_publishers(listeners_state.clone(), services.events.clone());
 
     // Startup restore: every station persisted as started is started again,
     // after the managed Icecast had its chance to come up. A single failing
@@ -104,7 +96,14 @@ async fn main() {
     }
     let app = app.layer(axum::middleware::from_fn_with_state(services.tls.clone(), web::redirect_to_https));
 
-    let live_server = live::start(pool.clone(), streamers.clone(), services.tls.clone(), &config).await;
+    let live_server = live::start(
+        pool.clone(),
+        streamers.clone(),
+        services.tls.clone(),
+        services.events.clone(),
+        &config,
+    )
+    .await;
 
     scheduling::boundary::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
@@ -129,6 +128,7 @@ async fn main() {
     let restarting = services.backups.clone();
     let im = icecast_manager.clone();
     let shutdown_streamers = streamers.clone();
+    let shutdown_events = services.events.clone();
     let (cleaning, cleaned) = oneshot::channel::<()>();
     let cleaned = cleaned.map(|_| ()).shared();
     let shutdown = async move {
@@ -143,6 +143,7 @@ async fn main() {
         if let Some(live_server) = live_server {
             live_server.shutdown().await;
         }
+        shutdown_events.close();
         let active = {
             let mut streamers = shutdown_streamers.lock().unwrap_or_else(|error| error.into_inner());
             streamers.drain().map(|(_, streamer)| streamer).collect::<Vec<_>>()

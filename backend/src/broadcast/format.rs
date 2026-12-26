@@ -45,6 +45,14 @@ impl AudioFormat {
         }
     }
 
+    /// As in the API.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Vorbis => "vorbis",
+            Self::Mp3 | Self::Aac | Self::Opus | Self::Flac => self.extension(),
+        }
+    }
+
     /// File name extension of a recording.
     pub fn extension(self) -> &'static str {
         match self {

@@ -26,6 +26,7 @@ use super::session::Session;
 use crate::api::StreamersMap;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession};
 use crate::errors::AppError;
+use crate::events::EventBus;
 use crate::web::{starts_with_tls, TlsService};
 
 /// How long a client may take to send its request, with the TLS handshake.
@@ -170,6 +171,7 @@ impl LiveServer {
         stations: Arc<dyn Stations>,
         recordings_dir: PathBuf,
         tls: Arc<TlsService>,
+        events: Arc<EventBus>,
     ) -> Self {
         let (stop, stopped) = watch::channel(false);
         let harbor = Arc::new(Harbor {
@@ -177,6 +179,7 @@ impl LiveServer {
             stations,
             recordings_dir,
             tls,
+            events,
             gate: Arc::default(),
             password_checks: Semaphore::new(PASSWORD_CHECKS),
             on_air: Mutex::default(),
@@ -235,6 +238,7 @@ pub(super) struct Harbor {
     pub stations: Arc<dyn Stations>,
     pub recordings_dir: PathBuf,
     tls: Arc<TlsService>,
+    pub events: Arc<EventBus>,
     gate: Arc<Gate>,
     password_checks: Semaphore,
     on_air: Mutex<HashMap<Uuid, Current>>,
@@ -338,7 +342,7 @@ impl Harbor {
             Refusal::Failed
         })?;
         // The engine refers to the broadcast, so it has to exist first.
-        let broadcast_id = repository::start_broadcast(&self.db, &dj).await?;
+        let (broadcast_id, started_at) = repository::start_broadcast(&self.db, &dj).await?;
         let connected = async {
             let session = LiveSession {
                 broadcast_id,
@@ -363,6 +367,7 @@ impl Harbor {
                 Ok(Session {
                     harbor: self.clone(),
                     broadcast_id,
+                    started_at,
                     dj,
                     on_air,
                     decoder,

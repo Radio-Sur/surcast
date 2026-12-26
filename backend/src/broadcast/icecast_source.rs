@@ -316,7 +316,7 @@ pub(super) async fn update_title(client: &reqwest::Client, target: &SourceTarget
 
 /// An Icecast that follows a script, for tests.
 #[cfg(test)]
-pub(super) mod fake {
+pub(crate) mod fake {
     use std::collections::{HashSet, VecDeque};
     use std::sync::{Arc, Mutex};
 

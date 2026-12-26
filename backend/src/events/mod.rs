@@ -3,8 +3,13 @@
 
 pub mod gateway;
 mod publish;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod testsupport;
 
-pub use publish::{spawn as spawn_publishers, Sources};
+pub use publish::spawn as spawn_publishers;
+pub(crate) use publish::{watch_queue, Announcer, SharedOnAir, StationEvents};
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -12,7 +17,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use tokio::sync::broadcast;
+use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
+
+use crate::auth::scopes::Scope;
 
 /// Events a reader can catch up on after a short interruption.
 const RECENT: usize = 1000;
@@ -102,6 +110,18 @@ impl EventData {
     pub fn is_system(event_type: &str) -> bool {
         event_type.starts_with("backup.")
     }
+
+    /// What an API token needs to receive events of this type.
+    pub fn scope(event_type: &str) -> Scope {
+        match event_type.split_once('.').map_or(event_type, |(area, _)| area) {
+            "song" | "station" | "playback" | "live" => Scope::MetadataRead,
+            "queue" => Scope::QueueRead,
+            "listeners" => Scope::ReportsRead,
+            "mount" => Scope::MountsRead,
+            "recording" => Scope::RecordingsRead,
+            _ => Scope::SystemRead,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -116,16 +136,25 @@ pub struct Event {
     pub data: EventData,
 }
 
-#[derive(Default)]
 struct Recent {
     seq: u64,
     events: VecDeque<Arc<Event>>,
+    /// `None` once the server stops.
+    sender: Option<broadcast::Sender<Arc<Event>>>,
+}
+
+impl Recent {
+    fn receiver(&self) -> broadcast::Receiver<Arc<Event>> {
+        match &self.sender {
+            Some(sender) => sender.subscribe(),
+            None => broadcast::channel(1).1,
+        }
+    }
 }
 
 pub struct EventBus {
     /// Names this run: `seq` starts over with every start of the server.
     epoch: Uuid,
-    sender: broadcast::Sender<Arc<Event>>,
     recent: Mutex<Recent>,
 }
 
@@ -133,8 +162,11 @@ impl EventBus {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             epoch: Uuid::new_v4(),
-            sender: broadcast::channel(1024).0,
-            recent: Mutex::default(),
+            recent: Mutex::new(Recent {
+                seq: 0,
+                events: VecDeque::new(),
+                sender: Some(broadcast::channel(1024).0),
+            }),
         })
     }
 
@@ -146,29 +178,52 @@ impl EventBus {
         self.recent.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Never blocks. `station_id` is `None` for events of the server.
+    /// Never blocks. `station_id` is `None` for events of the server. Ignored
+    /// after [`Self::close`].
     pub fn publish(&self, station_id: Option<Uuid>, data: EventData) {
         // Sending under the lock keeps the order of `seq` for every reader.
         let mut recent = self.recent();
-        recent.seq += 1;
+        let Recent {
+            seq,
+            events,
+            sender: Some(sender),
+        } = &mut *recent
+        else {
+            return;
+        };
+        *seq += 1;
         let event = Arc::new(Event {
             id: Uuid::new_v4(),
-            seq: recent.seq,
+            seq: *seq,
             time: Utc::now(),
             station_id,
             data,
         });
-        if recent.events.len() == RECENT {
-            recent.events.pop_front();
+        if events.len() == RECENT {
+            events.pop_front();
         }
-        recent.events.push_back(event.clone());
-        let _ = self.sender.send(event);
+        events.push_back(event.clone());
+        let _ = sender.send(event);
+    }
+
+    /// Ends the stream because the server stops: what follows (stations going
+    /// silent, mounts disconnecting) is not news, as everything is restored
+    /// with the next start. Readers receive what was published before, then
+    /// `RecvError::Closed`.
+    pub fn close(&self) {
+        self.recent().sender = None;
+    }
+
+    /// Resolves once the server stops.
+    pub async fn closed(&self) {
+        let (_, mut events) = self.subscribe();
+        while !matches!(events.recv().await, Err(RecvError::Closed)) {}
     }
 
     /// Events from now on, and the number of the last one before them.
     pub fn subscribe(&self) -> (u64, broadcast::Receiver<Arc<Event>>) {
         let recent = self.recent();
-        (recent.seq, self.sender.subscribe())
+        (recent.seq, recent.receiver())
     }
 
     /// The events after `seq` and a receiver that continues without a gap.
@@ -180,12 +235,12 @@ impl EventBus {
             return None;
         }
         let events = recent.events.iter().skip(recent.events.len() - missed).cloned().collect();
-        Some((events, self.sender.subscribe()))
+        Some((events, recent.receiver()))
     }
 }
 
 #[cfg(test)]
-mod tests {
+mod bus_tests {
     use super::*;
 
     #[test]
@@ -225,5 +280,18 @@ mod tests {
         assert_eq!(seqs(4), None);
         assert_eq!(seqs(last + 1), None);
         assert!(bus.resume(Uuid::new_v4(), last).is_none());
+    }
+
+    #[tokio::test]
+    async fn readers_get_what_was_published_before_the_end() {
+        let bus = EventBus::new();
+        let (_, mut events) = bus.subscribe();
+        bus.publish(None, EventData::StationStarted {});
+        bus.close();
+        bus.publish(None, EventData::StationStopped {});
+        assert_eq!(events.recv().await.unwrap().data.event_type(), "station.started");
+        assert!(matches!(events.recv().await, Err(RecvError::Closed)));
+        bus.closed().await;
+        assert_eq!(bus.subscribe().0, 1);
     }
 }

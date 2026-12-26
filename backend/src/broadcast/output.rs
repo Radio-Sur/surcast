@@ -17,6 +17,7 @@ use super::encoder::{EncodedStream, Encoder, EncoderError};
 use super::format::EncoderSpec;
 use super::icecast_source::{self, SourceConnection, SourceError, SourceTarget};
 use super::PcmBlock;
+use crate::events::{EventData, StationEvents};
 use crate::icecast::connection::http_client;
 use crate::streamer::pipeline::TrackMetadata;
 
@@ -102,6 +103,9 @@ struct Timing {
     retry_max: Duration,
     /// A connection that lasted this long was not part of a failing series.
     stable: Duration,
+    /// A mount that never connected counts as down after this time. Until then
+    /// Icecast may still hold the connection of the previous run.
+    first_connect: Duration,
 }
 
 const TIMING: Timing = Timing {
@@ -114,6 +118,7 @@ const TIMING: Timing = Timing {
     retry_first: Duration::from_millis(500),
     retry_max: Duration::from_secs(15),
     stable: Duration::from_secs(60),
+    first_connect: Duration::from_secs(10),
 };
 
 /// Doubles from `first` to `max`.
@@ -145,10 +150,13 @@ pub(crate) struct OutputSet {
     titles: watch::Receiver<Option<TrackMetadata>>,
     runtime: Handle,
     timing: Timing,
+    events: StationEvents,
 }
 
 #[derive(Default)]
 struct SetState {
+    /// The first mounts were handed over.
+    configured: bool,
     workers: Vec<Worker>,
     /// Stopped workers that may still hold their mount in Icecast.
     closing: Vec<Closed>,
@@ -159,16 +167,17 @@ impl OutputSet {
     /// `metadata` is the title on air; every connected mount that supports it
     /// follows the changes. Must be called within a tokio runtime, which then
     /// runs the workers.
-    pub fn new(metadata: watch::Receiver<Option<TrackMetadata>>) -> Arc<Self> {
-        Self::with_timing(metadata, TIMING)
+    pub fn new(metadata: watch::Receiver<Option<TrackMetadata>>, events: StationEvents) -> Arc<Self> {
+        Self::with_timing(metadata, events, TIMING)
     }
 
-    fn with_timing(titles: watch::Receiver<Option<TrackMetadata>>, timing: Timing) -> Arc<Self> {
+    fn with_timing(titles: watch::Receiver<Option<TrackMetadata>>, events: StationEvents, timing: Timing) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::default(),
             titles,
             runtime: Handle::current(),
             timing,
+            events,
         })
     }
 
@@ -180,6 +189,8 @@ impl OutputSet {
         if state.shut_down {
             return;
         }
+        let resumed = self.events.restored && !state.configured;
+        state.configured = true;
         let (mut kept, retired): (Vec<_>, Vec<_>) = std::mem::take(&mut state.workers)
             .into_iter()
             .partition(|worker| outputs.contains(&worker.mount.output));
@@ -194,7 +205,7 @@ impl OutputSet {
                         worker.mount.retry_now.notify_waiters();
                         worker
                     }
-                    None => self.spawn(output, state.closing.clone()),
+                    None => self.spawn(output, state.closing.clone(), resumed),
                 },
             )
             .collect();
@@ -231,8 +242,8 @@ impl OutputSet {
     }
 
     /// The worker connects once everything in `previous` has let go, because
-    /// one of them may hold the same path.
-    fn spawn(&self, output: MountOutput, previous: Vec<Closed>) -> Worker {
+    /// one of them may hold the same path. `resumed`: connecting is not news.
+    fn spawn(&self, output: MountOutput, previous: Vec<Closed>, resumed: bool) -> Worker {
         let http = http_client(output.accept_any_certificate)
             .timeout(Duration::from_secs(5))
             // The audio does not go through a proxy either.
@@ -253,6 +264,8 @@ impl OutputSet {
             http,
             runtime: self.runtime.clone(),
             timing: self.timing,
+            events: self.events.clone(),
+            announced: Mutex::new(if resumed { Announced::Up } else { Announced::Nothing }),
         });
         let (stop, stopped) = oneshot::channel();
         let (closed_guard, closed) = watch::channel(());
@@ -297,6 +310,14 @@ impl Closed {
     }
 }
 
+/// What the readers of the events know about a mount.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Announced {
+    Nothing,
+    Up,
+    Down,
+}
+
 /// What the worker's task shares with the [`OutputSet`].
 struct Mount {
     output: MountOutput,
@@ -309,6 +330,8 @@ struct Mount {
     http: reqwest::Client,
     runtime: Handle,
     timing: Timing,
+    events: StationEvents,
+    announced: Mutex<Announced>,
 }
 
 struct Feed {
@@ -340,6 +363,9 @@ impl Mount {
         if let Some(connection) = connection {
             connection.close().await;
         }
+        if *lock(&self.announced) == Announced::Up {
+            self.announce_down(None);
+        }
     }
 
     async fn broadcast(&self, previous: Vec<Closed>, connection: &mut Option<SourceConnection>) -> Infallible {
@@ -347,10 +373,14 @@ impl Mount {
             closed.wait().await;
         }
         let mut backoff = Backoff::new(self.timing.retry_first, self.timing.retry_max);
+        let started = Instant::now();
         loop {
             let mut connected_at = None;
             let Err(failure) = self.session(connection, &mut connected_at).await;
             self.set_retrying(failure.to_string());
+            if connected_at.is_some() || started.elapsed() >= self.timing.first_connect {
+                self.announce_down(Some(failure.to_string()));
+            }
             if connected_at.is_some_and(|at: Instant| at.elapsed() >= self.timing.stable) {
                 backoff.reset();
             }
@@ -379,6 +409,7 @@ impl Mount {
         let failed = encoding.go_live();
         *connected_at = Some(Instant::now());
         self.set_status(OutputState::Connected, None);
+        self.announce_up();
         tracing::info!(mount = %self.output.path, "Mount connected");
         tokio::select! {
             result = encoding.pump(connection) => result,
@@ -429,6 +460,26 @@ impl Mount {
             tracing::warn!(mount = %self.output.path, %error, "Mount failed; retrying");
         }
         self.set_status(OutputState::Retrying, Some(error));
+    }
+
+    fn announce_up(&self) {
+        if std::mem::replace(&mut *lock(&self.announced), Announced::Up) != Announced::Up {
+            self.events.publish(EventData::MountConnected {
+                mount_id: self.output.mount_id,
+                path: self.output.path.clone(),
+            });
+        }
+    }
+
+    /// `error` is `None` when the mount is disconnected on purpose.
+    fn announce_down(&self, error: Option<String>) {
+        if std::mem::replace(&mut *lock(&self.announced), Announced::Down) != Announced::Down {
+            self.events.publish(EventData::MountDisconnected {
+                mount_id: self.output.mount_id,
+                path: self.output.path.clone(),
+                error,
+            });
+        }
     }
 
     fn set_status(&self, state: OutputState, error: Option<String>) {
@@ -534,6 +585,7 @@ mod tests {
         retry_first: Duration::from_millis(50),
         retry_max: Duration::from_millis(400),
         stable: Duration::from_secs(60),
+        first_connect: Duration::from_secs(60),
     };
 
     fn output(port: u16, path: &str, format: AudioFormat) -> MountOutput {
@@ -563,6 +615,12 @@ mod tests {
         })
     }
 
+    fn events(restored: bool) -> (StationEvents, tokio::sync::broadcast::Receiver<Arc<crate::events::Event>>) {
+        let bus = crate::events::EventBus::new();
+        let (_, receiver) = bus.subscribe();
+        (StationEvents::new(bus, Uuid::new_v4(), restored), receiver)
+    }
+
     /// A station on air: feeds a tone at real-time pace until dropped.
     struct Station {
         outputs: Arc<OutputSet>,
@@ -578,9 +636,13 @@ mod tests {
 
     impl Station {
         fn start(timing: Timing) -> Self {
+            Self::publishing_to(events(false).0, timing)
+        }
+
+        fn publishing_to(events: StationEvents, timing: Timing) -> Self {
             gst::init().unwrap();
             let (titles, receiver) = watch::channel(None);
-            let outputs = OutputSet::with_timing(receiver, timing);
+            let outputs = OutputSet::with_timing(receiver, events, timing);
             let program = outputs.clone();
             let engine = tokio::spawn(async move {
                 let mut ticks = tokio::time::interval(Duration::from_millis(20));
@@ -665,6 +727,71 @@ mod tests {
         let log = server.log.lock().unwrap();
         assert!(log.audio[0].starts_with(b"OggS"));
         assert!(log.audio[0].windows(7).any(|window| window == b"\x01vorbis"));
+    }
+
+    #[tokio::test]
+    async fn an_outage_is_announced_once_however_often_it_is_retried() {
+        let server = FakeIcecast::start(&[]).await;
+        let port = server.port;
+        let mount = output(port, "/a", AudioFormat::Mp3);
+        for restored in [false, true] {
+            let (publisher, mut events) = events(restored);
+            let station = Station::publishing_to(publisher, FAST);
+            let mut next = async || {
+                let event = tokio::time::timeout(Duration::from_secs(10), events.recv()).await.unwrap().unwrap();
+                match &event.data {
+                    EventData::MountConnected { path, .. } => format!("{path} up"),
+                    EventData::MountDisconnected { path, error, .. } => {
+                        let error = error.as_deref().map(|error| error.split(':').next().unwrap());
+                        format!("{path} down {}", error.unwrap_or("on purpose"))
+                    }
+                    other => panic!("unexpected {other:?}"),
+                }
+            };
+            station.outputs.configure(vec![mount.clone()]);
+            station.until_connected().await;
+            if !restored {
+                assert_eq!(next().await, "/a up");
+            }
+            let connections = server.log.lock().unwrap().sources.len();
+            // Refused while the lost connection still counts, then accepted.
+            server.kick_sources();
+            assert_eq!(next().await, "/a down connection_lost");
+            server
+                .until("it connects again", |log| {
+                    log.sources.len() > connections && log.active.contains("/a")
+                })
+                .await;
+            assert_eq!(next().await, "/a up");
+            // A mount added later is news on a restored station, too.
+            station.outputs.configure(vec![mount.clone(), output(port, "/b", AudioFormat::Mp3)]);
+            assert_eq!(next().await, "/b up");
+            station.outputs.configure(vec![mount.clone()]);
+            assert_eq!(next().await, "/b down on purpose");
+            station.outputs.shutdown().await;
+            assert_eq!(next().await, "/a down on purpose");
+            assert!(events.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mount_that_never_connects_is_announced_as_down_after_a_while() {
+        let (publisher, mut events) = events(false);
+        let station = Station::publishing_to(
+            publisher,
+            Timing {
+                first_connect: Duration::from_millis(300),
+                ..FAST
+            },
+        );
+        let started = Instant::now();
+        station.outputs.configure(vec![output(1, "/a", AudioFormat::Mp3)]);
+        let event = tokio::time::timeout(Duration::from_secs(10), events.recv()).await.unwrap().unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(300), "the first attempts may fail");
+        assert!(matches!(&event.data, EventData::MountDisconnected { error: Some(error), .. } if error.starts_with("unreachable: ")));
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        station.outputs.shutdown().await;
+        assert!(events.is_empty());
     }
 
     #[tokio::test]
