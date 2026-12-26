@@ -26,12 +26,14 @@ services:
     environment:
       DATABASE_URL: postgres://surcast:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/surcast
       MUSIC_DIR: /workspace/music
+      TTS_DIR: /workspace/tts
     ports:
       - "6767:3001"
       - "8000:8000"
     volumes:
       - music:/workspace/music
       - sandbox_music:/workspace/music.sandboxes
+      - tts:/workspace/tts
     networks:
       - surcast
     depends_on:
@@ -48,6 +50,7 @@ volumes:
   pgdata:
   music:
   sandbox_music:
+  tts:
 
 networks:
   surcast:

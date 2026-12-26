@@ -15,6 +15,7 @@ frontend/package-lock.json
 uploads/
 music/
 *.sandboxes/
+*.tts/
 
 # Env
 .env
