@@ -1,3 +1,191 @@
 {
-  "title": "Webhooki"
+  "title": "Webhooki",
+  "intro_station": "Powiadamiaj inne usługi o tym, co dzieje się na stacji: publikuj tytuły na czacie albo przekazuj zdarzenia na własną stronę.",
+  "intro_server": "Powiadamiaj inne usługi o tym, co dzieje się na wszystkich stacjach i czy udały się kopie zapasowe.",
+  "empty": "Nie ma jeszcze żadnych webhooków.",
+  "add": "Dodaj webhook",
+  "edit": "Edytuj webhook",
+  "saved": "Webhook zapisany",
+  "enabled_named": "{{name}}: włączony",
+  "never_sent": "Nic jeszcze nie wysłano",
+  "kind": "Dokąd wysyłać",
+  "name": "Nazwa",
+  "kinds": {
+    "generic": "Strona lub program",
+    "discord": "Discord",
+    "slack": "Slack lub Mattermost",
+    "telegram": "Telegram",
+    "tunein": "TuneIn"
+  },
+  "howto_generic": "Twój program otrzyma każde zdarzenie jako JSON w żądaniu POST. Format opisuje dokumentacja API.",
+  "howto_discord": "W Discordzie otwórz ustawienia kanału i wybierz Integracje → Webhooki → Nowy webhook. Następnie kliknij Kopiuj adres URL webhooka.",
+  "howto_slack": "Slack: utwórz aplikację na api.slack.com/apps, włącz Incoming Webhooks i dodaj webhook dla swojego kanału. Mattermost: otwórz Integracje → Przychodzące webhooki. Skopiuj otrzymany adres.",
+  "howto_telegram": "Napisz w Telegramie do @BotFather, wyślij /newbot i skopiuj token. Potem dodaj bota do grupy albo do kanału jako administratora.",
+  "howto_tunein": "Pokazuje bieżący utwór w TuneIn. O dostęp do AIR API poproś TuneIn pod adresem tuneinonair@tunein.com. W odpowiedzi dostaniesz identyfikator i klucz partnera.",
+  "url": "Adres",
+  "url_invalid": "Adres zaczyna się od https:// lub http://",
+  "secret": "Klucz podpisu (opcjonalnie)",
+  "secret_hint": "Dowolny tekst znany tylko Tobie i odbiorcy. Odbiorca może dzięki niemu sprawdzić, czy wiadomość naprawdę pochodzi stąd.",
+  "secret_remove": "Usuń klucz i nie podpisuj",
+  "stored_placeholder": "Zapisano. Zostaw puste, aby nie zmieniać.",
+  "token": "Token bota",
+  "token_invalid": "Token wygląda tak: 123456789:AAE…",
+  "chat_id": "Czat",
+  "chat_id_hint": "Nazwa publicznego kanału, np. @mojeradio, albo numer czatu",
+  "chat_id_invalid": "Podaj nazwę, np. @mojeradio, albo numer, np. -1001234567890",
+  "partner_id": "Identyfikator partnera",
+  "partner_key": "Klucz partnera",
+  "station_key_id": "Identyfikator stacji w TuneIn",
+  "station_key_id_hint": "Końcówka adresu strony Twojej stacji na tunein.com, np. s12345",
+  "station_key_id_invalid": "Identyfikator to litera s i cyfry, np. s12345",
+  "events_title": "Co wysyłać",
+  "events_help": "Każde wybrane zdarzenie jest wysyłane od razu, gdy nastąpi.",
+  "events_none": "Wybierz co najmniej jedno zdarzenie.",
+  "event_groups": {
+    "program": "Program",
+    "live": "DJ-e",
+    "listeners": "Słuchacze i strumienie",
+    "server": "Serwer"
+  },
+  "events": {
+    "song": {
+      "changed": {
+        "label": "Nowy tytuł",
+        "help": "Zaczyna się inny utwór albo na antenę wchodzi DJ. Na czaty nie trafiają dżingle i zapowiedzi."
+      }
+    },
+    "queue": {
+      "changed": {
+        "label": "Zmiana kolejki",
+        "help": "Utwory dodano, usunięto lub odtworzono. Zdarza się często."
+      }
+    },
+    "station": {
+      "started": {
+        "label": "Start stacji",
+        "help": "Stacja zaczyna nadawać."
+      },
+      "stopped": {
+        "label": "Zatrzymanie stacji",
+        "help": "Stacja przestaje nadawać."
+      }
+    },
+    "playback": {
+      "paused": {
+        "label": "Pauza",
+        "help": "Stacja nadaje, ale nic nie gra."
+      },
+      "resumed": {
+        "label": "Koniec pauzy",
+        "help": "Muzyka gra dalej."
+      }
+    },
+    "live": {
+      "started": {
+        "label": "DJ na antenie",
+        "help": "DJ zaczyna audycję."
+      },
+      "ended": {
+        "label": "Koniec audycji",
+        "help": "DJ skończył i znów gra kolejka."
+      }
+    },
+    "recording": {
+      "ready": {
+        "label": "Gotowe nagranie",
+        "help": "Nagranie audycji można pobrać."
+      }
+    },
+    "listeners": {
+      "changed": {
+        "label": "Liczba słuchaczy",
+        "help": "Ktoś zaczął lub przestał słuchać. Zdarza się często."
+      }
+    },
+    "mount": {
+      "connected": {
+        "label": "Strumień działa",
+        "help": "Jeden ze strumieni stacji połączył się z Icecastem."
+      },
+      "disconnected": {
+        "label": "Strumień nie działa",
+        "help": "Jeden ze strumieni stacji stracił połączenie z Icecastem."
+      }
+    },
+    "backup": {
+      "completed": {
+        "label": "Kopia zapasowa gotowa",
+        "help": "Wykonano kopię zapasową."
+      },
+      "failed": {
+        "label": "Błąd kopii zapasowej",
+        "help": "Nie udało się wykonać kopii zapasowej."
+      }
+    }
+  },
+  "message_title": "Wiadomość",
+  "message": "Własny tekst",
+  "message_help": "Zostaw puste, aby używać gotowych tekstów dla każdego zdarzenia (po angielsku).",
+  "message_format_discord": "Działa formatowanie Discorda, np. **pogrubienie**.",
+  "message_format_slack": "Działa formatowanie Slacka, np. *pogrubienie*.",
+  "message_format_telegram": "Tekst formatują znaczniki <b>pogrubienie</b> i <i>kursywa</i>. Zwykły znak < zapisz jako &lt;.",
+  "message_placeholder": "Gotowy tekst",
+  "tags_help": "Kliknij znacznik, aby go wstawić. W wysłanej wiadomości zastąpi go prawdziwa wartość.",
+  "tag_station": "Nazwa stacji",
+  "tag_title": "Tytuł utworu lub audycji",
+  "tag_artist": "Wykonawca albo nazwa DJ-a",
+  "tag_album": "Album",
+  "tag_playlist": "Playlista, z której pochodzi utwór",
+  "tag_kind": "Co jest na antenie: song (utwór) lub live (DJ)",
+  "tag_songs_ahead": "Ile utworów zostało w kolejce",
+  "tag_dj": "Nazwa DJ-a",
+  "tag_duration": "Czas trwania, np. 3:34",
+  "tag_listeners": "Obecna liczba słuchaczy",
+  "tag_listeners_before": "Poprzednia liczba słuchaczy",
+  "tag_unique_listeners": "Liczba słuchaczy, każdy liczony raz",
+  "tag_mount": "Ścieżka strumienia, np. /radio.mp3",
+  "tag_file_name": "Nazwa pliku kopii zapasowej",
+  "tag_format": "Format nagrania, np. mp3",
+  "tag_size": "Rozmiar pliku, np. 86.4 MB",
+  "tag_error": "Co się nie udało",
+  "tag_time": "Godzina, np. 18:05",
+  "tag_date": "Data, np. 2026-01-31",
+  "tag_event": "Techniczna nazwa zdarzenia, np. song.changed",
+  "preview": "Podgląd z przykładowymi danymi",
+  "preview_event": "Zdarzenie",
+  "preview_error": "Wiadomość zawiera błąd: {{error}}",
+  "preview_empty": "Dla tego zdarzenia nie ma tekstu, więc nic nie zostanie wysłane.",
+  "test": "Wyślij test",
+  "test_title": "Test: {{name}}",
+  "test_help": "Od razu wysyła zmyślone zdarzenie, także gdy webhook jest wyłączony.",
+  "test_help_tunein": "Od razu wysyła zmyślony utwór. TuneIn może go pokazywać do początku następnego utworu.",
+  "test_event": "Zdarzenie",
+  "test_send": "Wyślij",
+  "test_sending": "Wysyłanie...",
+  "test_delivered": "Dotarło.",
+  "history": "Historia",
+  "history_title": "Historia: {{name}}",
+  "history_help": "Ostatnie 100 wiadomości z ostatnich 30 dni.",
+  "history_empty": "Nic jeszcze nie wysłano.",
+  "state_pending": "Czeka na wysłanie",
+  "state_retrying": "Nie dotarło, spróbujemy ponownie",
+  "state_delivered": "Dostarczono",
+  "state_failed": "Nie dostarczono",
+  "attempts_one": "{{count}} próba",
+  "attempts_few": "{{count}} próby",
+  "attempts_many": "{{count}} prób",
+  "attempts_other": "{{count}} próby",
+  "error_timeout": "Odbiorca nie odpowiedział na czas.",
+  "error_connection": "Brak połączenia z odbiorcą. Sprawdź adres.",
+  "error_address_refused": "Adres prowadzi do wewnętrznej sieci serwera. Taki webhook może ustawić tylko administrator.",
+  "error_redirect": "Odbiorca ma już inny adres. Wpisz nowy.",
+  "error_template": "Wiadomość zawiera błąd. Sprawdź jej tekst.",
+  "error_empty_message": "Wiadomość była pusta, więc nic nie wysłano.",
+  "error_outdated": "Zanim przyszła jej kolej, wiadomość była już nieaktualna, więc jej nie wysłano.",
+  "error_disabled": "Webhook wyłączono, zanim udało się wysłać wiadomość.",
+  "error_status": "Odbiorca zwrócił błąd {{status}}.",
+  "error_status_denied": "Odbiorca odmówił dostępu (błąd {{status}}). Sprawdź adres i klucze.",
+  "error_status_missing": "Odbiorca nie zna tego adresu (błąd {{status}}). Może webhook został tam usunięty?",
+  "delete_title": "Usunąć webhook?",
+  "delete_message": "{{name}} nie będzie już niczego otrzymywać, a historia zostanie usunięta."
 }

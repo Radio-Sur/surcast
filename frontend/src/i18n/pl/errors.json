@@ -95,7 +95,12 @@
     "TTS_PREGENERATE_CONFLICT": "Tego szablonu nie da się wygenerować z wyprzedzeniem",
     "TTS_VOICES_UNAVAILABLE": "Nie udało się pobrać listy głosów",
     "CHART_ORDER_LOCKED": "Lista przebojów zawsze gra w swojej kolejności",
-    "RETENTION_INVALID": "Okres przechowywania musi wynosić od 0 do 36500 dni."
+    "RETENTION_INVALID": "Okres przechowywania musi wynosić od 0 do 36500 dni.",
+    "WEBHOOK_INVALID": "Ustawienia webhooka są niepełne lub błędne. Sprawdź pola.",
+    "WEBHOOK_URL_INVALID": "Podaj pełny adres zaczynający się od https:// lub http://, bez hasła.",
+    "WEBHOOK_TARGET_PRIVATE": "Ten adres prowadzi do wewnętrznej sieci serwera. Mogą go używać tylko administratorzy.",
+    "WEBHOOK_TEMPLATE_INVALID": "Wiadomość zawiera błąd. Podgląd pokazuje, co jest nie tak.",
+    "WEBHOOK_LIMIT": "Jest tu już 20 webhooków. Usuń ten, którego już nie potrzebujesz."
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",

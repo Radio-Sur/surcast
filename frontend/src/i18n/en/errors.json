@@ -95,7 +95,12 @@
     "TTS_PREGENERATE_CONFLICT": "This template cannot be generated in advance",
     "TTS_VOICES_UNAVAILABLE": "Could not load the list of voices",
     "CHART_ORDER_LOCKED": "A chart playlist always plays in its own order",
-    "RETENTION_INVALID": "Retention periods must be between 0 and 36500 days."
+    "RETENTION_INVALID": "Retention periods must be between 0 and 36500 days.",
+    "WEBHOOK_INVALID": "The webhook settings are incomplete or wrong. Check the fields.",
+    "WEBHOOK_URL_INVALID": "Enter a full address that starts with https:// or http:// and contains no password.",
+    "WEBHOOK_TARGET_PRIVATE": "This address leads into the server's own network. Only administrators may use it.",
+    "WEBHOOK_TEMPLATE_INVALID": "The message contains an error. The preview shows what is wrong.",
+    "WEBHOOK_LIMIT": "There are already 20 webhooks here. Delete one you no longer need."
   },
   "boundary_title": "Something went wrong",
   "items_failed": "Could not delete {{count}} item(s).",

@@ -1,3 +1,189 @@
 {
-  "title": "Webhooks"
+  "title": "Webhooks",
+  "intro_station": "Tell other services what happens on this station: post titles in a chat, or pass events on to your own website.",
+  "intro_server": "Tell other services what happens on all stations, and whether backups succeeded.",
+  "empty": "No webhooks yet.",
+  "add": "Add webhook",
+  "edit": "Edit webhook",
+  "saved": "Webhook saved",
+  "enabled_named": "{{name}} enabled",
+  "never_sent": "Nothing sent yet",
+  "kind": "Send to",
+  "name": "Name",
+  "kinds": {
+    "generic": "Website or program",
+    "discord": "Discord",
+    "slack": "Slack or Mattermost",
+    "telegram": "Telegram",
+    "tunein": "TuneIn"
+  },
+  "howto_generic": "Your program receives every event as JSON in a POST request. The format is described in the API documentation.",
+  "howto_discord": "In Discord, open the channel settings and choose Integrations → Webhooks → New Webhook. Then click Copy Webhook URL.",
+  "howto_slack": "Slack: create an app at api.slack.com/apps, turn on Incoming Webhooks and add one for your channel. Mattermost: open Integrations → Incoming Webhooks. Copy the address you get.",
+  "howto_telegram": "Write to @BotFather in Telegram, send /newbot and copy the token. Then add the bot to your group, or to your channel as an administrator.",
+  "howto_tunein": "Shows the current song on TuneIn. Ask TuneIn for access to the AIR API at tuneinonair@tunein.com; they will send you the partner ID and key.",
+  "url": "Address",
+  "url_invalid": "The address starts with https:// or http://",
+  "secret": "Signing key (optional)",
+  "secret_hint": "Any text that only you and the receiver know. The receiver can use it to check that a message really comes from here.",
+  "secret_remove": "Remove the key and stop signing",
+  "stored_placeholder": "Saved. Leave empty to keep it.",
+  "token": "Bot token",
+  "token_invalid": "A token looks like 123456789:AAE…",
+  "chat_id": "Chat",
+  "chat_id_hint": "The name of a public channel, e.g. @myradio, or the number of the chat",
+  "chat_id_invalid": "Enter a name like @myradio or a number like -1001234567890",
+  "partner_id": "Partner ID",
+  "partner_key": "Partner key",
+  "station_key_id": "Station ID on TuneIn",
+  "station_key_id_hint": "The end of the address of your station page on tunein.com, e.g. s12345",
+  "station_key_id_invalid": "The ID is the letter s followed by digits, e.g. s12345",
+  "events_title": "What to send",
+  "events_help": "Every event you choose here is sent as soon as it happens.",
+  "events_none": "Choose at least one event.",
+  "event_groups": {
+    "program": "Program",
+    "live": "DJs",
+    "listeners": "Listeners and streams",
+    "server": "Server"
+  },
+  "events": {
+    "song": {
+      "changed": {
+        "label": "New title",
+        "help": "Another song starts, or a DJ takes over. Chats get no jingles and announcements."
+      }
+    },
+    "queue": {
+      "changed": {
+        "label": "Queue changed",
+        "help": "Songs were added, removed or played. This happens often."
+      }
+    },
+    "station": {
+      "started": {
+        "label": "Station started",
+        "help": "The station goes on air."
+      },
+      "stopped": {
+        "label": "Station stopped",
+        "help": "The station goes off air."
+      }
+    },
+    "playback": {
+      "paused": {
+        "label": "Playback paused",
+        "help": "The station is on air but silent."
+      },
+      "resumed": {
+        "label": "Playback resumed",
+        "help": "The music continues after a pause."
+      }
+    },
+    "live": {
+      "started": {
+        "label": "DJ on air",
+        "help": "A DJ starts a show."
+      },
+      "ended": {
+        "label": "DJ finished",
+        "help": "The show is over and the queue plays again."
+      }
+    },
+    "recording": {
+      "ready": {
+        "label": "Recording ready",
+        "help": "The recording of a show can be downloaded."
+      }
+    },
+    "listeners": {
+      "changed": {
+        "label": "Number of listeners",
+        "help": "Somebody tuned in or left. This happens often."
+      }
+    },
+    "mount": {
+      "connected": {
+        "label": "Stream online",
+        "help": "One of the station's streams is connected to Icecast."
+      },
+      "disconnected": {
+        "label": "Stream offline",
+        "help": "One of the station's streams lost its connection to Icecast."
+      }
+    },
+    "backup": {
+      "completed": {
+        "label": "Backup complete",
+        "help": "A backup was made."
+      },
+      "failed": {
+        "label": "Backup failed",
+        "help": "A backup could not be made."
+      }
+    }
+  },
+  "message_title": "Message",
+  "message": "Your own text",
+  "message_help": "Leave it empty to use the ready-made English text for each event.",
+  "message_format_discord": "Discord formatting works, e.g. **bold**.",
+  "message_format_slack": "Slack formatting works, e.g. *bold*.",
+  "message_format_telegram": "Use <b>bold</b> and <i>italics</i> for formatting. Write &lt; for a plain < character.",
+  "message_placeholder": "Ready-made text",
+  "tags_help": "Click a tag to insert it. It is replaced with the real value when the message is sent.",
+  "tag_station": "Name of the station",
+  "tag_title": "Title of the song or show",
+  "tag_artist": "Artist, or the name of the DJ",
+  "tag_album": "Album",
+  "tag_playlist": "Playlist the song comes from",
+  "tag_kind": "What is on air: song or live",
+  "tag_songs_ahead": "Songs left in the queue",
+  "tag_dj": "Name of the DJ",
+  "tag_duration": "Length, e.g. 3:34",
+  "tag_listeners": "Current number of listeners",
+  "tag_listeners_before": "Previous number of listeners",
+  "tag_unique_listeners": "Listeners, each counted once",
+  "tag_mount": "Path of the stream, e.g. /radio.mp3",
+  "tag_file_name": "File name of the backup",
+  "tag_format": "Format of the recording, e.g. mp3",
+  "tag_size": "Size of the file, e.g. 86.4 MB",
+  "tag_error": "What went wrong",
+  "tag_time": "Time, e.g. 18:05",
+  "tag_date": "Date, e.g. 2026-01-31",
+  "tag_event": "Technical name of the event, e.g. song.changed",
+  "preview": "Preview with made-up data",
+  "preview_event": "Event",
+  "preview_error": "The message contains an error: {{error}}",
+  "preview_empty": "There is no text for this event, so nothing will be sent.",
+  "test": "Send a test",
+  "test_title": "Test: {{name}}",
+  "test_help": "Sends a made-up event right away, also when the webhook is switched off.",
+  "test_help_tunein": "Sends a made-up song right away. TuneIn may show it until the next song starts.",
+  "test_event": "Event",
+  "test_send": "Send",
+  "test_sending": "Sending...",
+  "test_delivered": "It arrived.",
+  "history": "History",
+  "history_title": "History: {{name}}",
+  "history_help": "The last 100 deliveries of the last 30 days.",
+  "history_empty": "Nothing sent yet.",
+  "state_pending": "Waiting",
+  "state_retrying": "Failed, will be tried again",
+  "state_delivered": "Delivered",
+  "state_failed": "Not delivered",
+  "attempts_one": "{{count}} attempt",
+  "attempts_other": "{{count}} attempts",
+  "error_timeout": "The target did not answer in time.",
+  "error_connection": "No connection to the target. Check the address.",
+  "error_address_refused": "The address leads into the server's own network. Only an administrator can set up such a webhook.",
+  "error_redirect": "The target has moved to another address. Enter the new one.",
+  "error_template": "The message contains an error. Check your text.",
+  "error_empty_message": "The message was empty, so nothing was sent.",
+  "error_outdated": "It was no longer up to date when its turn came, so it was not sent.",
+  "error_disabled": "The webhook was switched off before it could be sent.",
+  "error_status": "The target answered with error {{status}}.",
+  "error_status_denied": "The target refused access (error {{status}}). Check the address and the keys.",
+  "error_status_missing": "The target does not know this address (error {{status}}). Was the webhook deleted there?",
+  "delete_title": "Delete webhook?",
+  "delete_message": "{{name}} will no longer receive anything, and its history will be deleted."
 }

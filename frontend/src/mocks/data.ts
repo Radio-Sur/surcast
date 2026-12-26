@@ -15,6 +15,7 @@ import type {
 } from "@/types";
 import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
 import type { Mount } from "@/types/mounts";
+import type { Webhook, WebhookDelivery } from "@/types/webhooks";
 
 let nextId = 1;
 export function resetIds() {
@@ -297,6 +298,37 @@ export function fakeSongDetails(overrides?: Partial<SongDetails>): SongDetails {
       has_cover: false,
       tags: [{ key: "ARTIST", value: "Test Artist" }],
     },
+    ...overrides,
+  };
+}
+
+export function fakeWebhook(overrides?: Partial<Webhook>): Webhook {
+  return {
+    id: genId(),
+    station_id: "1",
+    name: "Test Webhook",
+    kind: "discord",
+    enabled: true,
+    events: ["song.changed"],
+    config: { has_url: true },
+    message: "",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    last_delivery: null,
+    ...overrides,
+  } as Webhook;
+}
+
+export function fakeWebhookDelivery(overrides?: Partial<WebhookDelivery>): WebhookDelivery {
+  return {
+    id: Number(genId()),
+    event_type: "song.changed",
+    state: "delivered",
+    attempts: 1,
+    response_status: 204,
+    error: null,
+    created_at: "2026-01-01T10:00:00Z",
+    finished_at: "2026-01-01T10:00:01Z",
     ...overrides,
   };
 }

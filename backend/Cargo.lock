@@ -3539,6 +3539,7 @@ dependencies = [
  "gstreamer-pbutils",
  "handlebars",
  "hex",
+ "hmac 0.13.0",
  "iana-time-zone",
  "id3",
  "jsonwebtoken",

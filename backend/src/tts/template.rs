@@ -233,7 +233,7 @@ pub fn usage(kind: TemplateKind, content: &str) -> Result<Usage, TemplateError> 
 handlebars_helper!(upper: |text: Json| text.render().to_uppercase());
 handlebars_helper!(lower: |text: Json| text.render().to_lowercase());
 
-static REGISTRY: LazyLock<Handlebars<'static>> = LazyLock::new(|| {
+pub(crate) static REGISTRY: LazyLock<Handlebars<'static>> = LazyLock::new(|| {
     let mut registry = Handlebars::new();
     // The analysis cannot see which field `lookup` reads, `log` writes to the
     // server log and `raw` speaks template source.
@@ -649,14 +649,14 @@ impl<'t> Analysis<'t> {
     }
 }
 
-enum Form {
+pub(crate) enum Form {
     Block,
     Inline,
     Any,
 }
 
 /// How a helper may be written and how many parameters it takes.
-fn helper(name: &str) -> Option<(Form, RangeInclusive<usize>)> {
+pub(crate) fn helper(name: &str) -> Option<(Form, RangeInclusive<usize>)> {
     Some(match name {
         "if" | "unless" | "each" | "with" => (Form::Block, 1..=1),
         "upper" | "lower" | "len" => (Form::Inline, 1..=1),
@@ -667,7 +667,7 @@ fn helper(name: &str) -> Option<(Form, RangeInclusive<usize>)> {
     })
 }
 
-fn raw(path: &Path) -> &str {
+pub(crate) fn raw(path: &Path) -> &str {
     match path {
         Path::Relative((_, raw)) | Path::Local((_, _, raw)) => raw,
     }

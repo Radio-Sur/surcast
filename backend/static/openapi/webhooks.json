@@ -1,4 +1,1283 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/stations/{id}/webhooks": {
+      "get": {
+        "summary": "List the webhooks of a station",
+        "operationId": "listStationWebhooks",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Webhook"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a webhook to a station",
+        "operationId": "createStationWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "`name`, `kind`, `events` and the settings of the kind are required. TuneIn webhooks always get `song.changed`, whatever `events` says.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWebhookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: a setting is missing or not possible. `WEBHOOK_URL_INVALID`: not a full http(s) address, or one with a password. `WEBHOOK_TARGET_PRIVATE`: only administrators may use addresses inside the server's network. `WEBHOOK_TEMPLATE_INVALID`: the message contains an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WEBHOOK_LIMIT`: there are 20 webhooks already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stations/{id}/webhooks/preview": {
+      "post": {
+        "summary": "Show what a chat message will look like",
+        "operationId": "previewStationWebhookMessage",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The text for a made-up event, or what is wrong with the template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: unknown event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stations/{id}/webhooks/{webhook_id}": {
+      "put": {
+        "summary": "Change a webhook",
+        "operationId": "updateStationWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Absent fields keep their value. Secrets are never returned: leave them out to keep them, send an empty text to remove them. Deliveries that are waiting are tried again at once, or dropped when the webhook is switched off.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWebhookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: a setting is missing or not possible. `WEBHOOK_URL_INVALID`: not a full http(s) address, or one with a password. `WEBHOOK_TARGET_PRIVATE`: only administrators may use addresses inside the server's network. `WEBHOOK_TEMPLATE_INVALID`: the message contains an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a webhook and its history",
+        "operationId": "deleteStationWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stations/{id}/webhooks/{webhook_id}/test": {
+      "post": {
+        "summary": "Send a made-up event right away",
+        "operationId": "testStationWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Works for webhooks that are switched off, too. The event carries `\"test\": true`. It is not repeated when it fails.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookTestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How it went. A target that refuses the event is a result too, not an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDelivery"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: unknown event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stations/{id}/webhooks/{webhook_id}/deliveries": {
+      "get": {
+        "summary": "List what was sent",
+        "operationId": "listStationWebhookDeliveries",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "The last 100 deliveries of the last 30 days.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDeliveryPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/webhooks": {
+      "get": {
+        "summary": "List the webhooks of the server",
+        "operationId": "listServerWebhooks",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Webhook"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a webhook to the server",
+        "operationId": "createServerWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "`name`, `kind`, `events` and the settings of the kind are required. TuneIn webhooks always get `song.changed`, whatever `events` says.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWebhookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: a setting is missing or not possible. `WEBHOOK_URL_INVALID`: not a full http(s) address, or one with a password. `WEBHOOK_TARGET_PRIVATE`: only administrators may use addresses inside the server's network. `WEBHOOK_TEMPLATE_INVALID`: the message contains an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WEBHOOK_LIMIT`: there are 20 webhooks already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/webhooks/preview": {
+      "post": {
+        "summary": "Show what a chat message will look like",
+        "operationId": "previewServerWebhookMessage",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The text for a made-up event, or what is wrong with the template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: unknown event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/webhooks/{webhook_id}": {
+      "put": {
+        "summary": "Change a webhook",
+        "operationId": "updateServerWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Absent fields keep their value. Secrets are never returned: leave them out to keep them, send an empty text to remove them. Deliveries that are waiting are tried again at once, or dropped when the webhook is switched off.",
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWebhookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: a setting is missing or not possible. `WEBHOOK_URL_INVALID`: not a full http(s) address, or one with a password. `WEBHOOK_TARGET_PRIVATE`: only administrators may use addresses inside the server's network. `WEBHOOK_TEMPLATE_INVALID`: the message contains an error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a webhook and its history",
+        "operationId": "deleteServerWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/webhooks/{webhook_id}/test": {
+      "post": {
+        "summary": "Send a made-up event right away",
+        "operationId": "testServerWebhook",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Works for webhooks that are switched off, too. The event carries `\"test\": true`. It is not repeated when it fails.",
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookTestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How it went. A target that refuses the event is a result too, not an error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDelivery"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WEBHOOK_INVALID`: unknown event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/webhooks/{webhook_id}/deliveries": {
+      "get": {
+        "summary": "List what was sent",
+        "operationId": "listServerWebhookDeliveries",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "The last 100 deliveries of the last 30 days.",
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDeliveryPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WebhookKind": {
+        "type": "string",
+        "enum": [
+          "generic",
+          "discord",
+          "slack",
+          "telegram",
+          "tunein"
+        ],
+        "description": "`generic` posts the event as JSON (see `WebhookPayload`). `slack` also works with Mattermost. `tunein` reports songs to TuneIn AIR."
+      },
+      "WebhookEventType": {
+        "type": "string",
+        "enum": [
+          "song.changed",
+          "queue.changed",
+          "station.started",
+          "station.stopped",
+          "playback.paused",
+          "playback.resumed",
+          "live.started",
+          "live.ended",
+          "recording.ready",
+          "listeners.changed",
+          "mount.connected",
+          "mount.disconnected",
+          "backup.completed",
+          "backup.failed"
+        ],
+        "description": "`backup.*` concern the server and are only available to webhooks of the server."
+      },
+      "Webhook": {
+        "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "name",
+          "kind",
+          "enabled",
+          "events",
+          "config",
+          "message",
+          "created_at",
+          "updated_at",
+          "last_delivery"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for webhooks of the server"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WebhookKind"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookEventType"
+            }
+          },
+          "config": {
+            "oneOf": [
+              {
+                "type": "object",
+                "title": "generic",
+                "required": [
+                  "url",
+                  "has_secret"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "has_secret": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "title": "discord, slack",
+                "required": [
+                  "has_url"
+                ],
+                "properties": {
+                  "has_url": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "title": "telegram",
+                "required": [
+                  "chat_id",
+                  "has_token"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string"
+                  },
+                  "has_token": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "title": "tunein",
+                "required": [
+                  "partner_id",
+                  "station_key_id",
+                  "has_partner_key"
+                ],
+                "properties": {
+                  "partner_id": {
+                    "type": "string"
+                  },
+                  "station_key_id": {
+                    "type": "string"
+                  },
+                  "has_partner_key": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ],
+            "description": "Depends on the kind. Secrets only appear as `has_...`."
+          },
+          "message": {
+            "type": "string",
+            "description": "Template of chat messages. Empty: the built-in text."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_delivery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebhookDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SaveWebhookRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookKind"
+              }
+            ],
+            "description": "Cannot be changed later."
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "events": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/WebhookEventType"
+            }
+          },
+          "config": {
+            "type": "object",
+            "description": "The fields of the kind.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "generic, discord, slack: the address to send to. Secret for discord and slack."
+              },
+              "secret": {
+                "type": "string",
+                "description": "generic: key of the signature. Without it nothing is signed."
+              },
+              "chat_id": {
+                "type": "string",
+                "description": "telegram: number of the chat, or `@channel`.",
+                "example": "@myradio"
+              },
+              "token": {
+                "type": "string",
+                "description": "telegram: token of the bot. Secret."
+              },
+              "partner_id": {
+                "type": "string",
+                "description": "tunein"
+              },
+              "partner_key": {
+                "type": "string",
+                "description": "tunein. Secret."
+              },
+              "station_key_id": {
+                "type": "string",
+                "description": "tunein: ID of the station there.",
+                "example": "s12345"
+              }
+            }
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Handlebars template for discord, slack and telegram, e.g. `{{artist}} – {{title}}`. Tags without a value in the event are empty: `event`, `station`, `time`, `date`, `kind`, `title`, `artist`, `album`, `playlist`, `duration`, `dj`, `listeners`, `unique_listeners`, `listeners_before`, `songs_ahead`, `mount`, `file_name`, `size`, `format`, `error`. Helpers: `if`, `unless`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`, `not`, `upper`, `lower`, `len`."
+          }
+        },
+        "example": {
+          "name": "Now playing",
+          "kind": "discord",
+          "events": [
+            "song.changed"
+          ],
+          "config": {
+            "url": "https://discord.com/api/webhooks/1/abc"
+          },
+          "message": "{{artist}} – {{title}}"
+        }
+      },
+      "WebhookDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "state",
+          "attempts",
+          "response_status",
+          "error",
+          "created_at",
+          "finished_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Also sent as `X-Surcast-Delivery`."
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/WebhookEventType"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "delivered",
+              "failed"
+            ],
+            "description": "`pending` waits for its turn or for the next attempt."
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "response_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "HTTP status of the last answer"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "timeout",
+              "connection",
+              "address_refused",
+              "redirect",
+              "status",
+              "template",
+              "empty_message",
+              "outdated",
+              "disabled",
+              null
+            ],
+            "description": "`status`: the target answered with an error. `address_refused`: the address lies in the server's network. `outdated`: a title or a number of listeners waited longer than five minutes. `disabled`: the webhook was switched off meanwhile."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "WebhookDeliveryPage": {
+        "type": "object",
+        "required": [
+          "deliveries",
+          "total",
+          "page",
+          "per_page"
+        ],
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookDelivery"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      },
+      "WebhookTestRequest": {
+        "type": "object",
+        "properties": {
+          "event_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventType"
+              }
+            ],
+            "description": "Default: the first selected one."
+          }
+        }
+      },
+      "WebhookPreviewRequest": {
+        "type": "object",
+        "required": [
+          "event_type"
+        ],
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/WebhookEventType"
+          },
+          "message": {
+            "type": "string",
+            "description": "Empty: the built-in text."
+          }
+        }
+      },
+      "WebhookPreview": {
+        "type": "object",
+        "required": [
+          "text",
+          "error"
+        ],
+        "description": "Exactly one of the two is set.",
+        "properties": {
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WebhookPayload": {
+        "description": "What a `generic` webhook receives by `POST`.\n\nHeaders: `X-Surcast-Event` (the type), `X-Surcast-Delivery` (the same number when an event is sent again) and, if a secret is set, `X-Surcast-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body with the secret as key. Compare it before you trust the content.\n\nAnswer with any 2xx status within 10 seconds. After network errors, 408, 429 and 5xx the event is sent again after 30 seconds, 2, 10 and 45 minutes, or after the time in `Retry-After`; other answers are final and redirects are not followed. Events of one webhook arrive in order. `song.changed` and `listeners.changed` are dropped after five minutes.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Event"
+          },
+          {
+            "type": "object",
+            "required": [
+              "station"
+            ],
+            "properties": {
+              "station": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "name",
+                  "slug"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  }
+                },
+                "description": "`null` for events of the server"
+              },
+              "test": {
+                "type": "boolean",
+                "description": "Present and `true` in events sent by the test button."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
 }
