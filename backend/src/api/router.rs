@@ -22,6 +22,7 @@ use crate::icecast;
 use crate::icecast::IcecastManager;
 use crate::listeners;
 use crate::listeners::ListenersState;
+use crate::live;
 use crate::mounts;
 use crate::playlists;
 use crate::scheduling;
@@ -264,6 +265,25 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/stations/{id}/history/export", get(stats::handlers::export_history))
         .route("/api/stations/{id}/reports/top", get(stats::handlers::top_report))
         .route("/api/stations/{id}/reports/listeners", get(stats::handlers::listeners_report))
+        .route(
+            "/api/stations/{id}/live/settings",
+            get(live::handlers::get_settings).put(live::handlers::update_settings),
+        )
+        .route("/api/stations/{id}/live/status", get(live::handlers::status))
+        .route("/api/stations/{id}/live/disconnect", post(live::handlers::disconnect))
+        .route(
+            "/api/stations/{id}/streamers",
+            get(live::handlers::list_streamers).post(live::handlers::create_streamer),
+        )
+        .route(
+            "/api/stations/{id}/streamers/{streamer_id}",
+            put(live::handlers::update_streamer).delete(live::handlers::delete_streamer),
+        )
+        .route("/api/stations/{id}/broadcasts", get(live::handlers::list_broadcasts))
+        .route(
+            "/api/stations/{id}/broadcasts/{broadcast_id}/recording",
+            get(live::handlers::serve_recording).delete(live::handlers::delete_recording),
+        )
         .route("/api/listeners/overview", get(listeners::handlers::listeners_overview))
         .route(
             "/api/playlists",

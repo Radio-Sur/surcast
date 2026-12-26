@@ -10,6 +10,7 @@ use surcast_backend::config::Config;
 use surcast_backend::db;
 use surcast_backend::icecast;
 use surcast_backend::listeners;
+use surcast_backend::live;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
 use surcast_backend::stats;
@@ -80,6 +81,8 @@ async fn main() {
     // station is logged and skipped — it must not block the boot.
     stream_handlers::restore_started_stations(&pool, &streamers, &lifecycle, &config.music_dir).await;
 
+    let live_server = live::start(pool.clone(), streamers.clone(), &config).await;
+
     worker::spawn(WorkerContext {
         db: pool.clone(),
         streamers: streamers.clone(),
@@ -108,6 +111,9 @@ async fn main() {
         }
         tracing::info!("Shutting down...");
         demos.shutdown().await;
+        if let Some(live_server) = live_server {
+            live_server.shutdown().await;
+        }
         let active = {
             let mut streamers = shutdown_streamers.lock().unwrap_or_else(|error| error.into_inner());
             streamers.drain().map(|(_, streamer)| streamer).collect::<Vec<_>>()

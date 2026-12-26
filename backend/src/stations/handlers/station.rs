@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
 use crate::auth::permissions::Access;
+use crate::config::Config;
 use crate::errors::AppError;
 use crate::mounts::models::{default_path, encode_path, validate_path};
 use crate::stations::models::*;
@@ -161,10 +162,12 @@ pub async fn delete_station(
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
     State(lifecycle): State<Arc<StationLifecycleLocks>>,
+    State(config): State<Config>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     let id = resolve_station_id(&db, &id).await?;
     super::stream::delete_station_lifecycle(&db, &streamers, &lifecycle, id).await?;
+    crate::live::recordings::delete_station_recordings(std::path::Path::new(&config.recordings_dir), id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1604,6 +1604,274 @@
           }
         }
       },
+      "LiveSettings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "buffer_ms",
+          "transition_before",
+          "transition_before_ms",
+          "transition_after",
+          "transition_after_ms",
+          "record",
+          "record_format",
+          "record_bitrate_kbps"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "buffer_ms": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 30000,
+            "description": "Signal kept in reserve against network hiccups"
+          },
+          "transition_before": {
+            "type": "boolean",
+            "description": "Fade the song out before the DJ is heard"
+          },
+          "transition_before_ms": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 30000
+          },
+          "transition_after": {
+            "type": "boolean",
+            "description": "Fade the next song in once the DJ leaves"
+          },
+          "transition_after_ms": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 30000
+          },
+          "record": {
+            "type": "boolean"
+          },
+          "record_format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "record_bitrate_kbps": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512,
+            "description": "Ignored for flac"
+          }
+        }
+      },
+      "LiveSettingsResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LiveSettings"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "port": {
+                    "type": "integer"
+                  },
+                  "mount": {
+                    "type": "string",
+                    "example": "/my-station"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "LiveStatus": {
+        "type": "object",
+        "properties": {
+          "broadcast_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "streamer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "streamer_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "Empty when the DJ software sends none"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StreamerSchedule": {
+        "type": "object",
+        "required": [
+          "day_of_week",
+          "start_time",
+          "end_time"
+        ],
+        "properties": {
+          "day_of_week": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "0 = Monday"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "22:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "02:00",
+            "description": "Not after `start_time`: on the next day"
+          }
+        }
+      },
+      "Streamer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "enforce_schedule": {
+            "type": "boolean"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamerSchedule"
+            }
+          },
+          "last_broadcast_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveStreamerRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "No whitespace, `:` or `/`"
+          },
+          "password": {
+            "type": "string",
+            "description": "8-72 bytes"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "comments": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "True for new accounts"
+          },
+          "enforce_schedule": {
+            "type": "boolean",
+            "description": "Accept connections only within `schedule`"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamerSchedule"
+            }
+          }
+        }
+      },
+      "Broadcast": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "streamer_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Null once the account was deleted"
+          },
+          "streamer_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Null while on air"
+          },
+          "recording": {
+            "type": "object",
+            "nullable": true,
+            "description": "Null when nothing was recorded",
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "mp3",
+                  "aac",
+                  "vorbis",
+                  "opus",
+                  "flac"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "error": {
+                "type": "string",
+                "nullable": true
+              },
+              "available": {
+                "type": "boolean",
+                "description": "False while the recording is running and after it was deleted"
+              }
+            }
+          }
+        }
+      },
       "TtsAssistRequest": {
         "type": "object",
         "required": [
@@ -4289,6 +4557,617 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/live/settings": {
+      "get": {
+        "summary": "Get how a station takes DJs on air",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings and what to type into the DJ software",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSettingsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "summary": "Change how a station takes DJs on air",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "description": "Applies to the next connection. Disabling disconnects the current DJ.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`LIVE_SETTINGS_INVALID` or `AUDIO_FORMAT_UNSUPPORTED`"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/live/status": {
+      "get": {
+        "summary": "Get the DJ on air",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`live` is null while nobody is on air",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "live": {
+                      "nullable": true,
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/LiveStatus"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/live/disconnect": {
+      "post": {
+        "summary": "Disconnect the DJ on air",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`LIVE_NOT_ON_AIR`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/streamers": {
+      "get": {
+        "summary": "List the DJ accounts of a station",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DJ accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Streamer"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a DJ account",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "description": "`username` and `password` are required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveStreamerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Streamer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`STREAMER_USERNAME_INVALID`, `STREAMER_NAME_TOO_LONG`, `PASSWORD_INVALID`, `INVALID_DAY_OF_WEEK` or `INVALID_TIME`"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`STREAMER_USERNAME_TAKEN`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/streamers/{streamer_id}": {
+      "put": {
+        "summary": "Change a DJ account",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "streamer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Fields left out keep their value. Deactivating the account, or enforcing a schedule that does not cover the current time, disconnects the DJ.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveStreamerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Streamer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`STREAMER_USERNAME_INVALID`, `STREAMER_NAME_TOO_LONG`, `PASSWORD_INVALID`, `INVALID_DAY_OF_WEEK` or `INVALID_TIME`"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`STREAMER_USERNAME_TAKEN`"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a DJ account and disconnect the DJ",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "streamer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Broadcasts and recordings are kept.",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/broadcasts": {
+      "get": {
+        "summary": "List live broadcasts, newest first",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "streamer_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only broadcasts of this DJ"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "broadcasts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Broadcast"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "per_page": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/broadcasts/{broadcast_id}/recording": {
+      "get": {
+        "summary": "Play or download the recording of a broadcast",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "broadcast_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "default": 0
+            },
+            "description": "1 makes browsers save the file"
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Access token, for players and links that cannot send the Authorization header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for with a `Range` header"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found, or `RECORDING_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`RECORDING_IN_PROGRESS`"
+          },
+          "416": {
+            "description": "The range is outside the file"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete the recording of a broadcast",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "broadcast_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "The broadcast stays in the list.",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`"
+          },
+          "404": {
+            "description": "Not found, or `RECORDING_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`RECORDING_IN_PROGRESS`"
           }
         }
       }
