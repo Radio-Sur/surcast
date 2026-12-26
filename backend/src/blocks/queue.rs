@@ -15,6 +15,50 @@ use crate::tts::models::{BlockStatus, Pregenerate};
 /// Rows that have not started yet; `st` is the station of the row `sq`.
 pub(crate) const NOT_STARTED: &str = "sq.id IS DISTINCT FROM st.current_queue_item_id AND sq.id <> ALL(st.consumed_queue_item_ids)";
 
+/// Blocks a rule placed for a time of day or an interval, not for a song.
+pub(crate) const CLOCK_BLOCKS: &str = "SELECT b.queue_item_id FROM tts_blocks b JOIN station_tts_rules r ON r.id = b.rule_id
+     WHERE r.trigger IN ('schedule', 'interval')
+     UNION ALL SELECT b.queue_item_id FROM jingle_blocks b JOIN station_jingle_rules r ON r.id = b.rule_id
+     WHERE r.trigger IN ('schedule', 'interval')";
+
+/// Prepares the queue for ending the item on air at `now`, before its time.
+///
+/// Blocks about the song that is cut go. What `schedule` and `interval` rules
+/// put behind it stays, but those were placed for the natural end of the song:
+/// a time of day that is still to come is announced later instead.
+/// Expects `lock_station_queue`.
+pub(crate) async fn before_cut(conn: &mut PgConnection, station_id: Uuid, on_air: Uuid, now: DateTime<Utc>) -> Result<(), AppError> {
+    for kind in BlockKind::ALL {
+        let (rules, blocks) = (kind.rules_table(), kind.blocks_table());
+        // The item on air can itself be a block behind the song.
+        sqlx::query(&format!(
+            "WITH behind AS (
+                 SELECT sq.id, r.id AS rule_id, r.trigger IN ('schedule', 'interval') AS by_clock,
+                        r.trigger = 'schedule' AS by_time, COALESCE(r.last_fired_at > $3, false) AS early
+                 FROM station_queue sq
+                 JOIN stations st ON st.id = sq.station_id
+                 JOIN {blocks} b ON b.queue_item_id = sq.id
+                 JOIN {rules} r ON r.id = b.rule_id
+                 WHERE sq.station_id = $1 AND sq.id <> $2 AND {NOT_STARTED} AND b.placement = 'after'
+                   AND b.anchor_item_id IN (
+                       SELECT $2
+                       UNION ALL SELECT anchor_item_id FROM tts_blocks WHERE queue_item_id = $2 AND placement = 'after'
+                       UNION ALL SELECT anchor_item_id FROM jingle_blocks WHERE queue_item_id = $2 AND placement = 'after')
+             ), rewound AS (
+                 UPDATE {rules} r SET last_fired_at = $3 FROM behind WHERE r.id = behind.rule_id AND behind.by_clock AND behind.early
+             )
+             DELETE FROM station_queue WHERE id IN (SELECT id FROM behind WHERE NOT by_clock OR by_time AND early)"
+        ))
+        .bind(station_id)
+        .bind(on_air)
+        .bind(now)
+        .execute(&mut *conn)
+        .await
+        .db_error("failed to drop the blocks of a cut song")?;
+    }
+    Ok(())
+}
+
 /// Inserts a block that belongs to no rule and returns its queue item id.
 /// Without `beside` it goes to the end of the queue. Expects
 /// `lock_station_queue`; the caller syncs the streamer after the commit.

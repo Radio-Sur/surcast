@@ -9,7 +9,7 @@ use surcast_backend::api;
 use surcast_backend::api::router::StreamersMap;
 use surcast_backend::api::Services;
 use surcast_backend::backups;
-use surcast_backend::blocks::worker::{self, WorkerContext};
+use surcast_backend::blocks::worker::{self, Worker, WorkerContext};
 use surcast_backend::config::Config;
 use surcast_backend::db;
 use surcast_backend::events;
@@ -107,10 +107,9 @@ async fn main() {
     .await;
 
     songs::analysis::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
-    scheduling::boundary::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
 
-    worker::spawn(WorkerContext {
+    let blocks = Worker::new(WorkerContext {
         db: pool.clone(),
         streamers: streamers.clone(),
         lifecycle: lifecycle.clone(),
@@ -118,6 +117,8 @@ async fn main() {
         music_dir: config.music_dir.clone(),
         tts: services.tts.clone(),
     });
+    scheduling::boundary::spawn(blocks.clone());
+    worker::spawn(blocks);
 
     let addr = SocketAddr::new(config.server_host.parse().expect("Invalid server host"), config.server_port);
 

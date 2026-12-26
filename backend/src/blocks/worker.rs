@@ -40,8 +40,7 @@ pub struct WorkerContext {
 }
 
 /// Starts the worker for the lifetime of the process.
-pub fn spawn(context: WorkerContext) {
-    let worker = Worker::new(context);
+pub fn spawn(worker: Arc<Worker>) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(TICK);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -150,9 +149,30 @@ pub(crate) struct Moment {
 }
 
 pub struct Worker {
-    context: WorkerContext,
+    pub(crate) context: WorkerContext,
     sync: Arc<QueueSync>,
     renderer: Arc<Renderer>,
+    /// Stations where a schedule slot is taking over.
+    held: Mutex<HashSet<Uuid>>,
+}
+
+/// Blocks that were planned in a transaction, and what is left to do for them
+/// after its commit.
+pub(crate) struct Planned {
+    changed: bool,
+    renders: Renders,
+}
+
+/// Keeps ticks away from a station; see [`Worker::hold`].
+pub(crate) struct Hold<'a> {
+    worker: &'a Worker,
+    station_id: Uuid,
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        self.worker.held().remove(&self.station_id);
+    }
 }
 
 impl Worker {
@@ -165,31 +185,113 @@ impl Worker {
             renderer: Renderer::new(context.db.clone(), context.tts.clone(), sync.clone()),
             sync,
             context,
+            held: Mutex::default(),
         })
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, HashSet<Uuid>> {
+        self.held.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Ticks plan for the natural end of the item on air. While a slot is about
+    /// to cut it they would fill the gap with announcements for later.
+    pub(crate) fn hold(&self, station_id: Uuid) -> Hold<'_> {
+        self.held().insert(station_id);
+        Hold { worker: self, station_id }
     }
 
     /// Brings the station's blocks up to date and starts due renders in the
     /// background. Returns once playback knows about the changes.
     pub async fn tick_station(&self, station_id: Uuid) -> Result<(), AppError> {
         let playback = self.playback(station_id).await;
-        let listeners = self.context.listeners.live(station_id).await.filter(|live| live.online);
+        let listeners = self.listeners(station_id).await;
 
         let mut tx = queue_repo::begin_queue_change(&self.context.db, station_id).await?;
-        let (changed, renders) = self
-            .plan(&mut tx, station_id, playback, listeners.map(|live| live.listeners.into()))
-            .await?;
+        // Only now: a slot may have begun while this waited for the lock.
+        if self.held().contains(&station_id) {
+            return Ok(());
+        }
+        let queue = queue::load(&mut tx, station_id).await?;
+        let moment = Moment {
+            now: Local::now(),
+            // At a handover the streamer is ahead of the stored cursor; timing
+            // taken from one does not fit the other.
+            playback: playback
+                .filter(|(item_id, _)| Some(*item_id) == queue.current)
+                .map(|(_, playback)| playback),
+            listeners,
+        };
+        let planned = self.plan(&mut tx, station_id, queue, moment).await?;
         tx.commit().await.db_error("failed to commit blocks")?;
+        self.deliver(station_id, planned).await
+    }
 
-        if changed {
+    /// Plans the blocks of a slot that has just been given the queue, in the
+    /// same transaction. `on_air` is the item the runtime plays; with `cuts` it
+    /// ends now.
+    pub(crate) async fn plan_slot(
+        &self,
+        conn: &mut PgConnection,
+        station_id: Uuid,
+        on_air: Option<Uuid>,
+        mut playback: Option<Playback>,
+        cuts: bool,
+        now: DateTime<Local>,
+    ) -> Result<Planned, AppError> {
+        let mut queue = queue::load(&mut *conn, station_id).await?;
+        if let Some(on_air) = on_air {
+            // The stored cursor may not know it yet.
+            let passed = queue.current.replace(on_air).filter(|item_id| *item_id != on_air);
+            queue.consumed.extend(passed);
+        }
+        if cuts {
+            if let Some(playback) = &mut playback {
+                playback.elapsed = playback.duration;
+            }
+            // Nothing may follow a song that is cut.
+            let song = queue
+                .current_index()
+                .map(|index| &queue.items[index])
+                .filter(|item| item.song().is_some());
+            queue.consumed.extend(song.map(|item| item.id));
+        }
+        let moment = Moment {
+            now,
+            playback,
+            listeners: self.listeners(station_id).await,
+        };
+        let planned = self.plan(conn, station_id, queue, moment).await?;
+        // By the slot itself, if not by its blocks.
+        Ok(Planned { changed: true, ..planned })
+    }
+
+    /// Renders the speech of a plan that was rolled back, so that the same
+    /// texts are in the clip cache when they are needed.
+    pub(crate) fn rehearse(&self, planned: Planned) {
+        self.renderer.rehearse(planned.renders.jobs);
+    }
+
+    pub(crate) async fn sync_changed(&self, station_id: Uuid) -> Result<(), AppError> {
+        self.sync.sync_changed(station_id).await
+    }
+
+    /// Shows playback what was planned and starts the renders.
+    pub(crate) async fn deliver(&self, station_id: Uuid, planned: Planned) -> Result<(), AppError> {
+        if planned.changed {
             self.sync.unsynced().insert(station_id);
         }
-        let Renders { jobs, chart_runs, .. } = renders;
+        let Renders { jobs, chart_runs, .. } = planned.renders;
         self.renderer.start(station_id, jobs, !chart_runs.is_empty());
         self.sync.sync(station_id).await?;
         if !chart_runs.is_empty() {
             self.renderer.start_chart_texts(station_id, chart_runs).await?;
         }
         Ok(())
+    }
+
+    async fn listeners(&self, station_id: Uuid) -> Option<i64> {
+        let live = self.context.listeners.live(station_id).await.filter(|live| live.online);
+        live.map(|live| live.listeners.into())
     }
 
     /// The playing item and its progress, `None` unless the station plays.
@@ -216,26 +318,8 @@ impl Worker {
         Some((queue_item_id, playback))
     }
 
-    /// What one tick does inside its transaction. Returns whether the queue
-    /// changed, and the speech to render.
-    async fn plan(
-        &self,
-        conn: &mut PgConnection,
-        station_id: Uuid,
-        playback: Option<(Uuid, Playback)>,
-        listeners: Option<i64>,
-    ) -> Result<(bool, Renders), AppError> {
-        let mut queue = queue::load(&mut *conn, station_id).await?;
-        let moment = Moment {
-            now: Local::now(),
-            // At a handover the streamer is ahead of the stored cursor; timing
-            // taken from one does not fit the other.
-            playback: playback
-                .filter(|(item_id, _)| Some(*item_id) == queue.current)
-                .map(|(_, playback)| playback),
-            listeners,
-        };
-
+    /// What one tick does inside its transaction.
+    async fn plan(&self, conn: &mut PgConnection, station_id: Uuid, mut queue: Queue, moment: Moment) -> Result<Planned, AppError> {
         let mut rules = repository::load_rules(&mut *conn, station_id).await?;
         let mut jingles = load_jingles(&mut *conn, &rules).await?;
         let members = load_members(&mut *conn, &rules, &jingles, &queue).await?;
@@ -253,7 +337,10 @@ impl Worker {
         pool::save(&mut *conn, jingles.values()).await?;
 
         let renders = self.renderer.plan(conn, station_id, &queue, &rules, moment).await?;
-        Ok((changed || renders.invalidated, renders))
+        Ok(Planned {
+            changed: changed || renders.invalidated,
+            renders,
+        })
     }
 }
 

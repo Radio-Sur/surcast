@@ -14,6 +14,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use self::auto_fill::{Fill, Filled};
+use crate::blocks::queue::CLOCK_BLOCKS;
 use crate::errors::{AppError, DbResult};
 use crate::stations::queue_repo;
 
@@ -46,7 +47,7 @@ pub(crate) async fn fill_queue_from_schedule_locked(connection: &mut PgConnectio
 
 async fn fill_queue_at(connection: &mut PgConnection, station_id: Uuid, now: DateTime<Local>) -> Result<Vec<Uuid>, AppError> {
     let slot = Slots::load(&mut *connection, station_id).await?.active(now.naive_local());
-    let filled = Fill::new(&mut *connection, station_id, slot.as_ref(), now, 0)
+    let filled = Fill::new(&mut *connection, station_id, slot.as_ref(), now, false)
         .await?
         .run(connection)
         .await?;
@@ -55,8 +56,8 @@ async fn fill_queue_at(connection: &mut PgConnection, station_id: Uuid, now: Dat
 
 /// What a slot that took over the queue put there.
 pub(crate) struct Takeover {
-    /// Rows of the slot in queue order.
-    pub item_ids: Vec<Uuid>,
+    /// Rows that had started before, the one on air among them.
+    pub started: Vec<Uuid>,
     pub song_ids: Vec<Uuid>,
 }
 
@@ -66,7 +67,8 @@ pub(crate) struct Takeover {
 ///
 /// Rows queued by hand stay. They follow the first song of the slot: the slot
 /// begins on time, and a request is not put off until a long playlist or a
-/// chart is over.
+/// chart is over. Announcements and jingles that a time of day or an interval
+/// has already put into the queue are due now and play before the slot.
 ///
 /// `None` when the slot itself has nothing to play: what is queued must not be
 /// given up for nothing, so the caller has to roll back then.
@@ -79,8 +81,7 @@ pub(crate) async fn take_over_queue(
     now: DateTime<Local>,
 ) -> Result<Option<Takeover>, AppError> {
     picks::drop_upcoming(&mut *connection, station_id, on_air).await?;
-    // At least one song, however many were queued by hand.
-    let Filled { song_ids, by_slot } = Fill::new(&mut *connection, station_id, Some(slot), now, 1)
+    let Filled { song_ids, by_slot } = Fill::new(&mut *connection, station_id, Some(slot), now, true)
         .await?
         .run(&mut *connection)
         .await?;
@@ -91,27 +92,31 @@ pub(crate) async fn take_over_queue(
     let rows = picks::upcoming_of_run(&mut *connection, station_id, on_air, &slot.run_key).await?;
     let opening = rows.iter().position(|(_, is_song)| *is_song).map_or(rows.len(), |index| index + 1);
     let item_ids: Vec<Uuid> = rows.into_iter().map(|(id, _)| id).collect();
-    let others: Vec<(Uuid, bool)> = sqlx::query_as(
+    let others: Vec<(Uuid, bool, bool)> = sqlx::query_as(&format!(
         "SELECT sq.id, sq.id = ANY(st.consumed_queue_item_ids) OR sq.id IS NOT DISTINCT FROM st.current_queue_item_id
-                       OR sq.id IS NOT DISTINCT FROM $3
+                       OR sq.id IS NOT DISTINCT FROM $3,
+                sq.id IN ({CLOCK_BLOCKS})
          FROM station_queue sq JOIN stations st ON st.id = sq.station_id
          WHERE sq.station_id = $1 AND sq.id <> ALL($2) ORDER BY sq.position",
-    )
+    ))
     .bind(station_id)
     .bind(&item_ids)
     .bind(on_air)
     .fetch_all(&mut *connection)
     .await
     .db_error("failed to load the queue")?;
-    let (started, by_hand): (Vec<_>, Vec<_>) = others.into_iter().partition(|(_, started)| *started);
-    let order: Vec<Uuid> = started
-        .into_iter()
-        .map(|(id, _)| id)
-        .chain(item_ids[..opening].iter().copied())
-        .chain(by_hand.into_iter().map(|(id, _)| id))
-        .chain(item_ids[opening..].iter().copied())
-        .collect();
+    let (mut started, mut due, mut by_hand) = (Vec::new(), Vec::new(), Vec::new());
+    for (id, has_started, is_clock_block) in others {
+        if has_started {
+            started.push(id);
+        } else if is_clock_block {
+            due.push(id);
+        } else {
+            by_hand.push(id);
+        }
+    }
+    let order = [&started, &due, &item_ids[..opening], &by_hand, &item_ids[opening..]].concat();
     queue_repo::reorder_queue_items(&mut *connection, station_id, &order).await?;
     queue_repo::settle_queue(connection, station_id).await?;
-    Ok(Some(Takeover { item_ids, song_ids }))
+    Ok(Some(Takeover { started, song_ids }))
 }

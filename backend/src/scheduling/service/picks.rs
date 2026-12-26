@@ -20,6 +20,9 @@ use crate::stations::queue_repo;
 pub(super) struct AutoPick {
     /// Run key of the slot the row was queued for, `None` outside slots.
     pub run: Option<String>,
+    /// Queued by a rotation.
+    #[serde(default)]
+    pub rotation: bool,
     /// In the order the changes were made.
     pub undo: Vec<Undo>,
 }

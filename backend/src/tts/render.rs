@@ -331,6 +331,21 @@ impl Renderer {
         Ok(())
     }
 
+    /// Speaks the texts of blocks that are not in the queue, one by one.
+    pub fn rehearse(self: &Arc<Self>, jobs: Vec<Job>) {
+        let renderer = self.clone();
+        tokio::spawn(async move {
+            for job in jobs {
+                let Work::Block { context, .. } = &job.work else { continue };
+                // What fails here is rendered when the block is there, which
+                // also reports the error.
+                if let Ok(text) = renderer.block_text(&job.template, context).await {
+                    let _ = renderer.speak(&job.template, &text).await;
+                }
+            }
+        });
+    }
+
     fn start_renders(self: &Arc<Self>) {
         loop {
             let mut state = self.state();

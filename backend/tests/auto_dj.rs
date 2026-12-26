@@ -409,3 +409,40 @@ async fn rotations_mix_into_the_regular_songs(db: PgPool) {
         [song, song, "p1", song, song, "p2", "q1", song, song, "p1", song, song]
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn rotations_leave_the_run_of_a_slot_alone(db: PgPool) {
+    let station = Station::new(db.clone(), 3).await;
+    let news = station.playlist("standard", "n1 n2 n3 n4 n5").await;
+    let power = station.playlist("standard", "p1 p2").await;
+    let top = station.playlist("chart", "t1 t2").await;
+    station.rotation(power, 0, 1).await;
+    station.rotation(top, 1, 2).await;
+    station.slot("playlist", Some(news), None, Some("sequential")).await;
+    sqlx::query("UPDATE station_schedules SET auto_dj_songs_ahead = 5")
+        .execute(&db)
+        .await
+        .unwrap();
+    station.fill().await;
+
+    let rows: Vec<(String, Option<Uuid>, bool, bool)> = sqlx::query_as(
+        "SELECT s.title, sq.origin_playlist_id, sq.playlist_first, sq.playlist_last
+         FROM station_queue sq JOIN songs s ON s.id = sq.song_id WHERE sq.station_id = $1 ORDER BY sq.position LIMIT 6",
+    )
+    .bind(station.id)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let row = |title: &str, playlist, first| (title.to_owned(), Some(playlist), first, false);
+    assert_eq!(
+        rows,
+        [
+            row("n1", news, true),
+            row("p1", power, false),
+            row("n2", news, false),
+            row("p2", power, false),
+            row("t1", top, false),
+            row("n3", news, false),
+        ]
+    );
+}

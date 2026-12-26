@@ -2,11 +2,12 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
 use rand::rngs::StdRng;
-use rand::RngExt;
+use rand::{RngExt, SeedableRng};
 use sqlx::types::Json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -83,14 +84,15 @@ async fn fill_demand(connection: &mut PgConnection, station_id: Uuid, target: i6
 
 /// Must run before a song of `playlist_id` (`None`: a song outside any playlist
 /// run) is appended. Marks the end of the run the queue ends with when the new
-/// song does not continue it; charts mark their own last song. Returns whether
-/// the newest queued song comes from `playlist_id`.
+/// song does not continue it; charts mark their own last song. Songs of a
+/// rotation play in between and end nothing. Returns whether the newest other
+/// song comes from `playlist_id`.
 async fn close_previous_run(connection: &mut PgConnection, station_id: Uuid, playlist_id: Option<Uuid>) -> Result<bool, AppError> {
     let newest = sqlx::query_as::<_, (Uuid, Option<Uuid>, bool)>(
         "SELECT sq.id, sq.origin_playlist_id, COALESCE(p.mode = 'standard' AND NOT sq.playlist_last, false)
          FROM station_queue sq
          LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
-         WHERE sq.station_id = $1 AND sq.song_id IS NOT NULL
+         WHERE sq.station_id = $1 AND sq.song_id IS NOT NULL AND COALESCE(sq.auto_pick->>'rotation', 'false') = 'false'
          ORDER BY sq.position DESC
          LIMIT 1",
     )
@@ -153,9 +155,11 @@ enum ProgramSource {
 struct Program<'a> {
     source: ProgramSource,
     mode: AutoDjMode,
-    /// The scheduled playlist the songs are queued as a run of; `None` for the
-    /// station's own AutoDJ.
+    /// The scheduled playlist the songs are queued as a run of, or the one of
+    /// a rotation; `None` for the station's own AutoDJ.
     origin_playlist_id: Option<Uuid>,
+    /// Its songs play between others, without a start or an end.
+    is_rotation: bool,
     /// False for a playlist that a slot plays as it is.
     is_auto_dj: bool,
     artist_gap: usize,
@@ -181,6 +185,7 @@ struct NewSong {
     song: Candidate,
     origin_playlist_id: Option<Uuid>,
     is_auto_dj: bool,
+    is_rotation: bool,
     /// Edges of the run. `None`: decided by the queue.
     edges: Option<(bool, bool)>,
     undo: Vec<Undo>,
@@ -200,8 +205,9 @@ pub(super) struct Fill<'a> {
     slot: Option<&'a ActiveSlot>,
     config: Option<StationAutoFill>,
     now: DateTime<Local>,
-    /// Songs to add even when the queue is long enough.
-    at_least: i64,
+    /// The slot begins now: it gets at least one song, however long the queue
+    /// is, and the first one is its own.
+    takes_over: bool,
     /// Songs added so far.
     added: Vec<Uuid>,
     /// The slot's own program gave some of them, not the AutoDJ behind it.
@@ -258,20 +264,30 @@ impl<'a> Fill<'a> {
         station_id: Uuid,
         slot: Option<&'a ActiveSlot>,
         now: DateTime<Local>,
-        at_least: i64,
+        takes_over: bool,
     ) -> Result<Self, AppError> {
+        let rng = match slot.filter(|_| takes_over) {
+            // A slot is rehearsed before it begins: the start has to choose
+            // the same songs, or the wrong ones were announced.
+            Some(slot) => {
+                let mut hasher = DefaultHasher::new();
+                slot.run_key.hash(&mut hasher);
+                StdRng::seed_from_u64(hasher.finish())
+            }
+            None => rand::make_rng(),
+        };
         Ok(Self {
             station_id,
             slot,
             config: repository::find_auto_fill_config(connection, station_id).await?,
             now,
-            at_least,
+            takes_over,
             added: Vec::new(),
             by_slot: false,
             timeline: None,
             songs: HashMap::new(),
             cycles: HashMap::new(),
-            rng: rand::make_rng(),
+            rng,
         })
     }
 
@@ -320,6 +336,7 @@ impl<'a> Fill<'a> {
             source,
             mode: settings.auto_dj_mode.unwrap_or_default(),
             origin_playlist_id: settings.playlist_id.filter(|_| settings.source_type == SourceType::Playlist),
+            is_rotation: false,
             is_auto_dj: !as_it_is,
             artist_gap: artist_gap(
                 settings.auto_dj_avoid_repeat.unwrap_or(false),
@@ -387,6 +404,7 @@ impl<'a> Fill<'a> {
             source,
             mode: config.mode,
             origin_playlist_id: None,
+            is_rotation: false,
             is_auto_dj: true,
             artist_gap: artist_gap(config.avoid_artist_repeat, config.min_song_gap),
             run: ChartRun {
@@ -415,7 +433,8 @@ impl<'a> Fill<'a> {
     /// because the program has no more songs.
     async fn top_up(&mut self, connection: &mut PgConnection, program: Program<'_>, songs_ahead: i32) -> Result<bool, AppError> {
         let demand = fill_demand(&mut *connection, self.station_id, i64::from(songs_ahead)).await?;
-        for _ in 0..demand.max(self.at_least - self.added.len() as i64) {
+        let at_least = i64::from(self.takes_over && self.added.is_empty());
+        for _ in 0..demand.max(at_least) {
             if self.timeline.is_none() {
                 self.timeline = Some(self.load_timeline(&mut *connection).await?);
             }
@@ -533,7 +552,8 @@ impl<'a> Fill<'a> {
     /// due before it. Returns false when the program has none.
     async fn add_song(&mut self, connection: &mut PgConnection, program: Program<'_>) -> Result<bool, AppError> {
         let fixed = matches!(program.source, ProgramSource::InOrder(_));
-        if !fixed && self.add_rotation_song(&mut *connection, program).await? {
+        let opens_slot = self.takes_over && self.added.is_empty();
+        if !fixed && !opens_slot && self.add_rotation_song(&mut *connection, program).await? {
             return Ok(true);
         }
         let (choice, clock) = match program.source {
@@ -572,8 +592,9 @@ impl<'a> Fill<'a> {
                 last_fired_at,
                 ..
             } = self.timeline().rotations[index];
+            let program = program.for_rotation(playlist_id);
             let choice = if playlist_mode(&mut *connection, playlist_id).await? == Some(PlaylistMode::Chart) {
-                self.choose_in_order(&mut *connection, playlist_id, program.auto_dj_run()).await?
+                self.choose_in_order(&mut *connection, playlist_id, program).await?
             } else {
                 self.choose(&mut *connection, Source::Playlist(playlist_id), mode, program.artist_gap)
                     .await?
@@ -593,7 +614,7 @@ impl<'a> Fill<'a> {
                 songs_counter,
                 last_fired_at,
             };
-            self.queue_choice(connection, choice, program.auto_dj_run(), vec![undo]).await?;
+            self.queue_choice(connection, choice, program, vec![undo]).await?;
             return Ok(true);
         }
         Ok(false)
@@ -839,16 +860,17 @@ impl<'a> Fill<'a> {
              WHERE id = (SELECT id FROM station_queue WHERE station_id = $1 ORDER BY position DESC LIMIT 1)",
         )
         .bind(self.station_id)
-        .bind(self.auto_pick(Vec::new()))
+        .bind(self.auto_pick(false, Vec::new()))
         .execute(connection)
         .await
         .db_error("failed to mark a jingle of a clock")?;
         Ok(())
     }
 
-    fn auto_pick(&self, undo: Vec<Undo>) -> Json<AutoPick> {
+    fn auto_pick(&self, rotation: bool, undo: Vec<Undo>) -> Json<AutoPick> {
         Json(AutoPick {
             run: self.slot.map(|slot| slot.run_key.clone()),
+            rotation,
             undo,
         })
     }
@@ -865,6 +887,7 @@ impl<'a> Fill<'a> {
             song: choice.song,
             origin_playlist_id: program.origin_playlist_id,
             is_auto_dj: program.is_auto_dj,
+            is_rotation: program.is_rotation,
             edges: None,
             undo: Vec::new(),
         };
@@ -887,8 +910,12 @@ impl<'a> Fill<'a> {
     }
 
     async fn append(&mut self, connection: &mut PgConnection, new: NewSong) -> Result<(), AppError> {
-        let continues = close_previous_run(&mut *connection, self.station_id, new.origin_playlist_id).await?;
-        let (first, last) = new.edges.unwrap_or((new.origin_playlist_id.is_some() && !continues, false));
+        let (first, last) = if new.is_rotation {
+            (false, false)
+        } else {
+            let continues = close_previous_run(&mut *connection, self.station_id, new.origin_playlist_id).await?;
+            new.edges.unwrap_or((new.origin_playlist_id.is_some() && !continues, false))
+        };
         sqlx::query(
             "INSERT INTO station_queue (station_id, song_id, position, origin_playlist_id, is_auto_dj, playlist_first, playlist_last, auto_pick)
              SELECT $1, $2, COALESCE(MAX(position), -1) + 1, $3, $4, $5, $6, $7 FROM station_queue WHERE station_id = $1",
@@ -899,7 +926,7 @@ impl<'a> Fill<'a> {
         .bind(new.is_auto_dj)
         .bind(first)
         .bind(last)
-        .bind(self.auto_pick(new.undo))
+        .bind(self.auto_pick(new.is_rotation, new.undo))
         .execute(connection)
         .await
         .db_error("failed to queue song")?;
@@ -1012,8 +1039,10 @@ enum ClockChoice {
 impl Program<'_> {
     /// For the songs of a rotation: a chart among them keeps its place across
     /// slots.
-    fn auto_dj_run(self) -> Self {
+    fn for_rotation(self, playlist_id: Uuid) -> Self {
         Program {
+            origin_playlist_id: Some(playlist_id),
+            is_rotation: true,
             is_auto_dj: true,
             run: ChartRun {
                 key: AUTO_FILL_RUN,
