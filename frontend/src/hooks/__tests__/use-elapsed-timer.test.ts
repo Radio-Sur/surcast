@@ -5,6 +5,7 @@ import { useElapsedTimer } from "@/hooks/use-elapsed-timer";
 function makeStatus(overrides: Partial<import("@/types").StreamStatus> = {}): import("@/types").StreamStatus {
   return {
     playing: false,
+    queue_item_id: "a",
     song_index: 0,
     total: 0,
     elapsed: 0,
@@ -59,9 +60,9 @@ describe("useElapsedTimer", () => {
     expect(result.current).toBe(3);
   });
 
-  it("resets when song_index changes", () => {
+  it("resets when the queue item changes", () => {
     const { result, rerender } = renderHook(({ status }) => useElapsedTimer(status), {
-      initialProps: { status: makeStatus({ playing: true, elapsed: 0, song_index: 0 }) },
+      initialProps: { status: makeStatus({ playing: true, elapsed: 0 }) },
     });
 
     act(() => {
@@ -69,8 +70,17 @@ describe("useElapsedTimer", () => {
     });
     expect(result.current).toBe(2);
 
-    rerender({ status: makeStatus({ playing: true, elapsed: 0, song_index: 1 }) });
+    rerender({ status: makeStatus({ playing: true, elapsed: 0, queue_item_id: "b" }) });
     expect(result.current).toBe(0);
+  });
+
+  it("keeps ticking when a played TTS block before the song disappears", () => {
+    const { result, rerender } = renderHook(({ status }) => useElapsedTimer(status), {
+      initialProps: { status: makeStatus({ playing: true, elapsed: 5, song_index: 2 }) },
+    });
+
+    rerender({ status: makeStatus({ playing: true, elapsed: 4, song_index: 1 }) });
+    expect(result.current).toBe(5);
   });
 
   it("resyncs when the backend clock jumps backwards on the same track", () => {

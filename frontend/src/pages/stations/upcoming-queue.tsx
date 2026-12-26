@@ -15,45 +15,48 @@ import Box from "@mui/material/Box";
 import Collapse from "@mui/material/Collapse";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   computeGroupEndsAt,
+  countSongs,
   fmt,
+  gluedTo,
   groupId,
   groupItems,
-  isGroupId,
-  playlistIdFromGroupId,
+  isPinned,
   QUEUE_END,
+  queueUnits,
+  rowNumbers,
 } from "@/components/queue";
 import { DraggablePlaylistGroup } from "@/components/queue/draggable-playlist-group";
 import { PlaylistGroupCard } from "@/components/queue/playlist-group-card";
+import { QueueCover } from "@/components/queue/queue-cover";
 import { QueueEndSentinel } from "@/components/queue/queue-end-sentinel";
 import { QueueRow } from "@/components/queue/queue-row";
-import { SongCover } from "@/components/song-cover";
-import { reportHttpError } from "@/lib/report-error";
-import type { ShowErrorOptions } from "@/providers/snackbar-provider";
+import { SortableTtsBlockRow, TtsBlockRow } from "@/components/queue/tts-block-row";
 import { isPlaylistGroup, type PlaylistGroup, type QueueItem } from "@/types";
-import { getDropTargetIndex, UPCOMING_KEY } from "./queue-section-utils";
+import type { TtsPlacement } from "@/types/tts";
+import { getDropTargetIndex, moveInQueue, UPCOMING_KEY } from "./queue-section-utils";
 
 export function UpcomingQueue({
   stationId,
   queueSections,
   selectedIds,
-  reorderQueue,
+  reordering,
+  onReorder,
+  onInsertTts,
   removePlaylistFromQueue,
   handleRemoveFromQueue,
   handleMoveToTop,
   handleToggleSelect,
-  showError,
 }: {
   stationId: string;
   queueSections: { played: QueueItem[]; nowPlaying: QueueItem | null; upcoming: QueueItem[] };
   selectedIds: Set<string>;
-  reorderQueue: {
-    isPending: boolean;
-    mutate: (songIds: string[], options?: { onError?: (err: unknown) => void }) => void;
-  };
+  reordering: boolean;
+  onReorder: (upcoming: QueueItem[]) => void;
+  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
   removePlaylistFromQueue: {
     isPending: boolean;
     mutate: (playlistId: string, options?: { onError?: (err: unknown) => void }) => void;
@@ -61,144 +64,74 @@ export function UpcomingQueue({
   handleRemoveFromQueue: (itemId: string) => void;
   handleMoveToTop: (itemId: string) => void;
   handleToggleSelect: (id: string) => void;
-  showError: (options: ShowErrorOptions) => void;
 }) {
   const { t } = useTranslation();
   const [upcomingOpen, setUpcomingOpen] = useState(
     () => localStorage.getItem(`${UPCOMING_KEY}${stationId}`) !== "false",
   );
 
-  const upcomingGroups = useMemo(() => groupItems(queueSections.upcoming), [queueSections.upcoming]);
-  const upcomingStartPositions = useMemo(() => {
-    const positions: number[] = [];
-    let pos = 1;
-    for (const _ of upcomingGroups) {
-      positions.push(pos);
-      pos++;
-    }
-    return positions;
-  }, [upcomingGroups]);
+  const upcoming = queueSections.upcoming;
+  const upcomingGroups = useMemo(() => groupItems(upcoming), [upcoming]);
+  const numbers = useMemo(() => rowNumbers(upcomingGroups), [upcomingGroups]);
+  const units = useMemo(
+    () =>
+      new Map(
+        queueUnits(upcomingGroups.filter((g): g is QueueItem => !isPlaylistGroup(g))).map((unit) => [
+          unit.item.id,
+          unit,
+        ]),
+      ),
+    [upcomingGroups],
+  );
 
   const dndItemIds = useMemo(() => {
-    const ids: string[] = [];
-    for (const item of queueSections.upcoming) {
-      if (item.origin_playlist_id) {
-        const playlistGroupId = groupId(item.origin_playlist_id);
-        if (!ids.includes(playlistGroupId)) ids.push(playlistGroupId);
-      } else {
-        ids.push(item.id);
-      }
+    const ids = new Set<string>();
+    for (const g of upcomingGroups) {
+      if (isPlaylistGroup(g)) ids.add(groupId(g.playlist_id));
+      else if (!gluedTo(g)) ids.add(g.id);
     }
-    ids.push(QUEUE_END);
-    return ids;
-  }, [queueSections.upcoming]);
+    return [...ids, QUEUE_END];
+  }, [upcomingGroups]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const handleReorderInGroup = useCallback(
-    (playlistId: string, newItemIds: string[]) => {
-      const upcoming = queueSections.upcoming;
-      const groupIndices = upcoming.map((_, i) => i).filter((i) => upcoming[i].origin_playlist_id === playlistId);
-      if (groupIndices.length === 0) return;
-      const newUpcoming = [...upcoming];
-      for (let j = 0; j < newItemIds.length && j < groupIndices.length; j++) {
-        const song = upcoming.find((s) => s.id === newItemIds[j]);
-        if (song) newUpcoming[groupIndices[j]] = song;
-      }
-      const full = [
-        ...queueSections.played,
-        ...(queueSections.nowPlaying ? [queueSections.nowPlaying] : []),
-        ...newUpcoming,
-      ];
-      reorderQueue.mutate(
-        full.map((s) => s.id),
-        {
-          onError: (err) => {
-            reportHttpError(showError, err, "Failed to reorder queue");
-          },
-        },
-      );
-    },
-    [queueSections, reorderQueue, showError],
-  );
+  const handleReorderInGroup = (group: PlaylistGroup, reordered: QueueItem[]) => {
+    const ids = new Set(group.songs.map((s) => s.id));
+    let next = 0;
+    onReorder(upcoming.map((item) => (ids.has(item.id) ? reordered[next++] : item)));
+  };
 
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      const { active, over } = event;
-      if (!over || active.id === over.id) return;
-      const activeId = active.id as string;
-      const overId = over.id as string;
-      if (activeId === QUEUE_END) return;
-      const upcoming = queueSections.upcoming;
-      const pointerY = (() => {
-        const ae = event.activatorEvent;
-        if (ae instanceof MouseEvent) return ae.clientY;
-        if (ae instanceof TouchEvent) return ae.changedTouches[0]?.clientY ?? null;
-        return null;
-      })();
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const activeId = active.id as string;
+    if (activeId === QUEUE_END) return;
+    const pointerY = (() => {
+      const ae = event.activatorEvent;
+      if (ae instanceof MouseEvent) return ae.clientY;
+      if (ae instanceof TouchEvent) return ae.changedTouches[0]?.clientY ?? null;
+      return null;
+    })();
+    const reordered = moveInQueue(upcoming, activeId, (rest) => getDropTargetIndex(over.id as string, rest, pointerY));
+    if (reordered) onReorder(reordered);
+  };
 
-      if (isGroupId(activeId)) {
-        const playlistGroupId = playlistIdFromGroupId(activeId);
-        const groupSongs = upcoming.filter((s) => s.origin_playlist_id === playlistGroupId);
-        if (groupSongs.length === 0) return;
-        const firstIdx = upcoming.indexOf(groupSongs[0]);
-        const lastIdx = upcoming.indexOf(groupSongs[groupSongs.length - 1]);
-        const group = upcoming.slice(firstIdx, lastIdx + 1);
-        const withoutGroup = [...upcoming.slice(0, firstIdx), ...upcoming.slice(lastIdx + 1)];
-        const targetIdx = getDropTargetIndex(overId, withoutGroup, pointerY);
-        if (targetIdx === -1) return;
-        const reordered = [...withoutGroup.slice(0, targetIdx), ...group, ...withoutGroup.slice(targetIdx)];
-        const full = [
-          ...queueSections.played,
-          ...(queueSections.nowPlaying ? [queueSections.nowPlaying] : []),
-          ...reordered,
-        ];
-        reorderQueue.mutate(
-          full.map((s) => s.id),
-          {
-            onError: (err) => {
-              reportHttpError(showError, err, "Failed to reorder queue");
-            },
-          },
-        );
-      } else {
-        const oldIdx = upcoming.findIndex((s) => s.id === activeId);
-        if (oldIdx === -1) return;
-        const item = upcoming[oldIdx];
-        const withoutItem = [...upcoming.slice(0, oldIdx), ...upcoming.slice(oldIdx + 1)];
-        const targetIdx = getDropTargetIndex(overId, withoutItem, pointerY);
-        if (targetIdx === -1) return;
-        const reordered = [...withoutItem.slice(0, targetIdx), item, ...withoutItem.slice(targetIdx)];
-        const full = [
-          ...queueSections.played,
-          ...(queueSections.nowPlaying ? [queueSections.nowPlaying] : []),
-          ...reordered,
-        ];
-        reorderQueue.mutate(
-          full.map((s) => s.id),
-          {
-            onError: (err) => {
-              reportHttpError(showError, err, "Failed to reorder queue");
-            },
-          },
-        );
-      }
-    },
-    [queueSections, reorderQueue, showError],
+  const renderGlued = (block: QueueItem) => (
+    <TtsBlockRow key={block.id} block={block} glued onDelete={handleRemoveFromQueue} />
   );
 
   const renderItem = (g: PlaylistGroup | QueueItem, gi: number) => {
     if (isPlaylistGroup(g)) {
-      const endsAt = computeGroupEndsAt(g, queueSections.nowPlaying, queueSections.upcoming, 0);
-      return reorderQueue.isPending ? (
+      const endsAt = computeGroupEndsAt(g, queueSections.nowPlaying, upcoming, 0);
+      return reordering ? (
         <PlaylistGroupCard
           key={g.playlist_id}
           group={g}
           endsAt={endsAt}
-          playlistNumber={upcomingStartPositions[gi]}
+          playlistNumber={numbers[gi] ?? undefined}
           selectedSongIds={selectedIds}
           onToggleSelectSong={handleToggleSelect}
           onDeleteSong={handleRemoveFromQueue}
@@ -215,13 +148,14 @@ export function UpcomingQueue({
           key={g.playlist_id}
           group={g}
           id={groupId(g.playlist_id)}
-          playlistNumber={upcomingStartPositions[gi]}
+          playlistNumber={numbers[gi] ?? undefined}
           selected={selectedIds.has(groupId(g.playlist_id))}
           onToggleSelect={() => handleToggleSelect(groupId(g.playlist_id))}
           selectedSongIds={selectedIds}
           onToggleSelectSong={handleToggleSelect}
           onDeleteSong={handleRemoveFromQueue}
-          onReorderInGroup={(newSongIds) => handleReorderInGroup(g.playlist_id, newSongIds)}
+          onReorderInGroup={(items) => handleReorderInGroup(g, items)}
+          onInsertTts={onInsertTts}
           onRemovePlaylist={() =>
             removePlaylistFromQueue.mutate(g.playlist_id, {
               onError: (err) => {
@@ -234,11 +168,13 @@ export function UpcomingQueue({
         />
       );
     }
-    if (reorderQueue.isPending) {
+    const number = numbers[gi];
+    if (reordering) {
+      if (number === null) return <TtsBlockRow key={g.id} block={g} onDelete={handleRemoveFromQueue} />;
       return (
         <Box key={g.id} sx={{ display: "flex", alignItems: "center", gap: 1, p: "6px 10px", borderRadius: 2 }}>
           <Typography variant="body2" sx={{ minWidth: 24, textAlign: "right", color: "text.secondary" }}>
-            {upcomingStartPositions[gi]}
+            {number}
           </Typography>
           <Box
             sx={{
@@ -250,7 +186,7 @@ export function UpcomingQueue({
               gap: { xs: 0.75, sm: 1.5 },
             }}
           >
-            <SongCover songId={g.song_id} hasCover={g.has_cover} size={32} autoDj={g.is_auto_dj} />
+            <QueueCover item={g} />
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
                 {g.title}
@@ -277,20 +213,38 @@ export function UpcomingQueue({
         </Box>
       );
     }
+    const unit = units.get(g.id);
+    // Rendered inside the row of the song it is glued to.
+    if (!unit) return null;
+    if (isPinned(unit)) return renderGlued(g);
+    if (number === null) {
+      return (
+        <SortableTtsBlockRow
+          key={g.id}
+          block={g}
+          selected={selectedIds.has(g.id)}
+          onToggleSelect={() => handleToggleSelect(g.id)}
+          onDelete={handleRemoveFromQueue}
+        />
+      );
+    }
     return (
       <QueueRow
         key={g.id}
         song={g}
-        index={upcomingStartPositions[gi] - 1}
+        index={number - 1}
         selected={selectedIds.has(g.id)}
         onToggleSelect={() => handleToggleSelect(g.id)}
         onDelete={() => handleRemoveFromQueue(g.id)}
         onMoveToTop={() => handleMoveToTop(g.id)}
+        onInsertTts={onInsertTts}
+        before={unit.before.map(renderGlued)}
+        after={unit.after.map(renderGlued)}
       />
     );
   };
 
-  const content = reorderQueue.isPending ? (
+  const content = reordering ? (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
       {upcomingGroups.map((g, gi) => renderItem(g, gi))}
     </Box>
@@ -312,9 +266,7 @@ export function UpcomingQueue({
       >
         {upcomingOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
         <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-          {t("stations:queue_upcoming", {
-            count: upcomingGroups.reduce((sum, g) => sum + (isPlaylistGroup(g) ? g.songs.length : 1), 0),
-          })}
+          {t("stations:queue_upcoming", { count: countSongs(upcoming) })}
         </Typography>
       </Box>
       <Collapse in={upcomingOpen}>{content}</Collapse>

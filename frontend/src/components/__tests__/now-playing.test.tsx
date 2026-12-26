@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NowPlaying } from "@/components/queue/now-playing";
 import { render, screen } from "@/test/test-utils";
 import type { PlaylistGroup, QueueItem, StreamStatus } from "@/types";
+import { fakeTtsBlock } from "./fake-tts-block";
 
 const mockSong: QueueItem = {
   id: "q1",
@@ -17,6 +18,8 @@ const mockSong: QueueItem = {
   origin_playlist_id: null,
   playlist_name: null,
   is_auto_dj: false,
+  kind: "song" as const,
+  tts: null,
 };
 
 const mockPlaylistGroup: PlaylistGroup = {
@@ -33,6 +36,7 @@ const mockPlaylistGroup: PlaylistGroup = {
 
 const mockStatus: StreamStatus = {
   playing: true,
+  queue_item_id: null,
   song_index: 0,
   total: 5,
   elapsed: 30,
@@ -71,6 +75,21 @@ describe("NowPlaying", () => {
     expect(screen.getByText("Morning Mix")).toBeInTheDocument();
   });
 
+  it("counts only songs of a playlist and names the TTS block being read", () => {
+    const block = fakeTtsBlock({ id: "t1", title: "Station ID" }, { text: "You are listening to Test FM" });
+    const songs = [mockPlaylistGroup.songs[0], block, mockPlaylistGroup.songs[1]];
+    const { rerender } = render(
+      <NowPlaying item={{ ...mockPlaylistGroup, songs, current_song_index: 2 }} {...defaultProps} />,
+    );
+    expect(screen.getByText("Song 2 of 2")).toBeInTheDocument();
+
+    rerender(<NowPlaying item={{ ...mockPlaylistGroup, songs, current_song_index: 1 }} {...defaultProps} />);
+    expect(screen.getByText("Station ID")).toBeInTheDocument();
+    expect(screen.getByText("You are listening to Test FM")).toBeInTheDocument();
+    expect(screen.queryByText(/Song \d of/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/unknown artist/i)).not.toBeInTheDocument();
+  });
+
   it("shows progress bar when streamStatus is provided", () => {
     render(<NowPlaying item={mockSong} {...defaultProps} streamStatus={mockStatus} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
@@ -97,7 +116,7 @@ describe("NowPlaying stopped state", () => {
     render(
       <NowPlaying
         item={mockSong}
-        streamStatus={{ playing: true, song_index: 0, total: 1, elapsed: 83, title: "T", artist: "A", duration: 200 }}
+        streamStatus={{ ...mockStatus, elapsed: 83, duration: 200 }}
         connected={true}
         elapsed={83}
         playing={false}

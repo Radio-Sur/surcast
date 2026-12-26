@@ -14,9 +14,9 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
-import { SongCover } from "@/components/song-cover";
 import type { QueueItem } from "@/types";
 import { fmt } from "./";
+import { QueueCover } from "./queue-cover";
 
 export function SimpleSongRow({
   song,
@@ -37,6 +37,7 @@ export function SimpleSongRow({
 }) {
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const songId = song.song_id;
 
   return (
     <Box
@@ -71,7 +72,7 @@ export function SimpleSongRow({
           gap: { xs: 0.5, sm: 1.5 },
         }}
       >
-        <SongCover songId={song.song_id} hasCover={song.has_cover} size={32} autoDj={song.is_auto_dj} />
+        <QueueCover item={song} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="body2" noWrap title={song.title}>
             {song.title}
@@ -91,12 +92,12 @@ export function SimpleSongRow({
       <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
         {song.duration > 0 ? fmt(song.duration) : "--:--"}
       </Typography>
-      {dimmed && onReAdd ? (
+      {dimmed && onReAdd && songId ? (
         <IconButton
           size="small"
           onClick={(e) => {
             e.stopPropagation();
-            onReAdd(song.song_id);
+            onReAdd(songId);
           }}
           sx={{
             color: "primary.main",

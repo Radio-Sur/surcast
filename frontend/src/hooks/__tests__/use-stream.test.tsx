@@ -13,6 +13,7 @@ const confirmed = (playing: boolean) => ({
   source_connected: playing,
   is_started: playing,
   runtime_active: playing,
+  queue_item_id: null,
   song_index: 0,
   total: 1,
   elapsed: 0,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  countSongs,
   durationBetween,
   fmt,
   fmtHms,
@@ -7,13 +8,38 @@ import {
   groupItems,
   isGroupId,
   playlistIdFromGroupId,
+  reorderInGroup,
+  rowNumbers,
+  splitQueue,
 } from "@/components/queue/queue-utils";
+import { fakeQueueItem, fakeStreamStatus } from "@/mocks/data";
+import type { PlaylistGroup } from "@/types";
+import { fakeTtsBlock } from "./fake-tts-block";
 
 describe("fmt", () => {
   it("formats seconds as m:ss", () => {
     expect(fmt(0)).toBe("--:--");
     expect(fmt(65)).toBe("1:05");
     expect(fmt(3661)).toBe("1:01:01");
+  });
+});
+
+describe("splitQueue", () => {
+  it("keeps the current song when a played TTS block before it disappears", () => {
+    const [first, current, next] = ["first", "current", "next"].map((id) => fakeQueueItem({ id }));
+    const status = fakeStreamStatus({ queue_item_id: "current", song_index: 2 });
+
+    expect(splitQueue([first, current, next], status)).toEqual({
+      played: [first],
+      nowPlaying: current,
+      upcoming: [next],
+    });
+  });
+
+  it("falls back to the index when the current row is unknown", () => {
+    const [first, second] = ["first", "second"].map((id) => fakeQueueItem({ id }));
+    const status = fakeStreamStatus({ queue_item_id: null, song_index: 1 });
+    expect(splitQueue([first, second], status).nowPlaying).toBe(second);
   });
 });
 
@@ -69,6 +95,8 @@ describe("groupItems", () => {
         album: "",
         has_cover: false,
         is_auto_dj: false,
+        kind: "song" as const,
+        tts: null,
       },
       {
         id: "2",
@@ -81,6 +109,8 @@ describe("groupItems", () => {
         album: "",
         has_cover: false,
         is_auto_dj: false,
+        kind: "song" as const,
+        tts: null,
       },
       {
         id: "3",
@@ -93,6 +123,8 @@ describe("groupItems", () => {
         album: "",
         has_cover: false,
         is_auto_dj: false,
+        kind: "song" as const,
+        tts: null,
       },
     ] as any;
 
@@ -105,5 +137,41 @@ describe("groupItems", () => {
 
   it("handles empty list", () => {
     expect(groupItems([])).toEqual([]);
+  });
+});
+
+describe("TTS blocks", () => {
+  const fromPlaylist = { origin_playlist_id: "p1", playlist_name: "P1" };
+
+  it("stay in their playlist group, add to its duration and are not counted as songs", () => {
+    const rows = groupItems([
+      fakeQueueItem({ id: "a", duration: 100, ...fromPlaylist }),
+      fakeTtsBlock({ id: "t", ...fromPlaylist }),
+      fakeQueueItem({ id: "b", duration: 200, ...fromPlaylist }),
+      fakeTtsBlock({ id: "between" }),
+      fakeQueueItem({ id: "c" }),
+    ]);
+
+    expect(rows).toHaveLength(3);
+    const group = rows[0] as PlaylistGroup;
+    expect(group.songs.map((s) => s.id)).toEqual(["a", "t", "b"]);
+    expect(group.total_duration).toBe(310);
+    expect(countSongs(group.songs)).toBe(2);
+    expect(rowNumbers(rows)).toEqual([1, null, 2]);
+  });
+
+  it("do not leave an empty playlist behind once its last song is on air", () => {
+    const rows = groupItems([fakeTtsBlock({ id: "t", ...fromPlaylist }), fakeQueueItem({ id: "a" })]);
+    expect(rows.map((row) => "id" in row && row.id)).toEqual(["t", "a"]);
+  });
+
+  it("travel with their song when it is dragged inside a group", () => {
+    const items = [
+      fakeTtsBlock({ id: "a-after" }, { rule_id: "r1", anchor_item_id: "on-air", placement: "after" }),
+      fakeQueueItem({ id: "b" }),
+      fakeTtsBlock({ id: "c-before" }, { rule_id: "r1", anchor_item_id: "c" }),
+      fakeQueueItem({ id: "c" }),
+    ];
+    expect(reorderInGroup(items, "c", "b")?.map((s) => s.id)).toEqual(["a-after", "c-before", "c", "b"]);
   });
 });

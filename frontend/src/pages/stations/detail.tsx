@@ -1,6 +1,7 @@
 import LibraryMusic from "@mui/icons-material/LibraryMusic";
 import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
 import Podcasts from "@mui/icons-material/Podcasts";
+import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import SettingsIcon from "@mui/icons-material/Settings";
 import Alert from "@mui/material/Alert";
@@ -17,8 +18,10 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { EditStationDialog } from "@/components/edit-station-dialog";
 import { ErrorDetails } from "@/components/error-details";
+import { countSongs } from "@/components/queue";
 import { ScheduleSection } from "@/components/schedule/schedule-section";
-import { useStationDetail } from "@/hooks/use-station-detail";
+import { useAuth } from "@/hooks/use-auth";
+import { type StationTab, useStationDetail } from "@/hooks/use-station-detail";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { AutoDJSection } from "./auto-dj-section";
 import { LibraryTab } from "./library-tab";
@@ -28,6 +31,7 @@ import { QueueSection } from "./queue-section";
 import { SettingsTab } from "./settings-tab";
 import { StationHeader } from "./station-header";
 import { StreamConfirmDialog } from "./stream-confirm-dialog";
+import { TtsRulesTab } from "./tts-rules-tab";
 
 export function StationDetailPage() {
   const { t } = useTranslation();
@@ -35,6 +39,7 @@ export function StationDetailPage() {
   const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
 
+  const isDemo = useAuth().user?.role === "demo";
   const d = useStationDetail(id);
 
   if (!id) {
@@ -109,28 +114,31 @@ export function StationDetailPage() {
 
       <Tabs
         value={d.tab}
-        onChange={(_, v) => d.setTab(v)}
+        onChange={(_, value: StationTab) => d.setTab(value)}
         variant="scrollable"
         scrollButtons="auto"
         allowScrollButtonsMobile
         sx={{ borderBottom: 1, borderColor: "divider", minWidth: 0 }}
       >
         <Tab
+          value="library"
           icon={<LibraryMusic />}
           iconPosition="start"
           label={t("stations:detail_tab_library", { count: d.librarySongTotal ?? d.librarySongs?.length ?? 0 })}
         />
         <Tab
+          value="queue"
           icon={<PlaylistPlay />}
           iconPosition="start"
-          label={t("stations:detail_tab_queue", { count: d.queueSections.upcoming.length })}
+          label={t("stations:detail_tab_queue", { count: countSongs(d.queueSections.upcoming) })}
         />
-        <Tab icon={<ScheduleIcon />} iconPosition="start" label={t("stations:detail_tab_schedule")} />
-        <Tab icon={<Podcasts />} iconPosition="start" label={t("stations:detail_tab_listeners")} />
-        <Tab icon={<SettingsIcon />} iconPosition="start" label={t("stations:detail_tab_settings")} />
+        <Tab value="schedule" icon={<ScheduleIcon />} iconPosition="start" label={t("stations:detail_tab_schedule")} />
+        {!isDemo && <Tab value="tts" icon={<RecordVoiceOver />} iconPosition="start" label={t("tts-rules:tab")} />}
+        <Tab value="listeners" icon={<Podcasts />} iconPosition="start" label={t("stations:detail_tab_listeners")} />
+        <Tab value="settings" icon={<SettingsIcon />} iconPosition="start" label={t("stations:detail_tab_settings")} />
       </Tabs>
 
-      {d.tab === 0 &&
+      {d.tab === "library" &&
         (d.libraryError ? (
           <Alert severity="error">
             {(() => {
@@ -158,7 +166,7 @@ export function StationDetailPage() {
           />
         ))}
 
-      {d.tab === 1 && (
+      {d.tab === "queue" && (
         <QueueSection
           stationId={station.id}
           queueSections={d.queueSections}
@@ -186,9 +194,9 @@ export function StationDetailPage() {
         />
       )}
 
-      {d.tab === 3 && <ListenersTab stationId={station.id} />}
+      {d.tab === "listeners" && <ListenersTab stationId={station.id} />}
 
-      {d.tab === 4 && (
+      {d.tab === "settings" && (
         <SettingsTab
           prebufferBytes={station.prebuffer_bytes}
           playedLimit={station.played_limit}
@@ -206,7 +214,9 @@ export function StationDetailPage() {
         />
       )}
 
-      {d.tab === 2 && (
+      {d.tab === "tts" && !isDemo && <TtsRulesTab stationId={station.id} playlists={d.playlists || []} />}
+
+      {d.tab === "schedule" && (
         <Card variant="outlined" sx={{ borderRadius: 3 }}>
           <CardContent sx={{ p: { xs: 2, sm: 4 }, "&:last-child": { pb: { xs: 2, sm: 4 } } }}>
             <ScheduleSection

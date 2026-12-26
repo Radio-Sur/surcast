@@ -93,6 +93,7 @@ export function fakeQueueItem(overrides?: Partial<QueueItem>): QueueItem {
   return {
     id: genId(),
     station_id: "1",
+    kind: "song",
     song_id: genId(),
     position: 0,
     title: "Test Song",
@@ -104,6 +105,7 @@ export function fakeQueueItem(overrides?: Partial<QueueItem>): QueueItem {
     origin_playlist_id: null,
     playlist_name: null,
     is_auto_dj: false,
+    tts: null,
     ...overrides,
   };
 }
@@ -165,6 +167,7 @@ export function fakeScheduleEvent(overrides?: Partial<ScheduleEvent>): ScheduleE
 export function fakeStreamStatus(overrides?: Partial<StreamStatus>): StreamStatus {
   return {
     playing: true,
+    queue_item_id: null,
     song_index: 0,
     total: 5,
     elapsed: 30,

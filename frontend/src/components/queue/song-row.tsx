@@ -4,9 +4,9 @@ import Checkbox from "@mui/material/Checkbox";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
-import { SongCover } from "@/components/song-cover";
 import type { QueueItem } from "@/types";
 import { fmt } from "./";
+import { QueueCover } from "./queue-cover";
 
 export function SongRow({
   song,
@@ -64,7 +64,7 @@ export function SongRow({
           gap: { xs: 0.5, sm: 1.5 },
         }}
       >
-        <SongCover songId={song.song_id} hasCover={song.has_cover} size={32} autoDj={song.is_auto_dj} />
+        <QueueCover item={song} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="body2" noWrap title={song.title} sx={{ fontWeight: 500 }}>
             {song.title}

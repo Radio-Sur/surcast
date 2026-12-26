@@ -7,18 +7,16 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import Box from "@mui/material/Box";
 import Collapse from "@mui/material/Collapse";
 import { useCallback, useMemo } from "react";
-import type { PlaylistGroup } from "@/types";
+import type { PlaylistGroup, QueueItem } from "@/types";
+import type { TtsPlacement } from "@/types/tts";
 import { NestedSongRow } from "./nested-song-row";
+import { isPinned, queueUnits, reorderInGroup, rowNumbers } from "./queue-utils";
 import { SimpleSongRow } from "./simple-song-row";
+import { SortableTtsBlockRow, TtsBlockRow } from "./tts-block-row";
 
 export function PlaylistGroupSongs({
   group,
@@ -28,6 +26,7 @@ export function PlaylistGroupSongs({
   onToggleSelectSong,
   onDeleteSong,
   onReorderInGroup,
+  onInsertTts,
   onReAddSong,
 }: {
   group: PlaylistGroup;
@@ -36,7 +35,8 @@ export function PlaylistGroupSongs({
   selectedSongIds?: Set<string>;
   onToggleSelectSong?: (id: string) => void;
   onDeleteSong?: (itemId: string) => void;
-  onReorderInGroup?: (itemIds: string[]) => void;
+  onReorderInGroup?: (items: QueueItem[]) => void;
+  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
   onReAddSong?: (itemId: string) => void;
 }) {
   const nestedSensors = useSensors(
@@ -44,41 +44,53 @@ export function PlaylistGroupSongs({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const nestedItemIds = useMemo(() => group.songs.map((s) => s.id), [group.songs]);
+  const units = useMemo(() => queueUnits(group.songs), [group.songs]);
+  const nestedItemIds = useMemo(() => units.filter((unit) => !isPinned(unit)).map((unit) => unit.item.id), [units]);
 
   const handleNestedDragEnd = useCallback(
     (event: DragEndEvent) => {
       const { active, over } = event;
       if (!over || active.id === over.id || !onReorderInGroup) return;
 
-      const oldIdx = nestedItemIds.indexOf(active.id as string);
-      const newIdx = nestedItemIds.indexOf(over.id as string);
-      if (oldIdx === -1 || newIdx === -1) return;
-
-      const reordered = arrayMove(nestedItemIds, oldIdx, newIdx);
-      onReorderInGroup(reordered);
+      const reordered = reorderInGroup(group.songs, active.id as string, over.id as string);
+      if (reordered) onReorderInGroup(reordered);
     },
-    [nestedItemIds, onReorderInGroup],
+    [group.songs, onReorderInGroup],
   );
 
-  const songs = group.songs;
+  const gluedRow = (block: QueueItem) => <TtsBlockRow key={block.id} block={block} glued onDelete={onDeleteSong} />;
 
   if (onReorderInGroup) {
+    const numbers = rowNumbers(units.map((unit) => unit.item));
     return (
       <DndContext key="dnd" sensors={nestedSensors} collisionDetection={closestCenter} onDragEnd={handleNestedDragEnd}>
         <SortableContext items={nestedItemIds} strategy={verticalListSortingStrategy}>
           <Collapse in={open}>
             <Box sx={{ borderTop: 1, borderColor: "divider", bgcolor: "action.hover" }}>
-              {songs.map((song, idx) => (
-                <NestedSongRow
-                  key={song.id}
-                  song={song}
-                  index={idx}
-                  selected={selectedSongIds?.has(song.id)}
-                  onToggleSelect={onToggleSelectSong ? () => onToggleSelectSong(song.id) : undefined}
-                  onDelete={onDeleteSong}
-                />
-              ))}
+              {units.map((unit, idx) => {
+                const { item } = unit;
+                if (isPinned(unit)) return gluedRow(item);
+                const number = numbers[idx];
+                const selection = {
+                  selected: selectedSongIds?.has(item.id),
+                  onToggleSelect: onToggleSelectSong ? () => onToggleSelectSong(item.id) : undefined,
+                };
+                if (number === null) {
+                  return <SortableTtsBlockRow key={item.id} block={item} onDelete={onDeleteSong} {...selection} />;
+                }
+                return (
+                  <NestedSongRow
+                    key={item.id}
+                    song={item}
+                    index={number - 1}
+                    onDelete={onDeleteSong}
+                    onInsertTts={onInsertTts}
+                    before={unit.before.map(gluedRow)}
+                    after={unit.after.map(gluedRow)}
+                    {...selection}
+                  />
+                );
+              })}
             </Box>
           </Collapse>
         </SortableContext>
@@ -86,21 +98,28 @@ export function PlaylistGroupSongs({
     );
   }
 
+  const numbers = rowNumbers(group.songs);
   return (
     <Collapse in={open}>
       <Box sx={{ borderTop: 1, borderColor: "divider", bgcolor: "action.hover" }}>
-        {songs.map((song, idx) => (
-          <SimpleSongRow
-            key={song.id}
-            song={song}
-            index={idx}
-            dimmed={dimmed}
-            selected={!dimmed && selectedSongIds?.has(song.id)}
-            onToggleSelect={!dimmed && onToggleSelectSong ? () => onToggleSelectSong(song.id) : undefined}
-            onDelete={!dimmed ? onDeleteSong : undefined}
-            onReAdd={dimmed ? onReAddSong : undefined}
-          />
-        ))}
+        {group.songs.map((song, idx) => {
+          const number = numbers[idx];
+          if (number === null) {
+            return <TtsBlockRow key={song.id} block={song} onDelete={!dimmed ? onDeleteSong : undefined} />;
+          }
+          return (
+            <SimpleSongRow
+              key={song.id}
+              song={song}
+              index={number - 1}
+              dimmed={dimmed}
+              selected={!dimmed && selectedSongIds?.has(song.id)}
+              onToggleSelect={!dimmed && onToggleSelectSong ? () => onToggleSelectSong(song.id) : undefined}
+              onDelete={!dimmed ? onDeleteSong : undefined}
+              onReAdd={dimmed ? onReAddSong : undefined}
+            />
+          );
+        })}
       </Box>
     </Collapse>
   );

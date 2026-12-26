@@ -1,3 +1,5 @@
+import type { QueueTts } from "./tts";
+
 export interface User {
   id: string;
   username: string;
@@ -150,7 +152,9 @@ export interface SongSelections {
 export interface QueueItem {
   id: string;
   station_id: string;
-  song_id: string;
+  kind: "song" | "tts";
+  /** `null` for TTS blocks. */
+  song_id: string | null;
   position: number;
   title: string;
   artist: string;
@@ -161,6 +165,7 @@ export interface QueueItem {
   origin_playlist_id: string | null;
   playlist_name: string | null;
   is_auto_dj: boolean;
+  tts: QueueTts | null;
 }
 
 export interface PlaylistGroup {
@@ -222,6 +227,8 @@ export interface PaginatedStationSongs {
 
 export interface StreamStatus {
   playing: boolean;
+  /** The current queue row; `null` while nothing is current. */
+  queue_item_id: string | null;
   song_index: number;
   total: number;
   elapsed: number;

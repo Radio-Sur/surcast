@@ -17,6 +17,8 @@ const mockSong: QueueItem = {
   origin_playlist_id: null,
   playlist_name: null,
   is_auto_dj: false,
+  kind: "song" as const,
+  tts: null,
 };
 
 describe("SimpleSongRow", () => {

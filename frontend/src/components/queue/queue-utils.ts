@@ -1,4 +1,5 @@
-import type { PlaylistGroup, QueueItem } from "@/types";
+import { arrayMove } from "@dnd-kit/sortable";
+import { isPlaylistGroup, type PlaylistGroup, type QueueItem, type StreamStatus } from "@/types";
 
 const PLAYLIST_PREFIX = "playlist:";
 const DURATION_UNKNOWN = "--:--";
@@ -27,6 +28,17 @@ export function durationBetween(start: string, end: string) {
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   return `${h}:${m.toString().padStart(2, "0")}:00`;
+}
+
+/**
+ * Splits the queue around the current row. Queue and status arrive in separate
+ * messages, so `song_index` may still count rows that are gone.
+ */
+export function splitQueue(queue: QueueItem[], status: StreamStatus | null) {
+  if (!status || queue.length === 0) return { played: [], nowPlaying: null, upcoming: queue };
+  const index = queue.findIndex((item) => item.id === status.queue_item_id);
+  const current = index >= 0 ? index : status.song_index % queue.length;
+  return { played: queue.slice(0, current), nowPlaying: queue[current], upcoming: queue.slice(current + 1) };
 }
 
 export function computeGroupEndsAt(
@@ -67,6 +79,12 @@ export function groupItems(items: QueueItem[]): (QueueItem | PlaylistGroup)[] {
         groupSongs.push(items[i + 1]);
         i++;
       }
+      // What follows the last song of a playlist outlives it in the queue.
+      if (!groupSongs.some((s) => s.kind === "song")) {
+        groups.push(...groupSongs);
+        i++;
+        continue;
+      }
       groups.push({
         kind: "playlist_group",
         playlist_id: item.origin_playlist_id,
@@ -81,6 +99,71 @@ export function groupItems(items: QueueItem[]): (QueueItem | PlaylistGroup)[] {
     i++;
   }
   return groups;
+}
+
+/** TTS blocks sit between songs but are not counted as songs. */
+export function countSongs(items: QueueItem[]) {
+  return items.reduce((count, item) => (item.kind === "song" ? count + 1 : count), 0);
+}
+
+/** Row numbers of a grouped queue; TTS blocks get `null`. */
+export function rowNumbers(rows: (QueueItem | PlaylistGroup)[]): (number | null)[] {
+  let last = 0;
+  return rows.map((row) => {
+    if (!isPlaylistGroup(row) && row.kind === "tts") return null;
+    last++;
+    return last;
+  });
+}
+
+/** The song an automatic block is glued to; `null` for songs and manual blocks. */
+export function gluedTo(item: QueueItem): string | null {
+  return item.tts?.rule_id ? item.tts.anchor_item_id : null;
+}
+
+/** A song or a manual block, moved together with the blocks glued to it. */
+export interface QueueUnit {
+  item: QueueItem;
+  before: QueueItem[];
+  after: QueueItem[];
+}
+
+/**
+ * Splits items into units. A glued block whose song is not among them (it is
+ * on air already) forms a unit of its own, which must stay where it is.
+ */
+export function queueUnits(items: QueueItem[]): QueueUnit[] {
+  const units = new Map<string, QueueUnit>();
+  for (const item of items) {
+    if (!gluedTo(item)) units.set(item.id, { item, before: [], after: [] });
+  }
+  const result: QueueUnit[] = [];
+  for (const item of items) {
+    const anchor = gluedTo(item);
+    const unit = units.get(anchor ?? item.id);
+    if (!unit) result.push({ item, before: [], after: [] });
+    else if (!anchor) result.push(unit);
+    else if (item.tts?.placement === "before") unit.before.push(item);
+    else unit.after.push(item);
+  }
+  return result;
+}
+
+export function isPinned(unit: QueueUnit) {
+  return gluedTo(unit.item) !== null;
+}
+
+export function unitItems(unit: QueueUnit): QueueItem[] {
+  return [...unit.before, unit.item, ...unit.after];
+}
+
+/** Item order after one row of a playlist group was dropped onto another. */
+export function reorderInGroup(items: QueueItem[], activeId: string, overId: string): QueueItem[] | null {
+  const units = queueUnits(items);
+  const from = units.findIndex((unit) => unit.item.id === activeId);
+  const to = units.findIndex((unit) => unit.item.id === overId);
+  if (from === -1 || to === -1) return null;
+  return arrayMove(units, from, to).flatMap(unitItems);
 }
 
 export function groupId(p: string) {

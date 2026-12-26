@@ -13,6 +13,8 @@ import enSchedule from "./en/schedule.json";
 import enSettings from "./en/settings.json";
 import enSongs from "./en/songs.json";
 import enStations from "./en/stations.json";
+import enTts from "./en/tts.json";
+import enTtsRules from "./en/tts-rules.json";
 import enUsers from "./en/users.json";
 import plApiKeys from "./pl/api-keys.json";
 import plAuth from "./pl/auth.json";
@@ -26,6 +28,8 @@ import plSchedule from "./pl/schedule.json";
 import plSettings from "./pl/settings.json";
 import plSongs from "./pl/songs.json";
 import plStations from "./pl/stations.json";
+import plTts from "./pl/tts.json";
+import plTtsRules from "./pl/tts-rules.json";
 import plUsers from "./pl/users.json";
 
 const resources = {
@@ -43,6 +47,8 @@ const resources = {
     users: enUsers,
     dashboard: enDashboard,
     errors: enErrors,
+    tts: enTts,
+    "tts-rules": enTtsRules,
   },
   pl: {
     common: plCommon,
@@ -58,6 +64,8 @@ const resources = {
     users: plUsers,
     dashboard: plDashboard,
     errors: plErrors,
+    tts: plTts,
+    "tts-rules": plTtsRules,
   },
 };
 

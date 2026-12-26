@@ -5,18 +5,20 @@ import CircularProgress from "@mui/material/CircularProgress";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
-import type { PlaylistGroup } from "@/types";
-import { fmt } from "./";
+import type { PlaylistGroup, QueueItem } from "@/types";
+import { countSongs, fmt } from "./";
+import { SpokenText } from "./now-playing-song";
+import { QueueCover } from "./queue-cover";
 
 export function NowPlayingPlaylistGroup({
   group,
-  currentSong,
+  currentItem,
   connected,
   onSkip,
   isSkipping,
 }: {
   group: PlaylistGroup;
-  currentSong: { title: string; artist?: string | null; album?: string | null } | null;
+  currentItem: QueueItem | null;
   connected: boolean;
   onSkip?: () => void;
   isSkipping?: boolean;
@@ -39,7 +41,7 @@ export function NowPlayingPlaylistGroup({
           </Typography>
           <Typography variant="caption" component="div" noWrap sx={{ opacity: 0.7 }}>
             {t("stations:playlist_group_total", {
-              count: group.songs.length,
+              count: countSongs(group.songs),
               duration: fmt(group.total_duration),
             })}
           </Typography>
@@ -47,7 +49,7 @@ export function NowPlayingPlaylistGroup({
         <PlaylistPlay sx={{ fontSize: 32, opacity: 0.4, flexShrink: 0, ml: 1 }} />
       </Box>
 
-      {currentSong && (
+      {currentItem && (
         <Box
           sx={{
             mt: 2,
@@ -63,28 +65,39 @@ export function NowPlayingPlaylistGroup({
               justifyContent: "space-between",
             }}
           >
+            {currentItem.kind === "tts" && (
+              <Box sx={{ mr: 1.5 }}>
+                <QueueCover item={currentItem} />
+              </Box>
+            )}
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="caption" sx={{ opacity: 0.6, fontSize: 11 }}>
-                {t("stations:queue_current_track")}
+                {currentItem.kind === "tts" ? t("tts-rules:speaking_now") : t("stations:queue_current_track")}
               </Typography>
-              <Typography variant="body1" noWrap title={currentSong.title} sx={{ fontWeight: 600, mt: 0.25 }}>
-                {currentSong.title}
+              <Typography variant="body1" noWrap title={currentItem.title} sx={{ fontWeight: 600, mt: 0.25 }}>
+                {currentItem.title}
               </Typography>
-              <Typography
-                variant="body2"
-                noWrap
-                title={`${currentSong.artist} · ${currentSong.album}`}
-                sx={{ opacity: 0.8 }}
-              >
-                {currentSong.artist || t("common:unknown_artist")}
-                {currentSong.album ? ` · ${currentSong.album}` : ""}
-              </Typography>
-              <Typography variant="caption" sx={{ opacity: 0.6, mt: 0.5, mb: 0.25, display: "block" }}>
-                {t("stations:queue_song_of", {
-                  current: (group.current_song_index ?? 0) + 1,
-                  total: group.songs.length,
-                })}
-              </Typography>
+              {currentItem.kind === "tts" ? (
+                <SpokenText text={currentItem.tts?.text} />
+              ) : (
+                <>
+                  <Typography
+                    variant="body2"
+                    noWrap
+                    title={`${currentItem.artist} · ${currentItem.album}`}
+                    sx={{ opacity: 0.8 }}
+                  >
+                    {currentItem.artist || t("common:unknown_artist")}
+                    {currentItem.album ? ` · ${currentItem.album}` : ""}
+                  </Typography>
+                  <Typography variant="caption" sx={{ opacity: 0.6, mt: 0.5, mb: 0.25, display: "block" }}>
+                    {t("stations:queue_song_of", {
+                      current: countSongs(group.songs.slice(0, (group.current_song_index ?? 0) + 1)),
+                      total: countSongs(group.songs),
+                    })}
+                  </Typography>
+                </>
+              )}
             </Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, ml: 1, flexShrink: 0 }}>
               <Box

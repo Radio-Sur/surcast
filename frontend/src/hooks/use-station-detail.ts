@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { splitQueue } from "@/components/queue";
 import { useAppConfig } from "@/hooks/use-config";
 import { useElapsedTimer } from "@/hooks/use-elapsed-timer";
 import { usePlaylists } from "@/hooks/use-playlists";
@@ -16,6 +17,8 @@ import { reportHttpError } from "@/lib/report-error";
 import { useLiveStation, useLiveStatusUpdater } from "@/providers/live-provider";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { StreamStatus } from "@/types";
+
+export type StationTab = "library" | "queue" | "schedule" | "tts" | "listeners" | "settings";
 
 export function useStationDetail(id: string | undefined) {
   const { t } = useTranslation();
@@ -54,7 +57,7 @@ export function useStationDetail(id: string | undefined) {
   const httpSkip = useStreamSkip(safeId);
   const updateStation = useUpdateStation();
 
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<StationTab>("library");
   const [queueAddOpen, setQueueAddOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"stop" | "restart" | null>(null);
 
@@ -72,18 +75,7 @@ export function useStationDetail(id: string | undefined) {
 
   const liveQueue = wsQueue;
 
-  const queueSections = useMemo(() => {
-    if (!liveQueue) return { played: [], nowPlaying: null, upcoming: [] };
-    if (!streamStatus || liveQueue.length === 0) {
-      return { played: [], nowPlaying: null, upcoming: liveQueue };
-    }
-    const pos = streamStatus.song_index % liveQueue.length;
-    return {
-      played: liveQueue.slice(0, pos),
-      nowPlaying: liveQueue[pos],
-      upcoming: liveQueue.slice(pos + 1),
-    };
-  }, [liveQueue, streamStatus]);
+  const queueSections = useMemo(() => splitQueue(liveQueue ?? [], streamStatus), [liveQueue, streamStatus]);
 
   const queueEndEstimate = useMemo(() => {
     if (!queueSections) return null;

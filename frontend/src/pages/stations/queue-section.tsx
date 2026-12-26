@@ -1,6 +1,7 @@
 import Add from "@mui/icons-material/Add";
 import Delete from "@mui/icons-material/Delete";
 import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
+import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -17,6 +18,7 @@ import { ErrorDetails } from "@/components/error-details";
 import { isGroupId, playlistIdFromGroupId } from "@/components/queue";
 import { NowPlaying } from "@/components/queue/now-playing";
 import { ScheduleInfoBanner } from "@/components/schedule/schedule-info-banner";
+import { useAuth } from "@/hooks/use-auth";
 import { useSchedules } from "@/hooks/use-schedules";
 import { useRemoveFromQueue, useRemovePlaylistFromQueue } from "@/hooks/use-station-queue";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
@@ -24,6 +26,8 @@ import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { LiveListeners, PlaylistGroup, QueueItem, StreamStatus } from "@/types";
 import { PlayedQueue } from "./played-queue";
+import { moveInQueue } from "./queue-section-utils";
+import { TtsInsertDialog, type TtsInsertTarget } from "./tts-insert-dialog";
 import { UpcomingQueue } from "./upcoming-queue";
 
 interface QueueSectionProps {
@@ -113,6 +117,9 @@ export function QueueSection(props: QueueSectionProps) {
     error: schedulesLoadError,
   } = useSchedules(stationId);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Demo accounts may not generate speech.
+  const canInsertTts = useAuth().user?.role !== "demo";
+  const [ttsTarget, setTtsTarget] = useState<TtsInsertTarget | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const removeItem = useRemoveFromQueue(stationId);
   const removeGroup = useRemovePlaylistFromQueue(stationId);
@@ -150,54 +157,21 @@ export function QueueSection(props: QueueSectionProps) {
 
   const nowPlayingGroup = useNowPlayingGroup(queueSections);
 
-  const handleMoveToTop = useCallback(
-    (itemId: string) => {
-      const upcoming = queueSections.upcoming;
-      if (upcoming.length === 0) return;
-      if (isGroupId(itemId)) {
-        const playlistId = playlistIdFromGroupId(itemId);
-        const groupSongs = upcoming.filter((s) => s.origin_playlist_id === playlistId);
-        if (groupSongs.length === 0) return;
-        const otherSongs = upcoming.filter((s) => s.origin_playlist_id !== playlistId);
-        const full = [
-          ...queueSections.played,
-          ...(queueSections.nowPlaying ? [queueSections.nowPlaying] : []),
-          ...groupSongs,
-          ...otherSongs,
-        ];
-        reorderQueue.mutate(
-          full.map((s) => s.id),
-          {
-            onError: (err: unknown) => {
-              reportHttpError(showError, err, "Failed to reorder queue");
-            },
-          },
-        );
-      } else {
-        const songIndex = upcoming.findIndex((s) => s.id === itemId);
-        if (songIndex === -1) return;
-        const item = upcoming[songIndex];
-        const otherSongs = [...upcoming];
-        otherSongs.splice(songIndex, 1);
-        otherSongs.splice(0, 0, item);
-        const full = [
-          ...queueSections.played,
-          ...(queueSections.nowPlaying ? [queueSections.nowPlaying] : []),
-          ...otherSongs,
-        ];
-        reorderQueue.mutate(
-          full.map((s) => s.id),
-          {
-            onError: (err: unknown) => {
-              reportHttpError(showError, err, "Failed to reorder queue");
-            },
-          },
-        );
-      }
-      setSelectedIds(new Set());
-    },
-    [queueSections, reorderQueue, showError],
-  );
+  const handleReorder = (upcoming: QueueItem[]) => {
+    const { played, nowPlaying } = queueSections;
+    const full = [...played, ...(nowPlaying ? [nowPlaying] : []), ...upcoming];
+    reorderQueue.mutate(
+      full.map((s) => s.id),
+      { onError: (err) => reportHttpError(showError, err, "Failed to reorder queue") },
+    );
+  };
+
+  const handleMoveToTop = (itemId: string) => {
+    const reordered = moveInQueue(queueSections.upcoming, itemId, () => 0);
+    if (!reordered) return;
+    handleReorder(reordered);
+    setSelectedIds(new Set());
+  };
 
   return (
     <Card variant="outlined" sx={{ borderRadius: 3 }}>
@@ -213,9 +187,21 @@ export function QueueSection(props: QueueSectionProps) {
           }}
         >
           <Typography variant="h6">{t("stations:queue_title")}</Typography>
-          <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setQueueAddOpen(true)}>
-            {t("stations:queue_add_library")}
-          </Button>
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            {canInsertTts && (
+              <Button
+                size="small"
+                startIcon={<RecordVoiceOver />}
+                variant="outlined"
+                onClick={() => setTtsTarget({ song: null, placement: "after" })}
+              >
+                {t("tts-rules:insert")}
+              </Button>
+            )}
+            <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setQueueAddOpen(true)}>
+              {t("stations:queue_add_library")}
+            </Button>
+          </Box>
         </Box>
 
         {queueSections.nowPlaying || queueSections.upcoming.length > 0 || queueSections.played.length > 0 ? (
@@ -264,12 +250,13 @@ export function QueueSection(props: QueueSectionProps) {
               stationId={stationId}
               queueSections={queueSections}
               selectedIds={selectedIds}
-              reorderQueue={reorderQueue}
+              reordering={reorderQueue.isPending}
+              onReorder={handleReorder}
+              onInsertTts={canInsertTts ? (song, placement) => setTtsTarget({ song, placement }) : undefined}
               removePlaylistFromQueue={removePlaylistFromQueue}
               handleRemoveFromQueue={handleRemoveFromQueue}
               handleMoveToTop={handleMoveToTop}
               handleToggleSelect={handleToggleSelect}
-              showError={showError}
             />
 
             {selectedIds.size > 0 && (
@@ -316,6 +303,7 @@ export function QueueSection(props: QueueSectionProps) {
             <Typography variant="body2">{t("stations:queue_empty_hint")}</Typography>
           </Box>
         )}
+        {ttsTarget && <TtsInsertDialog stationId={stationId} target={ttsTarget} onClose={() => setTtsTarget(null)} />}
       </CardContent>
     </Card>
   );

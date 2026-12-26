@@ -33,6 +33,8 @@ const baseGroup = {
       origin_playlist_id: "pl1",
       playlist_name: "Test Playlist",
       is_auto_dj: false,
+      kind: "song" as const,
+      tts: null,
     },
   ],
   total_duration: 200,

@@ -17,8 +17,9 @@ import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PlaylistGroup } from "@/types";
-import { fmt, GripDots } from "./";
+import type { PlaylistGroup, QueueItem } from "@/types";
+import type { TtsPlacement } from "@/types/tts";
+import { countSongs, fmt, GripDots } from "./";
 import { PlaylistGroupSongs } from "./playlist-group-songs";
 
 const _playlistOpenCache = new Map<string, boolean>();
@@ -33,6 +34,7 @@ export function PlaylistGroupCard({
   onDeleteSong,
   dragHandleProps,
   onReorderInGroup,
+  onInsertTts,
   onRemovePlaylist,
   onMoveToTop,
   playlistNumber,
@@ -48,7 +50,8 @@ export function PlaylistGroupCard({
   onToggleSelectSong?: (id: string) => void;
   onDeleteSong?: (itemId: string) => void;
   dragHandleProps?: Record<string, unknown>;
-  onReorderInGroup?: (itemIds: string[]) => void;
+  onReorderInGroup?: (items: QueueItem[]) => void;
+  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
   onRemovePlaylist?: () => void;
   onMoveToTop?: () => void;
   playlistNumber?: number;
@@ -164,7 +167,10 @@ export function PlaylistGroupCard({
               {group.playlist_name}
             </Typography>
             <Typography variant="caption" component="div" noWrap color="text.secondary">
-              {t("stations:playlist_group_info", { count: group.songs.length, duration: fmt(group.total_duration) })}
+              {t("stations:playlist_group_info", {
+                count: countSongs(group.songs),
+                duration: fmt(group.total_duration),
+              })}
               {endsAt ? ` · ${t("stations:playlist_group_ends_at", { time: endsAt })}` : ""}
             </Typography>
           </Box>
@@ -261,6 +267,7 @@ export function PlaylistGroupCard({
         onToggleSelectSong={onToggleSelectSong}
         onDeleteSong={onDeleteSong}
         onReorderInGroup={onReorderInGroup}
+        onInsertTts={onInsertTts}
         onReAddSong={onReAddSong}
       />
     </Box>

@@ -9,6 +9,7 @@ import { scheduleHandlers } from "./handlers/schedule";
 import { songsHandlers } from "./handlers/songs";
 import { stationsHandlers } from "./handlers/stations";
 import { streamHandlers } from "./handlers/stream";
+import { ttsHandlers } from "./handlers/tts";
 import { usersHandlers } from "./handlers/users";
 
 export const server = setupServer(
@@ -23,4 +24,5 @@ export const server = setupServer(
   ...icecastHandlers,
   ...listenersHandlers,
   ...streamHandlers,
+  ...ttsHandlers,
 );

@@ -5,6 +5,26 @@ import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import type { QueueItem } from "@/types";
+import { QueueCover } from "./queue-cover";
+
+export function SpokenText({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <Typography
+      variant="body2"
+      title={text}
+      sx={{
+        opacity: 0.8,
+        display: "-webkit-box",
+        WebkitLineClamp: 3,
+        WebkitBoxOrient: "vertical",
+        overflow: "hidden",
+      }}
+    >
+      {text}
+    </Typography>
+  );
+}
 
 export function NowPlayingSong({
   song,
@@ -28,14 +48,23 @@ export function NowPlayingSong({
           justifyContent: "space-between",
         }}
       >
+        {song.kind === "tts" && (
+          <Box sx={{ mr: 1.5 }}>
+            <QueueCover item={song} />
+          </Box>
+        )}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="body1" noWrap title={song.title} sx={{ fontWeight: 600 }}>
             {song.title}
           </Typography>
-          <Typography variant="body2" noWrap title={`${song.artist} · ${song.album}`} sx={{ opacity: 0.8 }}>
-            {song.artist || t("common:unknown_artist")}
-            {song.album ? ` · ${song.album}` : ""}
-          </Typography>
+          {song.kind === "tts" ? (
+            <SpokenText text={song.tts?.text} />
+          ) : (
+            <Typography variant="body2" noWrap title={`${song.artist} · ${song.album}`} sx={{ opacity: 0.8 }}>
+              {song.artist || t("common:unknown_artist")}
+              {song.album ? ` · ${song.album}` : ""}
+            </Typography>
+          )}
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, ml: 1, flexShrink: 0 }}>
           <Box

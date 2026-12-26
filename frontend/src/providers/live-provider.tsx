@@ -128,6 +128,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
                   ...cur,
                   status: {
                     playing: inner.type === "state" ? !!data.playing : true,
+                    queue_item_id: data.queue_item_id ?? null,
                     song_index: data.song_index ?? 0,
                     total: data.total ?? 0,
                     elapsed: data.elapsed ?? 0,

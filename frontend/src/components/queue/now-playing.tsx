@@ -65,7 +65,7 @@ export function NowPlaying({
         {isPlaylistGroup(item) ? (
           <NowPlayingPlaylistGroup
             group={item}
-            currentSong={item.current_song_index !== undefined ? item.songs[item.current_song_index] : null}
+            currentItem={item.current_song_index !== undefined ? item.songs[item.current_song_index] : null}
             connected={connected}
             onSkip={onSkip}
             isSkipping={isSkipping}
