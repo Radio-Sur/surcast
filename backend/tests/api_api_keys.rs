@@ -305,7 +305,7 @@ async fn tokens_of_one_account_have_different_rights(pool: PgPool) {
                 ("GET", "/api/v1/stations/mine/queue", 403, missing),
                 ("POST", "/api/v1/stations/mine/queue", 403, missing),
                 // Routes without a scope, although the account is an administrator.
-                ("GET", "/api/users", 403, missing),
+                ("GET", "/api/admin/backups", 403, missing),
                 ("GET", "/api/admin/tts/templates", 403, missing),
             ],
         )
@@ -322,7 +322,7 @@ async fn tokens_of_one_account_have_different_rights(pool: PgPool) {
     panel.expect(&settings, &[("PUT", "/api/v1/stations/mine", 403, missing)]).await;
     let everything = panel.send("PUT", &path, &panel.admin, Some(json!({"scopes": null}))).await;
     assert!(everything.json::<serde_json::Value>()["scopes"].is_null());
-    panel.expect(&settings, &[("GET", "/api/users", 200, "")]).await;
+    panel.expect(&settings, &[("GET", "/api/admin/tts/templates", 200, "")]).await;
     panel.send("PUT", &path, &panel.admin, Some(json!({"is_active": false}))).await;
     panel
         .expect(&settings, &[("GET", "/api/v1/stations", 401, "AUTH_INVALID_KEY")])
@@ -407,7 +407,10 @@ async fn a_token_for_one_station_does_not_see_the_others(pool: PgPool) {
                 ("GET", "/api/v1/stations/other", 404, "NOT_FOUND"),
                 ("PUT", "/api/v1/stations/other", 404, "NOT_FOUND"),
                 // An administrator with a limited token is none.
-                ("GET", "/api/users", 403, "FORBIDDEN"),
+                ("GET", "/api/admin/tts/templates", 403, "FORBIDDEN"),
+                // Would tell it about, and give it, the other stations.
+                ("GET", "/api/admin/webhooks", 403, "PERMISSION_DENIED"),
+                ("POST", "/api/stations", 403, "PERMISSION_DENIED"),
             ],
         )
         .await;
@@ -438,7 +441,27 @@ async fn tokens_cannot_manage_accounts_and_sessions(pool: PgPool) {
                 ("GET", "/api/api-keys", 403, "TOKEN_NOT_ALLOWED"),
                 ("PUT", &own, 403, "TOKEN_NOT_ALLOWED"),
                 ("GET", "/api/setup/status", 403, "TOKEN_NOT_ALLOWED"),
-                ("GET", "/api/users", 200, ""),
+                ("GET", "/api/users", 403, "TOKEN_NOT_ALLOWED"),
+                ("POST", "/api/users", 403, "TOKEN_NOT_ALLOWED"),
+                ("GET", "/api/roles", 403, "TOKEN_NOT_ALLOWED"),
+                ("GET", "/api/admin/icecast", 200, ""),
+            ],
+        )
+        .await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn reading_the_settings_does_not_reveal_passwords(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let (_, token) = panel
+        .token(&panel.admin, json!({"name": "Read only", "scopes": ["system:read"]}))
+        .await;
+    panel
+        .expect(
+            &token,
+            &[
+                ("GET", "/api/admin/settings", 200, ""),
+                ("GET", "/api/admin/icecast", 403, "TOKEN_SCOPE_MISSING"),
             ],
         )
         .await;

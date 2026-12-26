@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use serde_json::json;
 
 /// Machine-readable error categories. One per icon/color on the frontend.
@@ -177,7 +177,7 @@ impl AppError {
         }
     }
 
-    fn status(&self) -> StatusCode {
+    pub fn status(&self) -> StatusCode {
         match self {
             Self::Unauthorized { .. } => StatusCode::UNAUTHORIZED,
             Self::Forbidden { .. } => StatusCode::FORBIDDEN,
@@ -238,6 +238,28 @@ impl AppError {
     }
 }
 
+/// The code of an error response, for middleware that must not read its body.
+#[derive(Clone, Copy, Debug)]
+pub struct ErrorCode(pub &'static str);
+
+/// Code and category of an error that no handler described.
+pub fn generic_code(status: StatusCode) -> (&'static str, &'static str) {
+    match status.as_u16() {
+        400 | 422 => ("BAD_REQUEST", "validation"),
+        401 => ("UNAUTHORIZED", "auth"),
+        403 => ("FORBIDDEN", "auth"),
+        404 => ("NOT_FOUND", "not_found"),
+        405 => ("METHOD_NOT_ALLOWED", "validation"),
+        408 | 504 => ("REQUEST_TIMEOUT", "server"),
+        409 => ("CONFLICT", "conflict"),
+        413 => ("PAYLOAD_TOO_LARGE", "validation"),
+        415 => ("UNSUPPORTED_MEDIA_TYPE", "validation"),
+        429 => ("RATE_LIMITED", "validation"),
+        502 | 503 => ("SERVICE_UNAVAILABLE", "server"),
+        _ => ("INTERNAL", "server"),
+    }
+}
+
 /// Axum extractors, body limits and method routing can reject a request before
 /// a handler creates AppError. Give those responses the same code contract.
 pub async fn normalize_errors(req: axum::http::Request<axum::body::Body>, next: axum::middleware::Next) -> Response {
@@ -254,20 +276,7 @@ pub async fn normalize_errors(req: axum::http::Request<axum::body::Body>, next: 
     {
         return Response::from_parts(parts, axum::body::Body::from(bytes));
     }
-    let (code, category) = match status.as_u16() {
-        400 | 422 => ("BAD_REQUEST", "validation"),
-        401 => ("UNAUTHORIZED", "auth"),
-        403 => ("FORBIDDEN", "auth"),
-        404 => ("NOT_FOUND", "not_found"),
-        405 => ("METHOD_NOT_ALLOWED", "validation"),
-        408 | 504 => ("REQUEST_TIMEOUT", "server"),
-        409 => ("CONFLICT", "conflict"),
-        413 => ("PAYLOAD_TOO_LARGE", "validation"),
-        415 => ("UNSUPPORTED_MEDIA_TYPE", "validation"),
-        429 => ("RATE_LIMITED", "validation"),
-        502 | 503 => ("SERVICE_UNAVAILABLE", "server"),
-        _ => ("INTERNAL", "server"),
-    };
+    let (code, category) = generic_code(status);
     parts.headers.remove(axum::http::header::CONTENT_LENGTH);
     parts.headers.insert(
         axum::http::header::CONTENT_TYPE,
@@ -298,7 +307,7 @@ impl IntoResponse for AppError {
         {
             body["details"] = json!(details);
         }
-        (status, Json(body)).into_response()
+        (status, Extension(ErrorCode(self.code())), Json(body)).into_response()
     }
 }
 

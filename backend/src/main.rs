@@ -49,18 +49,18 @@ async fn main() {
         .map(|cwd| cwd.join(icecast_dir))
         .and_then(|p| p.canonicalize().ok())
         .unwrap_or_else(|| icecast_dir.to_path_buf());
-    let icecast_manager = icecast::IcecastManager::new(icecast_dir);
+    let icecast_manager = icecast::IcecastManager::new(icecast_dir).with_logs(logs.clone());
     // Reads the last listener samples of the previous run, so it precedes the
     // poller.
     if let Err(error) = stats::history::close_abandoned(&pool).await {
         tracing::error!("History entries of the previous run stay open: {error}");
     }
-    stats::retention::spawn(pool.clone());
+    stats::retention::spawn(pool.clone(), logs.clone());
     let listeners_state = listeners::ListenersState::new();
     listeners::spawn_poller(pool.clone(), listeners_state.clone(), config.jwt_secret.clone());
     let streamers: StreamersMap = Arc::new(Mutex::new(HashMap::new()));
     let demos = Arc::new(surcast_backend::demo::Registry::default());
-    let services = Services::with_logs(&config, logs);
+    let services = Services::with_logs(&config, logs.clone());
     let lifecycle = Arc::new(StationLifecycleLocks::new(services.events.clone()));
     let app = api::router::create_router_with(
         pool.clone(),
@@ -168,6 +168,7 @@ async fn main() {
             tokio::time::sleep(Duration::from_secs(1)).await;
         } => {}
     }
+    logs.flush();
     if services.backups.is_restarting() {
         backups::restart_process();
     }

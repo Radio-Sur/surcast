@@ -133,7 +133,7 @@
     "STEREO_TOOL_KEY_INVALID": "Stereo Tool nie przyjmuje tego klucza licencyjnego.",
     "STEREO_TOOL_PRESET_INVALID": "To nie jest preset Stereo Tool (.sts).",
     "CLOCK_INVALID": "Sprawdź zegar. Potrzebuje nazwy, co najmniej jednej pozycji z utworami oraz istniejących playlist i zestawów dżingli",
-    "CLOCK_IN_USE": "Tego zegara używa AutoDJ lub ramówka. Najpierw wybierz tam coś innego",
+    "CLOCK_IN_USE": "Tego zegara używa AutoDJ lub harmonogram. Najpierw wybierz tam coś innego",
     "CLOCK_NAME_TAKEN": "Inny zegar ma już tę nazwę",
     "ROTATION_INVALID": "Rotacja ma nieprawidłowe ustawienia",
     "TOKEN_NOT_ALLOWED": "Tokeny API nie mogą tego robić. Zaloguj się do panelu.",

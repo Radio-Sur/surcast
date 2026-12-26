@@ -19,7 +19,6 @@
   "last_failed": "The last backup failed ({{date}}).",
   "restore_failed": "Restoring {{name}} failed ({{date}}).",
   "restore_failed_unchanged": "Nothing was changed.",
-  "copy_error": "Copy the error for support",
   "list_title": "Existing backups",
   "free_space": "Free disk space: {{size}}",
   "empty": "There are no backups yet.",

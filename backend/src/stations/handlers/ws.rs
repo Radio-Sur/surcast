@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -19,9 +20,11 @@ use crate::api::{AppState, StreamersMap};
 use crate::auth::middleware::{authenticate, AuthUser};
 use crate::auth::models::Role;
 use crate::auth::permissions::{Access, StationPermission};
+use crate::auth::throttle::ClientAddress;
 use crate::demo::Workspace;
 use crate::errors::AppError;
 use crate::listeners::ListenersState;
+use crate::logs::audit::Actor;
 use crate::stations::repository;
 use crate::streamer::{StationStreamer, StatusEvent};
 
@@ -79,6 +82,7 @@ enum Outbound {
 /// Who is behind a socket. Account and permissions are read again for every
 /// command and once per second, so that changes reach open sockets.
 struct Session {
+    actor: Actor,
     auth_db: PgPool,
     jwt_secret: String,
     token: String,
@@ -91,7 +95,7 @@ struct Session {
 impl Session {
     /// `None` when the token is not valid (any more) or a demo account has no
     /// sandbox.
-    async fn open(state: &AppState, token: String) -> Option<(Self, Option<Arc<Workspace>>)> {
+    async fn open(state: &AppState, token: String, address: Option<IpAddr>) -> Option<(Self, Option<Arc<Workspace>>)> {
         let jwt_secret = state.config.jwt_secret.clone();
         let user = authenticate(&state.auth_db, &token, &jwt_secret).await.ok()?;
         let workspace = match user.role {
@@ -99,6 +103,11 @@ impl Session {
             Role::Admin | Role::User => None,
         };
         let session = Self {
+            actor: Actor {
+                user_id: user.id,
+                token: None,
+                address,
+            },
             auth_db: state.auth_db.clone(),
             jwt_secret,
             token,
@@ -157,6 +166,7 @@ impl Session {
 pub async fn global_ws(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
+    ClientAddress(address): ClientAddress,
     Query(query): Query<WsQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     if let Some(token) = &query.token {
@@ -164,10 +174,10 @@ pub async fn global_ws(
             return Err(AppError::unauthorized("Invalid token or unavailable demo sandbox".into()));
         }
     }
-    Ok(ws.on_upgrade(move |socket| handle_connection(socket, state, query.token)))
+    Ok(ws.on_upgrade(move |socket| handle_connection(socket, state, query.token, address)))
 }
 
-async fn handle_connection(socket: WebSocket, state: AppState, token_from_query: Option<String>) {
+async fn handle_connection(socket: WebSocket, state: AppState, token_from_query: Option<String>, address: Option<IpAddr>) {
     let (mut sender, mut receiver) = socket.split();
 
     let token = if let Some(token) = token_from_query {
@@ -181,7 +191,7 @@ async fn handle_connection(socket: WebSocket, state: AppState, token_from_query:
             }
         }
     };
-    let Some((session, demo_workspace)) = Session::open(&state, token).await else {
+    let Some((session, demo_workspace)) = Session::open(&state, token, address).await else {
         return;
     };
     let session = Arc::new(session);
@@ -395,6 +405,7 @@ async fn ws_recv_task(
         streamers,
         lifecycle,
         config,
+        services,
         ..
     } = state;
     let music_dir = config.music_dir;
@@ -476,7 +487,13 @@ async fn ws_recv_task(
         };
 
         if let Some(command) = command {
-            match command.run(&db, &streamers, &lifecycle, &music_dir, id).await {
+            let outcome = command.run(&db, &streamers, &lifecycle, &music_dir, id).await;
+            // Demo accounts only change their own sandbox.
+            if demo_workspace.is_none() {
+                let audit = services.logs.audit();
+                audit.command(&session.auth_db, &session.actor, command.name(), id, outcome.as_ref().copied());
+            }
+            match outcome {
                 // Nothing to skip or pause: the panel shows a stopped station already.
                 Err(error) if error.code() != "STREAM_NOT_PLAYING" => {
                     let _ = out_tx.send(Outbound::Error {

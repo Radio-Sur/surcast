@@ -3701,6 +3701,7 @@ dependencies = [
  "quick-xml",
  "rand 0.10.2",
  "rcgen",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

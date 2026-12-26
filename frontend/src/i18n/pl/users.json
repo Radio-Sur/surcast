@@ -130,7 +130,7 @@
     "system": {
       "settings": {
         "label": "Ustawienia systemu",
-        "help": "Serwer Icecast oraz czas przechowywania statystyk i nagrań."
+        "help": "Serwer Icecast, adres publiczny i HTTPS, webhooki dla wszystkich stacji oraz czas przechowywania statystyk i nagrań."
       }
     },
     "station": {
@@ -148,11 +148,11 @@
       },
       "programming": {
         "label": "Układanie programu",
-        "help": "Biblioteka stacji, harmonogram, AutoDJ i reguły TTS."
+        "help": "Biblioteka stacji, harmonogram, AutoDJ z zegarami i rotacjami, dżingle i reguły TTS."
       },
       "settings": {
         "label": "Ustawienia stacji",
-        "help": "Nazwa, opis, przejścia między utworami i inne opcje."
+        "help": "Nazwa, opis, przejścia między utworami, głośność, Stereo Tool i inne opcje."
       },
       "mounts": {
         "label": "Mountpointy",

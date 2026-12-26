@@ -193,11 +193,14 @@ impl Access {
                 .filter(|permission| granted(*permission) && (assigns || *permission != StationPermission::Programming))
                 .collect()
         };
-        let global = if self.unrestricted {
-            GlobalPermission::ALL.iter().copied().collect()
-        } else {
-            self.global.clone()
-        };
+        // The server and its webhooks reach every station.
+        let beyond =
+            |permission: GlobalPermission| matches!(permission, GlobalPermission::SystemSettings | GlobalPermission::StationsCreate);
+        let global = GlobalPermission::ALL
+            .iter()
+            .copied()
+            .filter(|permission| self.allows(*permission) && (grant.station_ids.is_none() || !beyond(*permission)))
+            .collect();
         let (every_station, stations) = match &grant.station_ids {
             Some(ids) => {
                 let on_station = |id: &Uuid| usable(&|permission| self.allows_station(*id, permission));

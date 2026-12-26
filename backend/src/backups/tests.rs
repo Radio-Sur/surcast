@@ -168,6 +168,8 @@ async fn a_restore_brings_back_every_value_and_file() {
         conn.execute(
             "UPDATE users SET password_hash = 'new' WHERE username LIKE 'Za%'; \
              DELETE FROM stations; DELETE FROM songs; DELETE FROM tts_settings; \
+             DELETE FROM api_keys WHERE name = 'revoked'; \
+             UPDATE api_keys SET scopes = ARRAY['metadata:read'] WHERE name = 'all'; \
              UPDATE users SET display_name = 'changed'; \
              INSERT INTO play_history (station_id, kind, title) SELECT id, 'song', 'x' FROM stations; \
              SELECT setval('audit_log_id_seq', 900); \
@@ -190,7 +192,15 @@ async fn a_restore_brings_back_every_value_and_file() {
         let mut conn = site.connect().await;
         let after = snapshot(&mut conn).await;
         assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>());
-        let adjusted = ["users", "songs", "station_jingles", "tts_blocks", "demo_sandboxes", "backup_runs"];
+        let adjusted = [
+            "users",
+            "api_keys",
+            "songs",
+            "station_jingles",
+            "tts_blocks",
+            "demo_sandboxes",
+            "backup_runs",
+        ];
         for (table, rows) in &before {
             if !adjusted.contains(&table.as_str()) {
                 assert_eq!(&after[table], rows, "{table}");
@@ -225,6 +235,18 @@ async fn a_restore_brings_back_every_value_and_file() {
         // Only the account that differs has to sign in again.
         assert_eq!(token_version(&mut conn, ADMIN).await, 0);
         assert_eq!(token_version(&mut conn, "00000000-0000-0000-0000-0000000000a2").await, 1);
+        // Tokens do not get back what was taken from them.
+        let tokens: Vec<(String, bool, Option<Vec<String>>)> =
+            sqlx::query_as("SELECT name, is_active, scopes[1:1] FROM api_keys ORDER BY name")
+                .fetch_all(&mut conn)
+                .await
+                .unwrap();
+        let expected = [
+            ("all", true, Some(vec!["metadata:read".to_owned()])),
+            ("revoked", false, None),
+            ("some", true, Some(vec!["station.view".to_owned()])),
+        ];
+        assert_eq!(tokens, expected.map(|(name, active, scopes)| (name.to_owned(), active, scopes)));
         // Backups made in the meantime are still known.
         let files: Vec<String> = sqlx::query_scalar("SELECT file_name FROM backup_runs WHERE trigger = 'schedule' ORDER BY 1")
             .fetch_all(&mut conn)

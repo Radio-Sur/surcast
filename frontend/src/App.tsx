@@ -66,7 +66,6 @@ function App() {
                           <Route path="/files" element={<FilesPage />} />
                           <Route path="/playlists" element={<PlaylistsListPage />} />
                           <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
-                          <Route path="/api-keys" element={<Navigate to="/account" replace />} />
                           <Route path="/account" element={<AccountPage />} />
                           <Route path="/users" element={<UsersPage />} />
                           <Route path="/admin/icecast" element={<AdminIcecastPage />} />
@@ -79,6 +78,7 @@ function App() {
                           <Route path="/admin/https" element={<AdminHttpsPage />} />
                         </Route>
                       </Route>
+                      <Route path="/api-keys" element={<Navigate to="/account" replace />} />
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                   </LiveProvider>

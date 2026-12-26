@@ -42,7 +42,7 @@ impl Gate {
 /// not turn into more than it is.
 fn needs_session(path: &str) -> bool {
     let area = path.split('/').next().unwrap_or_default();
-    matches!(area, "auth" | "account" | "api-keys" | "setup")
+    matches!(area, "auth" | "account" | "api-keys" | "setup" | "users" | "roles")
 }
 
 /// Runs around the whole router. A request with an API token leaves it with an

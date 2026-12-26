@@ -23,6 +23,7 @@ import Typography from "@mui/material/Typography";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RowActionsMenu } from "@/components/row-actions-menu";
+import { useClocks } from "@/hooks/use-auto-dj";
 import { useDeleteJingle, useDeleteJingleSet, useJingleRules, useOrderJingles } from "@/hooks/use-jingles";
 import { reportHttpError } from "@/lib/report-error";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
@@ -56,6 +57,7 @@ export function JingleSetCard({
   const contentId = useId();
   const { station_id: stationId } = set;
   const { data: rules } = useJingleRules(stationId);
+  const { data: clocks } = useClocks(stationId);
   const deleteSet = useDeleteJingleSet(stationId);
   const deleteJingle = useDeleteJingle(stationId);
   const orderJingles = useOrderJingles(stationId, set.id);
@@ -73,6 +75,10 @@ export function JingleSetCard({
     ? pendingOrder.flatMap((id) => set.jingles.find((jingle) => jingle.id === id) ?? [])
     : set.jingles;
   const ruleCount = rules?.filter((rule) => rule.set_id === set.id).length ?? 0;
+  const clockNames = clocks
+    ?.filter((clock) => clock.items.some((item) => item.jingle_set_id === set.id))
+    .map((clock) => clock.name)
+    .join(", ");
 
   const move = (from: number, to: number) =>
     orderJingles.mutate(
@@ -188,6 +194,7 @@ export function JingleSetCard({
           message={[
             t("set_delete_message", { name: set.name, count: set.jingles.length }),
             ruleCount > 0 && t("set_delete_rules", { count: ruleCount }),
+            clockNames && t("set_delete_clocks", { clocks: clockNames }),
           ]
             .filter(Boolean)
             .join(" ")}

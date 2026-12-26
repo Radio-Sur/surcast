@@ -2983,12 +2983,26 @@
             "minimum": 0,
             "maximum": 36500,
             "description": "Days, 0 keeps the data forever"
+          },
+          "audit_log_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "description": "Who changed what. Days, 0 keeps the data forever"
+          },
+          "log_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "description": "Messages of the backend and of Icecast. Days, 0 keeps the data forever"
           }
         },
         "required": [
           "play_history_days",
           "listener_stats_days",
-          "recordings_days"
+          "recordings_days",
+          "audit_log_days",
+          "log_days"
         ]
       },
       "StorageUsage": {
@@ -3042,6 +3056,30 @@
               "files",
               "bytes"
             ]
+          },
+          "audit_log": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "description": "Estimated for big tables"
+              },
+              "bytes": {
+                "type": "integer",
+                "description": "Size on disk with indexes"
+              }
+            }
+          },
+          "logs": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            }
           }
         },
         "required": [
@@ -8986,7 +9024,7 @@
           "Administration"
         ],
         "operationId": "getStorageUsage",
-        "summary": "Storage used by statistics and recordings",
+        "summary": "Storage used by statistics, recordings and logs",
         "x-internal": true,
         "security": [
           {

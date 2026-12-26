@@ -162,13 +162,14 @@ export function ApiTokensSection() {
   const { showError } = useSnackbar();
   const tokens = useApiKeys();
   const scopes = useUsableScopes();
-  const { data: stations } = useStations();
+  const stationList = useStations();
+  const stations = stationList.data;
   const deleteToken = useDeleteApiKey();
   const [editing, setEditing] = useState<ApiKey | "new" | null>(null);
   const [deleting, setDeleting] = useState<ApiKey | null>(null);
   const [created, setCreated] = useState<string | null>(null);
 
-  const error = tokens.error ?? scopes.error;
+  const error = tokens.error ?? scopes.error ?? stationList.error;
   const ready = tokens.data && scopes.data && stations;
   const stationNames = new Map(stations?.map((station) => [station.id, station.name]));
 
@@ -217,6 +218,7 @@ export function ApiTokensSection() {
             onRetry={() => {
               tokens.refetch();
               scopes.refetch();
+              stationList.refetch();
             }}
           />
         ) : (

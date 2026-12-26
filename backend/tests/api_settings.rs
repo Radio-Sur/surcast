@@ -42,7 +42,7 @@ async fn retention_is_saved_and_applied_at_once(pool: PgPool) {
     assert_eq!(status, 200);
     assert_eq!(
         defaults,
-        json!({"play_history_days": 365, "listener_stats_days": 90, "recordings_days": 0})
+        json!({"play_history_days": 365, "listener_stats_days": 90, "recordings_days": 0, "audit_log_days": 365, "log_days": 14})
     );
 
     let station: uuid::Uuid = sqlx::query_scalar("INSERT INTO stations (name, created_by) SELECT 'Radio', id FROM users RETURNING id")
@@ -58,7 +58,7 @@ async fn retention_is_saved_and_applied_at_once(pool: PgPool) {
     .await
     .unwrap();
 
-    let new = json!({"play_history_days": 25, "listener_stats_days": 0, "recordings_days": 30});
+    let new = json!({"play_history_days": 25, "listener_stats_days": 0, "recordings_days": 30, "audit_log_days": 7, "log_days": 0});
     let (status, saved) = api.request(Method::PUT, "/api/admin/settings", Some(new.clone())).await;
     assert_eq!((status, &saved), (200, &new));
     assert_eq!(api.request(Method::GET, "/api/admin/settings", None).await.1, new);
@@ -81,7 +81,7 @@ async fn retention_is_saved_and_applied_at_once(pool: PgPool) {
 async fn impossible_periods_are_refused(pool: PgPool) {
     let api = Api::new(pool).await;
     for days in [-1, 36_501] {
-        let body = json!({"play_history_days": 1, "listener_stats_days": days, "recordings_days": 1});
+        let body = json!({"play_history_days": 1, "listener_stats_days": days, "recordings_days": 1, "audit_log_days": 1, "log_days": 1});
         let (status, answer) = api.request(Method::PUT, "/api/admin/settings", Some(body)).await;
         assert_eq!((status, &answer["code"]), (400, &json!("RETENTION_INVALID")));
     }
@@ -112,4 +112,6 @@ async fn usage_covers_everything_a_period_deletes(pool: PgPool) {
     assert!(usage["play_history"]["bytes"].as_i64().unwrap() > 0);
     assert!(usage["listener_stats"]["bytes"].as_i64().unwrap() > usage["play_history"]["bytes"].as_i64().unwrap());
     assert_eq!(usage["recordings"], json!({"files": 2, "bytes": 1234}));
+    assert!(usage["audit_log"]["rows"].as_i64().unwrap() > 0, "at least the sign-in");
+    assert_eq!(usage["logs"], json!({"files": 0, "bytes": 0}));
 }

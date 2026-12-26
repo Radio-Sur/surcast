@@ -35,6 +35,7 @@ tokio-stream = "0.1"
 base64 = "0.23"
 async-trait = "0.1"
 quick-xml = "0.37"
+regex = "1"
 mime_guess = "2"
 # The version axum routes with, so that both match paths alike.
 matchit = "0.8"

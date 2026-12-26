@@ -38,7 +38,7 @@
   "expires_soon_few": "Certyfikat wygasa za {{count}} dni. Potem przeglądarki odmówią otwarcia panelu.",
   "expires_soon_many": "Certyfikat wygasa za {{count}} dni. Potem przeglądarki odmówią otwarcia panelu.",
   "expires_soon_other": "Certyfikat wygasa za {{count}} dnia. Potem przeglądarki odmówią otwarcia panelu.",
-  "self_signed_warning": "Połączenie jest szyfrowane, ale przeglądarki ostrzegają przed tym certyfikatem, dopóki nie oznaczysz go jako zaufany na każdym urządzeniu. Większość odtwarzaczy go odrzuci. Dla publicznego radia użyj certyfikatu od urzędu takiego jak Let's Encrypt.",
+  "self_signed_warning": "Połączenie jest szyfrowane, ale przeglądarki ostrzegają przed tym certyfikatem, dopóki nie oznaczysz go jako zaufany na każdym urządzeniu. Większość odtwarzaczy go odrzuci. Dla publicznego radia użyj certyfikatu od zaufanego urzędu certyfikacji, np. Let's Encrypt.",
   "still_using_last": "Nadal używany jest ostatni działający certyfikat.",
   "source_label": "Skąd pochodzi certyfikat",
   "source_self_signed": "Utworzony przez ten serwer",

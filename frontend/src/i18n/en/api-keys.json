@@ -11,7 +11,7 @@
   "expiry_help": "Leave empty for a token that does not expire.",
   "rights": "What it may do",
   "limit_stations": "Only some stations",
-  "limit_stations_help": "The token does not see any others. The shared music library does not belong to a station and stays available.",
+  "limit_stations_help": "The token does not see any others. The shared music library does not belong to a station and stays available. Server settings are out of reach.",
   "stations": "Stations",
   "no_stations": "No stations found",
   "only_station": "Only {{name}}",

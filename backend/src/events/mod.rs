@@ -20,6 +20,7 @@ use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
+use crate::auth::permissions::StationPermission;
 use crate::auth::scopes::Scope;
 
 /// Events a reader can catch up on after a short interruption.
@@ -109,6 +110,14 @@ impl EventData {
     /// Whether events of this type belong to the server instead of a station.
     pub fn is_system(event_type: &str) -> bool {
         event_type.starts_with("backup.")
+    }
+
+    /// What an account needs at the station to receive events of this type.
+    pub(crate) fn permission(event_type: &str) -> StationPermission {
+        match event_type {
+            "recording.ready" => StationPermission::Recordings,
+            _ => StationPermission::View,
+        }
     }
 
     /// What an API token needs to receive events of this type.

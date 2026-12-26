@@ -32,6 +32,7 @@ async function open() {
     history: await section("Play history"),
     statistics: await section("Listener statistics"),
     recordings: await section("Recordings"),
+    logs: await section("Logs"),
   };
 }
 
@@ -55,7 +56,11 @@ describe("AdminSettingsPage", () => {
     const { user, history } = await open();
     await user.click(history.getByRole("switch"));
     await user.click(saveButton());
-    await waitFor(() => expect(saved).toEqual([{ play_history_days: 0, listener_stats_days: 90, recordings_days: 0 }]));
+    await waitFor(() =>
+      expect(saved).toEqual([
+        { play_history_days: 0, listener_stats_days: 90, recordings_days: 0, audit_log_days: 365, log_days: 14 },
+      ]),
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(saveButton()).toBeDisabled());
   });
@@ -71,19 +76,22 @@ describe("AdminSettingsPage", () => {
   });
 
   it("asks before a shorter period and names only the data that will go", async () => {
-    const { user, history, statistics, recordings } = await open();
+    const { user, history, statistics, recordings, logs } = await open();
     // Forever -> 30 days is shorter too, although 30 > 0.
     await user.click(recordings.getByRole("switch"));
     await user.clear(history.getByRole("spinbutton"));
     await user.type(history.getByRole("spinbutton"), "1");
     await user.clear(statistics.getByRole("spinbutton"));
     await user.type(statistics.getByRole("spinbutton"), "91");
+    await user.clear(logs.getByRole("spinbutton"));
+    await user.type(logs.getByRole("spinbutton"), "7");
 
     await user.click(saveButton());
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "play history older than 1 day",
       "recordings older than 30 days",
+      "logs older than 7 days",
     ]);
     expect(saved).toEqual([]);
 
@@ -94,7 +102,9 @@ describe("AdminSettingsPage", () => {
     await user.click(saveButton());
     await user.click(await screen.findByRole("button", { name: "Save and delete" }));
     await waitFor(() =>
-      expect(saved).toEqual([{ play_history_days: 1, listener_stats_days: 91, recordings_days: 30 }]),
+      expect(saved).toEqual([
+        { play_history_days: 1, listener_stats_days: 91, recordings_days: 30, audit_log_days: 365, log_days: 7 },
+      ]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });

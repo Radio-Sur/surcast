@@ -1048,6 +1048,17 @@ impl StationCommand {
         }
     }
 
+    /// As in the messages, and in the paths of the REST API.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Play => "play",
+            Self::Pause => "pause",
+            Self::Skip => "skip",
+            Self::Start => "start",
+            Self::Stop => "stop",
+        }
+    }
+
     /// The caller has checked the permission.
     pub async fn run(
         self,

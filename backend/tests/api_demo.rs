@@ -760,6 +760,15 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
         .add_header("Authorization", demo)
         .await
         .assert_status_unauthorized();
+    // The demos changed the queue, playlists and playback above. What happens in
+    // their sandbox is nobody else's business.
+    let recorded: Vec<(String, String)> =
+        sqlx::query_as("SELECT DISTINCT username, route FROM audit_log WHERE username <> 'admin' OR token_name IS NOT NULL")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(!recorded.is_empty());
+    assert!(recorded.iter().all(|(_, route)| route == "/api/auth/login"), "{recorded:?}");
     // Legacy isolated seeds need explicit re-provisioning, not an accidental
     // match by station name or mount that could grant the wrong station.
     let remaining = &demos[1].0;

@@ -155,7 +155,11 @@ function Backups({ status, onRestore }: { status: BackupStatus; onRestore: (id: 
         />
       </Section>
       <Section title={t("schedule_title")}>
-        <ScheduleForm settings={status.settings} nextRunAt={status.next_run_at} />
+        <ScheduleForm
+          key={status.last_restore?.finished_at}
+          settings={status.settings}
+          nextRunAt={status.next_run_at}
+        />
       </Section>
 
       {open?.dialog === "create" && <CreateDialog onClose={close} />}

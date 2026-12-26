@@ -122,7 +122,7 @@
     "system": {
       "settings": {
         "label": "System settings",
-        "help": "The Icecast server and how long statistics and recordings are kept."
+        "help": "The Icecast server, the public address with HTTPS, webhooks for all stations, and how long statistics and recordings are kept."
       }
     },
     "station": {
@@ -140,11 +140,11 @@
       },
       "programming": {
         "label": "Plan the programme",
-        "help": "The station's library, schedule, AutoDJ and TTS rules."
+        "help": "The station's library, schedule, AutoDJ with clocks and rotations, jingles and TTS rules."
       },
       "settings": {
         "label": "Station settings",
-        "help": "Name, description, transitions between songs and other options."
+        "help": "Name, description, transitions between songs, loudness, Stereo Tool and other options."
       },
       "mounts": {
         "label": "Mountpoints",

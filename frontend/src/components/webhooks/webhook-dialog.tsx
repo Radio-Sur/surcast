@@ -67,7 +67,8 @@ export function WebhookDialog({
               setForm({ ...toForm(null), name: form.name, events: form.events, kind: e.target.value as WebhookKind })
             }
           >
-            {WEBHOOK_KINDS.map((kind) => (
+            {/* TuneIn shows the songs of one station. */}
+            {WEBHOOK_KINDS.filter((kind) => owner !== null || kind !== "tunein").map((kind) => (
               <MenuItem key={kind} value={kind}>
                 {t(`kinds.${kind}`)}
               </MenuItem>

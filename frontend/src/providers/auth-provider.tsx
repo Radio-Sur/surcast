@@ -4,7 +4,7 @@ import { httpClient } from "@/lib/api";
 import { STORAGE_KEYS } from "@/lib/constants";
 import { isHttpError } from "@/lib/is-http-error";
 import { twoFactorService } from "@/lib/services/two-factor";
-import { CURRENT_USER_KEY, storeSession } from "@/lib/session";
+import { announceSignOut, CURRENT_USER_KEY, storeSession } from "@/lib/session";
 import { localTokenStorage, subscribeToken } from "@/lib/token-storage";
 import type { AuthResponse } from "@/types";
 import type { CurrentUser } from "@/types/accounts";
@@ -100,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           startSession(await twoFactorService.login(challenge, code));
         },
         logout: () => {
+          if (token) announceSignOut(token);
           localTokenStorage.clear();
           queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
         },

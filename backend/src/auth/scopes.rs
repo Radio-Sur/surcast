@@ -108,7 +108,9 @@ pub fn required_scope(method: &Method, route: &str) -> Option<Scope> {
         ["playlists", _, "add-to-queue", _] => Some(S::QueueWrite),
         ["playlists", ..] => either(S::PlaylistsRead, S::PlaylistsWrite),
 
-        ["admin", "icecast" | "settings" | "web" | "webhooks", ..] => either(S::SystemRead, S::SystemWrite),
+        // Contains the passwords of Icecast.
+        ["admin", "icecast", ..] => Some(S::SystemWrite),
+        ["admin", "settings" | "web" | "webhooks", ..] => either(S::SystemRead, S::SystemWrite),
         _ => None,
     }
 }

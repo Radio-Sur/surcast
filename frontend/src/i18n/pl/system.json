@@ -34,5 +34,17 @@
   "confirm_recordings_one": "nagrania starsze niż {{count}} dzień",
   "confirm_recordings_few": "nagrania starsze niż {{count}} dni",
   "confirm_recordings_many": "nagrania starsze niż {{count}} dni",
-  "confirm_recordings_other": "nagrania starsze niż {{count}} dnia"
+  "confirm_recordings_other": "nagrania starsze niż {{count}} dnia",
+  "audit_log_title": "Aktywność",
+  "audit_log_help": "Kto co zmienił i kto się logował, razem z adresami.",
+  "logs_title": "Logi",
+  "logs_help": "Komunikaty serwera i Icecasta. Gdy zajmują za dużo miejsca, najstarsze są usuwane wcześniej.",
+  "confirm_audit_log_one": "aktywność starsza niż {{count}} dzień",
+  "confirm_audit_log_few": "aktywność starsza niż {{count}} dni",
+  "confirm_audit_log_many": "aktywność starsza niż {{count}} dni",
+  "confirm_audit_log_other": "aktywność starsza niż {{count}} dnia",
+  "confirm_logs_one": "logi starsze niż {{count}} dzień",
+  "confirm_logs_few": "logi starsze niż {{count}} dni",
+  "confirm_logs_many": "logi starsze niż {{count}} dni",
+  "confirm_logs_other": "logi starsze niż {{count}} dnia"
 }

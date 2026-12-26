@@ -10,3 +10,12 @@ export function storeSession(queryClient: QueryClient, session: AuthResponse) {
   localTokenStorage.setRefreshToken(session.refresh_token);
   localTokenStorage.setAccessToken(session.access_token);
 }
+
+/** For the activity log. Nobody waits for it: the panel forgets its tokens in any case. */
+export function announceSignOut(token: string) {
+  fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    keepalive: true,
+  }).catch(() => {});
+}

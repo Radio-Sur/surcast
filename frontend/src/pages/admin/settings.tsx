@@ -22,12 +22,26 @@ import { LoadError } from "@/pages/admin/tts/load-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { SystemSettings } from "@/types/stats";
 
-const KINDS = ["play_history", "listener_stats", "recordings"] as const;
+const KINDS = ["play_history", "listener_stats", "recordings", "audit_log", "logs"] as const;
 type Kind = (typeof KINDS)[number];
+
+const SETTINGS = {
+  play_history: "play_history_days",
+  listener_stats: "listener_stats_days",
+  recordings: "recordings_days",
+  audit_log: "audit_log_days",
+  logs: "log_days",
+} as const satisfies Record<Kind, keyof SystemSettings>;
 
 const MAX_DAYS = 36_500;
 /** Offered when "keep forever" is switched off. */
-const SUGGESTED_DAYS: Record<Kind, number> = { play_history: 365, listener_stats: 90, recordings: 30 };
+const SUGGESTED_DAYS: Record<Kind, number> = {
+  play_history: 365,
+  listener_stats: 90,
+  recordings: 30,
+  audit_log: 365,
+  logs: 14,
+};
 
 interface Period {
   forever: boolean;
@@ -44,6 +58,8 @@ function toDraft(settings: SystemSettings): Draft {
     play_history: toPeriod("play_history", settings.play_history_days),
     listener_stats: toPeriod("listener_stats", settings.listener_stats_days),
     recordings: toPeriod("recordings", settings.recordings_days),
+    audit_log: toPeriod("audit_log", settings.audit_log_days),
+    logs: toPeriod("logs", settings.log_days),
   };
 }
 
@@ -54,6 +70,8 @@ function toSettings(draft: Draft): SystemSettings {
     play_history_days: toDays(draft.play_history),
     listener_stats_days: toDays(draft.listener_stats),
     recordings_days: toDays(draft.recordings),
+    audit_log_days: toDays(draft.audit_log),
+    log_days: toDays(draft.logs),
   };
 }
 
@@ -70,9 +88,11 @@ function Usage({ kind }: { kind: Kind }) {
   const { data, isError } = useStorageUsage();
   if (isError) return t("usage_unavailable");
   if (!data) return <Skeleton width={160} />;
-  return kind === "recordings"
-    ? t("usage_files", { count: data.recordings.files, size: formatBytes(data.recordings.bytes) })
-    : t("usage_rows", { count: data[kind].rows, size: formatBytes(data[kind].bytes) });
+  const usage = data[kind];
+  const size = formatBytes(usage.bytes);
+  return "files" in usage
+    ? t("usage_files", { count: usage.files, size })
+    : t("usage_rows", { count: usage.rows, size });
 }
 
 function PeriodField({ kind, period, onChange }: { kind: Kind; period: Period; onChange: (period: Period) => void }) {
@@ -139,8 +159,8 @@ function RetentionForm({ settings }: { settings: SystemSettings }) {
   const [confirming, setConfirming] = useState(false);
 
   const next = toSettings(draft);
-  const dirty = KINDS.some((kind) => next[`${kind}_days`] !== settings[`${kind}_days`]);
-  const shortened = KINDS.filter((kind) => isShorter(next[`${kind}_days`], settings[`${kind}_days`]));
+  const dirty = KINDS.some((kind) => next[SETTINGS[kind]] !== settings[SETTINGS[kind]]);
+  const shortened = KINDS.filter((kind) => isShorter(next[SETTINGS[kind]], settings[SETTINGS[kind]]));
 
   const handleSave = () =>
     save.mutate(next, {
@@ -189,7 +209,7 @@ function RetentionForm({ settings }: { settings: SystemSettings }) {
         >
           <Box component="ul" sx={{ m: 0, pl: 3 }}>
             {shortened.map((kind) => (
-              <li key={kind}>{t(`confirm_${kind}`, { count: next[`${kind}_days`] })}</li>
+              <li key={kind}>{t(`confirm_${kind}`, { count: next[SETTINGS[kind]] })}</li>
             ))}
           </Box>
         </ConfirmDialog>

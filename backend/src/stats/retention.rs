@@ -1,11 +1,13 @@
-//! Deletes statistics that are older than the settings allow. Recordings are
-//! files and belong to `live`.
+//! Deletes statistics and logs that are older than the settings allow.
+//! Recordings are files and belong to `live`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
 
 use crate::errors::{AppError, DbResult};
+use crate::logs::LogStore;
 use crate::settings::{self, SystemSettings};
 
 const INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -22,7 +24,7 @@ struct Rule {
 }
 
 /// What is still going on is never deleted.
-const RULES: [Rule; 3] = [
+const RULES: [Rule; 4] = [
     Rule {
         table: "play_history",
         expired: "started_at < NOW() - $1 * INTERVAL '1 day' AND ended_at IS NOT NULL",
@@ -41,28 +43,38 @@ const RULES: [Rule; 3] = [
         age: "disconnected_at",
         days: |settings| settings.listener_stats_days,
     },
+    Rule {
+        table: "audit_log",
+        expired: "created_at < NOW() - $1 * INTERVAL '1 day'",
+        age: "created_at",
+        days: |settings| settings.audit_log_days,
+    },
 ];
 
 /// Prunes now and every hour.
-pub fn spawn(db: PgPool) {
+pub fn spawn(db: PgPool, logs: Arc<LogStore>) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;
-            prune(&db).await;
+            prune(&db, &logs).await;
         }
     });
 }
 
-/// Applies the current settings to every table.
-pub(crate) async fn prune(db: &PgPool) {
+/// Applies the current settings to every table and the log files.
+pub(crate) async fn prune(db: &PgPool, logs: &Arc<LogStore>) {
     for rule in &RULES {
         match prune_table(db, rule, BATCH).await {
             Ok(0) => {}
             Ok(rows) => tracing::info!("Deleted {rows} expired rows from {}", rule.table),
             Err(error) => tracing::error!("Pruning {} failed: {error}", rule.table),
         }
+    }
+    if let Ok(settings) = settings::load(db).await {
+        let logs = logs.clone();
+        let _ = tokio::task::spawn_blocking(move || logs.prune(settings.log_days)).await;
     }
 }
 
@@ -141,17 +153,27 @@ mod tests {
                 sqlx::query(query).bind(station).execute(db).await.unwrap();
             }
 
+            sqlx::query(
+                "INSERT INTO audit_log (created_at, username, method, route, path, status) \
+                 SELECT NOW() - n * INTERVAL '1 day', 'keep', 'PUT', '/', '/', 200 FROM unnest(ARRAY[364, 366]) n",
+            )
+            .execute(db)
+            .await
+            .unwrap();
+
             keep(db, 0, 0).await;
-            prune(db).await;
+            prune(db, &LogStore::detached()).await;
             assert_eq!(counts(db).await, (11, 10, 11));
             keep(db, 7, 0).await;
-            prune(db).await;
+            prune(db, &LogStore::detached()).await;
             assert_eq!(counts(db).await, (8, 10, 11));
             keep(db, 0, 4).await;
             for rule in &RULES {
                 prune_table(db, rule, 2).await.unwrap();
             }
             assert_eq!(counts(db).await, (8, 4, 5));
+            let changes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log").fetch_one(db).await.unwrap();
+            assert_eq!(changes, 1, "kept for a year unless told otherwise");
         })
         .await;
     }

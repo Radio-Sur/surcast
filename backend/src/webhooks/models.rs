@@ -289,6 +289,7 @@ impl SaveWebhookRequest {
             return Err(invalid("The name is empty, too long or contains control characters"));
         }
         let events = match kind {
+            Kind::Tunein if for_server => return Err(invalid("TuneIn shows the songs of one station")),
             Kind::Tunein => vec!["song.changed".to_owned()],
             _ => validate_events(self.events.unwrap_or(events), for_server)?,
         };

@@ -11,7 +11,7 @@
   "expiry_help": "Zostaw puste, jeśli token ma nie wygasać.",
   "rights": "Co może robić",
   "limit_stations": "Tylko wybrane stacje",
-  "limit_stations_help": "Token nie widzi pozostałych. Wspólna biblioteka muzyki nie należy do żadnej stacji i pozostaje dostępna.",
+  "limit_stations_help": "Token nie widzi pozostałych. Wspólna biblioteka muzyki nie należy do żadnej stacji i pozostaje dostępna. Ustawienia serwera są niedostępne.",
   "stations": "Stacje",
   "no_stations": "Nie znaleziono stacji",
   "only_station": "Tylko {{name}}",

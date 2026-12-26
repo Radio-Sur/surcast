@@ -16,11 +16,12 @@ export function useJingleRules(stationId: string) {
   });
 }
 
-/** Sets, rules and queued jingles depend on each other. Waits for the new sets and rules. */
+/** Sets, rules, queued jingles and clocks depend on each other. Waits for the new sets and rules. */
 function useInvalidateJingles(stationId: string) {
   const queryClient = useQueryClient();
   return () => {
     queryClient.invalidateQueries({ queryKey: ["station-queue", stationId] });
+    queryClient.invalidateQueries({ queryKey: ["clocks", stationId] });
     return queryClient.invalidateQueries({ queryKey: ["jingles", stationId] });
   };
 }

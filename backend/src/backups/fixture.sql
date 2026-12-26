@@ -9,7 +9,8 @@ INSERT INTO stations (id, name, description, created_by, is_started, consumed_qu
      ARRAY['00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2']::uuid[]);
 INSERT INTO api_keys (user_id, name, key_hash, key_prefix, scopes, station_ids) VALUES
     ('00000000-0000-0000-0000-0000000000a1', 'all', 'k1', 'sur_1', NULL, NULL),
-    ('00000000-0000-0000-0000-0000000000a1', 'some', 'k2', 'sur_2', ARRAY['station.view', 'with "quotes", and comma', '', 'NULL'], '{}');
+    ('00000000-0000-0000-0000-0000000000a1', 'some', 'k2', 'sur_2', ARRAY['station.view', 'with "quotes", and comma', '', 'NULL'], '{}'),
+    ('00000000-0000-0000-0000-0000000000a1', 'revoked', 'k3', 'sur_3', NULL, NULL);
 INSERT INTO songs (id, title, file_path, uploaded_by, loudness, cue_in, audio_hash) VALUES
     ('00000000-0000-0000-0000-0000000000c1', 'Song', 'Artist/Song.mp3', NULL, -14.37, 0.1, NULL),
     ('00000000-0000-0000-0000-0000000000c2', '\N', '/old/music/Second.mp3', '00000000-0000-0000-0000-0000000000a1', NULL, 1e-9, '');

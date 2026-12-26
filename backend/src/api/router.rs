@@ -456,6 +456,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/v1/openapi.json", get(openapi_json))
         .route("/api/docs", get(docs_page))
         .fallback(fallback_handler)
+        .layer(middleware::from_fn_with_state(state.clone(), crate::logs::audit::record_sign_in))
         .layer(CatchPanicLayer::new())
         .layer(middleware::from_fn(crate::errors::normalize_errors))
         .layer(TraceLayer::new_for_http())

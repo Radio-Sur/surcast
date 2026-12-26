@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
+use std::net::IpAddr;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
@@ -28,7 +29,9 @@ use crate::auth::models::Role;
 use crate::auth::permissions::Access;
 use crate::auth::repository::find_user_by_id;
 use crate::auth::scopes::Scope;
+use crate::auth::throttle::ClientAddress;
 use crate::errors::AppError;
+use crate::logs::audit::Actor;
 use crate::stations::handlers::stream::StationCommand;
 use crate::stations::repository::find_all_stations;
 
@@ -91,7 +94,12 @@ fn routes_with(limits: Limits) -> Router<AppState> {
         })))
 }
 
-async fn connect(ws: WebSocketUpgrade, State(state): State<AppState>, Extension(gateway): Extension<Arc<Gateway>>) -> Response {
+async fn connect(
+    ws: WebSocketUpgrade,
+    ClientAddress(address): ClientAddress,
+    State(state): State<AppState>,
+    Extension(gateway): Extension<Arc<Gateway>>,
+) -> Response {
     // Beyond its own limit a message still gets an answer up to this one.
     let largest = gateway.limits.message_bytes * 4;
     ws.max_message_size(largest)
@@ -100,6 +108,7 @@ async fn connect(ws: WebSocketUpgrade, State(state): State<AppState>, Extension(
             let connection = Connection {
                 socket,
                 state,
+                address,
                 limits: gateway.limits,
                 last_seen: Instant::now(),
                 allowance: Allowance::new(gateway.limits),
@@ -235,7 +244,12 @@ impl Identity {
     }
 
     fn receives(&self, event: &Event) -> bool {
-        self.receives_type(event.data.event_type()) && event.station_id.is_none_or(|station| self.sees(station))
+        let event_type = event.data.event_type();
+        let permission = EventData::permission(event_type);
+        self.receives_type(event_type)
+            && event
+                .station_id
+                .is_none_or(|station| self.reaches(station) && self.access.allows_station(station, permission))
     }
 
     fn require_command(&self, command: StationCommand, station: Uuid) -> Result<(), AppError> {
@@ -531,6 +545,7 @@ impl Session {
 struct Connection {
     socket: WebSocket,
     state: AppState,
+    address: Option<IpAddr>,
     limits: Limits,
     last_seen: Instant,
     allowance: Allowance,
@@ -562,11 +577,11 @@ impl Connection {
 
         let (commands, waiting) = mpsc::channel(WAITING_COMMANDS);
         let mut results = pin!(stream::unfold(
-            (waiting, session.account.clone(), self.state.clone()),
-            |(mut waiting, account, state)| async move {
+            (waiting, session.account.clone(), self.state.clone(), self.address),
+            |(mut waiting, account, state, address)| async move {
                 let (id, request) = waiting.recv().await?;
-                let result = execute(&state, &account, id, request).await;
-                Some((result, (waiting, account, state)))
+                let result = execute(&state, &account, address, id, request).await;
+                Some((result, (waiting, account, state, address)))
             }
         ));
         loop {
@@ -712,14 +727,14 @@ fn internal_error() -> End {
     close(axum::extract::ws::close_code::ERROR, "server error")
 }
 
-async fn execute(state: &AppState, account: &Account, id: Value, request: CommandRequest) -> CommandResult {
+async fn execute(state: &AppState, account: &Account, address: Option<IpAddr>, id: Value, request: CommandRequest) -> CommandResult {
     let CommandRequest { command, station_id } = request;
+    // A command judges by the permissions of this moment, not by those of up
+    // to a second ago: the station may just have been created.
+    account.refresh().await;
+    let identity = account.identity.borrow().clone();
     let outcome = async {
-        // A command judges by the permissions of this moment, not by those of
-        // up to a second ago: the station may just have been created.
-        account.refresh().await;
-        let identity = account.identity.borrow().clone();
-        let identity = identity.ok_or_else(|| AppError::unauthorized("Invalid token".into()))?;
+        let identity = identity.as_ref().ok_or_else(|| AppError::unauthorized("Invalid token".into()))?;
         identity.require_command(command, station_id)?;
         let AppState {
             db,
@@ -731,6 +746,15 @@ async fn execute(state: &AppState, account: &Account, id: Value, request: Comman
         command.run(db, streamers, lifecycle, &config.music_dir, station_id).await
     }
     .await;
+    if let Some(identity) = &identity {
+        let actor = Actor {
+            user_id: identity.user.id,
+            token: identity.user.token.clone(),
+            address,
+        };
+        let audit = state.services.logs.audit();
+        audit.command(&state.db, &actor, command.name(), station_id, outcome.as_ref().copied());
+    }
     CommandResult {
         op: "result",
         id,

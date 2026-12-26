@@ -68,6 +68,8 @@ export const statsHandlers = [
       play_history_days: 365,
       listener_stats_days: 90,
       recordings_days: 0,
+      audit_log_days: 365,
+      log_days: 14,
     } satisfies SystemSettings),
   ),
 
@@ -78,6 +80,8 @@ export const statsHandlers = [
       play_history: { rows: 1200, bytes: 2 * 1024 ** 2 },
       listener_stats: { rows: 1, bytes: 8192 },
       recordings: { files: 3, bytes: 1.5 * 1024 ** 3 },
+      audit_log: { rows: 40, bytes: 16_384 },
+      logs: { files: 5, bytes: 3 * 1024 ** 2 },
     } satisfies StorageUsage),
   ),
 ];

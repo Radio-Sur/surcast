@@ -373,6 +373,7 @@ async fn replace_database(
         .execute(&mut *tx)
         .await?;
     sign_out_changed_accounts(&mut tx).await?;
+    keep_limits_of_tokens(&mut tx).await?;
     keep_list_of_backups(&mut tx).await?;
     let run = FinishedRun {
         id,
@@ -388,7 +389,11 @@ async fn replace_database(
 }
 
 /// Tables whose previous content is needed at the end, and its copies.
-const KEPT: [(&str, &str); 2] = [("users", "previous_users"), ("backup_runs", "previous_runs")];
+const KEPT: [(&str, &str); 3] = [
+    ("users", "previous_users"),
+    ("api_keys", "previous_tokens"),
+    ("backup_runs", "previous_runs"),
+];
 
 /// Empties the schema. Extensions stay: only a superuser may be able to
 /// create them again.
@@ -561,6 +566,26 @@ async fn sign_out_changed_accounts(conn: &mut PgConnection) -> Result<(), Backup
          WHERE current.id = u.id \
            AND (p.entry->>'password_hash', (p.entry->>'token_version')::int, (p.entry->>'is_active')::bool) \
                IS DISTINCT FROM (u.password_hash, u.token_version, u.is_active)",
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// An API token that was deleted, switched off or limited since the backup
+/// must not get its rights back. The tokens of accounts this server did not
+/// know come as they are.
+async fn keep_limits_of_tokens(conn: &mut PgConnection) -> Result<(), BackupError> {
+    sqlx::query(
+        "UPDATE api_keys t \
+         SET is_active = t.is_active AND COALESCE(p.is_active, false), \
+             scopes = CASE WHEN p.id IS NULL THEN t.scopes ELSE p.scopes END, \
+             station_ids = CASE WHEN p.id IS NULL THEN t.station_ids ELSE p.station_ids END, \
+             expires_at = CASE WHEN p.id IS NULL THEN t.expires_at ELSE p.expires_at END \
+         FROM api_keys current \
+         JOIN previous_users u ON (u.entry->>'id')::uuid = current.user_id \
+         LEFT JOIN (SELECT r.* FROM previous_tokens, jsonb_populate_record(NULL::api_keys, entry) r) p ON p.id = current.id \
+         WHERE current.id = t.id",
     )
     .execute(conn)
     .await?;

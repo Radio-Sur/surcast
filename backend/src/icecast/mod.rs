@@ -11,6 +11,8 @@ use quick_xml::escape::escape;
 use tokio::process::Command;
 use tokio::sync::{Mutex, MutexGuard};
 
+use crate::logs::LogStore;
+
 /// Icecast refuses sources above this number. It reserves nothing for them,
 /// so there is room for many stations with several mounts each.
 const MAX_SOURCES: u32 = 1000;
@@ -33,6 +35,7 @@ pub struct IcecastManager {
     port: Arc<std::sync::Mutex<Option<i32>>>,
     settings_turn: Arc<Mutex<()>>,
     base_dir: PathBuf,
+    logs: Arc<LogStore>,
 }
 
 impl IcecastManager {
@@ -43,7 +46,14 @@ impl IcecastManager {
             port: Arc::new(std::sync::Mutex::new(None)),
             settings_turn: Arc::default(),
             base_dir,
+            logs: LogStore::detached(),
         }
+    }
+
+    /// Where the log of the server goes.
+    pub fn with_logs(mut self, logs: Arc<LogStore>) -> Self {
+        self.logs = logs;
+        self
     }
 
     /// Held while settings are saved and applied. A restart takes seconds;
@@ -60,8 +70,18 @@ impl IcecastManager {
         self.dir().join("icecast.xml")
     }
 
-    fn icecast_log(&self) -> PathBuf {
-        self.dir().join("icecast-server.log")
+    /// Files that earlier versions let Icecast write, with the addresses of
+    /// listeners.
+    fn delete_old_logs(&self) {
+        for name in ["access.log", "access.log.old", "error.log", "error.log.old", "icecast-server.log"] {
+            let path = self.dir().join(name);
+            match std::fs::remove_file(&path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    tracing::warn!(path = %path.display(), %error, "failed to delete an old Icecast log");
+                }
+                _ => {}
+            }
+        }
     }
 
     fn binary_path(&self) -> Result<String, String> {
@@ -101,13 +121,14 @@ impl IcecastManager {
     }
 
     async fn spawn_process(&self, binary: &str) -> Result<tokio::process::Child, String> {
-        let log = std::fs::File::create(self.icecast_log()).map_err(|e| format!("Failed to create log file: {e}"))?;
+        let (output, input) = std::io::pipe().map_err(|e| format!("Failed to create a pipe: {e}"))?;
+        let log = crate::logs::icecast::follow(output, self.logs.clone()).map_err(|e| format!("Failed to read the Icecast log: {e}"))?;
 
         let mut child = Command::new(binary)
             .arg("-c")
             .arg(self.config_path())
-            .stdout(log.try_clone().map_err(|e| format!("{e}"))?)
-            .stderr(log)
+            .stdout(input.try_clone().map_err(|e| format!("{e}"))?)
+            .stderr(input)
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("Failed to start icecast: {e}"))?;
@@ -116,7 +137,9 @@ impl IcecastManager {
 
         match child.try_wait() {
             Ok(Some(status)) if !status.success() => {
-                let err = std::fs::read_to_string(self.icecast_log()).unwrap_or_default();
+                // The pipe is closed, so the thread is about to end.
+                let lines = tokio::task::spawn_blocking(move || log.join()).await;
+                let err = lines.ok().and_then(Result::ok).unwrap_or_default().join("\n");
                 return Err(format!("Icecast exited with {status}\nLog:\n{err}"));
             }
             _ => {}
@@ -143,6 +166,7 @@ impl IcecastManager {
 
         self.prepare_directories()?;
         self.copy_share_files();
+        self.delete_old_logs();
 
         *self.port.lock().unwrap_or_else(|e| e.into_inner()) = Some(port);
         let root = running_as_root();
@@ -280,6 +304,11 @@ fn generate_config(dir: &Path, server: &ServerConfig, drop_privileges: bool, kno
         <adminroot>{logdir}/admin</adminroot>
         <mime-types>{logdir}/mime.types</mime-types>
     </paths>
+    <logging>
+        <accesslog>-</accesslog>
+        <errorlog>-</errorlog>
+        <loglevel>3</loglevel>
+    </logging>
     <fileserve>1</fileserve>{security}
 </icecast>"#
     )

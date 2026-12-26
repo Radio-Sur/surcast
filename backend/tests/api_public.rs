@@ -351,7 +351,7 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
     let event = json!({"title": "New Year", "start_date": "2026-12-31", "start_time": "22:00", "end_time": "02:00", "playlist_id": playlist,
         "recurrence_type": "custom_days", "recurrence_days": [0, 3], "recurrence_end_date": "2027-02-01"});
     let event = caller.call("POST", &on("schedule-events"), Some(event), 201).await;
-    let changes = json!({"title": "Party", "recurrence_days": "0,4"});
+    let changes = json!({"title": "Party", "recurrence_days": [0, 4]});
     caller
         .call("PUT", &on(&format!("schedule-events/{}", id(&event))), Some(changes), 200)
         .await;

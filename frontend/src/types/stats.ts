@@ -3,12 +3,16 @@ export interface SystemSettings {
   play_history_days: number;
   listener_stats_days: number;
   recordings_days: number;
+  audit_log_days: number;
+  log_days: number;
 }
 
 export interface StorageUsage {
   play_history: { rows: number; bytes: number };
   listener_stats: { rows: number; bytes: number };
   recordings: { files: number; bytes: number };
+  audit_log: { rows: number; bytes: number };
+  logs: { files: number; bytes: number };
 }
 
 export type HistoryKind = "song" | "tts" | "jingle" | "live";

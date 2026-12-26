@@ -24,5 +24,13 @@
   "confirm_listener_stats_one": "listener statistics older than {{count}} day",
   "confirm_listener_stats_other": "listener statistics older than {{count}} days",
   "confirm_recordings_one": "recordings older than {{count}} day",
-  "confirm_recordings_other": "recordings older than {{count}} days"
+  "confirm_recordings_other": "recordings older than {{count}} days",
+  "audit_log_title": "Activity",
+  "audit_log_help": "Who changed what and who signed in, with their addresses.",
+  "logs_title": "Logs",
+  "logs_help": "Messages of the server and of Icecast. When they take up too much space, the oldest ones are deleted earlier.",
+  "confirm_audit_log_one": "activity older than {{count}} day",
+  "confirm_audit_log_other": "activity older than {{count}} days",
+  "confirm_logs_one": "logs older than {{count}} day",
+  "confirm_logs_other": "logs older than {{count}} days"
 }
