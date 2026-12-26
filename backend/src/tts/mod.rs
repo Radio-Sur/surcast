@@ -1,6 +1,8 @@
 //! Text-to-speech blocks: templates and scripts rendered to audio before
 //! they are due, played from the station queue like songs.
 pub mod assist;
+pub mod cleanup;
+mod context;
 pub mod handlers;
 pub mod models;
 mod plan;
@@ -9,6 +11,7 @@ pub mod python;
 pub mod queue;
 pub mod repository;
 pub mod template;
+pub mod worker;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,7 +20,7 @@ use self::python::PythonEnv;
 
 const ELEVENLABS_URL: &str = "https://api.elevenlabs.io";
 
-/// Process-wide TTS resources.
+/// Process-wide TTS resources shared by the API and the worker.
 pub struct TtsService {
     dir: PathBuf,
     pub python: Arc<PythonEnv>,

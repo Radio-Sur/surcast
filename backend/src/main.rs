@@ -10,6 +10,7 @@ use surcast_backend::icecast::models::IcecastMode;
 use surcast_backend::listeners;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
+use surcast_backend::tts::worker::{self, WorkerContext};
 use surcast_backend::tts::TtsService;
 use tracing_subscriber::EnvFilter;
 
@@ -48,9 +49,9 @@ async fn main() {
         streamers.clone(),
         lifecycle.clone(),
         icecast_manager.clone(),
-        listeners_state,
+        listeners_state.clone(),
         demos.clone(),
-        tts,
+        tts.clone(),
     );
 
     let settings = icecast::models::get_settings(&pool).await;
@@ -75,6 +76,15 @@ async fn main() {
     // after the managed Icecast had its chance to come up. A single failing
     // station is logged and skipped — it must not block the boot.
     stream_handlers::restore_started_stations(&pool, &streamers, &lifecycle, &config.music_dir).await;
+
+    worker::spawn(WorkerContext {
+        db: pool.clone(),
+        streamers: streamers.clone(),
+        lifecycle: lifecycle.clone(),
+        listeners: listeners_state,
+        music_dir: config.music_dir.clone(),
+        tts,
+    });
 
     let addr = SocketAddr::new(config.server_host.parse().expect("Invalid server host"), config.server_port);
 
