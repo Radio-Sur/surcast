@@ -11,12 +11,16 @@ import { useTranslation } from "react-i18next";
 import { ErrorDetails } from "@/components/error-details";
 import { ListenersOverviewSection } from "@/components/listeners/listeners-overview-section";
 import { useAuth } from "@/hooks/use-auth";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useStations } from "@/hooks/use-stations";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
+import type { CurrentUser } from "@/types/accounts";
 
 export function DashboardPage() {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const user: CurrentUser | null = useAuth().user;
+  const { can } = usePermissions();
+  const canCreate = can("stations.create");
   const { data: stations, isLoading, isError, error } = useStations();
 
   const stats = [
@@ -27,7 +31,7 @@ export function DashboardPage() {
     },
     {
       title: t("dashboard:user_role"),
-      value: user?.role ?? t("dashboard:fallback"),
+      value: user ? t(`dashboard:role_${user.role}`) : t("dashboard:fallback"),
       icon: People,
     },
   ];
@@ -54,7 +58,7 @@ export function DashboardPage() {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
       <Box>
-        <Typography variant="h4">{t("dashboard:welcome", { name: user?.username })}</Typography>
+        <Typography variant="h4">{t("dashboard:welcome", { name: user?.display_name || user?.username })}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {t("dashboard:subtitle")}
         </Typography>
@@ -73,7 +77,9 @@ export function DashboardPage() {
                     </Typography>
                     <Icon sx={{ fontSize: 20, color: "text.secondary" }} />
                   </Box>
-                  <Typography variant="h4">{isLoading ? <Skeleton width={60} /> : stat.value}</Typography>
+                  <Typography variant="h4" sx={{ textTransform: "capitalize" }}>
+                    {isLoading ? <Skeleton width={60} /> : stat.value}
+                  </Typography>
                 </CardContent>
               </Card>
             </Grid>
@@ -81,7 +87,7 @@ export function DashboardPage() {
         })}
       </Grid>
 
-      <ListenersOverviewSection />
+      {stations?.length !== 0 && <ListenersOverviewSection />}
 
       {isLoading ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -132,10 +138,10 @@ export function DashboardPage() {
         <Card sx={{ borderRadius: 3 }}>
           <CardContent sx={{ p: 3 }}>
             <Typography variant="h6" sx={{ mb: 1 }}>
-              {t("dashboard:get_started_title")}
+              {t(canCreate ? "dashboard:get_started_title" : "dashboard:no_access_title")}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {t("dashboard:get_started_text")}
+              {t(canCreate ? "dashboard:get_started_text" : "dashboard:no_access_text")}
             </Typography>
           </CardContent>
         </Card>

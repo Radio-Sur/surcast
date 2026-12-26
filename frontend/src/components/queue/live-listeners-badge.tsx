@@ -10,13 +10,13 @@ export function LiveListenersBadge({ listeners }: { listeners: LiveListeners | n
   const count = listeners?.online ? listeners.listeners : 0;
 
   return (
-    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+    <Box
+      title={listeners ? t("dashboard:connections", { count }) : undefined}
+      sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}
+    >
       <Headphones sx={{ fontSize: 16, opacity: listeners ? 1 : 0.4 }} />
       <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1 }}>
         {listeners ? count : <Skeleton width={18} height={16} />}
-      </Typography>
-      <Typography variant="caption" sx={{ opacity: 0.7 }}>
-        {listeners ? t("stations:listeners_count", { count }) : ""}
       </Typography>
     </Box>
   );

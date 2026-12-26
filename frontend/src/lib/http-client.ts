@@ -1,5 +1,6 @@
 export interface HttpClient {
   get<T>(url: string): Promise<T>;
+  getBlob(url: string): Promise<Blob>;
   post<T>(url: string, data?: unknown): Promise<T>;
   put<T>(url: string, data?: unknown): Promise<T>;
   patch<T>(url: string, data?: unknown): Promise<T>;

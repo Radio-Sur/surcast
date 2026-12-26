@@ -1,0 +1,71 @@
+/** How long data is kept, in days. 0 keeps it forever. */
+export interface SystemSettings {
+  play_history_days: number;
+  listener_stats_days: number;
+  recordings_days: number;
+}
+
+export interface StorageUsage {
+  play_history: { rows: number; bytes: number };
+  listener_stats: { rows: number; bytes: number };
+  recordings: { files: number; bytes: number };
+}
+
+export type HistoryKind = "song" | "tts" | "live";
+
+export interface HistoryEntry {
+  id: number;
+  kind: HistoryKind;
+  song_id: string | null;
+  broadcast_id: string | null;
+  title: string;
+  artist: string;
+  album: string;
+  playlist_name: string;
+  started_at: string;
+  ended_at: string | null;
+  listeners_start: number;
+  listeners_end: number | null;
+}
+
+export interface PaginatedHistory {
+  entries: HistoryEntry[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+/** RFC 3339 instants: `from` is included, `to` is not. */
+export interface HistoryPeriod {
+  from?: string;
+  to?: string;
+}
+
+export interface HistoryQuery extends HistoryPeriod {
+  page: number;
+  per_page: number;
+  kind?: HistoryKind;
+  q?: string;
+}
+
+export interface TopReport {
+  songs: {
+    song_id: string | null;
+    title: string;
+    artist: string;
+    plays: number;
+    avg_listeners: number;
+    /** Average change of the listener count while the song played. */
+    avg_change: number;
+  }[];
+  artists: { artist: string; plays: number }[];
+}
+
+export interface ListenersReport {
+  unique: number;
+  sessions: number;
+  avg_seconds: number;
+  peak: number;
+  players: { name: string; sessions: number }[];
+  mounts: { mount_id: string | null; path: string; sessions: number }[];
+}

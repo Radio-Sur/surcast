@@ -75,6 +75,10 @@ api.interceptors.response.use(
 
 export const httpClient: HttpClient = {
   get: <T>(url: string) => api.get<T>(url).then((r) => r.data),
+  getBlob: (url: string) =>
+    api
+      .get<ArrayBuffer>(url, { responseType: "arraybuffer" })
+      .then((r) => new Blob([r.data], { type: String(r.headers["content-type"] ?? "") })),
   post: <T>(url: string, data?: unknown) => api.post<T>(url, data).then((r) => r.data),
   put: <T>(url: string, data?: unknown) => api.put<T>(url, data).then((r) => r.data),
   patch: <T>(url: string, data?: unknown) => api.patch<T>(url, data).then((r) => r.data),

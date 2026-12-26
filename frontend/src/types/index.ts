@@ -248,6 +248,8 @@ export interface LiveListeners {
 export interface ListenersHistoryPoint {
   time: string;
   listeners: number;
+  /** `null` for samples from before listeners were told apart. */
+  unique: number | null;
 }
 
 export interface ListenersHourStat {
@@ -263,14 +265,18 @@ export interface ListenersWeekdayStat {
 export interface ListenersStationRow {
   station_id: string;
   name: string;
+  /** Connections. */
   listeners: number;
+  unique: number;
   updated_at: string | null;
   online: boolean;
 }
 
 export interface ListenersOverview {
   range: ListenerRange;
+  /** Connections to all listed stations. */
   total_now: number;
+  unique_now: number;
   stations: ListenersStationRow[];
   by_hour: ListenersHourStat[];
   by_weekday: ListenersWeekdayStat[];

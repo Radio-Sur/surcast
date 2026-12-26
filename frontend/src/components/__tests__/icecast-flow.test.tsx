@@ -1,8 +1,12 @@
+import { configure, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
+import { Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "@/mocks/server";
 import { AdminIcecastPage } from "@/pages/admin/icecast";
 import { render, screen, setupAuth, userEvent, waitFor } from "@/test/test-utils";
+
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   server.resetHandlers();
@@ -20,6 +24,7 @@ const defaultSettings = {
     external_url: null,
     external_source_pw: null,
     external_admin_pw: null,
+    max_listeners: 1000,
   },
   running: false,
 };
@@ -88,6 +93,64 @@ describe("Admin Icecast Page", () => {
     await waitFor(() => expect(screen.getByText(/stopped/i)).toBeInTheDocument(), { timeout: 5000 });
     expect(screen.getByRole("button", { name: /save/i })).toBeInTheDocument();
   });
-});
 
-import { fireEvent } from "@testing-library/react";
+  it("saves the listener limit as a number and refuses values the server would not accept", async () => {
+    let saved: Record<string, unknown> | undefined;
+    const settings = { ...defaultSettings.settings, max_listeners: 500 };
+    server.use(
+      http.get("/api/admin/icecast", () => HttpResponse.json({ ...defaultSettings, settings })),
+      http.patch("/api/admin/icecast", async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({});
+      }),
+    );
+    render(<AdminIcecastPage />, { route: "/admin/icecast" });
+    const user = userEvent.setup();
+    const limit = await screen.findByRole("spinbutton", { name: "Listener limit" });
+    await waitFor(() => expect(limit).toHaveValue(500));
+    const save = screen.getByRole("button", { name: "Save" });
+
+    await user.clear(limit);
+    expect(save).toBeDisabled();
+    await user.type(limit, "100001");
+    expect(save).toBeDisabled();
+    await user.clear(limit);
+    await user.type(limit, "250");
+    await user.click(save);
+    await waitFor(() => expect(saved).toMatchObject({ max_listeners: 250 }));
+  });
+
+  it("is available to accounts with system.settings only", async () => {
+    const requested = vi.fn();
+    const account = (global: string[]) =>
+      http.get("/api/auth/me", () =>
+        HttpResponse.json({
+          id: "u",
+          username: "ola",
+          role: "user",
+          permissions: { all: false, global, every_station: [], stations: {} },
+        }),
+      );
+    server.use(
+      account(["library.view"]),
+      http.get("/api/admin/icecast", () => {
+        requested();
+        return HttpResponse.json(defaultSettings);
+      }),
+    );
+    const page = (
+      <Routes>
+        <Route path="/" element={<p>Home</p>} />
+        <Route path="/admin/icecast" element={<AdminIcecastPage />} />
+      </Routes>
+    );
+    const { unmount } = render(page, { route: "/admin/icecast" });
+    expect(await screen.findByText("Home")).toBeInTheDocument();
+    expect(requested).not.toHaveBeenCalled();
+    unmount();
+
+    server.use(account(["system.settings"]));
+    render(page, { route: "/admin/icecast" });
+    expect(await screen.findByRole("button", { name: "Save" })).toBeEnabled();
+  });
+});

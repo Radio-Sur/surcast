@@ -29,7 +29,7 @@
   "detail_tab_library": "Biblioteka ({{count}})",
   "detail_tab_queue": "Kolejka ({{count}})",
   "detail_tab_schedule": "Harmonogram",
-  "detail_tab_listeners": "Słuchacze",
+  "detail_tab_listeners": "Statystyki",
   "detail_tab_settings": "Ustawienia",
   "table_title": "Tytuł",
   "table_artist": "Artysta",
@@ -142,9 +142,5 @@
   "listeners_range_24h": "24h",
   "listeners_range_7d": "7d",
   "listeners_range_30d": "30d",
-  "listeners_empty": "Brak danych o słuchaczach.",
-  "listeners": "Słuchacze",
-  "listeners_count": "{{count}}",
-  "listeners_title": "Historia słuchaczy",
-  "listeners_load_error": "Nie udało się wczytać danych o słuchaczach."
+  "listeners_empty": "Brak danych o słuchaczach."
 }

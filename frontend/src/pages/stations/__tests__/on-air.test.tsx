@@ -162,7 +162,7 @@ describe("station permissions", () => {
     ["station.programming", ["Library", "Queue", "Schedule", "TTS", "Mount points"]],
     ["station.streamers", ["Library", "Queue", "DJ", "Mount points"]],
     ["station.recordings", ["Library", "Queue", "Recordings", "Mount points"]],
-    ["station.reports", ["Library", "Queue", "Listeners", "Mount points"]],
+    ["station.reports", ["Library", "Queue", "Statistics", "Mount points"]],
     ["station.settings", ["Library", "Queue", "Mount points", "Settings"]],
   ])("opens the tabs of %s", async (permission, expected) => {
     signIn(permission);

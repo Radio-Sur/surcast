@@ -4,41 +4,24 @@ import CardContent from "@mui/material/CardContent";
 import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import { useTheme } from "@mui/material/styles";
-import ToggleButton from "@mui/material/ToggleButton";
-import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { BarChart } from "@mui/x-charts/BarChart";
-import { LineChart } from "@mui/x-charts/LineChart";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ErrorDetails } from "@/components/error-details";
 import { useListenersOverview } from "@/hooks/use-listeners";
-import { isHttpError, serverMessage } from "@/lib/is-http-error";
+import { LoadError } from "@/pages/admin/tts/load-error";
 import type { ListenerRange } from "@/types";
+import { ListenersChart } from "./listeners-chart";
+import { RangeToggle } from "./range-toggle";
 
-const RANGES: ListenerRange[] = ["24h", "7d", "30d"];
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
-function formatTime(value: number | Date) {
-  return new Date(value).toLocaleString([], {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function ListenersOverviewSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useTheme();
   const chartColor = theme.palette.primary.main;
   const [range, setRange] = useState<ListenerRange>("7d");
-  const { data, isLoading, isError, error } = useListenersOverview(range);
-
-  const series = (data?.series ?? []).map((p) => ({
-    time: new Date(p.time).getTime(),
-    listeners: p.listeners,
-  }));
+  const { data, error, refetch } = useListenersOverview(range);
 
   const hours = (data?.by_hour ?? []).map((h) => ({
     hour: `${String(h.hour).padStart(2, "0")}:00`,
@@ -64,76 +47,41 @@ export function ListenersOverviewSection() {
           }}
         >
           <Typography variant="h6">{t("dashboard:listeners_title")}</Typography>
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            value={range}
-            onChange={(_, value) => {
-              if (value) setRange(value as ListenerRange);
-            }}
-          >
-            {RANGES.map((r) => (
-              <ToggleButton key={r} value={r}>
-                {t(`stations:listeners_range_${r}`)}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
+          <RangeToggle value={range} onChange={setRange} />
         </Box>
 
-        {isLoading ? (
-          <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
-            <CircularProgress />
-          </Box>
-        ) : isError ? (
-          (() => {
-            const info = isHttpError(error);
-            const server = serverMessage(error);
-            return (
-              <ErrorDetails
-                title={server ?? "Failed to load listener data"}
-                details={{ ...info, message: server ?? "Failed to load listener data" }}
-              />
-            );
-          })()
+        {!data ? (
+          error ? (
+            <LoadError error={error} onRetry={refetch} />
+          ) : (
+            <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
+              <CircularProgress />
+            </Box>
+          )
         ) : (
           <>
-            <Box sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-                {t("dashboard:listeners_now")}
-              </Typography>
-              <Typography variant="h4">{data?.total_now ?? 0}</Typography>
+            <Box component="dl" sx={{ display: "flex", flexWrap: "wrap", columnGap: 5, rowGap: 1.5, m: 0 }}>
+              {[
+                { label: t("dashboard:connections_now"), value: data.total_now },
+                { label: t("dashboard:unique_now"), value: data.unique_now },
+              ].map(({ label, value }) => (
+                <div key={label}>
+                  <Typography component="dt" variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                    {label}
+                  </Typography>
+                  <Typography component="dd" variant="h4" sx={{ m: 0 }}>
+                    {value.toLocaleString(i18n.language)}
+                  </Typography>
+                </div>
+              ))}
             </Box>
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5, mb: 2 }}>
+              {t("dashboard:unique_hint")}
+            </Typography>
 
-            {series.length > 0 ? (
-              <LineChart
-                height={240}
-                dataset={series}
-                xAxis={[
-                  {
-                    dataKey: "time",
-                    scaleType: "time",
-                    valueFormatter: (v) => formatTime(v),
-                  },
-                ]}
-                yAxis={[{ min: 0 }]}
-                series={[
-                  {
-                    dataKey: "listeners",
-                    area: true,
-                    showMark: false,
-                    label: t("stations:listeners"),
-                    color: chartColor,
-                  },
-                ]}
-                margin={{ top: 10, right: 20, bottom: 30, left: 45 }}
-              />
-            ) : (
-              <Typography color="text.secondary" sx={{ py: 4 }}>
-                {t("stations:listeners_empty")}
-              </Typography>
-            )}
+            <ListenersChart points={data.series} height={240} />
 
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" component="p">
               {t("dashboard:listeners_avg_hint")}
             </Typography>
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 3, mt: 1 }}>
@@ -149,7 +97,7 @@ export function ListenersOverviewSection() {
                     series={[
                       {
                         dataKey: "avg_listeners",
-                        label: t("stations:listeners"),
+                        label: t("stats:connections_label"),
                         valueFormatter: (v) => `${Math.round((v as number) ?? 0)}`,
                         color: chartColor,
                       },
@@ -173,7 +121,7 @@ export function ListenersOverviewSection() {
                     series={[
                       {
                         dataKey: "avg_listeners",
-                        label: t("stations:listeners"),
+                        label: t("stats:connections_label"),
                         valueFormatter: (v) => `${Math.round((v as number) ?? 0)}`,
                         color: chartColor,
                       },
@@ -186,7 +134,7 @@ export function ListenersOverviewSection() {
               </Box>
             </Box>
 
-            {data && data.stations.length > 0 && (
+            {data.stations.length > 0 && (
               <>
                 <Divider sx={{ my: 3 }} />
                 <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, mb: 1 }}>
@@ -200,17 +148,29 @@ export function ListenersOverviewSection() {
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
+                        gap: 2,
                         p: 1,
                         borderRadius: 1,
                         "&:hover": { bgcolor: "action.hover" },
                       }}
                     >
-                      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                      <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
                         {station.name}
                       </Typography>
-                      <Typography variant="body2" color={station.online ? "text.primary" : "text.disabled"}>
-                        {station.online ? station.listeners : "—"}
-                      </Typography>
+                      {station.online ? (
+                        <Box sx={{ flexShrink: 0, textAlign: "right" }}>
+                          <Typography variant="body2">
+                            {t("dashboard:connections", { count: station.listeners })}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {t("dashboard:unique", { count: station.unique })}
+                          </Typography>
+                        </Box>
+                      ) : (
+                        <Typography variant="body2" color="text.disabled" sx={{ flexShrink: 0 }}>
+                          {t("dashboard:offline")}
+                        </Typography>
+                      )}
                     </Box>
                   ))}
                 </Box>

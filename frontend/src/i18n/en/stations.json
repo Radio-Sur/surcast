@@ -29,7 +29,7 @@
   "detail_tab_library": "Library ({{count}})",
   "detail_tab_queue": "Queue ({{count}})",
   "detail_tab_schedule": "Schedule",
-  "detail_tab_listeners": "Listeners",
+  "detail_tab_listeners": "Statistics",
   "detail_tab_settings": "Settings",
   "table_title": "Title",
   "table_artist": "Artist",
@@ -142,9 +142,5 @@
   "listeners_range_24h": "24h",
   "listeners_range_7d": "7d",
   "listeners_range_30d": "30d",
-  "listeners_empty": "No listener data yet.",
-  "listeners": "Listeners",
-  "listeners_count": "{{count}}",
-  "listeners_title": "Listener History",
-  "listeners_load_error": "Failed to load listener data."
+  "listeners_empty": "No listener data yet."
 }

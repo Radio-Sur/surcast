@@ -9,6 +9,7 @@ function makePoints(count: number, stepMs: number) {
     points.push({
       time: new Date(now - i * stepMs).toISOString(),
       listeners: 5 + ((i * 7) % 20),
+      unique: 4 + ((i * 7) % 20),
     });
   }
   return points;
@@ -29,11 +30,13 @@ export const listenersHandlers = [
     return HttpResponse.json({
       range,
       total_now: 27,
+      unique_now: 21,
       stations: [
         {
           station_id: "1",
           name: "Test Station",
           listeners: 12,
+          unique: 9,
           updated_at: new Date(now).toISOString(),
           online: true,
         },
@@ -41,6 +44,7 @@ export const listenersHandlers = [
           station_id: "2",
           name: "Second Station",
           listeners: 15,
+          unique: 13,
           updated_at: new Date(now).toISOString(),
           online: true,
         },

@@ -12,6 +12,8 @@ import type enSchedule from "./en/schedule.json";
 import type enSettings from "./en/settings.json";
 import type enSongs from "./en/songs.json";
 import type enStations from "./en/stations.json";
+import type enStats from "./en/stats.json";
+import type enSystem from "./en/system.json";
 import type enTts from "./en/tts.json";
 import type enTtsRules from "./en/tts-rules.json";
 import type enUsers from "./en/users.json";
@@ -32,6 +34,8 @@ export type TranslationResources = {
   users: typeof enUsers;
   dashboard: typeof enDashboard;
   errors: typeof enErrors;
+  stats: typeof enStats;
+  system: typeof enSystem;
   tts: typeof enTts;
   "tts-rules": typeof enTtsRules;
 };

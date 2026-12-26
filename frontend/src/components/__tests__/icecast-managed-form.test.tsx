@@ -10,10 +10,12 @@ describe("IcecastManagedForm", () => {
         sourcePassword="pass"
         adminUser="admin"
         adminPassword="admin"
+        maxListeners="1000"
         onPortChange={vi.fn()}
         onSourcePasswordChange={vi.fn()}
         onAdminUserChange={vi.fn()}
         onAdminPasswordChange={vi.fn()}
+        onMaxListenersChange={vi.fn()}
       />,
     );
     expect(screen.getByDisplayValue("8000")).toBeInTheDocument();
@@ -26,10 +28,12 @@ describe("IcecastManagedForm", () => {
         sourcePassword="src"
         adminUser="icecast"
         adminPassword="secret"
+        maxListeners="1000"
         onPortChange={vi.fn()}
         onSourcePasswordChange={vi.fn()}
         onAdminUserChange={vi.fn()}
         onAdminPasswordChange={vi.fn()}
+        onMaxListenersChange={vi.fn()}
       />,
     );
     expect(screen.getByDisplayValue("icecast")).toBeInTheDocument();

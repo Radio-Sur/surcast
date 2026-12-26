@@ -5,6 +5,7 @@ import { AppLayout } from "@/components/layout/app-layout";
 import { RequireAccess } from "@/components/layout/require-access";
 import { AccountPage } from "@/pages/account";
 import { AdminIcecastPage } from "@/pages/admin/icecast";
+import { AdminSettingsPage } from "@/pages/admin/settings";
 import { AdminTtsPage } from "@/pages/admin/tts";
 import { ApiKeysPage } from "@/pages/api-keys";
 import { FilesPage } from "@/pages/files";
@@ -65,6 +66,7 @@ function App() {
                           <Route path="/account" element={<AccountPage />} />
                           <Route path="/users" element={<UsersPage />} />
                           <Route path="/admin/icecast" element={<AdminIcecastPage />} />
+                          <Route path="/admin/settings" element={<AdminSettingsPage />} />
                           <Route path="/admin/tts" element={<AdminTtsPage />} />
                         </Route>
                       </Route>

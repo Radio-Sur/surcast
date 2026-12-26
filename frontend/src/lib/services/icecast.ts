@@ -12,6 +12,8 @@ export interface IcecastSettings {
   external_url: string | null;
   external_source_pw: string | null;
   external_admin_pw: string | null;
+  /** Connections accepted by the whole server. */
+  max_listeners: number;
 }
 
 export interface IcecastStatusResponse {
@@ -29,6 +31,7 @@ export interface IcecastSettingsUpdate {
   external_url?: string | null;
   external_source_pw?: string | null;
   external_admin_pw?: string | null;
+  max_listeners?: number;
 }
 
 export interface IcecastActionResponse {

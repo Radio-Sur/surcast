@@ -29,5 +29,8 @@
   "icecast_port": "Port",
   "icecast_admin_user": "Użytkownik admin",
   "external_url_placeholder": "http://icecast.example.com:8000",
-  "icecast_test_connection": "Testuj połączenie"
+  "icecast_test_connection": "Testuj połączenie",
+  "icecast_max_listeners": "Limit słuchaczy",
+  "icecast_max_listeners_help": "Tyle połączeń przyjmie cały serwer, łącznie na wszystkich stacjach i mountpointach",
+  "icecast_max_listeners_invalid": "Wpisz liczbę całkowitą od 1 do 100000"
 }

@@ -19,8 +19,9 @@ import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Navigate } from "react-router-dom";
 import { IcecastExternalForm } from "@/components/admin/icecast-external-form";
-import { IcecastManagedForm } from "@/components/admin/icecast-managed-form";
+import { IcecastManagedForm, isMaxListenersValid } from "@/components/admin/icecast-managed-form";
 import { ErrorDetails } from "@/components/error-details";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -30,6 +31,7 @@ import {
   useTestIcecast,
   useUpdateIcecast,
 } from "@/hooks/use-icecast";
+import { usePermissions } from "@/hooks/use-permissions";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
@@ -38,10 +40,11 @@ export function AdminIcecastPage() {
   const { t } = useTranslation();
   const { showError } = useSnackbar();
   const { user } = useAuth();
-  const isDemo = user?.role === "demo";
+  const { isDemo, can } = usePermissions();
+  const allowed = isDemo || can("system.settings");
   const { data, isLoading, isError, error, refetch } = useIcecastStatus(
     user ? `${user.id}:${user.role}` : "pending",
-    !!user,
+    allowed,
   );
   const updateMutation = useUpdateIcecast();
   const startMutation = useStartIcecast();
@@ -54,6 +57,7 @@ export function AdminIcecastPage() {
   const [sourcePassword, setSourcePassword] = useState("");
   const [adminUser, setAdminUser] = useState("admin");
   const [adminPassword, setAdminPassword] = useState("");
+  const [maxListeners, setMaxListeners] = useState("1000");
   const [externalUrl, setExternalUrl] = useState("");
   const [externalSourcePw, setExternalSourcePw] = useState("");
   const [externalAdminPw, setExternalAdminPw] = useState("");
@@ -66,6 +70,7 @@ export function AdminIcecastPage() {
       setSourcePassword(isDemo ? "" : data.settings.source_password);
       setAdminUser(data.settings.admin_user);
       setAdminPassword(isDemo ? "" : data.settings.admin_password);
+      setMaxListeners(String(data.settings.max_listeners));
       setExternalUrl(data.settings.external_url ?? "");
       setExternalSourcePw(isDemo ? "" : (data.settings.external_source_pw ?? ""));
       setExternalAdminPw(isDemo ? "" : (data.settings.external_admin_pw ?? ""));
@@ -85,6 +90,8 @@ export function AdminIcecastPage() {
         external_url: externalUrl || null,
         external_source_pw: externalSourcePw || null,
         external_admin_pw: externalAdminPw || null,
+        // Hidden for an external server, which has its own limit.
+        max_listeners: mode === "managed" ? Number(maxListeners) : undefined,
       },
       {
         onError: (err) => {
@@ -93,6 +100,9 @@ export function AdminIcecastPage() {
       },
     );
   };
+
+  if (!user) return null;
+  if (!allowed) return <Navigate to="/" replace />;
 
   if (isLoading) {
     return (
@@ -217,6 +227,8 @@ export function AdminIcecastPage() {
               onSourcePasswordChange={setSourcePassword}
               onAdminUserChange={setAdminUser}
               onAdminPasswordChange={setAdminPassword}
+              maxListeners={maxListeners}
+              onMaxListenersChange={setMaxListeners}
             />
           ) : (
             <IcecastExternalForm
@@ -233,7 +245,12 @@ export function AdminIcecastPage() {
       </Card>
 
       <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-        <Button variant="contained" startIcon={<Save />} onClick={handleSave} disabled={isDemo || pending}>
+        <Button
+          variant="contained"
+          startIcon={<Save />}
+          onClick={handleSave}
+          disabled={isDemo || pending || (mode === "managed" && !isMaxListenersValid(maxListeners))}
+        >
           {pending ? t("common:saving") : t("common:save")}
         </Button>
         {mode === "managed" &&

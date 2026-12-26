@@ -29,5 +29,8 @@
   "icecast_port": "Port",
   "icecast_admin_user": "Admin user",
   "external_url_placeholder": "http://icecast.example.com:8000",
-  "icecast_test_connection": "Test Connection"
+  "icecast_test_connection": "Test Connection",
+  "icecast_max_listeners": "Listener limit",
+  "icecast_max_listeners_help": "The most connections the whole server accepts, all stations and mounts together",
+  "icecast_max_listeners_invalid": "Enter a whole number from 1 to 100000"
 }
