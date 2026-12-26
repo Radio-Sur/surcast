@@ -9,9 +9,10 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::models::{TtsRule, TtsTemplate};
-use super::plan::{future_anchors, Item, Queue, Song};
+use super::models::TtsTemplate;
 use super::template::{self, PlaylistContext, RenderContext, SongContext, StationContext, Usage};
+use crate::blocks::models::Placement;
+use crate::blocks::plan::{future_anchors, Item, Queue, Rule, Song};
 use crate::errors::{AppError, DbResult};
 
 /// How many following songs `upcoming` lists.
@@ -195,7 +196,7 @@ impl Sources {
         let mut songs_used = false;
         let mut playlist_ids = HashSet::new();
         for item in blocks.iter().map(|&index| &queue.items[index]) {
-            let Some(template) = item.block().and_then(|block| templates.get(&block.template_id)) else {
+            let Some(template) = item.speech().and_then(|speech| templates.get(&speech.template_id)) else {
                 continue;
             };
             songs_used |= template.usage.prev || template.usage.next || template.usage.upcoming;
@@ -288,13 +289,14 @@ pub(super) fn context_key(template: &Template, context: &RenderContext) -> Strin
 /// `starts_at` is when the queued songs end, `None` while nothing plays.
 pub(super) async fn chart_texts(
     conn: &mut PgConnection,
-    rule: &TtsRule,
+    station_id: Uuid,
+    rule: &Rule,
     template: &Template,
     playlist_id: Uuid,
     last_queued: Uuid,
     starts_at: Option<DateTime<Local>>,
 ) -> Result<Vec<(String, DateTime<Local>)>, AppError> {
-    let station = load_station(&mut *conn, rule.station_id).await?;
+    let station = load_station(&mut *conn, station_id).await?;
     let Some((mut playlist, songs)) = load_playlists(conn, &[playlist_id], None).await?.remove(&playlist_id) else {
         return Ok(Vec::new());
     };
@@ -324,9 +326,9 @@ pub(super) async fn chart_texts(
     };
     let mut texts = Vec::new();
     for anchor in future_anchors(rule, &songs, first, starts_at) {
-        let next = match rule.placement {
-            super::models::Placement::Before => anchor,
-            super::models::Placement::After => anchor + 1,
+        let next = match rule.settings.placement {
+            Placement::Before => anchor,
+            Placement::After => anchor + 1,
         };
         context.prev = contexts.get(next - 1).cloned();
         context.next = contexts.get(next).cloned();

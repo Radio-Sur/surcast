@@ -11,6 +11,7 @@ pub mod runtime;
 #[cfg(test)]
 pub(crate) mod testsupport;
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
 use std::future::Future;
@@ -35,6 +36,17 @@ use crate::stats::history::PlayHistory;
 /// The DJ on air. Written by [`on_air`], read wherever a status is
 /// published.
 pub(crate) type SharedLive = Arc<RwLock<Option<LiveStatus>>>;
+
+/// The title listeners see, and since when. A jingle that hides its title
+/// leaves the one of the item before in place.
+#[derive(Clone, Debug)]
+pub(crate) struct Announced {
+    pub item: SongInfo,
+    pub since: DateTime<Utc>,
+}
+
+/// Written by [`on_air`]. `None` while a DJ or nothing is on air.
+pub(crate) type SharedAnnounced = Arc<RwLock<Option<Announced>>>;
 
 /// One row of the station queue: a song, a TTS block or a jingle.
 #[derive(Clone, Serialize, Debug, sqlx::FromRow)]
@@ -103,6 +115,7 @@ pub struct StationStreamer {
     engine: Arc<ProgramEngine>,
     outputs: Arc<OutputSet>,
     live: SharedLive,
+    announced: SharedAnnounced,
     /// Asks [`OnAir`] to publish the status.
     refresh: Arc<Notify>,
     /// Ends once the play history is complete. Taken by the shutdown.
@@ -152,6 +165,7 @@ impl StationStreamer {
             cursor,
         ));
         let live = SharedLive::default();
+        let announced = SharedAnnounced::default();
         let (playout_status_tx, playout_status) = broadcast::channel(64);
         let (controller, playout) = StationController::new(
             queue.clone(),
@@ -179,6 +193,7 @@ impl StationStreamer {
             engine: engine.clone(),
             queue: queue.clone(),
             live: live.clone(),
+            announced: announced.clone(),
             events,
             playout_status,
             playout_title: playout.metadata,
@@ -202,6 +217,7 @@ impl StationStreamer {
             engine,
             outputs,
             live,
+            announced,
             refresh,
             on_air: Mutex::new(Some(on_air)),
             dismissed: Mutex::default(),
@@ -296,6 +312,14 @@ impl StationStreamer {
     }
     pub(crate) fn current_song_info(&self) -> Option<SongInfo> {
         self.queue.current_song_info()
+    }
+    /// What plays from a queue row.
+    pub(crate) fn song_info(&self, queue_item_id: Uuid) -> Option<SongInfo> {
+        self.queue.song_by_queue_item_id(queue_item_id)
+    }
+    /// What listeners see during a jingle that hides its title.
+    pub(crate) fn announced(&self) -> Option<Announced> {
+        self.announced.read().unwrap_or_else(|error| error.into_inner()).clone()
     }
     pub(crate) fn subscribe_status(&self) -> broadcast::Receiver<StatusEvent> {
         self.status_tx.subscribe()

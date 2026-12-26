@@ -5,13 +5,15 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
 use uuid::Uuid;
 
-use super::models::{BlockStatus, Placement, Pregenerate, Trigger, TtsRule};
+use super::models::{Placement, RuleSettings, Trigger};
+use crate::jingles::pool::JinglePool;
+use crate::tts::models::{BlockStatus, Pregenerate};
 
 /// How late a `schedule` rule may still fire, e.g. after a station start.
 const SCHEDULE_GRACE: TimeDelta = TimeDelta::minutes(2);
 
 #[derive(Debug, Clone)]
-pub(super) struct Song {
+pub(crate) struct Song {
     pub id: Uuid,
     pub title: String,
     pub artist: String,
@@ -24,12 +26,31 @@ pub(super) struct Song {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Block {
-    pub template_id: Uuid,
+pub(crate) struct Block {
     pub rule_id: Option<Uuid>,
     pub rule_created_at: Option<DateTime<Utc>>,
     pub anchor_item_id: Option<Uuid>,
     pub placement: Placement,
+    pub content: Content,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Content {
+    Speech(Speech),
+    Jingle(Jingle),
+}
+
+/// A clip that is ready to play.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Jingle {
+    pub id: Uuid,
+    pub duration_ms: i32,
+}
+
+/// A TTS template and the clip rendered from it.
+#[derive(Debug, Clone)]
+pub(crate) struct Speech {
+    pub template_id: Uuid,
     pub pregenerate: Pregenerate,
     pub pregenerate_songs: i32,
     pub status: BlockStatus,
@@ -41,20 +62,35 @@ pub(super) struct Block {
     pub next_attempt_at: Option<DateTime<Utc>>,
 }
 
-impl Block {
+impl Speech {
+    pub fn new(template_id: Uuid) -> Self {
+        Self {
+            template_id,
+            pregenerate: Pregenerate::None,
+            pregenerate_songs: 5,
+            status: BlockStatus::Pending,
+            context_key: String::new(),
+            planned_at: None,
+            clip_id: None,
+            clip_ms: 0,
+            error: None,
+            next_attempt_at: None,
+        }
+    }
+
     pub fn is_playable(&self) -> bool {
         self.status == BlockStatus::Ready && self.clip_id.is_some()
     }
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Song(Song),
     Block(Block),
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Item {
+pub(crate) struct Item {
     pub id: Uuid,
     pub position: i32,
     /// `None` until the row is inserted.
@@ -83,7 +119,14 @@ impl Item {
         }
     }
 
-    fn anchor(&self) -> Option<(Uuid, Placement)> {
+    pub fn speech(&self) -> Option<&Speech> {
+        match &self.block()?.content {
+            Content::Speech(speech) => Some(speech),
+            Content::Jingle(_) => None,
+        }
+    }
+
+    pub fn anchor(&self) -> Option<(Uuid, Placement)> {
         let block = self.block()?;
         Some((block.anchor_item_id?, block.placement))
     }
@@ -91,7 +134,10 @@ impl Item {
     fn duration(&self) -> TimeDelta {
         match &self.kind {
             Kind::Song(song) => TimeDelta::seconds(song.duration.into()),
-            Kind::Block(block) => TimeDelta::milliseconds(block.clip_ms.into()),
+            Kind::Block(block) => TimeDelta::milliseconds(match &block.content {
+                Content::Speech(speech) => speech.clip_ms.into(),
+                Content::Jingle(jingle) => jingle.duration_ms.into(),
+            }),
         }
     }
 
@@ -113,19 +159,73 @@ impl Item {
 
 /// What the running station plays right now; always the queue's current row.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Playback {
+pub(crate) struct Playback {
     pub elapsed: TimeDelta,
     pub duration: TimeDelta,
 }
 
-pub(super) struct Rule {
-    pub rule: TtsRule,
+/// The jingles rules choose from, by set.
+pub(crate) type JinglePools = HashMap<Uuid, JinglePool>;
+
+#[derive(Debug, Clone)]
+pub(crate) struct Rule {
+    pub id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub settings: RuleSettings,
+    pub content: RuleContent,
     /// The rule's playlist is a chart, so its order is guaranteed.
     pub playlist_is_chart: bool,
+    pub songs_counter: i32,
+    pub last_fired_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RuleContent {
+    Speech {
+        template_id: Uuid,
+        pregenerate: Pregenerate,
+        pregenerate_songs: i32,
+    },
+    /// The next jingle of a set.
+    Jingle { set_id: Uuid },
+}
+
+impl Rule {
+    /// A rule about a set without playable jingles waits as if it was off.
+    pub fn is_active(&self, jingles: &JinglePools) -> bool {
+        self.settings.enabled
+            && match self.content {
+                RuleContent::Speech { .. } => true,
+                RuleContent::Jingle { set_id } => jingles.get(&set_id).is_some_and(JinglePool::has_playable),
+            }
+    }
+
+    /// `None` for a rule that is not active.
+    fn block(&self, jingles: &mut JinglePools, now: DateTime<Local>, anchor_item_id: Option<Uuid>, placement: Placement) -> Option<Block> {
+        let content = match self.content {
+            RuleContent::Speech {
+                template_id,
+                pregenerate,
+                pregenerate_songs,
+            } => Content::Speech(Speech {
+                pregenerate,
+                pregenerate_songs,
+                ..Speech::new(template_id)
+            }),
+            RuleContent::Jingle { set_id } => Content::Jingle(jingles.get_mut(&set_id)?.next(now.to_utc())?),
+        };
+        Some(Block {
+            rule_id: Some(self.id),
+            rule_created_at: Some(self.created_at),
+            anchor_item_id,
+            placement,
+            content,
+        })
+    }
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Queue {
+pub(crate) struct Queue {
     /// In play order.
     pub items: Vec<Item>,
     pub current: Option<Uuid>,
@@ -134,7 +234,7 @@ pub(super) struct Queue {
 
 /// What [`Queue::apply_rules`] did besides adding blocks to the queue.
 #[derive(Debug, Default)]
-pub(super) struct Evaluation {
+pub(crate) struct Evaluation {
     /// (song row, rule) pairs that must not be evaluated again.
     pub marks: Vec<(Uuid, Uuid)>,
     /// Rules whose `songs_counter` or `last_fired_at` changed.
@@ -282,6 +382,7 @@ impl Queue {
         &mut self,
         rules: &mut [Rule],
         members: &HashSet<(Uuid, Uuid)>,
+        jingles: &mut JinglePools,
         now: DateTime<Local>,
         playback: Option<Playback>,
     ) -> Evaluation {
@@ -297,37 +398,39 @@ impl Queue {
             }
             let is_current = Some(item.id) == self.current;
             let mut evaluated = Vec::new();
-            for Rule { rule, .. } in rules.iter_mut() {
-                let due = match rule.trigger {
+            for rule in rules.iter_mut() {
+                let settings = &rule.settings;
+                let due = match settings.trigger {
                     Trigger::Song => true,
-                    Trigger::PlaylistStart => item.playlist_first && item.origin_playlist_id == rule.playlist_id,
-                    Trigger::PlaylistEnd => item.playlist_last && item.origin_playlist_id == rule.playlist_id,
-                    Trigger::Schedule => false,
+                    Trigger::PlaylistStart => item.playlist_first && item.origin_playlist_id == settings.playlist_id,
+                    Trigger::PlaylistEnd => item.playlist_last && item.origin_playlist_id == settings.playlist_id,
+                    Trigger::Schedule | Trigger::Interval => false,
                 };
                 // Without playback there is no air time to compare with yet.
-                let undecided = has_window(rule) && playback.is_none();
-                if !rule.enabled || !due || undecided || item.rule_ids.contains(&rule.id) {
+                let undecided = has_window(settings) && playback.is_none();
+                if !due || undecided || item.rule_ids.contains(&rule.id) || !rule.is_active(jingles) {
                     continue;
                 }
                 evaluated.push(rule.id);
-                if !in_window(rule, airs_at) {
+                if !in_window(settings, airs_at) {
                     continue;
                 }
-                if rule.trigger == Trigger::Song {
-                    let in_playlist = rule.playlist_id.is_none_or(|playlist_id| match item.origin_playlist_id {
+                if settings.trigger == Trigger::Song {
+                    let in_playlist = settings.playlist_id.is_none_or(|playlist_id| match item.origin_playlist_id {
                         Some(origin) => origin == playlist_id,
                         None => members.contains(&(playlist_id, song.id)),
                     });
-                    if !in_playlist || !matches_song(rule, song) {
+                    if !in_playlist || !matches_song(settings, song) {
                         continue;
                     }
                     evaluation.rule_changed(rule.id);
-                    if !count(&mut rule.songs_counter, rule.every_n) {
+                    if !count(&mut rule.songs_counter, settings.every_n) {
                         continue;
                     }
                 }
-                if !(is_current && rule.placement == Placement::Before) {
-                    blocks.push(Item::new_block(rule_block(rule, Some(item.id), rule.placement), Some(item)));
+                if !(is_current && settings.placement == Placement::Before) {
+                    let block = rule.block(jingles, now, Some(item.id), settings.placement);
+                    blocks.extend(block.map(|block| Item::new_block(block, Some(item))));
                 }
             }
             evaluation.marks.extend(evaluated.iter().map(|&rule_id| (item.id, rule_id)));
@@ -335,37 +438,40 @@ impl Queue {
         }
 
         if let Some(playback) = playback {
-            self.apply_schedules(rules, now, current_end(now, playback), &mut blocks, &mut evaluation);
+            blocks.extend(self.apply_clock_rules(rules, jingles, now, current_end(now, playback), &mut evaluation));
         }
         self.items.append(&mut blocks);
         evaluation
     }
 
-    /// Queues the announcements due by the end of the current item right
-    /// behind it.
-    fn apply_schedules(
+    /// Places the blocks of `schedule` and `interval` rules that are due by
+    /// the end of the current item right behind it. Returns those that are
+    /// glued to a song and still have to be put beside it.
+    fn apply_clock_rules(
         &mut self,
         rules: &mut [Rule],
+        jingles: &mut JinglePools,
         now: DateTime<Local>,
         current_ends: DateTime<Local>,
-        blocks: &mut Vec<Item>,
         evaluation: &mut Evaluation,
-    ) {
+    ) -> Vec<Item> {
+        let mut glued = Vec::new();
         // An intro is followed by its song; the announcement waits for that.
         let intro = |index: usize| matches!(self.items[index].anchor(), Some((_, Placement::Before)));
         if self.current_index().is_some_and(intro) {
-            return;
+            return glued;
         }
         let mut unglued_at = self.current_index().map_or_else(|| self.start(), |index| index + 1);
-        for Rule { rule, .. } in rules.iter_mut() {
-            if !rule.enabled || rule.trigger != Trigger::Schedule {
-                continue;
-            }
-            let Some(occurrence) = due_occurrence(rule, now, current_ends) else {
+        for rule in rules.iter_mut() {
+            let fired_at = match rule.settings.trigger {
+                Trigger::Schedule => due_occurrence(rule, now, current_ends),
+                Trigger::Interval if self.is_waiting(rule.id) => None,
+                Trigger::Interval => interval_is_due(rule, current_ends).then_some(current_ends),
+                Trigger::Song | Trigger::PlaylistStart | Trigger::PlaylistEnd => None,
+            };
+            let Some(fired_at) = fired_at.filter(|_| rule.is_active(jingles)) else {
                 continue;
             };
-            rule.last_fired_at = Some(occurrence.to_utc());
-            evaluation.rule_changed(rule.id);
 
             let current = self.current_index().map(|index| &self.items[index]);
             // Behind a block the announcement joins that block's side.
@@ -374,15 +480,29 @@ impl Queue {
                 Kind::Block(_) => item.anchor(),
             });
             let placement = side.map_or(Placement::After, |(_, placement)| placement);
+            let Some(block) = rule.block(jingles, now, side.map(|(anchor, _)| anchor), placement) else {
+                continue;
+            };
+            rule.last_fired_at = Some(fired_at.to_utc());
+            evaluation.rule_changed(rule.id);
+
             let neighbour = current.or_else(|| self.items.get(unglued_at)).or_else(|| self.items.last());
-            let item = Item::new_block(rule_block(rule, side.map(|(anchor, _)| anchor), placement), neighbour);
+            let item = Item::new_block(block, neighbour);
             if side.is_some_and(|(anchor, _)| self.items.iter().any(|item| item.id == anchor)) {
-                blocks.push(item);
+                glued.push(item);
             } else {
                 self.items.insert(unglued_at, item);
                 unglued_at += 1;
             }
         }
+        glued
+    }
+
+    /// Whether a block of the rule is still to be played.
+    fn is_waiting(&self, rule_id: Uuid) -> bool {
+        self.ahead()
+            .filter_map(|(_, item)| item.block())
+            .any(|block| block.rule_id == Some(rule_id))
     }
 }
 
@@ -398,36 +518,15 @@ fn current_end(now: DateTime<Local>, playback: Playback) -> DateTime<Local> {
     now + (playback.duration - playback.elapsed).max(TimeDelta::zero())
 }
 
-fn rule_block(rule: &TtsRule, anchor_item_id: Option<Uuid>, placement: Placement) -> Block {
-    Block {
-        template_id: rule.template_id,
-        rule_id: Some(rule.id),
-        rule_created_at: Some(rule.created_at),
-        anchor_item_id,
-        placement,
-        pregenerate: rule.pregenerate,
-        pregenerate_songs: rule.pregenerate_songs,
-        ..Block::manual(rule.template_id)
-    }
-}
-
 impl Block {
-    pub fn manual(template_id: Uuid) -> Self {
+    /// A block nobody but the user places.
+    pub fn manual(content: Content) -> Self {
         Self {
-            template_id,
             rule_id: None,
             rule_created_at: None,
             anchor_item_id: None,
             placement: Placement::Before,
-            pregenerate: Pregenerate::None,
-            pregenerate_songs: 5,
-            status: BlockStatus::Pending,
-            context_key: String::new(),
-            planned_at: None,
-            clip_id: None,
-            clip_ms: 0,
-            error: None,
-            next_attempt_at: None,
+            content,
         }
     }
 }
@@ -442,7 +541,7 @@ fn count(counter: &mut i32, every_n: i32) -> bool {
     fires
 }
 
-fn matches_song(rule: &TtsRule, song: &Song) -> bool {
+fn matches_song(rule: &RuleSettings, song: &Song) -> bool {
     contains(&song.title, &rule.match_title) && contains(&song.artist, &rule.match_artist) && contains(&song.album, &rule.match_album)
 }
 
@@ -450,15 +549,15 @@ fn contains(text: &str, pattern: &str) -> bool {
     pattern.is_empty() || text.to_lowercase().contains(&pattern.to_lowercase())
 }
 
-fn has_window(rule: &TtsRule) -> bool {
+fn has_window(rule: &RuleSettings) -> bool {
     !rule.days.is_empty() || rule.window_start.is_some() || rule.window_end.is_some()
 }
 
-fn on_day(rule: &TtsRule, date: NaiveDate) -> bool {
+fn on_day(rule: &RuleSettings, date: NaiveDate) -> bool {
     rule.days.is_empty() || rule.days.contains(&(date.weekday().num_days_from_monday() as i16))
 }
 
-fn in_window(rule: &TtsRule, at: DateTime<Local>) -> bool {
+fn in_window(rule: &RuleSettings, at: DateTime<Local>) -> bool {
     let (date, time) = (at.date_naive(), at.time());
     let start = rule.window_start.unwrap_or(NaiveTime::MIN);
     match rule.window_end {
@@ -472,16 +571,17 @@ fn in_window(rule: &TtsRule, at: DateTime<Local>) -> bool {
 
 /// The latest clock time of the rule that falls due by `until` and has not
 /// fired yet. Several at one boundary make one announcement.
-fn due_occurrence(rule: &TtsRule, now: DateTime<Local>, until: DateTime<Local>) -> Option<DateTime<Local>> {
+fn due_occurrence(rule: &Rule, now: DateTime<Local>, until: DateTime<Local>) -> Option<DateTime<Local>> {
     let earliest = now - SCHEDULE_GRACE;
     let fired_at = rule.last_fired_at.unwrap_or(rule.created_at);
     earliest
         .date_naive()
         .iter_days()
         .take_while(|date| *date <= until.date_naive())
-        .filter(|date| on_day(rule, *date))
+        .filter(|date| on_day(&rule.settings, *date))
         .flat_map(|date| {
-            rule.times
+            rule.settings
+                .times
                 .iter()
                 .filter_map(move |time| Local.from_local_datetime(&date.and_time(*time)).earliest())
         })
@@ -489,24 +589,32 @@ fn due_occurrence(rule: &TtsRule, now: DateTime<Local>, until: DateTime<Local>) 
         .max()
 }
 
+/// Whether `every_minutes` have passed when the block would air. Counting from
+/// air time to air time also keeps a paused station from catching up.
+fn interval_is_due(rule: &Rule, airs_at: DateTime<Local>) -> bool {
+    let fired_at = rule.last_fired_at.unwrap_or(rule.created_at);
+    airs_at.to_utc() >= fired_at + TimeDelta::minutes(rule.settings.every_minutes.into()) && in_window(&rule.settings, airs_at)
+}
+
 /// Indices of the playlist songs, from `first` on, that the rule will place a
 /// block at once they enter the queue. `starts_at` is the air time of `first`,
 /// `None` while the station does not play.
-pub(super) fn future_anchors(rule: &TtsRule, songs: &[&Song], first: usize, starts_at: Option<DateTime<Local>>) -> Vec<usize> {
-    if starts_at.is_none() && has_window(rule) {
+pub(crate) fn future_anchors(rule: &Rule, songs: &[&Song], first: usize, starts_at: Option<DateTime<Local>>) -> Vec<usize> {
+    let settings = &rule.settings;
+    if starts_at.is_none() && has_window(settings) {
         return Vec::new();
     }
     let mut counter = rule.songs_counter;
     let mut at = starts_at;
     let mut anchors = Vec::new();
     for (index, song) in songs.iter().enumerate().skip(first) {
-        let in_window = at.is_none_or(|at| in_window(rule, at));
+        let in_window = at.is_none_or(|at| in_window(settings, at));
         at = at.map(|at| at + TimeDelta::seconds(song.duration.into()));
-        let fires = match rule.trigger {
-            Trigger::Song => in_window && matches_song(rule, song) && count(&mut counter, rule.every_n),
+        let fires = match settings.trigger {
+            Trigger::Song => in_window && matches_song(settings, song) && count(&mut counter, settings.every_n),
             Trigger::PlaylistEnd => in_window && index + 1 == songs.len(),
             // The run is in progress, so its start is already in the queue.
-            Trigger::PlaylistStart | Trigger::Schedule => false,
+            Trigger::PlaylistStart | Trigger::Schedule | Trigger::Interval => false,
         };
         if fires {
             anchors.push(index);
@@ -517,7 +625,7 @@ pub(super) fn future_anchors(rule: &TtsRule, songs: &[&Song], first: usize, star
 
 /// Finds who takes over the `playlist_first` (`forward`) or `playlist_last`
 /// role of the row at `index` once the `removed` rows are gone.
-pub(super) fn role_heir(queue: &Queue, index: usize, removed: &HashSet<Uuid>, forward: bool) -> Option<usize> {
+pub(crate) fn role_heir(queue: &Queue, index: usize, removed: &HashSet<Uuid>, forward: bool) -> Option<usize> {
     let row = &queue.items[index];
     let same_run = |at: &usize| {
         let item = &queue.items[*at];
@@ -551,6 +659,7 @@ pub(super) fn role_heir(queue: &Queue, index: usize, removed: &HashSet<Uuid>, fo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jingles::models::PlaybackOrder;
 
     fn at(hour: u32, minute: u32) -> DateTime<Local> {
         // 2026-12-26 is a Saturday.
@@ -561,45 +670,53 @@ mod tests {
         NaiveTime::from_hms_opt(hour, minute, 0).unwrap()
     }
 
-    fn rule(trigger: Trigger, placement: Placement) -> TtsRule {
+    fn rule(trigger: Trigger, placement: Placement) -> Rule {
         // Creation order follows construction order.
         static AGE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
         let age = AGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let created_at = DateTime::from_timestamp(age, 0).unwrap();
-        TtsRule {
+        Rule {
             id: Uuid::new_v4(),
-            station_id: Uuid::nil(),
-            template_id: Uuid::new_v4(),
-            name: String::new(),
-            enabled: true,
-            trigger,
-            placement,
-            playlist_id: None,
-            match_title: String::new(),
-            match_artist: String::new(),
-            match_album: String::new(),
-            every_n: 1,
-            days: Vec::new(),
-            times: Vec::new(),
-            window_start: None,
-            window_end: None,
-            pregenerate: Pregenerate::None,
-            pregenerate_songs: 5,
+            created_at,
+            settings: RuleSettings {
+                name: String::new(),
+                enabled: true,
+                trigger,
+                placement,
+                playlist_id: None,
+                match_title: String::new(),
+                match_artist: String::new(),
+                match_album: String::new(),
+                every_n: 1,
+                every_minutes: 60,
+                days: Vec::new(),
+                times: Vec::new(),
+                window_start: None,
+                window_end: None,
+            },
+            content: RuleContent::Speech {
+                template_id: Uuid::new_v4(),
+                pregenerate: Pregenerate::None,
+                pregenerate_songs: 5,
+            },
+            playlist_is_chart: false,
             songs_counter: 0,
             last_fired_at: None,
-            created_at,
-            updated_at: created_at,
         }
     }
 
-    fn rules(rules: impl IntoIterator<Item = TtsRule>) -> Vec<Rule> {
-        rules
-            .into_iter()
-            .map(|rule| Rule {
-                rule,
-                playlist_is_chart: false,
-            })
-            .collect()
+    impl Rule {
+        fn with(mut self, change: impl FnOnce(&mut RuleSettings)) -> Self {
+            change(&mut self.settings);
+            self
+        }
+
+        fn about_jingles(self, set_id: Uuid) -> Self {
+            Self {
+                content: RuleContent::Jingle { set_id },
+                ..self
+            }
+        }
     }
 
     fn song(title: &str, position: i32) -> Item {
@@ -646,9 +763,19 @@ mod tests {
     }
 
     fn tick_at(queue: &mut Queue, rules: &mut [Rule], now: DateTime<Local>, playback: Option<Playback>) -> Vec<Item> {
+        tick_with(queue, rules, &mut JinglePools::new(), now, playback)
+    }
+
+    fn tick_with(
+        queue: &mut Queue,
+        rules: &mut [Rule],
+        jingles: &mut JinglePools,
+        now: DateTime<Local>,
+        playback: Option<Playback>,
+    ) -> Vec<Item> {
         let mut removed = queue.glue();
         removed.extend(queue.take_passed_blocks());
-        queue.apply_rules(rules, &HashSet::new(), now, playback);
+        queue.apply_rules(rules, &HashSet::new(), jingles, now, playback);
         removed.extend(queue.glue());
         queue.renumber();
         assert!(queue.items.windows(2).all(|pair| pair[0].position < pair[1].position));
@@ -667,7 +794,7 @@ mod tests {
             .iter()
             .map(|item| match &item.kind {
                 Kind::Song(song) => song.title.clone(),
-                Kind::Block(block) => match rules.iter().position(|rule| Some(rule.rule.id) == block.rule_id) {
+                Kind::Block(block) => match rules.iter().position(|rule| Some(rule.id) == block.rule_id) {
                     Some(index) => (index + 1).to_string(),
                     None => "m".into(),
                 },
@@ -684,12 +811,12 @@ mod tests {
     #[test]
     fn blocks_stack_beside_their_song_in_rule_order() {
         let mut queue = queue("abc");
-        let mut rules = rules([
+        let mut rules = [
             rule(Trigger::Song, Placement::Before),
             rule(Trigger::Song, Placement::After),
             rule(Trigger::Song, Placement::Before),
             rule(Trigger::Song, Placement::After),
-        ]);
+        ];
         tick(&mut queue, &mut rules);
         // Nothing can precede the current song any more.
         assert_eq!(layout(&queue, &rules), "a2413b2413c24");
@@ -703,10 +830,7 @@ mod tests {
     fn conditions_are_case_insensitive_substrings() {
         let mut queue = queue("a");
         queue.items.push(song("Ślepy ZAUŁEK", 1));
-        let mut rules = rules([TtsRule {
-            match_title: "zaułek".into(),
-            ..rule(Trigger::Song, Placement::After)
-        }]);
+        let mut rules = [rule(Trigger::Song, Placement::After).with(|rule| rule.match_title = "zaułek".into())];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "aŚlepy ZAUŁEK1");
     }
@@ -714,10 +838,7 @@ mod tests {
     #[test]
     fn every_n_counts_across_refills() {
         let mut queue = queue("abcd");
-        let mut rules = rules([TtsRule {
-            every_n: 3,
-            ..rule(Trigger::Song, Placement::After)
-        }]);
+        let mut rules = [rule(Trigger::Song, Placement::After).with(|rule| rule.every_n = 3)];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "abc1d");
 
@@ -737,11 +858,8 @@ mod tests {
         queue.items[1].origin_playlist_id = Some(chart);
         queue.items[2].origin_playlist_id = Some(other);
         let members = [2, 3].map(|index| (chart, queue.items[index].song().unwrap().id)).into();
-        let mut rules = rules([TtsRule {
-            playlist_id: Some(chart),
-            ..rule(Trigger::Song, Placement::After)
-        }]);
-        queue.apply_rules(&mut rules, &members, at(12, 0), None);
+        let mut rules = [rule(Trigger::Song, Placement::After).with(|rule| rule.playlist_id = Some(chart))];
+        queue.apply_rules(&mut rules, &members, &mut JinglePools::new(), at(12, 0), None);
         queue.glue();
         assert_eq!(layout(&queue, &rules), "ab1cd1");
     }
@@ -754,14 +872,11 @@ mod tests {
             queue.items[index].origin_playlist_id = playlist;
         }
         queue.items[1].playlist_first = true;
-        let edge = |trigger, placement| TtsRule {
-            playlist_id: playlist,
-            ..rule(trigger, placement)
-        };
-        let mut rules = rules([
+        let edge = |trigger, placement| rule(trigger, placement).with(|rule| rule.playlist_id = playlist);
+        let mut rules = [
             edge(Trigger::PlaylistStart, Placement::Before),
             edge(Trigger::PlaylistEnd, Placement::After),
-        ]);
+        ];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "a1bcd");
 
@@ -781,28 +896,26 @@ mod tests {
 
     #[test]
     fn window_wraps_midnight_and_belongs_to_its_opening_day() {
-        let night = TtsRule {
+        let night = rule(Trigger::Song, Placement::After).with(|rule| {
             // Saturday only.
-            days: vec![5],
-            window_start: Some(time(22, 0)),
-            window_end: Some(time(2, 0)),
-            ..rule(Trigger::Song, Placement::After)
-        };
-        assert!(!in_window(&night, at(21, 59)));
-        assert!(in_window(&night, at(23, 0)));
-        assert!(in_window(&night, at(1, 0) + Days::new(1)));
-        assert!(!in_window(&night, at(1, 0)), "Friday's night");
-        assert!(!in_window(&night, at(2, 0) + Days::new(1)));
+            rule.days = vec![5];
+            rule.window_start = Some(time(22, 0));
+            rule.window_end = Some(time(2, 0));
+        });
+        assert!(!in_window(&night.settings, at(21, 59)));
+        assert!(in_window(&night.settings, at(23, 0)));
+        assert!(in_window(&night.settings, at(1, 0) + Days::new(1)));
+        assert!(!in_window(&night.settings, at(1, 0)), "Friday's night");
+        assert!(!in_window(&night.settings, at(2, 0) + Days::new(1)));
     }
 
     #[test]
     fn window_is_checked_against_the_air_time_of_each_song() {
         let mut queue = queue("abc");
-        let mut rules = rules([TtsRule {
-            window_start: Some(time(12, 5)),
-            window_end: Some(time(13, 0)),
-            ..rule(Trigger::Song, Placement::After)
-        }]);
+        let mut rules = [rule(Trigger::Song, Placement::After).with(|rule| {
+            rule.window_start = Some(time(12, 5));
+            rule.window_end = Some(time(13, 0));
+        })];
         // A station that does not play cannot tell when a song airs.
         tick_at(&mut queue, &mut rules, at(12, 30), None);
         assert_eq!(layout(&queue, &rules), "abc");
@@ -814,10 +927,7 @@ mod tests {
     #[test]
     fn schedule_fires_once_after_the_song_playing_at_that_time() {
         let mut queue = queue("abc");
-        let mut rules = rules([TtsRule {
-            times: vec![time(12, 0), time(13, 0)],
-            ..rule(Trigger::Schedule, Placement::Before)
-        }]);
+        let mut rules = [rule(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(12, 0), time(13, 0)])];
         let playback = playing(&queue, 0);
         tick_at(&mut queue, &mut rules, at(11, 50), playback);
         assert_eq!(layout(&queue, &rules), "abc");
@@ -837,13 +947,10 @@ mod tests {
     #[test]
     fn schedule_does_not_come_between_an_intro_and_its_song() {
         let mut queue = queue("ab");
-        let mut rules = rules([
+        let mut rules = [
             rule(Trigger::Song, Placement::Before),
-            TtsRule {
-                times: vec![time(12, 0)],
-                ..rule(Trigger::Schedule, Placement::Before)
-            },
-        ]);
+            rule(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(12, 0)]),
+        ];
         let playback = playing(&queue, 0);
         tick_at(&mut queue, &mut rules, at(11, 50), playback);
         advance(&mut queue);
@@ -861,17 +968,13 @@ mod tests {
     fn schedule_ignores_times_before_the_rule_and_long_gone_ones() {
         let mut queue = queue("ab");
         let created_at = at(12, 0).to_utc() + TimeDelta::seconds(30);
-        let mut rules = rules([
-            TtsRule {
-                times: vec![time(12, 0)],
+        let mut rules = [
+            Rule {
                 created_at,
-                ..rule(Trigger::Schedule, Placement::Before)
+                ..rule(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(12, 0)])
             },
-            TtsRule {
-                times: vec![time(11, 55)],
-                ..rule(Trigger::Schedule, Placement::Before)
-            },
-        ]);
+            rule(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(11, 55)]),
+        ];
         let playback = playing(&queue, 0);
         tick_at(&mut queue, &mut rules, at(12, 1), playback);
         assert_eq!(layout(&queue, &rules), "ab");
@@ -880,7 +983,7 @@ mod tests {
     #[test]
     fn deleted_block_stays_deleted() {
         let mut queue = queue("ab");
-        let mut rules = rules([rule(Trigger::Song, Placement::Before)]);
+        let mut rules = [rule(Trigger::Song, Placement::Before)];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "a1b");
         queue.items.remove(1);
@@ -891,10 +994,7 @@ mod tests {
     #[test]
     fn blocks_follow_their_anchor_and_leave_with_it() {
         let mut queue = queue("abcd");
-        let mut rules = rules([TtsRule {
-            match_title: "c".into(),
-            ..rule(Trigger::Song, Placement::Before)
-        }]);
+        let mut rules = [rule(Trigger::Song, Placement::Before).with(|rule| rule.match_title = "c".into())];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "ab1cd");
 
@@ -912,7 +1012,7 @@ mod tests {
     #[test]
     fn block_after_a_trimmed_anchor_still_plays() {
         let mut queue = queue("ab");
-        let mut rules = rules([rule(Trigger::Song, Placement::After), rule(Trigger::Song, Placement::After)]);
+        let mut rules = [rule(Trigger::Song, Placement::After), rule(Trigger::Song, Placement::After)];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "a12b12");
         advance(&mut queue);
@@ -924,12 +1024,12 @@ mod tests {
     #[test]
     fn started_block_stays_ahead_of_its_siblings() {
         let mut queue = queue("ab");
-        let mut rules = rules([
+        let mut rules = [
             rule(Trigger::Song, Placement::After),
             rule(Trigger::Song, Placement::After),
             rule(Trigger::Song, Placement::Before),
             rule(Trigger::Song, Placement::Before),
-        ]);
+        ];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "a1234b12");
         for expected in ["a1234b12", "a234b12", "a34b12", "a4b12", "ab12"] {
@@ -942,7 +1042,7 @@ mod tests {
     #[test]
     fn missed_block_is_removed() {
         let mut queue = queue("abc");
-        let mut rules = rules([rule(Trigger::Song, Placement::Before)]);
+        let mut rules = [rule(Trigger::Song, Placement::Before)];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "a1b1c");
         // Playback passed over the block because it had no audio.
@@ -959,10 +1059,7 @@ mod tests {
         for (item, position) in queue.items.iter_mut().zip([3, 7, 20]) {
             item.position = position;
         }
-        let mut rules = rules([TtsRule {
-            match_title: "b".into(),
-            ..rule(Trigger::Song, Placement::Before)
-        }]);
+        let mut rules = [rule(Trigger::Song, Placement::Before).with(|rule| rule.match_title = "b".into())];
         tick(&mut queue, &mut rules);
         let positions: Vec<i32> = queue.items.iter().map(|item| item.position).collect();
         assert_eq!(positions, [3, 7, 8, 20]);
@@ -972,10 +1069,9 @@ mod tests {
     fn future_anchors_continue_the_counter() {
         let queue = queue("abcdefg");
         let songs: Vec<&Song> = queue.items.iter().filter_map(Item::song).collect();
-        let every_third = TtsRule {
-            every_n: 3,
+        let every_third = Rule {
             songs_counter: 1,
-            ..rule(Trigger::Song, Placement::Before)
+            ..rule(Trigger::Song, Placement::Before).with(|rule| rule.every_n = 3)
         };
         assert_eq!(future_anchors(&every_third, &songs, 2, None), [3, 6]);
         let end = rule(Trigger::PlaylistEnd, Placement::After);
@@ -999,5 +1095,126 @@ mod tests {
         assert_eq!(role_heir(&queue, 3, &removed(&[3]), false), Some(2));
         assert_eq!(role_heir(&queue, 1, &removed(&[1, 2, 3]), true), None);
         assert_eq!(role_heir(&queue, 4, &removed(&[4]), true), Some(5));
+    }
+
+    #[test]
+    fn interval_counts_from_the_last_time_and_waits_behind_the_song() {
+        let mut queue = queue("abcd");
+        let mut rules = [Rule {
+            last_fired_at: Some(at(12, 0).to_utc()),
+            ..rule(Trigger::Interval, Placement::Before).with(|rule| rule.every_minutes = 5)
+        }];
+        // Off air nothing is due.
+        tick_at(&mut queue, &mut rules, at(12, 30), None);
+        assert_eq!(layout(&queue, &rules), "abcd");
+        // a ends at 12:03, b at 12:06.
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, at(12, 0), playback);
+        assert_eq!(layout(&queue, &rules), "abcd");
+        advance(&mut queue);
+        for elapsed in [0, 60, 170] {
+            let playback = playing(&queue, elapsed);
+            tick_at(&mut queue, &mut rules, at(12, 3) + TimeDelta::seconds(elapsed), playback);
+            assert_eq!(layout(&queue, &rules), "ab1cd");
+        }
+        // Paused for long: the one that waits is enough.
+        let playback = playing(&queue, 170);
+        tick_at(&mut queue, &mut rules, at(13, 0), playback);
+        assert_eq!(layout(&queue, &rules), "ab1cd");
+
+        // The next one comes five minutes after 12:06, behind the song that
+        // ends at 12:12, although the block and c came between.
+        advance(&mut queue);
+        let playback = playing(&queue, 175);
+        tick_at(&mut queue, &mut rules, at(12, 6), playback);
+        advance(&mut queue);
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, at(12, 6), playback);
+        assert_eq!(layout(&queue, &rules), "abcd");
+        advance(&mut queue);
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, at(12, 9), playback);
+        assert_eq!(layout(&queue, &rules), "abcd1");
+    }
+
+    #[test]
+    fn interval_respects_days_and_window() {
+        // Saturday, and the song ends at 12:03.
+        for (days, window, fires) in [
+            (vec![5], None, true),
+            (vec![6], None, false),
+            (vec![], Some((12, 13)), true),
+            (vec![], Some((13, 14)), false),
+        ] {
+            let mut queue = queue("ab");
+            let mut rules = [rule(Trigger::Interval, Placement::Before).with(|rule| {
+                rule.days = days.clone();
+                rule.window_start = window.map(|(from, _)| time(from, 0));
+                rule.window_end = window.map(|(_, to)| time(to, 0));
+            })];
+            tick(&mut queue, &mut rules);
+            assert_eq!(layout(&queue, &rules), if fires { "a1b" } else { "ab" }, "{days:?} {window:?}");
+        }
+    }
+
+    #[test]
+    fn speech_and_jingles_stack_on_one_song_in_rule_order() {
+        let set_id = Uuid::new_v4();
+        let mut jingles = JinglePools::from([(set_id, JinglePool::sample(PlaybackOrder::Sequential, 3, 0))]);
+        let mut queue = queue("ab");
+        let mut rules = [
+            rule(Trigger::Song, Placement::Before),
+            rule(Trigger::Song, Placement::Before).about_jingles(set_id),
+            rule(Trigger::Song, Placement::Before),
+            rule(Trigger::Schedule, Placement::Before)
+                .with(|rule| rule.times = vec![time(12, 0)])
+                .about_jingles(set_id),
+            rule(Trigger::Song, Placement::After),
+        ];
+        let playback = playing(&queue, 0);
+        tick_with(&mut queue, &mut rules, &mut jingles, at(12, 0), playback);
+        assert_eq!(layout(&queue, &rules), "a45123b5");
+        let chosen: Vec<u128> = queue
+            .items
+            .iter()
+            .filter_map(|item| match item.block()?.content {
+                Content::Jingle(jingle) => Some(jingle.id.as_u128()),
+                Content::Speech(_) => None,
+            })
+            .collect();
+        assert_eq!(chosen.len(), 2);
+        assert_ne!(chosen[0], chosen[1]);
+        // The announcements take their time in the queue: 4 s for a jingle.
+        let air_times = queue.air_times(at(12, 0), playback);
+        assert_eq!(air_times[3], at(12, 3) + TimeDelta::seconds(4));
+
+        // Both kinds move with their song, and leave with it.
+        queue.items.insert(1, song("c", 0));
+        tick_with(&mut queue, &mut rules, &mut jingles, at(12, 0), playback);
+        assert_eq!(layout(&queue, &rules), "a45123c5123b5");
+        queue.items.retain(|item| item.song().is_none_or(|song| song.title != "b"));
+        tick_with(&mut queue, &mut rules, &mut jingles, at(12, 0), playback);
+        assert_eq!(layout(&queue, &rules), "a45123c55");
+    }
+
+    #[test]
+    fn a_set_without_playable_jingles_costs_a_rule_nothing() {
+        let set_id = Uuid::new_v4();
+        let mut empty = JinglePools::from([(set_id, JinglePool::sample(PlaybackOrder::Shuffle, 2, 2))]);
+        let mut queue = queue("abc");
+        let mut rules = [
+            rule(Trigger::Song, Placement::After).with(|rule| rule.every_n = 2),
+            rule(Trigger::Interval, Placement::After),
+            rule(Trigger::Schedule, Placement::After).with(|rule| rule.times = vec![time(12, 0)]),
+        ]
+        .map(|rule| rule.about_jingles(set_id));
+        let playback = playing(&queue, 0);
+        tick_with(&mut queue, &mut rules, &mut empty, at(12, 0), playback);
+        assert_eq!(layout(&queue, &rules), "abc");
+        assert!(rules.iter().all(|rule| rule.last_fired_at.is_none() && rule.songs_counter == 0));
+
+        let mut filled = JinglePools::from([(set_id, JinglePool::sample(PlaybackOrder::Shuffle, 2, 0))]);
+        tick_with(&mut queue, &mut rules, &mut filled, at(12, 0), playback);
+        assert_eq!(layout(&queue, &rules), "a23b1c");
     }
 }

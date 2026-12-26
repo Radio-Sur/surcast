@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use chrono::Utc;
 use tokio::sync::{broadcast, mpsc, watch, Notify};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -12,7 +13,7 @@ use uuid::Uuid;
 use super::pipeline::{PipelineError, TrackMetadata};
 use super::queue_manager::QueueManager;
 use super::runtime::StationRuntime;
-use super::{SharedLive, SongInfo, StatusEvent};
+use super::{Announced, SharedAnnounced, SharedLive, SongInfo, StatusEvent};
 use crate::broadcast::engine::{EngineEvent, ProgramEngine};
 use crate::live::LiveStatus;
 use crate::stats::history::PlayHistory;
@@ -69,6 +70,7 @@ pub(super) struct OnAir<P> {
     pub engine: Arc<ProgramEngine>,
     pub queue: Arc<QueueManager>,
     pub live: SharedLive,
+    pub announced: SharedAnnounced,
     pub events: mpsc::UnboundedReceiver<EngineEvent>,
     /// From the controller. Passed on to `status` unless a DJ is on air.
     pub playout_status: broadcast::Receiver<StatusEvent>,
@@ -120,6 +122,7 @@ impl<P: Playback> OnAir<P> {
 
     async fn take_over(&mut self, live: LiveStatus) {
         self.set_live(Some(live.clone()));
+        self.set_announced(None);
         self.title.send_replace(Some(live_title(&live)));
         // The runtime must see them in this order.
         if let Some(release) = self.release.take() {
@@ -256,13 +259,39 @@ impl<P: Playback> OnAir<P> {
     }
 
     fn log_playout(&mut self, playing: bool, queue_item_id: Option<Uuid>) {
-        let Some(item) = queue_item_id.filter(|_| playing) else {
+        let Some(item) = queue_item_id else {
+            self.set_announced(None);
             return self.log(Logged::Nothing, HistoryEntry::End);
         };
         // Otherwise the queue moved on, and an event about that follows.
-        if let Some(song) = self.queue.current_song_info().filter(|song| song.queue_item_id == item) {
-            self.log(Logged::Item(item), HistoryEntry::Item(song));
+        let song = self.queue.current_song_info().filter(|song| song.queue_item_id == item);
+        if let Some(song) = song.as_ref().filter(|song| song.show_title) {
+            self.announce(song);
         }
+        match song {
+            _ if !playing => self.log(Logged::Nothing, HistoryEntry::End),
+            Some(song) => self.log(Logged::Item(item), HistoryEntry::Item(song)),
+            None => {}
+        }
+    }
+
+    /// Like the title on the mounts, which changes with a song even while the
+    /// station is paused.
+    fn announce(&self, song: &SongInfo) {
+        let mut announced = self.announced.write().unwrap_or_else(|error| error.into_inner());
+        if announced
+            .as_ref()
+            .is_none_or(|announced| announced.item.queue_item_id != song.queue_item_id)
+        {
+            *announced = Some(Announced {
+                item: song.clone(),
+                since: Utc::now(),
+            });
+        }
+    }
+
+    fn set_announced(&self, announced: Option<Announced>) {
+        *self.announced.write().unwrap_or_else(|error| error.into_inner()) = announced;
     }
 
     fn log(&mut self, logged: Logged, entry: HistoryEntry) {
@@ -305,11 +334,11 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use chrono::Utc;
     use tokio::sync::Semaphore;
 
     use super::*;
     use crate::broadcast::mixer::Silence;
+    use crate::stations::models::QueueItemKind;
     use crate::streamer::testsupport::{queued_songs, unavailable_db};
 
     #[derive(Clone)]
@@ -396,14 +425,20 @@ mod tests {
         status: broadcast::Receiver<StatusEvent>,
         title: watch::Receiver<Option<TrackMetadata>>,
         history: mpsc::UnboundedReceiver<HistoryEntry>,
+        announced: SharedAnnounced,
+        queue: Arc<QueueManager>,
         songs: Vec<SongInfo>,
     }
 
     impl Station {
         fn start() -> Self {
-            let songs = queued_songs(&["First", "Second"]);
+            Self::with_songs(queued_songs(&["First", "Second"]))
+        }
+
+        fn with_songs(songs: Vec<SongInfo>) -> Self {
             let queue = Arc::new(QueueManager::new(unavailable_db(), Uuid::new_v4(), String::new(), songs.clone(), 0));
             let live = SharedLive::default();
+            let announced = SharedAnnounced::default();
             let playback = FakePlayback {
                 calls: Arc::default(),
                 holds: Arc::new(Semaphore::new(0)),
@@ -424,8 +459,9 @@ mod tests {
                 OnAir {
                     playback: playback.clone(),
                     engine: Arc::new(program),
-                    queue,
+                    queue: queue.clone(),
                     live,
+                    announced: announced.clone(),
                     events,
                     playout_status: playout_status_rx,
                     playout_title: playout_title_rx,
@@ -447,6 +483,8 @@ mod tests {
                 status,
                 title,
                 history,
+                announced,
+                queue,
                 songs,
             }
         }
@@ -612,6 +650,42 @@ mod tests {
             in_time(station.history.recv()).await.is_none(),
             "the history must be complete after a stop"
         );
+    }
+
+    #[tokio::test]
+    async fn a_hidden_title_leaves_the_announced_song_until_a_dj_or_silence() {
+        let mut songs = queued_songs(&["First", "Jingle"]);
+        songs[1].kind = QueueItemKind::Jingle;
+        songs[1].show_title = false;
+        let mut station = Station::with_songs(songs);
+        let [first, jingle] = [0, 1].map(|index| station.songs[index].clone());
+        let announced = |station: &Station| {
+            let announced = station.announced.read().unwrap();
+            announced.as_ref().map(|announced| (announced.item.queue_item_id, announced.since))
+        };
+
+        station.play(true, Some(first.queue_item_id));
+        station.settle().await;
+        let since = announced(&station).expect("the song is announced");
+        assert_eq!(since.0, first.queue_item_id);
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == first.queue_item_id));
+
+        station.queue.finish_current().await;
+        station.queue.reselect_current();
+        station.play(true, Some(jingle.queue_item_id));
+        station.settle().await;
+        assert_eq!(announced(&station), Some(since));
+        // The history of the panel shows what was really played.
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == jingle.queue_item_id));
+
+        station.playback.holds.add_permits(1);
+        let ana = dj("Ana");
+        station.engine.send(EngineEvent::OnAir(ana.clone())).unwrap();
+        station.next_status().await;
+        assert_eq!(announced(&station), None);
+        station.engine.send(EngineEvent::Over(ana.broadcast_id)).unwrap();
+        station.next_status().await;
+        assert_eq!(announced(&station), None, "the song before the DJ is long gone");
     }
 
     #[tokio::test]

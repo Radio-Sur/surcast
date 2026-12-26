@@ -305,6 +305,8 @@ async fn invalid_rules_are_rejected(pool: PgPool) {
         json!({"window_start": "08:00"}),
         json!({"window_end": "08:00"}),
         json!({"every_n": 0}),
+        json!({"trigger": "interval", "every_minutes": 0}),
+        json!({"trigger": "interval", "playlist_id": playlist_id}),
         json!({"every_n": 1001}),
         json!({"pregenerate_songs": 0}),
         json!({"pregenerate_songs": 101}),
@@ -327,10 +329,13 @@ async fn templates_unknown_in_advance_cannot_be_pregenerated(pool: PgPool) {
     let python = api.template("python", "print('hello')").await;
     let clock = api.template("handlebars", "Jest {{time}}").await;
     let prev = api.template("handlebars", "To był {{prev.title}}").await;
+    let plain = api.template("handlebars", "Hello").await;
+    let every_quarter = json!({"pregenerate": "songs_ahead", "trigger": "interval", "every_minutes": 15});
     for (template_id, change, tag) in [
         (&python, &songs_ahead, "python"),
         (&clock, &songs_ahead, "time"),
         (&prev, &whole_playlist, "prev.title"),
+        (&plain, &every_quarter, "schedule"),
     ] {
         let request = rule(template_id, change.clone());
         let (status, body) = api.post(&api.rules_path(), request.clone()).await;

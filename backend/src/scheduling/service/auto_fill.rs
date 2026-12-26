@@ -58,8 +58,8 @@ async fn fill_demand(connection: &mut PgConnection, station_id: Uuid, target: i6
     }
 
     // Without an unconsumed current row, the first inserted song becomes
-    // current and does not count toward the requested upcoming window. TTS
-    // blocks only matter here while one of them is current.
+    // current and does not count toward the requested upcoming window.
+    // Blocks only matter here while one of them is current.
     let queue_empty: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS (
              SELECT 1 FROM station_queue sq

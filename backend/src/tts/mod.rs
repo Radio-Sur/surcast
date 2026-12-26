@@ -5,13 +5,12 @@ pub mod cleanup;
 mod context;
 pub mod handlers;
 pub mod models;
-mod plan;
 pub mod providers;
 pub mod python;
 pub mod queue;
+pub(crate) mod render;
 pub mod repository;
 pub mod template;
-pub mod worker;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

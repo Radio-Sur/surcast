@@ -10,7 +10,8 @@ use handlebars::{handlebars_helper, no_escape, Handlebars, JsonRender, Path, Pat
 use serde::Serialize;
 use serde_json::json;
 
-use super::models::{Placement, Pregenerate, TemplateKind, Trigger};
+use super::models::{Pregenerate, TemplateKind};
+use crate::blocks::models::{Placement, Trigger};
 
 const CLOCK_TAGS: [&str; 8] = ["time", "hour", "minute", "date", "day", "month", "year", "weekday"];
 
@@ -285,7 +286,7 @@ pub fn pregenerate_conflicts(kind: TemplateKind, content: &str, scope: Pregenera
             tags
         }
     };
-    if scope.trigger == Trigger::Schedule {
+    if matches!(scope.trigger, Trigger::Schedule | Trigger::Interval) {
         conflicts.insert("schedule".into());
     }
     if whole_playlist && !scope.has_playlist {
@@ -745,16 +746,18 @@ mod tests {
     }
 
     #[test]
-    fn python_and_schedule_conflict_with_any_pregeneration() {
+    fn python_and_clock_rules_conflict_with_any_pregeneration() {
         for mode in [Pregenerate::SongsAhead, Pregenerate::Playlist] {
             let song = scope(mode, Trigger::Song, Placement::Before, true);
-            let schedule = scope(mode, Trigger::Schedule, Placement::Before, true);
             assert_eq!(pregenerate_conflicts(TemplateKind::Python, "print(1)", song).unwrap(), ["python"]);
-            assert_eq!(
-                pregenerate_conflicts(TemplateKind::Python, "print(1)", schedule).unwrap(),
-                ["python", "schedule"]
-            );
-            assert_eq!(conflicts("{{station.name}}", schedule), ["schedule"]);
+            for trigger in [Trigger::Schedule, Trigger::Interval] {
+                let clock = scope(mode, trigger, Placement::Before, true);
+                assert_eq!(
+                    pregenerate_conflicts(TemplateKind::Python, "print(1)", clock).unwrap(),
+                    ["python", "schedule"]
+                );
+                assert_eq!(conflicts("{{station.name}}", clock), ["schedule"]);
+            }
         }
     }
 

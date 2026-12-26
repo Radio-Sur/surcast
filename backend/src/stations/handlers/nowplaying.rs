@@ -29,19 +29,60 @@ use crate::stations::handlers::stream::StationEvent;
 use crate::stations::models::Station;
 use crate::stations::repository;
 use crate::stats::history;
-use crate::streamer::{SongInfo, StationStreamer, StatusEvent};
+use crate::streamer::{Announced, SongInfo, StationStreamer, StatusEvent};
 use crate::util::url_encode;
 
 /// Listener counts change all the time; a stream repeats itself for them at
 /// most this often.
 const LISTENERS_INTERVAL: Duration = Duration::from_secs(10);
-const HISTORY_LENGTH: i64 = 5;
+const HISTORY_LENGTH: usize = 5;
 
-/// A station and what its streamer says is playing.
-struct OnAir {
-    station: Station,
+/// What listeners are told a station plays.
+#[derive(Default)]
+struct Program {
     status: Option<StatusEvent>,
     song: Option<SongInfo>,
+    /// Set when `song` is over but stays the one listeners see: when it began.
+    began: Option<DateTime<Utc>>,
+}
+
+impl Program {
+    fn new(status: Option<StatusEvent>, streamer: Option<&StationStreamer>) -> Self {
+        let Some(streamer) = streamer else {
+            return Self { status, ..Self::default() };
+        };
+        // The status names its item; the queue may have moved on since.
+        let item = match &status {
+            Some(StatusEvent::State { queue_item_id, .. } | StatusEvent::SongChange { queue_item_id, .. }) => *queue_item_id,
+            None => None,
+        };
+        let song = item
+            .and_then(|item| streamer.song_info(item))
+            .or_else(|| streamer.current_song_info());
+        Self { status, song, began: None }.without_hidden_title(|| streamer.announced())
+    }
+
+    /// Puts the item before a jingle that hides its title back in place.
+    fn without_hidden_title(self, announced: impl FnOnce() -> Option<Announced>) -> Self {
+        let is_live = matches!(
+            self.status,
+            Some(StatusEvent::State { live: Some(_), .. } | StatusEvent::SongChange { live: Some(_), .. })
+        );
+        if is_live || self.song.as_ref().is_none_or(|song| song.show_title) {
+            return self;
+        }
+        announced().map_or_else(Self::default, |Announced { item, since }| Self {
+            status: None,
+            song: Some(item),
+            began: Some(since),
+        })
+    }
+}
+
+/// A station with everything its snapshot takes from the streamer.
+struct OnAir {
+    station: Station,
+    program: Program,
 }
 
 pub async fn nowplaying(State(state): State<AppState>) -> Result<Json<Vec<Value>>, AppError> {
@@ -49,8 +90,7 @@ pub async fn nowplaying(State(state): State<AppState>) -> Result<Json<Vec<Value>
     let on_air = futures::future::join_all(stations.into_iter().map(|station| async {
         let streamer = get_streamer(&state.streamers, station.id);
         OnAir {
-            status: current_status(streamer.as_deref()).await,
-            song: streamer.and_then(|streamer| streamer.current_song_info()),
+            program: Program::new(current_status(streamer.as_deref()).await, streamer.as_deref()),
             station,
         }
     }))
@@ -84,8 +124,7 @@ async fn watch_station(state: AppState, station_id: Uuid, tx: mpsc::UnboundedSen
         let mut statuses = streamer.as_ref().map(|streamer| streamer.subscribe_status());
         let mut status = current_status(streamer.as_deref()).await;
         loop {
-            let song = streamer.as_ref().and_then(|streamer| streamer.current_song_info());
-            match snapshot(&state, station_id, status, song).await {
+            match snapshot(&state, station_id, Program::new(status, streamer.as_deref())).await {
                 Ok(Some(payload)) => {
                     if tx.send(nowplaying_event(payload)).is_err() {
                         return;
@@ -159,16 +198,11 @@ fn get_streamer(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<Statio
 }
 
 /// `None` when the station does not exist any more.
-async fn snapshot(
-    state: &AppState,
-    station_id: Uuid,
-    status: Option<StatusEvent>,
-    song: Option<SongInfo>,
-) -> Result<Option<Value>, AppError> {
+async fn snapshot(state: &AppState, station_id: Uuid, program: Program) -> Result<Option<Value>, AppError> {
     let Some(station) = repository::find_station_by_id(&state.db, station_id).await? else {
         return Ok(None);
     };
-    Ok(snapshots(state, vec![OnAir { station, status, song }]).await?.pop())
+    Ok(snapshots(state, vec![OnAir { station, program }]).await?.pop())
 }
 
 async fn snapshots(state: &AppState, on_air: Vec<OnAir>) -> Result<Vec<Value>, AppError> {
@@ -247,7 +281,10 @@ impl Context {
     }
 
     fn render(&self, on_air: OnAir) -> Value {
-        let OnAir { station, status, song } = on_air;
+        let OnAir { station, program } = on_air;
+        // A song that is over already is the newest one of the history, too.
+        let repeated = program.began.and(program.song.as_ref()).map(|song| song.song_id);
+        let Program { status, song, began } = program;
         let live = match &status {
             Some(StatusEvent::State { live, .. } | StatusEvent::SongChange { live, .. }) => live.clone(),
             None => None,
@@ -257,7 +294,7 @@ impl Context {
         } else if let Some(live) = &live {
             Some(live_entry(live, status))
         } else {
-            self.song_entry(status, song)
+            self.song_entry(status, song, began)
         };
         let live = live.filter(|_| station.is_started);
 
@@ -293,7 +330,11 @@ impl Context {
             "song_history": self
                 .history
                 .get(&station.id)
-                .map(|songs| songs.iter().map(history_entry).collect::<Vec<_>>())
+                .map(|songs| {
+                    let repeated = repeated.is_some() && songs.first().is_some_and(|song| song.song_id == repeated);
+                    let songs = songs.iter().skip(usize::from(repeated)).take(HISTORY_LENGTH);
+                    songs.map(history_entry).collect::<Vec<_>>()
+                })
                 .unwrap_or_default()
         })
     }
@@ -319,8 +360,8 @@ impl Context {
         })
     }
 
-    /// The song or TTS block on air.
-    fn song_entry(&self, status: Option<StatusEvent>, song: Option<SongInfo>) -> Option<Value> {
+    /// The song or block on air. With `began` it is over and stays complete.
+    fn song_entry(&self, status: Option<StatusEvent>, song: Option<SongInfo>, began: Option<DateTime<Utc>>) -> Option<Value> {
         let (playing, status) = match status {
             Some(StatusEvent::State {
                 playing,
@@ -339,7 +380,7 @@ impl Context {
             }) => (true, (elapsed, title, artist, duration)),
             None => (true, (0, String::new(), String::new(), 0)),
         };
-        let (elapsed, mut title, mut artist, mut duration) = status;
+        let (mut elapsed, mut title, mut artist, mut duration) = status;
         // A station that ran out of songs reports neither, although the last
         // item may still be its current one.
         if title.is_empty() && !(playing && song.is_some()) {
@@ -361,9 +402,14 @@ impl Context {
             }
         }
         let song_id = details.map(|song| song.song_id);
+        let now = Utc::now().timestamp();
+        let played_at = began.map_or_else(|| now.saturating_sub(elapsed as i64), |began| began.timestamp());
+        if began.is_some() {
+            elapsed = (now - played_at).clamp(0, duration.max(0).into()) as u64;
+        }
         Some(json!({
             "sh_id": song_id,
-            "played_at": Utc::now().timestamp().saturating_sub(elapsed as i64),
+            "played_at": played_at,
             "duration": duration,
             "playlist": details.and_then(|song| song.playlist.as_deref()).unwrap_or_default(),
             "playlist_chain": null,
@@ -455,7 +501,7 @@ async fn find_mounts(db: &PgPool, stations: &[Uuid]) -> Result<Vec<Mount>, AppEr
 async fn find_songs(db: &PgPool, on_air: &[OnAir]) -> Result<Vec<SongDetails>, AppError> {
     let (items, songs): (Vec<Uuid>, Vec<Uuid>) = on_air
         .iter()
-        .filter_map(|on_air| on_air.song.as_ref())
+        .filter_map(|on_air| on_air.program.song.as_ref())
         .filter(|song| song.kind.is_song())
         .map(|song| (song.queue_item_id, song.song_id))
         .unzip();
@@ -490,7 +536,8 @@ async fn find_history(db: &PgPool, stations: &[Uuid]) -> Result<Vec<PlayedSong>,
          ORDER BY h.started_at DESC, h.id DESC",
     )
     .bind(stations)
-    .bind(HISTORY_LENGTH)
+    // One more, because the newest may be shown as playing.
+    .bind(HISTORY_LENGTH as i64 + 1)
     .fetch_all(db)
     .await
     .db_error("failed to read the last songs")
@@ -623,6 +670,14 @@ mod tests {
         }
     }
 
+    fn on_air(status: StatusEvent, song: SongInfo) -> Program {
+        Program {
+            status: Some(status),
+            song: Some(song),
+            began: None,
+        }
+    }
+
     #[tokio::test]
     async fn a_song_is_shown_with_its_library_details() {
         crate::test_db::run_with_test_db(async |db| {
@@ -631,8 +686,10 @@ mod tests {
             let payload = snapshot(
                 &state,
                 station,
-                Some(playing(item, "Track", "Artist", 17, 241, None)),
-                Some(queued(item, song, "Track", "Artist", 241, false)),
+                on_air(
+                    playing(item, "Track", "Artist", 17, 241, None),
+                    queued(item, song, "Track", "Artist", 241, false),
+                ),
             )
             .await
             .unwrap()
@@ -662,8 +719,10 @@ mod tests {
             let payload = snapshot(
                 &state,
                 station,
-                Some(playing(block, "Station ident", "", 2, 5, None)),
-                Some(queued(block, block, "Station ident", "", 5, true)),
+                on_air(
+                    playing(block, "Station ident", "", 2, 5, None),
+                    queued(block, block, "Station ident", "", 5, true),
+                ),
             )
             .await
             .unwrap()
@@ -675,6 +734,66 @@ mod tests {
             assert!(now["song"]["art"].is_null());
             assert_eq!(now["elapsed"], 2);
             assert_eq!(now["remaining"], 3);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_jingle_without_a_title_leaves_the_song_before_in_place() {
+        crate::test_db::run_with_test_db(async |db| {
+            let Fixture { station, song, item } = fixture(&db.pool).await;
+            sqlx::query(
+                "INSERT INTO play_history (station_id, kind, song_id, title, artist, started_at, ended_at)
+                 SELECT $1, 'song', CASE WHEN n = 0 THEN $2 END, 'Song ' || n, 'Artist', NOW() - (n + 1) * INTERVAL '300 seconds', NOW() \
+                 FROM generate_series(0, 6) n",
+            )
+            .bind(station)
+            .bind(song)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+            let state = app_state(&db.pool, "");
+            let block = Uuid::new_v4();
+            let during_jingle = |show_title, announced: Option<Announced>| {
+                let jingle = SongInfo {
+                    kind: QueueItemKind::Jingle,
+                    show_title,
+                    ..queued(block, block, "Station ident", "", 5, false)
+                };
+                on_air(playing(block, "Station ident", "", 2, 5, None), jingle).without_hidden_title(|| announced)
+            };
+            let since = Utc::now() - chrono::TimeDelta::seconds(300);
+            let track = Announced {
+                item: queued(item, song, "Track", "Artist", 241, false),
+                since,
+            };
+
+            let payload = snapshot(&state, station, during_jingle(false, Some(track.clone())))
+                .await
+                .unwrap()
+                .unwrap();
+            let now = &payload["now_playing"];
+            assert_eq!(now["song"]["id"], song.to_string());
+            assert_eq!(now["song"]["text"], "Artist - Track");
+            assert_eq!(now["playlist"], "Hits");
+            assert_eq!(now["played_at"], since.timestamp());
+            assert_eq!((&now["elapsed"], &now["remaining"]), (&json!(241), &json!(0)));
+            let titles = |payload: &Value| -> Vec<String> {
+                let history = payload["song_history"].as_array().unwrap();
+                history
+                    .iter()
+                    .map(|entry| entry["song"]["title"].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            assert_eq!(titles(&payload), ["Song 1", "Song 2", "Song 3", "Song 4", "Song 5"]);
+
+            let payload = snapshot(&state, station, during_jingle(true, Some(track))).await.unwrap().unwrap();
+            assert_eq!(payload["now_playing"]["song"]["title"], "Station ident");
+            assert!(payload["now_playing"]["song"]["id"].is_null());
+            assert_eq!(titles(&payload), ["Song 0", "Song 1", "Song 2", "Song 3", "Song 4"]);
+
+            let payload = snapshot(&state, station, during_jingle(false, None)).await.unwrap().unwrap();
+            assert!(payload["now_playing"].is_null(), "nothing was announced before");
         })
         .await;
     }
@@ -696,9 +815,10 @@ mod tests {
                 let payload = snapshot(
                     &state,
                     station,
-                    Some(playing(item, title, "DJ Anna", 60, 0, Some(live))),
-                    // The queue still has a current item while it is on hold.
-                    Some(queued(item, song, "Track", "Artist", 241, false)),
+                    on_air(
+                        playing(item, title, "DJ Anna", 60, 0, Some(live)),
+                        queued(item, song, "Track", "Artist", 241, false),
+                    ),
                 )
                 .await
                 .unwrap()
@@ -822,7 +942,7 @@ mod tests {
                 *playing = false;
             }
             let last = queued(item, song, "Track", "Artist", 241, false);
-            let payload = snapshot(&state, station, Some(status), Some(last)).await.unwrap().unwrap();
+            let payload = snapshot(&state, station, on_air(status, last)).await.unwrap().unwrap();
             assert!(payload["now_playing"].is_null());
         })
         .await;

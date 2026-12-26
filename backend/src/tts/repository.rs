@@ -4,9 +4,11 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::models::{
-    Placement, Pregenerate, ProviderSettings, SaveRuleRequest, SaveSettingsRequest, SaveTemplateRequest, TemplateKind, Trigger, TtsRule,
-    TtsSettings, TtsTemplate,
+    Pregenerate, ProviderSettings, SaveRuleRequest, SaveSettingsRequest, SaveTemplateRequest, TemplateKind, TtsRule, TtsSettings,
+    TtsTemplate,
 };
+use crate::blocks::models::{BlockKind, Placement, Trigger};
+use crate::blocks::repository as rules;
 use crate::errors::{AppError, DbResult};
 
 /// What a template picker needs; station users never see the content.
@@ -133,15 +135,6 @@ pub async fn list_pregenerating_rules(conn: &mut PgConnection, template_id: Uuid
     .db_error("failed to list pregenerating TTS rules")
 }
 
-/// Whether the playlist guarantees its order; `None` when it does not exist.
-pub async fn find_playlist_ordered(conn: &mut PgConnection, playlist_id: Uuid) -> Result<Option<bool>, AppError> {
-    sqlx::query_scalar("SELECT mode = 'chart' FROM playlists WHERE id = $1")
-        .bind(playlist_id)
-        .fetch_optional(conn)
-        .await
-        .db_error("failed to find playlist mode")
-}
-
 /// All rules of a station, oldest first (the order blocks are stacked in).
 pub async fn list_rules(db: &PgPool, station_id: Uuid) -> Result<Vec<TtsRule>, AppError> {
     sqlx::query_as("SELECT * FROM station_tts_rules WHERE station_id = $1 ORDER BY created_at, id")
@@ -151,92 +144,28 @@ pub async fn list_rules(db: &PgPool, station_id: Uuid) -> Result<Vec<TtsRule>, A
         .db_error("failed to list TTS rules")
 }
 
-pub async fn rule_exists(conn: &mut PgConnection, station_id: Uuid, id: Uuid) -> Result<bool, AppError> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM station_tts_rules WHERE id = $1 AND station_id = $2)")
+pub async fn insert_rule(conn: &mut PgConnection, station_id: Uuid, request: &SaveRuleRequest) -> Result<TtsRule, AppError> {
+    let id = rules::insert_rule(&mut *conn, BlockKind::Tts, station_id, request.template_id, &request.settings).await?;
+    save_pregeneration(conn, id, request).await
+}
+
+/// `None` when the rule does not exist.
+pub async fn update_rule(conn: &mut PgConnection, id: Uuid, request: &SaveRuleRequest) -> Result<Option<TtsRule>, AppError> {
+    if !rules::update_rule(&mut *conn, BlockKind::Tts, id, request.template_id, &request.settings).await? {
+        return Ok(None);
+    }
+    save_pregeneration(conn, id, request).await.map(Some)
+}
+
+/// The part of a rule only TTS has.
+async fn save_pregeneration(conn: &mut PgConnection, id: Uuid, request: &SaveRuleRequest) -> Result<TtsRule, AppError> {
+    sqlx::query_as("UPDATE station_tts_rules SET pregenerate = $2, pregenerate_songs = $3 WHERE id = $1 RETURNING *")
         .bind(id)
-        .bind(station_id)
+        .bind(request.pregenerate)
+        .bind(request.pregenerate_songs)
         .fetch_one(conn)
         .await
-        .db_error("failed to find TTS rule")
-}
-
-/// `last_fired_at` starts at now, so times that already passed today stay
-/// silent until tomorrow.
-pub async fn insert_rule(conn: &mut PgConnection, station_id: Uuid, request: &SaveRuleRequest) -> Result<TtsRule, AppError> {
-    sqlx::query_as(
-        "INSERT INTO station_tts_rules (station_id, template_id, name, enabled, trigger, placement, playlist_id,
-             match_title, match_artist, match_album, every_n, days, times, window_start, window_end,
-             pregenerate, pregenerate_songs, last_fired_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
-         RETURNING *",
-    )
-    .bind(station_id)
-    .bind(request.template_id)
-    .bind(&request.name)
-    .bind(request.enabled)
-    .bind(request.trigger)
-    .bind(request.placement)
-    .bind(request.playlist_id)
-    .bind(&request.match_title)
-    .bind(&request.match_artist)
-    .bind(&request.match_album)
-    .bind(request.every_n)
-    .bind(&request.days)
-    .bind(&request.times)
-    .bind(request.window_start)
-    .bind(request.window_end)
-    .bind(request.pregenerate)
-    .bind(request.pregenerate_songs)
-    .fetch_one(conn)
-    .await
-    .db_error("failed to create TTS rule")
-}
-
-/// Also restarts the runtime state of the rule, see [`insert_rule`].
-pub async fn update_rule(
-    conn: &mut PgConnection,
-    station_id: Uuid,
-    id: Uuid,
-    request: &SaveRuleRequest,
-) -> Result<Option<TtsRule>, AppError> {
-    sqlx::query_as(
-        "UPDATE station_tts_rules SET template_id = $3, name = $4, enabled = $5, trigger = $6, placement = $7, playlist_id = $8,
-             match_title = $9, match_artist = $10, match_album = $11, every_n = $12, days = $13, times = $14,
-             window_start = $15, window_end = $16, pregenerate = $17, pregenerate_songs = $18,
-             songs_counter = 0, last_fired_at = NOW(), updated_at = NOW()
-         WHERE id = $2 AND station_id = $1
-         RETURNING *",
-    )
-    .bind(station_id)
-    .bind(id)
-    .bind(request.template_id)
-    .bind(&request.name)
-    .bind(request.enabled)
-    .bind(request.trigger)
-    .bind(request.placement)
-    .bind(request.playlist_id)
-    .bind(&request.match_title)
-    .bind(&request.match_artist)
-    .bind(&request.match_album)
-    .bind(request.every_n)
-    .bind(&request.days)
-    .bind(&request.times)
-    .bind(request.window_start)
-    .bind(request.window_end)
-    .bind(request.pregenerate)
-    .bind(request.pregenerate_songs)
-    .fetch_optional(conn)
-    .await
-    .db_error("failed to update TTS rule")
-}
-
-pub async fn delete_rule(conn: &mut PgConnection, id: Uuid) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM station_tts_rules WHERE id = $1")
-        .bind(id)
-        .execute(conn)
-        .await
-        .db_error("failed to delete TTS rule")?;
-    Ok(())
+        .db_error("failed to save the pregeneration of a TTS rule")
 }
 
 pub async fn get_settings(db: &PgPool) -> Result<TtsSettings, AppError> {

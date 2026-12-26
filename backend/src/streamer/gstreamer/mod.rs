@@ -38,7 +38,7 @@ struct ActivePlan {
     generation: u64,
     pipeline_epoch: u64,
     current: TrackKey,
-    next: Option<(TrackKey, TrackMetadata)>,
+    next: Option<(TrackKey, Option<TrackMetadata>)>,
     handover_at: Option<gst::ClockTime>,
     started_at: Option<gst::ClockTime>,
     timeline_origin: gst::ClockTime,
@@ -472,7 +472,7 @@ impl GStreamerPipeline {
                 current_epoch: gst::ClockTime::ZERO,
                 last_elapsed: gst::ClockTime::ZERO,
             });
-            self.metadata.send_replace(Some(plan.current.metadata.clone()));
+            bus::show_title(&self.metadata, plan.current.metadata.clone());
 
             let guard = RetiringGuard {
                 registry: self.registry.clone(),
@@ -697,7 +697,7 @@ impl GStreamerPipeline {
                 current_epoch: gst::ClockTime::ZERO,
                 last_elapsed: gst::ClockTime::ZERO,
             });
-            self.metadata.send_replace(Some(plan.current.metadata));
+            bus::show_title(&self.metadata, plan.current.metadata);
         }
         self.output.open();
         #[cfg(test)]
@@ -3352,6 +3352,42 @@ mod tests {
         assert_eq!(title(&mut harness), None);
     }
 
+    #[tokio::test]
+    async fn a_track_without_a_title_keeps_the_one_before() {
+        let mut harness = ReadHarness::new().await;
+        let [song, mut jingle, mut other_jingle] = [0, 1, 2].map(|position| harness.inner.track(Duration::from_secs(1), 8_000, position));
+        jingle.metadata = None;
+        other_jingle.metadata = None;
+        let jingle_key = jingle.key.clone();
+        let pipeline = harness.inner.pipeline.clone();
+        let title = |harness: &ReadHarness| harness.metadata.borrow().as_ref().map(|metadata| metadata.title.clone());
+
+        pipeline
+            .replace(initial_plan(1, song, Some(jingle), TransitionPlan::Cut))
+            .await
+            .unwrap();
+        harness.read(samples_in_ms(1_500)).await;
+        assert!(matches!(harness.inner.next_event().await, PipelineEvent::Handover { current, .. } if current == jingle_key));
+        assert_eq!(title(&harness).as_deref(), Some("Track 0"));
+
+        pipeline
+            .replace(PairPlan {
+                mode: ReplaceMode::ActiveReplace {
+                    expected_generation: 1,
+                    expected_current: jingle_key,
+                },
+                generation: 2,
+                pipeline_epoch: 1,
+                current: other_jingle,
+                next: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(title(&harness).as_deref(), Some("Track 0"));
+        pipeline.stop().await.unwrap();
+        assert_eq!(title(&harness), None);
+    }
+
     /// The queue got a successor only when the song was already over.
     #[tokio::test]
     async fn a_replace_after_the_end_of_the_song_is_heard() {
@@ -3422,10 +3458,7 @@ mod tests {
                 1,
                 PipelineTrack {
                     key: key.clone(),
-                    metadata: crate::streamer::pipeline::TrackMetadata {
-                        title: "Test track".into(),
-                        artist: "Test artist".into(),
-                    },
+                    metadata: None,
                     path: file,
                     cue_in: Duration::ZERO,
                     cue_out: Duration::ZERO,
@@ -3730,10 +3763,7 @@ mod tests {
             pipeline_epoch: 1,
             current: PipelineTrack {
                 key: testsupport::track_key(),
-                metadata: crate::streamer::pipeline::TrackMetadata {
-                    title: "Test track".into(),
-                    artist: "Test artist".into(),
-                },
+                metadata: None,
                 path: file.clone(),
                 cue_in: Duration::ZERO,
                 cue_out: Duration::ZERO,

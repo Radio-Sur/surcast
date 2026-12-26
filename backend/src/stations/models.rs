@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::tts::models::{BlockStatus, Placement, ProviderKind};
+use crate::blocks::models::Placement;
+use crate::tts::models::{BlockStatus, ProviderKind};
 pub use crate::util::slugify;
 
 #[derive(Debug, sqlx::FromRow, Serialize)]

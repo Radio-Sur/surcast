@@ -100,7 +100,12 @@
     "WEBHOOK_URL_INVALID": "Podaj pełny adres zaczynający się od https:// lub http://, bez hasła.",
     "WEBHOOK_TARGET_PRIVATE": "Ten adres prowadzi do wewnętrznej sieci serwera. Mogą go używać tylko administratorzy.",
     "WEBHOOK_TEMPLATE_INVALID": "Wiadomość zawiera błąd. Podgląd pokazuje, co jest nie tak.",
-    "WEBHOOK_LIMIT": "Jest tu już 20 webhooków. Usuń ten, którego już nie potrzebujesz."
+    "WEBHOOK_LIMIT": "Jest tu już 20 webhooków. Usuń ten, którego już nie potrzebujesz.",
+    "JINGLE_SET_NAME_TAKEN": "Stacja ma już zestaw dżingli o tej nazwie",
+    "JINGLE_SET_EMPTY": "W zestawie nie ma włączonego dżingla",
+    "JINGLE_RULE_INVALID": "Reguła dżingli ma nieprawidłowe ustawienia",
+    "JINGLE_FILE_INVALID": "Plik jest uszkodzony albo nie zawiera dźwięku",
+    "JINGLE_FILE_TOO_LARGE": "Plik jest większy niż 100 MB"
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",

@@ -217,7 +217,7 @@ fn allowed(method: &str, path: &str) -> bool {
 pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path().to_owned();
     let media = (path.starts_with("/api/songs/") && (path.ends_with("/cover") || path.ends_with("/file")))
-        || (path.starts_with("/api/stations/") && path.ends_with("/recording"));
+        || (path.starts_with("/api/stations/") && (path.ends_with("/recording") || path.ends_with("/file")));
     if media && !req.headers().contains_key("Authorization") {
         if let Ok(Query(params)) = Query::<HashMap<String, String>>::try_from_uri(req.uri()) {
             if let Some(token) = params.get("token") {

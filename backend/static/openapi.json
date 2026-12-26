@@ -1079,21 +1079,22 @@
             "type": "string",
             "enum": [
               "song",
-              "tts"
+              "tts",
+              "jingle"
             ]
           },
           "song_id": {
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "`null` for TTS blocks"
+            "description": "`null` for TTS blocks and jingles"
           },
           "position": {
             "type": "integer"
           },
           "title": {
             "type": "string",
-            "description": "Song title, or the template name of a TTS block"
+            "description": "Song title, the template name of a TTS block or the name of a jingle"
           },
           "artist": {
             "type": "string"
@@ -1125,10 +1126,19 @@
           },
           "tts": {
             "nullable": true,
-            "description": "`null` for songs",
+            "description": "Set for `tts` only",
             "allOf": [
               {
                 "$ref": "#/components/schemas/QueueItemTts"
+              }
+            ]
+          },
+          "jingle": {
+            "nullable": true,
+            "description": "Set for `jingle` only",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueueItemJingle"
               }
             ]
           }
@@ -1529,7 +1539,8 @@
               "song",
               "playlist_start",
               "playlist_end",
-              "schedule"
+              "schedule",
+              "interval"
             ]
           },
           "placement": {
@@ -1562,7 +1573,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Offending tags (`prev.title`, `time`) or the markers `python`, `schedule`, `playlist`; empty when pregeneration is possible"
+            "description": "Offending tags (`prev.title`, `time`) or the markers `python`, `schedule` (also for `interval`), `playlist`; empty when pregeneration is possible"
           }
         }
       },
@@ -2056,7 +2067,8 @@
               "song",
               "playlist_start",
               "playlist_end",
-              "schedule"
+              "schedule",
+              "interval"
             ]
           },
           "placement": {
@@ -2070,7 +2082,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule`"
+            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
           },
           "match_title": {
             "type": "string",
@@ -2089,6 +2101,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1000
+          },
+          "every_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
           },
           "days": {
             "type": "array",
@@ -2171,7 +2189,8 @@
               "song",
               "playlist_start",
               "playlist_end",
-              "schedule"
+              "schedule",
+              "interval"
             ]
           },
           "placement": {
@@ -2185,7 +2204,7 @@
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule`"
+            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
           },
           "match_title": {
             "type": "string",
@@ -2208,6 +2227,13 @@
             "minimum": 1,
             "maximum": 1000,
             "default": 1
+          },
+          "every_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "default": 60,
+            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
           },
           "days": {
             "type": "array",
@@ -2374,6 +2400,7 @@
             "enum": [
               "song",
               "tts",
+              "jingle",
               "live"
             ]
           },
@@ -2920,7 +2947,7 @@
     "/nowplaying": {
       "get": {
         "summary": "Get current song metadata for all stations",
-        "description": "Public snapshot; compatible with the now-playing data shape used by surradio.live.",
+        "description": "Public snapshot; compatible with the now-playing data shape used by surradio.live. While a jingle plays whose set hides its title, the item before it stays in `now_playing`; jingles are never part of `song_history`.",
         "tags": [
           "Now Playing"
         ],
@@ -6365,6 +6392,7 @@
               "enum": [
                 "song",
                 "tts",
+                "jingle",
                 "live"
               ]
             }

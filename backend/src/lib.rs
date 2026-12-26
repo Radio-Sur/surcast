@@ -2,6 +2,7 @@ pub mod api;
 pub mod api_keys;
 pub mod auth;
 pub mod backups;
+pub mod blocks;
 pub mod broadcast;
 pub mod config;
 pub mod db;

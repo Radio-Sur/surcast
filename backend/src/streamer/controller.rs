@@ -639,10 +639,10 @@ impl StationController {
                 queue_item_id: song.queue_item_id,
                 song_id: song.song_id,
             },
-            metadata: TrackMetadata {
+            metadata: song.show_title.then_some(TrackMetadata {
                 title: song.title,
                 artist: song.artist,
-            },
+            }),
             path: PathBuf::from(song.file_path),
             cue_in: Duration::from_secs_f64(song.cue_in.max(0.0)),
             cue_out: Duration::from_secs_f64(song.cue_out.max(0.0)),

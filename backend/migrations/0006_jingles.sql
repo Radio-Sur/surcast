@@ -25,12 +25,13 @@ CREATE TABLE station_jingles (
     file_size BIGINT NOT NULL DEFAULT 0,
     mime_type VARCHAR(100) NOT NULL DEFAULT 'audio/mpeg',
     duration_ms INTEGER NOT NULL,
-    -- Seconds; silence around the clip is not played.
+    -- Seconds. Mark off the silence around the clip, like those of songs; 0 as
+    -- the end means the whole clip.
     cue_in DOUBLE PRECISION NOT NULL DEFAULT 0,
     cue_out DOUBLE PRECISION NOT NULL DEFAULT 0,
     loudness REAL,
     true_peak_db REAL,
-    -- State of 'shuffle' and 'sequential'.
+    -- How far 'shuffle' and 'sequential' got.
     played_in_cycle BOOLEAN NOT NULL DEFAULT false,
     last_queued_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -85,6 +86,9 @@ ALTER TABLE station_tts_rules DROP CONSTRAINT station_tts_rules_trigger_check;
 ALTER TABLE station_tts_rules ADD CONSTRAINT station_tts_rules_trigger_check
     CHECK (trigger IN ('song', 'playlist_start', 'playlist_end', 'schedule', 'interval'));
 ALTER TABLE station_tts_rules ADD COLUMN every_minutes INTEGER NOT NULL DEFAULT 60 CHECK (every_minutes BETWEEN 1 AND 1440);
+
+-- Holds the evaluated rules of both kinds.
+ALTER TABLE station_queue RENAME COLUMN tts_rule_ids TO rule_ids;
 
 ALTER TABLE play_history DROP CONSTRAINT play_history_kind_check;
 ALTER TABLE play_history ADD CONSTRAINT play_history_kind_check CHECK (kind IN ('song', 'tts', 'live', 'jingle'));

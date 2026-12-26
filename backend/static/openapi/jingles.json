@@ -1,4 +1,1220 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/stations/{id}/jingles/sets": {
+      "get": {
+        "summary": "List the jingle sets of a station",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sets by name with their jingles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JingleSet"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a jingle set",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJingleSetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JingleSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name"
+          },
+          "409": {
+            "description": "`JINGLE_SET_NAME_TAKEN`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/sets/{set_id}": {
+      "put": {
+        "summary": "Change a jingle set",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJingleSetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JingleSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name"
+          },
+          "409": {
+            "description": "`JINGLE_SET_NAME_TAKEN`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a jingle set with its jingles, files and rules; its queued jingles disappear",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/sets/{set_id}/jingles": {
+      "post": {
+        "summary": "Upload jingles",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "What was stored, and what was not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JingleUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file in the request"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "description": "Every file is decoded before it is stored. A file that fails does not stop the others.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Audio files of at most 100 MB each"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/sets/{set_id}/order": {
+      "put": {
+        "summary": "Order the jingles of a set",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderJinglesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The set in its new order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JingleSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The list is not exactly the jingles of the set"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/items/{jingle_id}": {
+      "put": {
+        "summary": "Rename, turn on or off, or move a jingle",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "jingle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateJingleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Jingle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a jingle and its file; one that is on air plays to its end",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "jingle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/items/{jingle_id}/file": {
+      "get": {
+        "summary": "Play a jingle",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "jingle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Access token, for players that cannot send the Authorization header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/rules": {
+      "get": {
+        "summary": "List the jingle rules of a station",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rules, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JingleRule"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a jingle rule",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJingleRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JingleRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`JINGLE_RULE_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/rules/{rule_id}": {
+      "put": {
+        "summary": "Replace a jingle rule; its queued jingles are chosen again",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJingleRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JingleRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`JINGLE_RULE_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a jingle rule and its queued jingles",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/jingles/queue": {
+      "post": {
+        "summary": "Insert a jingle into the queue",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueJingleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Inserted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedJingle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not exactly one of `jingle_id` and `set_id`"
+          },
+          "409": {
+            "description": "`JINGLE_SET_EMPTY`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "JingleSet": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "playback_order": {
+            "type": "string",
+            "enum": [
+              "shuffle",
+              "random",
+              "sequential"
+            ],
+            "description": "`shuffle` plays every enabled jingle once before any is repeated, `sequential` follows `position`"
+          },
+          "show_title": {
+            "type": "boolean",
+            "description": "When false, listeners keep seeing the title of the song before"
+          },
+          "jingles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Jingle"
+            },
+            "description": "By position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveJingleSetRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "playback_order": {
+            "type": "string",
+            "enum": [
+              "shuffle",
+              "random",
+              "sequential"
+            ],
+            "default": "shuffle"
+          },
+          "show_title": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "Jingle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "file_size": {
+            "type": "integer",
+            "description": "Bytes"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "loudness": {
+            "type": "number",
+            "nullable": true,
+            "description": "LUFS"
+          },
+          "last_queued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UpdateJingleRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "set_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Moves the jingle to the end of this set"
+          }
+        }
+      },
+      "OrderJinglesRequest": {
+        "type": "object",
+        "required": [
+          "jingle_ids"
+        ],
+        "properties": {
+          "jingle_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every jingle of the set exactly once"
+          }
+        }
+      },
+      "JingleUploadResponse": {
+        "type": "object",
+        "properties": {
+          "jingles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Jingle"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file_name": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "JINGLE_FILE_INVALID",
+                    "JINGLE_FILE_TOO_LARGE"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "JingleRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "song",
+              "playlist_start",
+              "playlist_end",
+              "schedule",
+              "interval"
+            ]
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
+          },
+          "match_title": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Case-insensitive substring condition; empty matches all"
+          },
+          "match_artist": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "match_album": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "every_n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "every_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "08:30",
+              "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
+            },
+            "description": "Required for the `schedule` trigger"
+          },
+          "window_start": {
+            "type": "string",
+            "example": "08:30",
+            "description": "Set together with `window_end`",
+            "nullable": true
+          },
+          "window_end": {
+            "type": "string",
+            "example": "08:30",
+            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveJingleRuleRequest": {
+        "type": "object",
+        "required": [
+          "set_id",
+          "trigger",
+          "placement"
+        ],
+        "properties": {
+          "set_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "default": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "song",
+              "playlist_start",
+              "playlist_end",
+              "schedule",
+              "interval"
+            ]
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
+          },
+          "match_title": {
+            "type": "string",
+            "maxLength": 255,
+            "default": "",
+            "description": "Case-insensitive substring condition; empty matches all"
+          },
+          "match_artist": {
+            "type": "string",
+            "maxLength": 255,
+            "default": ""
+          },
+          "match_album": {
+            "type": "string",
+            "maxLength": 255,
+            "default": ""
+          },
+          "every_n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 1
+          },
+          "every_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "default": 60,
+            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "08:30",
+              "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
+            },
+            "description": "Required for the `schedule` trigger"
+          },
+          "window_start": {
+            "type": "string",
+            "example": "08:30",
+            "description": "Set together with `window_end`",
+            "nullable": true
+          },
+          "window_end": {
+            "type": "string",
+            "example": "08:30",
+            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
+            "nullable": true
+          }
+        }
+      },
+      "QueueJingleRequest": {
+        "type": "object",
+        "description": "Exactly one of `jingle_id` and `set_id`",
+        "properties": {
+          "jingle_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "set_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Plays the next jingle of this set"
+          },
+          "queue_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Neighbouring queue item; without it the jingle goes to the end of the queue"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "QueuedJingle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Queue item id"
+          }
+        }
+      },
+      "QueueItemJingle": {
+        "type": "object",
+        "properties": {
+          "jingle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_name": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "`null` for jingles inserted by hand or by a clock"
+          },
+          "anchor_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Queue item an automatic jingle is attached to"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          }
+        }
+      }
+    }
+  }
 }

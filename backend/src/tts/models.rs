@@ -1,27 +1,14 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveTime, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-macro_rules! text_enum {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, sqlx::Type)]
-        #[sqlx(type_name = "text", rename_all = "snake_case")]
-        #[serde(rename_all = "snake_case")]
-        pub enum $name { $($variant),+ }
-    };
-}
+use crate::blocks::models::{text_enum, Placement, RuleSettings, Trigger};
 
 text_enum!(TemplateKind { Handlebars, Python });
 text_enum!(ProviderKind { Elevenlabs, Edge, Gtts });
-text_enum!(
-    /// What makes a rule insert a block.
-    Trigger { Song, PlaylistStart, PlaylistEnd, Schedule }
-);
-text_enum!(Placement { Before, After });
 text_enum!(
     /// `None` renders just in time (the block is due after the current or the
     /// following song). The other modes render earlier, so they accept only
@@ -75,35 +62,15 @@ pub struct TtsRule {
     pub id: Uuid,
     pub station_id: Uuid,
     pub template_id: Uuid,
-    pub name: String,
-    pub enabled: bool,
-    pub trigger: Trigger,
-    pub placement: Placement,
-    pub playlist_id: Option<Uuid>,
-    pub match_title: String,
-    pub match_artist: String,
-    pub match_album: String,
-    pub every_n: i32,
-    pub days: Vec<i16>,
-    pub times: Vec<NaiveTime>,
-    pub window_start: Option<NaiveTime>,
-    pub window_end: Option<NaiveTime>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub settings: RuleSettings,
     pub pregenerate: Pregenerate,
     pub pregenerate_songs: i32,
-    #[serde(skip)]
-    pub songs_counter: i32,
-    #[serde(skip)]
-    pub last_fired_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-fn enabled_by_default() -> bool {
-    true
-}
-fn every_song() -> i32 {
-    1
-}
 fn default_pregenerate_songs() -> i32 {
     5
 }
@@ -114,27 +81,8 @@ fn just_in_time() -> Pregenerate {
 #[derive(Debug, Clone, Deserialize)]
 pub struct SaveRuleRequest {
     pub template_id: Uuid,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default = "enabled_by_default")]
-    pub enabled: bool,
-    pub trigger: Trigger,
-    pub placement: Placement,
-    pub playlist_id: Option<Uuid>,
-    #[serde(default)]
-    pub match_title: String,
-    #[serde(default)]
-    pub match_artist: String,
-    #[serde(default)]
-    pub match_album: String,
-    #[serde(default = "every_song")]
-    pub every_n: i32,
-    #[serde(default)]
-    pub days: Vec<i16>,
-    #[serde(default)]
-    pub times: Vec<NaiveTime>,
-    pub window_start: Option<NaiveTime>,
-    pub window_end: Option<NaiveTime>,
+    #[serde(flatten)]
+    pub settings: RuleSettings,
     #[serde(default = "just_in_time")]
     pub pregenerate: Pregenerate,
     #[serde(default = "default_pregenerate_songs")]
@@ -265,6 +213,7 @@ pub struct ConflictRequest {
 #[derive(Debug, Serialize)]
 pub struct ConflictResponse {
     /// Offending tags (`prev.title`, `time`) or the markers `python`,
-    /// `schedule`, `playlist`. Empty when pregeneration is possible.
+    /// `schedule` (also for `interval`), `playlist`. Empty when pregeneration
+    /// is possible.
     pub conflicts: Vec<String>,
 }

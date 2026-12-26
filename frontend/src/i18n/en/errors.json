@@ -100,7 +100,12 @@
     "WEBHOOK_URL_INVALID": "Enter a full address that starts with https:// or http:// and contains no password.",
     "WEBHOOK_TARGET_PRIVATE": "This address leads into the server's own network. Only administrators may use it.",
     "WEBHOOK_TEMPLATE_INVALID": "The message contains an error. The preview shows what is wrong.",
-    "WEBHOOK_LIMIT": "There are already 20 webhooks here. Delete one you no longer need."
+    "WEBHOOK_LIMIT": "There are already 20 webhooks here. Delete one you no longer need.",
+    "JINGLE_SET_NAME_TAKEN": "This station already has a jingle set with this name",
+    "JINGLE_SET_EMPTY": "The set has no enabled jingle",
+    "JINGLE_RULE_INVALID": "The jingle rule has invalid settings",
+    "JINGLE_FILE_INVALID": "The file is damaged or is not audio",
+    "JINGLE_FILE_TOO_LARGE": "The file is larger than 100 MB"
   },
   "boundary_title": "Something went wrong",
   "items_failed": "Could not delete {{count}} item(s).",

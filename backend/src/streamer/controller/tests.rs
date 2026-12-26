@@ -1176,7 +1176,7 @@ async fn controller_harness_track_and_song_access_reflects_reloaded_queue() {
     assert_eq!(harness.song(0).title, "X");
     assert_eq!(harness.song(1).title, "Y");
     assert_eq!(harness.song(2).title, "Z");
-    assert_eq!(harness.track(0).metadata.title, "X");
+    assert_eq!(harness.track(0).metadata.unwrap().title, "X");
     assert_eq!(harness.track_key(0).song_id, harness.song(0).song_id);
 }
 

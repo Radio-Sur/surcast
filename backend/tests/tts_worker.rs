@@ -1,5 +1,5 @@
 //! Rules becoming queue blocks and blocks becoming audio, against a real
-//! database. The planning itself is unit-tested in `tts::plan`.
+//! database. The planning itself is unit-tested in `blocks::plan`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,10 +9,12 @@ use std::time::Duration;
 use axum::routing::post;
 use axum::Router;
 use sqlx::PgPool;
+use surcast_backend::blocks::models::{BlockKind, Placement};
+use surcast_backend::blocks::queue::{before_items_removed, normalize, reset_rule};
+use surcast_backend::blocks::worker::{Worker, WorkerContext};
 use surcast_backend::listeners::ListenersState;
 use surcast_backend::stations::queue_repo;
-use surcast_backend::tts::models::{InsertBlockRequest, Placement};
-use surcast_backend::tts::worker::{Worker, WorkerContext};
+use surcast_backend::tts::models::InsertBlockRequest;
 use surcast_backend::tts::{cleanup, queue, TtsService};
 use uuid::Uuid;
 
@@ -224,7 +226,7 @@ impl Fixture {
 
     async fn remove(&self, items: &[Uuid]) {
         let mut tx = queue_repo::begin_queue_change(&self.db, self.station).await.unwrap();
-        queue::before_items_removed(&mut tx, self.station, items).await.unwrap();
+        before_items_removed(&mut tx, self.station, items).await.unwrap();
         sqlx::query("DELETE FROM station_queue WHERE id = ANY($1)")
             .bind(items)
             .execute(&mut *tx)
@@ -269,8 +271,8 @@ async fn blocks_follow_reordered_songs_and_an_edited_rule_starts_over(db: PgPool
         .execute(&mut *tx)
         .await
         .unwrap();
-    assert!(queue::normalize(&mut tx, fixture.station).await.unwrap());
-    assert!(!queue::normalize(&mut tx, fixture.station).await.unwrap());
+    assert!(normalize(&mut tx, fixture.station).await.unwrap());
+    assert!(!normalize(&mut tx, fixture.station).await.unwrap());
     tx.commit().await.unwrap();
     assert_eq!(fixture.layout().await, "a*c*b");
 
@@ -279,7 +281,7 @@ async fn blocks_follow_reordered_songs_and_an_edited_rule_starts_over(db: PgPool
     fixture.tick().await;
     assert_eq!(fixture.layout().await, "a*cb");
     let mut tx = queue_repo::begin_queue_change(&fixture.db, fixture.station).await.unwrap();
-    queue::reset_rule(&mut tx, rule).await.unwrap();
+    reset_rule(&mut tx, BlockKind::Tts, rule).await.unwrap();
     sqlx::query("UPDATE station_tts_rules SET placement = 'after' WHERE id = $1")
         .bind(rule)
         .execute(&mut *tx)

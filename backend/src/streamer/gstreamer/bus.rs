@@ -115,6 +115,13 @@ pub(super) fn handle_error_message(
     }
 }
 
+/// Publishes the title of a track that becomes audible.
+pub(super) fn show_title(shown: &watch::Sender<Option<TrackMetadata>>, title: Option<TrackMetadata>) {
+    if title.is_some() {
+        shown.send_replace(title);
+    }
+}
+
 pub(super) fn install(
     pipeline: &gst::Pipeline,
     clock_gate: &gst::Element,
@@ -150,7 +157,7 @@ pub(super) fn install(
             if let Some((next, title)) = plan.next.take() {
                 plan.current = next.clone();
                 plan.current_epoch = plan.last_elapsed;
-                metadata.send_replace(Some(title));
+                show_title(&metadata, title);
                 let _ = handover_events.send(PipelineEvent::Handover {
                     generation: plan.generation,
                     current: next,

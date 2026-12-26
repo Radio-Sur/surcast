@@ -212,6 +212,52 @@ pub async fn analyze_audio(audio_full_path: &str) -> SongAnalysis {
     analyze_audio_inner(audio_full_path).await
 }
 
+/// What a short clip needs to be played like a song.
+#[derive(Debug)]
+pub(crate) struct ClipAnalysis {
+    /// Seconds.
+    pub duration: f64,
+    pub cue_in: f64,
+    /// `None` when nothing worth skipping follows the sound.
+    pub cue_out: Option<f64>,
+    pub loudness: Option<f32>,
+    pub true_peak_db: Option<f32>,
+}
+
+/// Silence shorter than this stays: cue points are only exact to 0.1 s and
+/// must not cut into the end of a clip.
+const KEPT_SILENCE: f64 = 0.5;
+
+/// Decodes the whole file. `None` when it cannot be played.
+pub(crate) async fn analyze_clip(path: &std::path::Path) -> Option<ClipAnalysis> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        // The player uses GStreamer, the measurement ffmpeg: both must read it.
+        let announced = audio_duration_seconds(&path)?;
+        let options = autocue_rs::CueOptions::default();
+        let cues = autocue_rs::measure(&path, &options)
+            .and_then(|points| autocue_rs::compute_cues(&points, &options))
+            .inspect_err(|error| tracing::debug!(path = %path.display(), %error, "clip cannot be decoded"))
+            .ok()?
+            .0;
+        // Exact, unless the file has no length in its header and it is a guess.
+        let duration = if (announced - cues.duration).abs() < 0.2 {
+            announced
+        } else {
+            cues.duration
+        };
+        Some(ClipAnalysis {
+            duration,
+            cue_in: cues.cue_in,
+            cue_out: Some(cues.cue_out).filter(|cue_out| duration - cue_out > KEPT_SILENCE && *cue_out > cues.cue_in),
+            loudness: finite(cues.loudness),
+            true_peak_db: finite(cues.true_peak_db),
+        })
+    })
+    .await
+    .ok()?
+}
+
 /// Fire-and-forget: analyze a song in the background when it is added to a
 /// station's queue. Only runs when the station uses the `autocue` transition
 /// mode and the song has no analysis yet. Never fails — all errors are logged

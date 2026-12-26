@@ -162,6 +162,12 @@ impl QueueManager {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).current_song_info()
     }
 
+    /// Also finds a current item that left the queue.
+    pub fn song_by_queue_item_id(&self, queue_item_id: Uuid) -> Option<SongInfo> {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        state.song_by_queue_item_id(queue_item_id)
+    }
+
     pub fn peek_next_song(&self) -> Option<SongInfo> {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).peek_next_song()
     }

@@ -91,7 +91,7 @@ pub(crate) fn mime_from_ext(filename: &str) -> &'static str {
     match filename.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
+        "ogg" | "opus" => "audio/ogg",
         "flac" => "audio/flac",
         "aac" => "audio/aac",
         "m4a" => "audio/mp4",

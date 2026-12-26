@@ -1,14 +1,14 @@
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::blocks;
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::service::auto_fill::lock_station_queue;
 use crate::stations::models::QueueItemResponse;
 use crate::stations::repository;
-use crate::tts;
 
 /// Opens a transaction that owns the station's queue until it commits, so the
-/// change cannot interleave with an AutoDJ fill or the TTS worker.
+/// change cannot interleave with an AutoDJ fill or the block worker.
 pub async fn begin_queue_change(db: &PgPool, station_id: Uuid) -> Result<Transaction<'static, Postgres>, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin queue change")?;
     lock_station_queue(&mut tx, station_id).await?;
@@ -16,10 +16,10 @@ pub async fn begin_queue_change(db: &PgPool, station_id: Uuid) -> Result<Transac
 }
 
 /// Must follow every change that moves, inserts or deletes queue rows, inside
-/// the same transaction: puts TTS blocks back next to their songs and the
+/// the same transaction: puts blocks back next to their songs and the
 /// station cursor back on the current row's position.
 pub async fn settle_queue(conn: &mut PgConnection, station_id: Uuid) -> Result<(), AppError> {
-    tts::queue::normalize(&mut *conn, station_id).await?;
+    blocks::queue::normalize(&mut *conn, station_id).await?;
     sync_current_song_index_after_renumber(conn, station_id).await
 }
 
@@ -32,13 +32,13 @@ pub async fn queue_item_exists(conn: &mut PgConnection, station_id: Uuid, item_i
         .db_error("failed to check queue item")
 }
 
-/// Removes queue rows together with the TTS blocks glued to them. Expects
+/// Removes queue rows together with the blocks glued to them. Expects
 /// `lock_station_queue`; the caller syncs the streamer after the commit.
 pub async fn remove_queue_items(conn: &mut PgConnection, station_id: Uuid, item_ids: &[Uuid]) -> Result<(), AppError> {
     if item_ids.is_empty() {
         return Ok(());
     }
-    tts::queue::before_items_removed(&mut *conn, station_id, item_ids).await?;
+    blocks::queue::before_items_removed(&mut *conn, station_id, item_ids).await?;
     sqlx::query("DELETE FROM station_queue WHERE station_id = $1 AND id = ANY($2)")
         .bind(station_id)
         .bind(item_ids)

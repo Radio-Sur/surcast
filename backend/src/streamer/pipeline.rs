@@ -24,7 +24,8 @@ pub(crate) struct TrackMetadata {
 #[derive(Clone, Debug)]
 pub(crate) struct PipelineTrack {
     pub key: TrackKey,
-    pub metadata: TrackMetadata,
+    /// `None` leaves the title of the track before in place.
+    pub metadata: Option<TrackMetadata>,
     pub path: PathBuf,
     pub cue_in: Duration,
     pub cue_out: Duration,
@@ -254,9 +255,9 @@ pub(crate) struct PipelineInstance {
     pub metadata: watch::Receiver<Option<TrackMetadata>>,
 }
 
-/// Longest overlap next to a TTS block: speech must not be buried in a
-/// crossfade.
-const SPEECH_OVERLAP: Duration = Duration::from_millis(250);
+/// Longest overlap next to a TTS block or a jingle: neither may be buried in
+/// a crossfade.
+const BLOCK_OVERLAP: Duration = Duration::from_millis(250);
 
 pub(crate) struct TransitionPlanner;
 
@@ -271,7 +272,7 @@ impl TransitionPlanner {
         }
 
         let (autocue_cap, requested_fade) = if !current.kind.is_song() || !next.kind.is_song() {
-            (config.autocue_cap.min(SPEECH_OVERLAP), Duration::ZERO)
+            (config.autocue_cap.min(BLOCK_OVERLAP), Duration::ZERO)
         } else {
             (config.autocue_cap, config.requested_fade)
         };
@@ -377,10 +378,7 @@ mod tests {
                 queue_item_id: Uuid::nil(),
                 song_id: Uuid::nil(),
             },
-            metadata: TrackMetadata {
-                title: String::new(),
-                artist: String::new(),
-            },
+            metadata: None,
             path: PathBuf::from("/tmp/test.wav"),
             cue_in: Duration::from_secs(cue_in),
             cue_out: Duration::from_secs(cue_out),
@@ -391,11 +389,11 @@ mod tests {
         }
     }
 
-    /// A ready TTS block of `seconds` length, as the queue loads it.
-    fn speech(seconds: u64) -> PipelineTrack {
+    /// A ready block of `seconds` length, as the queue loads it.
+    fn block(kind: QueueItemKind, seconds: u64) -> PipelineTrack {
         let mut track = track(true, 0, seconds, 0);
         track.cross_start_next = track.cue_out - Duration::from_millis(250);
-        track.kind = QueueItemKind::Tts;
+        track.kind = kind;
         track
     }
 
@@ -561,9 +559,15 @@ mod tests {
     }
 
     #[test]
-    fn speech_is_never_buried_in_a_crossfade() {
+    fn blocks_are_never_buried_in_a_crossfade() {
+        for kind in [QueueItemKind::Tts, QueueItemKind::Jingle] {
+            check_overlap_beside(kind);
+        }
+    }
+
+    fn check_overlap_beside(kind: QueueItemKind) {
         let song = track(true, 1, 18, 14);
-        let block = speech(6);
+        let block = block(kind, 6);
         let fade = Duration::from_secs(2);
         let cap = Duration::from_secs(5);
         for (current, next) in [(&song, &block), (&block, &song)] {
@@ -605,12 +609,12 @@ mod tests {
     }
 
     #[test]
-    fn autocue_next_to_speech_cuts_without_analysis() {
+    fn autocue_next_to_a_block_cuts_without_analysis() {
         assert_eq!(
             TransitionPlanner::plan(
                 config(TransitionMode::AutoCue, Duration::from_secs(2), Duration::from_secs(5)),
                 &track(false, 0, 0, 0),
-                Some(&speech(6))
+                Some(&block(QueueItemKind::Tts, 6))
             ),
             TransitionPlan::Cut
         );

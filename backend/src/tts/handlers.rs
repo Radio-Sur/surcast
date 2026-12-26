@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -17,22 +17,18 @@ use super::repository::{self, TemplateOption};
 use super::template::{self, PregenerateScope, TemplateError};
 use super::{queue, TtsService};
 use crate::api::router::AppState;
+use crate::blocks::models::{trim, BlockKind, MAX_NAME_CHARS};
+use crate::blocks::queue::reset_rule;
+use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
 use crate::errors::{AppError, DbResult};
-use crate::stations::handlers::stream::{resolve_station_id, sync_station_queues, sync_streamer_songs};
-use crate::stations::repository::verify_station_exists;
+use crate::stations::handlers::stream::sync_station_queues;
 
-const MAX_NAME_CHARS: usize = 255;
 const MAX_CONTENT_BYTES: usize = 100_000;
 const MAX_LANGUAGE_CHARS: usize = 35;
 
 #[derive(Debug, Deserialize)]
 pub struct InstallPackageRequest {
     pub requirement: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct InsertedBlock {
-    pub id: Uuid,
 }
 
 fn template_invalid(message: impl Into<String>) -> AppError {
@@ -57,13 +53,6 @@ fn template_not_found() -> AppError {
 
 fn rule_not_found() -> AppError {
     AppError::not_found("TTS rule not found".into())
-}
-
-fn trim(value: &mut String) {
-    let trimmed = value.trim();
-    if trimmed.len() != value.len() {
-        *value = trimmed.to_owned();
-    }
 }
 
 // ---------------------------------------------------------------
@@ -315,7 +304,7 @@ pub async fn check_conflicts(State(db): State<PgPool>, Json(request): Json<Confl
     let playlist_ordered = match request.playlist_id {
         Some(id) => {
             let mut connection = db.acquire().await.db_error("failed to acquire connection")?;
-            repository::find_playlist_ordered(&mut connection, id)
+            rules::find_playlist_ordered(&mut connection, id)
                 .await?
                 .ok_or_else(|| AppError::not_found("Playlist not found".into()))?
         }
@@ -367,62 +356,9 @@ pub async fn uninstall_package(
 // Station rules
 // ---------------------------------------------------------------
 
-async fn find_station(db: &PgPool, id_or_slug: &str) -> Result<Uuid, AppError> {
-    let station_id = resolve_station_id(db, id_or_slug).await?;
-    verify_station_exists(db, station_id).await?;
-    Ok(station_id)
-}
-
 /// Checks that need no database.
 fn validate_rule(request: &mut SaveRuleRequest) -> Result<(), AppError> {
-    trim(&mut request.name);
-    if request.name.chars().count() > MAX_NAME_CHARS {
-        return Err(rule_invalid("name must not exceed 255 characters"));
-    }
-    for (field, value) in [
-        ("match_title", &mut request.match_title),
-        ("match_artist", &mut request.match_artist),
-        ("match_album", &mut request.match_album),
-    ] {
-        trim(value);
-        if value.chars().count() > MAX_NAME_CHARS {
-            return Err(rule_invalid(format!("{field} must not exceed 255 characters")));
-        }
-    }
-    match request.trigger {
-        Trigger::Song => {}
-        Trigger::PlaylistStart | Trigger::PlaylistEnd => {
-            if request.playlist_id.is_none() {
-                return Err(rule_invalid("playlist_id is required for playlist triggers"));
-            }
-        }
-        Trigger::Schedule => {
-            if request.times.is_empty() {
-                return Err(rule_invalid("times must not be empty for the schedule trigger"));
-            }
-            if request.playlist_id.is_some()
-                || !request.match_title.is_empty()
-                || !request.match_artist.is_empty()
-                || !request.match_album.is_empty()
-            {
-                return Err(rule_invalid("the schedule trigger accepts no playlist or song conditions"));
-            }
-        }
-    }
-    let mut seen = [false; 7];
-    for &day in &request.days {
-        let slot = usize::try_from(day).ok().and_then(|day| seen.get_mut(day));
-        match slot {
-            Some(slot) if !*slot => *slot = true,
-            _ => return Err(rule_invalid("days must be unique numbers 0-6")),
-        }
-    }
-    if request.window_start.is_some() != request.window_end.is_some() {
-        return Err(rule_invalid("window_start and window_end must be set together"));
-    }
-    if !(1..=1000).contains(&request.every_n) {
-        return Err(rule_invalid("every_n must be 1-1000"));
-    }
+    request.settings.normalize().map_err(rule_invalid)?;
     if !(1..=100).contains(&request.pregenerate_songs) {
         return Err(rule_invalid("pregenerate_songs must be 1-100"));
     }
@@ -435,17 +371,17 @@ async fn check_rule_template(conn: &mut PgConnection, request: &SaveRuleRequest)
     let template = repository::lock_template(conn, request.template_id)
         .await?
         .ok_or_else(|| rule_invalid("template_id does not exist"))?;
-    let playlist_ordered = match request.playlist_id {
-        Some(id) => repository::find_playlist_ordered(conn, id)
+    let playlist_ordered = match request.settings.playlist_id {
+        Some(id) => rules::find_playlist_ordered(conn, id)
             .await?
             .ok_or_else(|| rule_invalid("playlist_id does not exist"))?,
         None => false,
     };
     let scope = PregenerateScope {
         pregenerate: request.pregenerate,
-        trigger: request.trigger,
-        placement: request.placement,
-        has_playlist: request.playlist_id.is_some(),
+        trigger: request.settings.trigger,
+        placement: request.settings.placement,
+        has_playlist: request.settings.playlist_id.is_some(),
         playlist_ordered,
     };
     let conflicts = template::pregenerate_conflicts(template.kind, &template.content, scope).map_err(template_error)?;
@@ -481,13 +417,13 @@ pub async fn update_rule(
 ) -> Result<Json<TtsRule>, AppError> {
     let station_id = find_station(&state.db, &station_id).await?;
     let mut transaction = state.db.begin().await.db_error("failed to begin TTS rule update")?;
-    if !repository::rule_exists(&mut transaction, station_id, rule_id).await? {
+    if !rules::rule_exists(&mut transaction, BlockKind::Tts, station_id, rule_id).await? {
         return Err(rule_not_found());
     }
     validate_rule(&mut request)?;
     check_rule_template(&mut transaction, &request).await?;
-    queue::reset_rule(&mut transaction, rule_id).await?;
-    let updated = repository::update_rule(&mut transaction, station_id, rule_id, &request)
+    reset_rule(&mut transaction, BlockKind::Tts, rule_id).await?;
+    let updated = repository::update_rule(&mut transaction, rule_id, &request)
         .await?
         .ok_or_else(rule_not_found)?;
     transaction.commit().await.db_error("failed to commit TTS rule update")?;
@@ -499,11 +435,11 @@ pub async fn update_rule(
 pub async fn delete_rule(State(state): State<AppState>, Path((station_id, rule_id)): Path<(String, Uuid)>) -> Result<StatusCode, AppError> {
     let station_id = find_station(&state.db, &station_id).await?;
     let mut transaction = state.db.begin().await.db_error("failed to begin TTS rule delete")?;
-    if !repository::rule_exists(&mut transaction, station_id, rule_id).await? {
+    if !rules::rule_exists(&mut transaction, BlockKind::Tts, station_id, rule_id).await? {
         return Err(rule_not_found());
     }
-    queue::reset_rule(&mut transaction, rule_id).await?;
-    repository::delete_rule(&mut transaction, rule_id).await?;
+    reset_rule(&mut transaction, BlockKind::Tts, rule_id).await?;
+    rules::delete_rule(&mut transaction, BlockKind::Tts, rule_id).await?;
     transaction.commit().await.db_error("failed to commit TTS rule delete")?;
 
     sync_station(&state, station_id).await?;
@@ -513,18 +449,6 @@ pub async fn delete_rule(State(state): State<AppState>, Path((station_id, rule_i
 // ---------------------------------------------------------------
 // Station blocks
 // ---------------------------------------------------------------
-
-async fn sync_station(state: &AppState, station_id: Uuid) -> Result<(), AppError> {
-    sync_streamer_songs(
-        &state.db,
-        &state.streamers,
-        &state.lifecycle,
-        &state.config.music_dir,
-        station_id,
-        true,
-    )
-    .await
-}
 
 pub async fn list_template_options(
     State(db): State<PgPool>,

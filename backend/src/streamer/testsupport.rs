@@ -71,10 +71,10 @@ pub(crate) fn track_key() -> TrackKey {
 pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
     PipelineTrack {
         key: track_key(),
-        metadata: TrackMetadata {
+        metadata: Some(TrackMetadata {
             title: format!("Track {position}"),
             artist: format!("Artist {position}"),
-        },
+        }),
         path: path.to_path_buf(),
         cue_in: Duration::ZERO,
         cue_out: Duration::ZERO,
