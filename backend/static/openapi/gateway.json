@@ -206,8 +206,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -248,8 +248,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -300,8 +300,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -342,8 +342,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -384,8 +384,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -426,8 +426,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -468,8 +468,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -535,8 +535,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -607,8 +607,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -678,8 +678,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -742,8 +742,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -798,8 +798,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -862,8 +862,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",
@@ -921,8 +921,8 @@
           "seq": {
             "type": "integer",
             "format": "int64",
-            "minimum": 1,
-            "description": "Increases with every event until the server restarts"
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
           },
           "time": {
             "type": "string",

@@ -136,19 +136,9 @@
       }
     },
     "/stations/{id}/stereo-tool": {
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          },
-          "description": "Station ID or slug"
-        }
-      ],
       "get": {
-        "summary": "Sound processing of a station",
+        "summary": "Get the sound processing of a station",
+        "description": "Stereo Tool is a separate program that an administrator installs. It makes the finished signal of a station louder and more even.",
         "tags": [
           "Stereo Tool"
         ],
@@ -169,10 +159,15 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         },
-        "operationId": "getStereoTool"
+        "operationId": "getStereoTool",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
       },
       "put": {
         "summary": "Turn the sound processing on or off",
@@ -218,27 +213,21 @@
             "description": "Invalid body"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         },
-        "operationId": "updateStereoTool"
+        "operationId": "updateStereoTool",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
       }
     },
     "/stations/{id}/stereo-tool/preset": {
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          },
-          "description": "Station ID or slug"
-        }
-      ],
       "put": {
         "summary": "Upload a preset",
-        "description": "An `.sts` file of at most 2 MB. Only the sound settings are kept; settings of the machine, such as the web interface of the program, are left out.",
+        "description": "The body is the content of an `.sts` file of at most 2 MB, as Stereo Tool saves it. Only the sound settings are kept; settings of the machine, such as the web interface of the program, are left out.\n\n```bash\ncurl -X PUT \"https://radio.example.com/api/v1/stations/my-radio/stereo-tool/preset?file_name=loud.sts\" \\\n  -H \"Authorization: Bearer $SURCAST_TOKEN\" --data-binary @loud.sts\n```",
         "tags": [
           "Stereo Tool"
         ],
@@ -248,6 +237,9 @@
           }
         ],
         "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
           {
             "name": "file_name",
             "in": "query",
@@ -282,10 +274,10 @@
             }
           },
           "400": {
-            "description": "`STEREO_TOOL_PRESET_INVALID`"
+            "description": "`STEREO_TOOL_PRESET_INVALID`: not a preset, or `file_name` is not usable"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           },
           "413": {
             "description": "`PAYLOAD_TOO_LARGE`"
@@ -309,10 +301,15 @@
             "description": "Removed"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         },
-        "operationId": "deleteStereoToolPreset"
+        "operationId": "deleteStereoToolPreset",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
       }
     }
   },
@@ -361,16 +358,19 @@
         ],
         "properties": {
           "installed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the server has the program. Without it nothing is processed"
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether this station is meant to use it"
           },
           "preset_name": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "File name of the preset; `null` = the default settings of the program"
           },
           "state": {
             "type": "string",

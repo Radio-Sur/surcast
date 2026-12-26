@@ -34,3 +34,22 @@ pub fn create_test_app_with_config(pool: PgPool, config: Config) -> Router {
         listeners,
     )
 }
+
+/// A square wave between two stretches of silence, 8 kHz mono.
+#[allow(dead_code)]
+pub fn wav(silence_before: f64, sound: f64, silence_after: f64) -> Vec<u8> {
+    let samples = |seconds: f64| (seconds * 8_000.0) as usize;
+    let mut audio = vec![0i16; samples(silence_before)];
+    audio.extend((0..samples(sound)).map(|index| if index % 16 < 8 { 8_000 } else { -8_000 }));
+    audio.resize(audio.len() + samples(silence_after), 0);
+    let bytes = audio.len() as u32 * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend_from_slice(&(36 + bytes).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend_from_slice(&8_000u32.to_le_bytes());
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(b"\x02\0\x10\0data");
+    wav.extend_from_slice(&bytes.to_le_bytes());
+    wav.extend(audio.into_iter().flat_map(i16::to_le_bytes));
+    wav
+}

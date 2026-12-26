@@ -33,7 +33,7 @@ A `write` scope includes `read` of the same area. A token without scopes in the 
 
 Bodies are JSON unless an operation says otherwise. Times are RFC 3339 in UTC (`2026-03-01T18:30:00Z`). Times of day follow the clock of the server, and weekdays count from 0, which is Monday.
 
-Where a station or playlist is expected in the path, its `id` works everywhere. Most operations also accept the `slug`.
+Where a station or playlist is expected in the path, both its `id` and its `slug` work. The `slug` changes with the name, so programs should remember the `id`.
 
 ```bash
 # Skip the current song
@@ -86,7 +86,43 @@ After that the answer is 429 `RATE_LIMITED`, with `Retry-After` in seconds. Do n
 
 # Events
 
-There are two ways to hear about events as they happen. Both send the same JSON, described under **Webhooks** at the end of this page.
+There are two ways to hear about events as they happen.
 
-- **Webhooks**: Surcast calls an address of yours. Create them in the settings of a station or with the operations under *Webhooks*. Check `X-Surcast-Signature`, the HMAC-SHA256 of the raw body with your secret, before you trust a request.
-- **Gateway**: your program keeps a WebSocket open and also sends commands through it.
+- **Webhooks**: Surcast calls an address of yours.
+- **Gateway**: your program keeps a WebSocket open and can also send commands through it. See *Gateway*.
+
+Both send the same JSON. Every type and its content is listed under **Webhooks** at the end of this page.
+
+## Webhooks
+
+Create them in the settings of a station or with the operations under *Webhooks*. One of the kind `generic` receives this by `POST`:
+
+```json
+{
+  "id": "e2c1a9b4-6d0f-4d0b-9c55-1f0b7a3e8d21",
+  "seq": 813,
+  "time": "2026-03-01T18:30:00Z",
+  "type": "song.changed",
+  "station_id": "0b5c7d1e-9a34-4a52-8f0e-3f6d2f6f1c11",
+  "station": { "name": "My Radio", "slug": "my-radio" },
+  "data": { "kind": "song", "title": "Midnight Signal", "artist": "Paper Lanterns", "...": "..." }
+}
+```
+
+| Header | Meaning |
+| --- | --- |
+| `X-Surcast-Event` | The type, like `type` in the body |
+| `X-Surcast-Delivery` | Number of the delivery. It stays the same when the event is sent again |
+| `X-Surcast-Signature` | `sha256=` and the HMAC-SHA256 of the body. Only when the webhook has a secret |
+
+Answer with any 2xx status within 10 seconds, and do slow work afterwards. After network errors, 408, 429 and 5xx the event is sent again after 30 seconds, 2, 10 and 45 minutes, or after the time in `Retry-After`. Other answers are final, and redirects are not followed. The events of one webhook arrive in order. `song.changed` and `listeners.changed` are dropped after five minutes, because they are old news then.
+
+**Check the signature** before you trust a request: everybody can send something to your address. Compute it over the bytes of the body as they arrived, not over JSON you have parsed and written again.
+
+```python
+import hashlib, hmac
+
+def is_genuine(body: bytes, signature: str, secret: str) -> bool:
+    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+```

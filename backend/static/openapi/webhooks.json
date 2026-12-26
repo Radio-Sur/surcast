@@ -3,6 +3,7 @@
     "/stations/{id}/webhooks": {
       "get": {
         "summary": "List the webhooks of a station",
+        "description": "A webhook calls an address of yours when something happens on the station, or writes a message into a chat. What a program receives, how to check the signature and what happens after errors is described under **Events** at the top of this page.",
         "operationId": "listStationWebhooks",
         "tags": [
           "Webhooks"
@@ -14,13 +15,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
@@ -38,7 +33,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station",
             "content": {
               "application/json": {
                 "schema": {
@@ -63,13 +58,7 @@
         "description": "`name`, `kind`, `events` and the settings of the kind are required. TuneIn webhooks always get `song.changed`, whatever `events` says.",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -104,7 +93,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station",
             "content": {
               "application/json": {
                 "schema": {
@@ -140,13 +129,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -181,7 +164,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station",
             "content": {
               "application/json": {
                 "schema": {
@@ -208,13 +191,7 @@
         "description": "Absent fields keep their value. Secrets are never returned: leave them out to keep them, send an empty text to remove them. Deliveries that are waiting are tried again at once, or dropped when the webhook is switched off.",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "webhook_id",
@@ -223,7 +200,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           }
         ],
         "requestBody": {
@@ -258,7 +236,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -282,13 +260,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "webhook_id",
@@ -297,7 +269,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           }
         ],
         "responses": {
@@ -305,7 +278,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -332,13 +305,7 @@
         "description": "Works for webhooks that are switched off, too. The event carries `\"test\": true`. It is not repeated when it fails.",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "webhook_id",
@@ -347,7 +314,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           }
         ],
         "requestBody": {
@@ -382,7 +350,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -409,13 +377,7 @@
         "description": "The last 100 deliveries of the last 30 days.",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "webhook_id",
@@ -424,7 +386,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           },
           {
             "name": "page",
@@ -458,7 +421,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -624,7 +587,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           }
         ],
         "requestBody": {
@@ -659,7 +623,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -690,7 +654,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           }
         ],
         "responses": {
@@ -698,7 +663,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -732,7 +697,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           }
         ],
         "requestBody": {
@@ -767,7 +733,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -801,7 +767,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the webhook"
           },
           {
             "name": "page",
@@ -835,7 +802,7 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "No such station or webhook",
             "content": {
               "application/json": {
                 "schema": {
@@ -860,7 +827,7 @@
           "telegram",
           "tunein"
         ],
-        "description": "`generic` posts the event as JSON (see `WebhookPayload`). `slack` also works with Mattermost. `tunein` reports songs to TuneIn AIR."
+        "description": "Who is called.\n\n- `generic`: a program of yours. It gets the event as JSON, see `WebhookPayload`.\n- `discord`, `telegram`: a message in a chat.\n- `slack`: the same, also for Mattermost.\n- `tunein`: tells TuneIn AIR which song is playing."
       },
       "WebhookEventType": {
         "type": "string",
@@ -1042,11 +1009,12 @@
             "minItems": 1,
             "items": {
               "$ref": "#/components/schemas/WebhookEventType"
-            }
+            },
+            "description": "When to call. Not needed for tunein"
           },
           "config": {
             "type": "object",
-            "description": "The fields of the kind.",
+            "description": "The fields of the kind. Required: `url` for generic, discord and slack; `chat_id` and `token` for telegram; `partner_id`, `partner_key` and `station_key_id` for tunein",
             "properties": {
               "url": {
                 "type": "string",
@@ -1247,43 +1215,47 @@
         }
       },
       "WebhookPayload": {
-        "description": "What a `generic` webhook receives by `POST`.\n\nHeaders: `X-Surcast-Event` (the type), `X-Surcast-Delivery` (the same number when an event is sent again) and, if a secret is set, `X-Surcast-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body with the secret as key. Compare it before you trust the content.\n\nAnswer with any 2xx status within 10 seconds. After network errors, 408, 429 and 5xx the event is sent again after 30 seconds, 2, 10 and 45 minutes, or after the time in `Retry-After`; other answers are final and redirects are not followed. Events of one webhook arrive in order. `song.changed` and `listeners.changed` are dropped after five minutes.",
+        "description": "The body a `generic` webhook receives by `POST`: the event as the gateway sends it, with the name of the station. The headers, the signature and the repetitions are described under **Events** at the top of this page.",
         "allOf": [
           {
             "$ref": "#/components/schemas/Event"
           },
           {
-            "type": "object",
-            "required": [
-              "station"
-            ],
-            "properties": {
-              "station": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "required": [
-                  "name",
-                  "slug"
-                ],
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "slug": {
-                    "type": "string"
-                  }
-                },
-                "description": "`null` for events of the server"
-              },
-              "test": {
-                "type": "boolean",
-                "description": "Present and `true` in events sent by the test button."
-              }
-            }
+            "$ref": "#/components/schemas/WebhookAdditions"
           }
         ]
+      },
+      "WebhookAdditions": {
+        "type": "object",
+        "description": "What webhooks add to an event",
+        "required": [
+          "station"
+        ],
+        "properties": {
+          "station": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "name",
+              "slug"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              }
+            },
+            "description": "`null` for events of the server"
+          },
+          "test": {
+            "type": "boolean",
+            "description": "Present and `true` in events sent by the test button."
+          }
+        }
       }
     }
   }

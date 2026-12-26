@@ -3,7 +3,8 @@
     "/stations/{id}/auto-fill": {
       "get": {
         "operationId": "getAutoDj",
-        "summary": "AutoDJ settings of a station",
+        "summary": "Get the AutoDJ settings of a station",
+        "description": "AutoDJ keeps the queue filled whenever no schedule or event is on. In paths and schemas it is called auto-fill.",
         "tags": [
           "AutoDJ"
         ],
@@ -14,14 +15,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
@@ -36,14 +30,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       },
       "put": {
         "operationId": "updateAutoDj",
-        "summary": "Change AutoDJ settings",
-        "description": "Absent fields keep their value, null clears it.",
+        "summary": "Change the AutoDJ settings",
+        "description": "Fields that are not sent keep their values, `null` clears a field. Songs that are queued already stay in the queue.",
         "tags": [
           "AutoDJ"
         ],
@@ -54,14 +48,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -86,10 +73,10 @@
             }
           },
           "400": {
-            "description": "`CLOCK_INVALID`"
+            "description": "A number is out of range, or `CLOCK_INVALID`: `clock_id` is missing or not a clock of this station"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or playlist"
           }
         }
       }
@@ -98,6 +85,7 @@
       "post": {
         "operationId": "runAutoDj",
         "summary": "Fill the queue now",
+        "description": "Adds songs until `songs_ahead` of them are waiting: from the schedule or event that is on, otherwise from AutoDJ. A running station does this by itself after every song.",
         "tags": [
           "AutoDJ"
         ],
@@ -108,22 +96,31 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
           "200": {
-            "description": "Filled"
+            "description": "Filled, or there were enough songs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       }
@@ -132,6 +129,7 @@
       "post": {
         "operationId": "addAutoDjPlaylist",
         "summary": "Add a weighted playlist, or change its weight",
+        "description": "For the source `weighted_playlists`.",
         "tags": [
           "AutoDJ"
         ],
@@ -142,14 +140,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -164,7 +155,7 @@
         },
         "responses": {
           "201": {
-            "description": "Added",
+            "description": "The entry",
             "content": {
               "application/json": {
                 "schema": {
@@ -174,15 +165,15 @@
             }
           },
           "400": {
-            "description": "Invalid request"
+            "description": "`weight` is out of range"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or playlist"
           }
         }
       }
     },
-    "/stations/{id}/auto-fill/playlists/{playlist_id}": {
+    "/stations/{id}/auto-fill/playlists/{entry_id}": {
       "put": {
         "operationId": "updateAutoDjPlaylist",
         "summary": "Change the weight of a playlist",
@@ -196,24 +187,17 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           },
           {
-            "name": "playlist_id",
+            "name": "entry_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid"
             },
-            "description": "`id` of the entry in `weighted_playlists`"
+            "description": "`id` of the entry in `weighted_playlists`, **not** of the playlist"
           }
         ],
         "requestBody": {
@@ -238,16 +222,17 @@
             }
           },
           "400": {
-            "description": "Invalid request"
+            "description": "`weight` is out of range"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or entry"
           }
         }
       },
       "delete": {
         "operationId": "removeAutoDjPlaylist",
         "summary": "Remove a weighted playlist",
+        "description": "The playlist itself is kept.",
         "tags": [
           "AutoDJ"
         ],
@@ -258,24 +243,17 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           },
           {
-            "name": "playlist_id",
+            "name": "entry_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid"
             },
-            "description": "`id` of the entry in `weighted_playlists`"
+            "description": "`id` of the entry in `weighted_playlists`, **not** of the playlist"
           }
         ],
         "responses": {
@@ -283,7 +261,7 @@
             "description": "Removed"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or entry"
           }
         }
       }
@@ -291,7 +269,8 @@
     "/stations/{id}/schedules": {
       "get": {
         "operationId": "listSchedules",
-        "summary": "Weekly schedules of a station",
+        "summary": "List the weekly schedules of a station",
+        "description": "A schedule plays a program on the same weekday every week. For single dates and other repetitions there are events, see `/stations/{id}/schedule-events`. While a schedule and an event are on at the same time, the schedule plays.",
         "tags": [
           "Schedules"
         ],
@@ -302,19 +281,12 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
           "200": {
-            "description": "Schedules",
+            "description": "By weekday and time",
             "content": {
               "application/json": {
                 "schema": {
@@ -327,13 +299,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       },
       "post": {
         "operationId": "createSchedule",
         "summary": "Create a weekly schedule",
+        "description": "Plays what `source_type` names from `start_time` to `end_time`. `start_mode` decides what happens to the songs that are already queued. AutoDJ takes over when the program has nothing more to play.",
         "tags": [
           "Schedules"
         ],
@@ -344,14 +317,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -376,13 +342,13 @@
             }
           },
           "400": {
-            "description": "`INVALID_DAY_OF_WEEK` or `INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+            "description": "A date, time or number is not usable. `INVALID_DAY_OF_WEEK`: not 0-6. `INVALID_TIME_RANGE`: start and end are the same. `PLAYLIST_REQUIRED`: the source `playlist` needs `playlist_id`. `CLOCK_INVALID`: `clock_id` is missing or not a clock of this station"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`"
+            "description": "`SCHEDULE_OVERLAP`: another schedule of that day is on at the same time"
           }
         }
       }
@@ -391,7 +357,7 @@
       "put": {
         "operationId": "updateSchedule",
         "summary": "Change a weekly schedule",
-        "description": "Absent fields keep their value, null clears it.",
+        "description": "Fields that are not sent keep their values, `null` clears a field.",
         "tags": [
           "Schedules"
         ],
@@ -402,14 +368,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "schedule_id",
@@ -418,7 +377,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the schedule"
           }
         ],
         "requestBody": {
@@ -443,13 +403,13 @@
             }
           },
           "400": {
-            "description": "`INVALID_DAY_OF_WEEK` or `INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+            "description": "A date, time or number is not usable. `INVALID_DAY_OF_WEEK`: not 0-6. `INVALID_TIME_RANGE`: start and end are the same. `PLAYLIST_REQUIRED`: the source `playlist` needs `playlist_id`. `CLOCK_INVALID`: `clock_id` is missing or not a clock of this station"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station, schedule or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`"
+            "description": "`SCHEDULE_OVERLAP`: another schedule of that day is on at the same time"
           }
         }
       },
@@ -466,14 +426,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "schedule_id",
@@ -482,7 +435,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the schedule"
           }
         ],
         "responses": {
@@ -490,7 +444,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or schedule"
           }
         }
       }
@@ -498,7 +452,8 @@
     "/stations/{id}/schedule-events": {
       "get": {
         "operationId": "listScheduleEvents",
-        "summary": "Schedule events of a station",
+        "summary": "List the events of a station",
+        "description": "An event plays a program on one date or repeats by the rule in `recurrence_type`. The answer contains every event once, with its rule, including those in the past.",
         "tags": [
           "Schedules"
         ],
@@ -509,19 +464,12 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
           "200": {
-            "description": "Events",
+            "description": "By date and time",
             "content": {
               "application/json": {
                 "schema": {
@@ -534,13 +482,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       },
       "post": {
         "operationId": "createScheduleEvent",
-        "summary": "Create a schedule event",
+        "summary": "Create an event",
+        "description": "Plays what `source_type` names from `start_time` to `end_time`. `start_mode` decides what happens to the songs that are already queued. AutoDJ takes over when the program has nothing more to play.",
         "tags": [
           "Schedules"
         ],
@@ -551,14 +500,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -583,13 +525,13 @@
             }
           },
           "400": {
-            "description": "`INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+            "description": "A date, time or number is not usable. `INVALID_TIME_RANGE`: start and end are the same. `PLAYLIST_REQUIRED`: the source `playlist` needs `playlist_id`. `CLOCK_INVALID`: `clock_id` is missing or not a clock of this station"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`"
+            "description": "`SCHEDULE_OVERLAP`: another event is on at the same time within the first year"
           }
         }
       }
@@ -597,8 +539,8 @@
     "/stations/{id}/schedule-events/{event_id}": {
       "put": {
         "operationId": "updateScheduleEvent",
-        "summary": "Change a schedule event",
-        "description": "Absent fields keep their value, null clears it.",
+        "summary": "Change an event",
+        "description": "Changes all of its dates. Fields that are not sent keep their values, `null` clears a field.",
         "tags": [
           "Schedules"
         ],
@@ -609,14 +551,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "event_id",
@@ -625,7 +560,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the event"
           }
         ],
         "requestBody": {
@@ -650,19 +586,19 @@
             }
           },
           "400": {
-            "description": "`INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+            "description": "A date, time or number is not usable. `INVALID_TIME_RANGE`: start and end are the same. `PLAYLIST_REQUIRED`: the source `playlist` needs `playlist_id`. `CLOCK_INVALID`: `clock_id` is missing or not a clock of this station"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station, event or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`"
+            "description": "`SCHEDULE_OVERLAP`: another event is on at the same time within the first year"
           }
         }
       },
       "delete": {
         "operationId": "deleteScheduleEvent",
-        "summary": "Delete a schedule event",
+        "summary": "Delete an event with all of its dates",
         "tags": [
           "Schedules"
         ],
@@ -673,14 +609,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Station ID"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "event_id",
@@ -689,7 +618,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the event"
           }
         ],
         "responses": {
@@ -697,7 +627,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or event"
           }
         }
       }
@@ -705,8 +635,8 @@
     "/stations/{id}/clocks": {
       "get": {
         "operationId": "listClocks",
-        "summary": "Clocks of a station",
-        "description": "A clock is a repeating sequence of sources.",
+        "summary": "List the clocks of a station",
+        "description": "A clock is a sequence that is repeated all the time, for example two songs of the playlist *Hits*, a jingle, and one song of the station library. AutoDJ, schedules and events play it with `source_type` `clock` and its `clock_id`. An item with nothing to play is skipped.",
         "tags": [
           "AutoDJ"
         ],
@@ -717,13 +647,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
@@ -741,7 +665,7 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       },
@@ -758,13 +682,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -789,13 +707,13 @@
             }
           },
           "400": {
-            "description": "`CLOCK_INVALID`"
+            "description": "`CLOCK_INVALID`: the name, a number or an id is not usable, or there is no item with songs"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           },
           "409": {
-            "description": "`CLOCK_NAME_TAKEN`"
+            "description": "`CLOCK_NAME_TAKEN`: the station has another clock with this name"
           }
         }
       }
@@ -804,6 +722,7 @@
       "put": {
         "operationId": "updateClock",
         "summary": "Replace a clock with all of its items",
+        "description": "The items get new `id`s.",
         "tags": [
           "AutoDJ"
         ],
@@ -814,13 +733,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "clock_id",
@@ -829,7 +742,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the clock"
           }
         ],
         "requestBody": {
@@ -854,13 +768,13 @@
             }
           },
           "400": {
-            "description": "`CLOCK_INVALID`"
+            "description": "`CLOCK_INVALID`: the name, a number or an id is not usable, or there is no item with songs"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or clock"
           },
           "409": {
-            "description": "`CLOCK_NAME_TAKEN`"
+            "description": "`CLOCK_NAME_TAKEN`: the station has another clock with this name"
           }
         }
       },
@@ -877,13 +791,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "clock_id",
@@ -892,7 +800,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the clock"
           }
         ],
         "responses": {
@@ -900,10 +809,10 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or clock"
           },
           "409": {
-            "description": "`CLOCK_IN_USE`"
+            "description": "`CLOCK_IN_USE`: AutoDJ, a schedule or an event plays it"
           }
         }
       }
@@ -911,8 +820,8 @@
     "/stations/{id}/rotations": {
       "get": {
         "operationId": "listRotations",
-        "summary": "Rotations of a station",
-        "description": "A rotation mixes songs of a playlist into what AutoDJ chooses.",
+        "summary": "List the rotations of a station",
+        "description": "A rotation mixes one song of a playlist into the program every so often, for example a new release after every fourth song. It works while AutoDJ, a clock, a schedule or an event chooses the songs. Charts and playlists that play in their own order are not interrupted.",
         "tags": [
           "AutoDJ"
         ],
@@ -923,13 +832,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
@@ -947,7 +850,7 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       },
@@ -964,13 +867,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -995,10 +892,10 @@
             }
           },
           "400": {
-            "description": "`ROTATION_INVALID`"
+            "description": "`ROTATION_INVALID`: a number or an id is not usable, or only one end of the window is set"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       }
@@ -1006,8 +903,8 @@
     "/stations/{id}/rotations/order": {
       "put": {
         "operationId": "reorderRotations",
-        "summary": "Order the rotations",
-        "description": "When several are due, their songs come in this order.",
+        "summary": "Change the order of the rotations",
+        "description": "When several are due at the same time, their songs come in this order.",
         "tags": [
           "AutoDJ"
         ],
@@ -1018,13 +915,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -1052,10 +943,10 @@
             }
           },
           "400": {
-            "description": "`ROTATION_INVALID`"
+            "description": "`ROTATION_INVALID`: the list is not every rotation of the station once"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         }
       }
@@ -1064,6 +955,7 @@
       "put": {
         "operationId": "updateRotation",
         "summary": "Replace a rotation",
+        "description": "Fields that are not sent get their default values.",
         "tags": [
           "AutoDJ"
         ],
@@ -1074,13 +966,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "rotation_id",
@@ -1089,7 +975,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the rotation"
           }
         ],
         "requestBody": {
@@ -1114,10 +1001,10 @@
             }
           },
           "400": {
-            "description": "`ROTATION_INVALID`"
+            "description": "`ROTATION_INVALID`: a number or an id is not usable, or only one end of the window is set"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or rotation"
           }
         }
       },
@@ -1134,13 +1021,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "rotation_id",
@@ -1149,7 +1030,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the rotation"
           }
         ],
         "responses": {
@@ -1157,7 +1039,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or rotation"
           }
         }
       }
@@ -1174,7 +1056,7 @@
           "sequential",
           "reverse"
         ],
-        "description": "`shuffle`: every song once before any is repeated. `oldest`: what has not been on air for longest"
+        "description": "The order songs are taken from a source in.\n\n- `random`: any song, every time anew.\n- `shuffle`: every song once, in random order, before any is repeated.\n- `oldest`: the song that has not been on air for longest.\n- `sequential`, `reverse`: in the order of the source or backwards, going on where it stopped.\n\nCharts always play in their own order."
       },
       "StartMode": {
         "type": "string",
@@ -1184,7 +1066,7 @@
           "exact"
         ],
         "default": "queue",
-        "description": "`queue`: after everything queued. `next`: after the current item. `exact`: at the start time, fading out the current item. The last two drop automatically queued songs; a DJ is never cut off"
+        "description": "How a schedule or event takes over at its start.\n\n- `queue`: after everything that is queued, so it may begin late.\n- `next`: after the item on air.\n- `exact`: at the start time; the item on air is faded out.\n\n`next` and `exact` remove songs from the queue that were added automatically. Songs added by hand stay and play after the first song of the program. A DJ is never interrupted: the program begins when the DJ has left."
       },
       "ProgramSourceType": {
         "type": "string",
@@ -1194,17 +1076,36 @@
           "global_library",
           "weighted_playlists",
           "clock"
-        ]
+        ],
+        "description": "Where songs come from.\n\n- `playlist`: one playlist.\n- `station_library`: the library of the station.\n- `global_library`: every song.\n- `weighted_playlists`: several playlists, the ones with more weight more often. They belong to the AutoDJ settings of the station.\n- `clock`: a clock, see `/stations/{id}/clocks`."
       },
       "AutoFill": {
         "type": "object",
+        "required": [
+          "station_id",
+          "enabled",
+          "mode",
+          "source_type",
+          "source_playlist_id",
+          "clock_id",
+          "avoid_artist_repeat",
+          "min_song_gap",
+          "songs_ahead",
+          "song_separation_minutes",
+          "artist_separation_minutes",
+          "album_separation_minutes",
+          "source_playlist_name",
+          "clock_name",
+          "weighted_playlists"
+        ],
         "properties": {
           "station_id": {
             "type": "string",
             "format": "uuid"
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Without AutoDJ a station falls silent when the queue is empty and nothing is scheduled"
           },
           "mode": {
             "$ref": "#/components/schemas/AutoDjMode"
@@ -1217,7 +1118,8 @@
               "string",
               "null"
             ],
-            "format": "uuid"
+            "format": "uuid",
+            "description": "For the source `playlist`. Without one, that source has nothing to play"
           },
           "clock_id": {
             "type": [
@@ -1225,36 +1127,41 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "avoid_artist_repeat": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Keep songs of one artist apart, see `min_song_gap`"
           },
           "min_song_gap": {
             "type": "integer",
-            "description": "Different artists before one is repeated, with `avoid_artist_repeat`"
+            "description": "With `avoid_artist_repeat`: different artists that come before one is repeated",
+            "minimum": 0,
+            "maximum": 1000
           },
           "songs_ahead": {
             "type": "integer",
-            "description": "Songs kept ready behind the current one"
+            "description": "Songs that wait in the queue behind the current one",
+            "minimum": 0,
+            "maximum": 500
           },
           "song_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically"
+            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "artist_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically"
+            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "album_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same album is on air again; 0 = off. Applies to everything chosen automatically"
+            "description": "Minutes before the same album is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "source_playlist_name": {
             "type": [
@@ -1280,7 +1187,8 @@
         "type": "object",
         "properties": {
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Without AutoDJ a station falls silent when the queue is empty and nothing is scheduled"
           },
           "mode": {
             "$ref": "#/components/schemas/AutoDjMode"
@@ -1293,7 +1201,8 @@
               "string",
               "null"
             ],
-            "format": "uuid"
+            "format": "uuid",
+            "description": "For the source `playlist`. Without one, that source has nothing to play"
           },
           "clock_id": {
             "type": [
@@ -1301,45 +1210,57 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "avoid_artist_repeat": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Keep songs of one artist apart, see `min_song_gap`"
           },
           "min_song_gap": {
             "type": "integer",
-            "description": "Different artists before one is repeated, with `avoid_artist_repeat`"
+            "description": "With `avoid_artist_repeat`: different artists that come before one is repeated",
+            "minimum": 0,
+            "maximum": 1000
           },
           "songs_ahead": {
             "type": "integer",
-            "description": "Songs kept ready behind the current one"
+            "description": "Songs that wait in the queue behind the current one",
+            "minimum": 0,
+            "maximum": 500
           },
           "song_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically"
+            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "artist_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically"
+            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "album_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same album is on air again; 0 = off. Applies to everything chosen automatically"
+            "description": "Minutes before the same album is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           }
         }
       },
       "AutoFillPlaylist": {
         "type": "object",
+        "required": [
+          "id",
+          "playlist_id",
+          "playlist_name",
+          "weight"
+        ],
         "properties": {
           "id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Of the entry, needed to change or remove it"
           },
           "playlist_id": {
             "type": "string",
@@ -1349,7 +1270,10 @@
             "type": "string"
           },
           "weight": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Compared with the other entries: 2 is chosen twice as often as 1, 0 never"
           }
         }
       },
@@ -1365,7 +1289,10 @@
           },
           "weight": {
             "type": "integer",
-            "default": 1
+            "default": 1,
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Compared with the other entries: 2 is chosen twice as often as 1, 0 never"
           }
         }
       },
@@ -1374,12 +1301,32 @@
         "properties": {
           "weight": {
             "type": "integer",
-            "default": 1
+            "default": 1,
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Compared with the other entries: 2 is chosen twice as often as 1, 0 never"
           }
         }
       },
       "Schedule": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "day_of_week",
+          "start_time",
+          "end_time",
+          "source_type",
+          "playlist_id",
+          "clock_id",
+          "start_mode",
+          "auto_dj_mode",
+          "auto_dj_avoid_repeat",
+          "auto_dj_min_gap",
+          "auto_dj_songs_ahead",
+          "playlist_name",
+          "clock_name"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -1393,17 +1340,17 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 6,
-            "description": "0 = Monday"
+            "description": "0 = Monday. The day it starts on"
           },
           "start_time": {
             "type": "string",
             "example": "09:00",
-            "description": "HH:MM, time of the server"
+            "description": "HH:MM, by the clock of the server"
           },
           "end_time": {
             "type": "string",
-            "example": "09:00",
-            "description": "HH:MM. Before `start_time`: on the next day"
+            "example": "11:00",
+            "description": "HH:MM. If it is before `start_time`, the program ends on the next day"
           },
           "source_type": {
             "$ref": "#/components/schemas/ProgramSourceType"
@@ -1422,13 +1369,13 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
           "auto_dj_mode": {
-            "description": "null: a playlist in its own order",
+            "description": "Order of the songs. `null`: a playlist plays in its own order, any other source at random. The items of a clock have an order of their own",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AutoDjMode"
@@ -1442,19 +1389,26 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Like `avoid_artist_repeat` of AutoDJ; `null` = no"
           },
           "auto_dj_min_gap": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Like `min_song_gap` of AutoDJ; `null` = 3"
           },
           "auto_dj_songs_ahead": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Like `songs_ahead` of AutoDJ. `null`: 5, or the setting of AutoDJ if `auto_dj_mode` is `null`, too"
           },
           "playlist_name": {
             "type": [
@@ -1482,20 +1436,25 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 6,
-            "description": "0 = Monday"
+            "description": "0 = Monday. The day it starts on"
           },
           "start_time": {
             "type": "string",
             "example": "09:00",
-            "description": "HH:MM, time of the server"
+            "description": "HH:MM, by the clock of the server"
           },
           "end_time": {
             "type": "string",
-            "example": "09:00",
-            "description": "HH:MM. Before `start_time`: on the next day"
+            "example": "11:00",
+            "description": "HH:MM. If it is before `start_time`, the program ends on the next day"
           },
           "source_type": {
-            "$ref": "#/components/schemas/ProgramSourceType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProgramSourceType"
+              }
+            ],
+            "default": "playlist"
           },
           "playlist_id": {
             "type": [
@@ -1511,13 +1470,13 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
           "auto_dj_mode": {
-            "description": "null: a playlist in its own order",
+            "description": "Order of the songs. `null`: a playlist plays in its own order, any other source at random. The items of a clock have an order of their own",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AutoDjMode"
@@ -1531,19 +1490,26 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Like `avoid_artist_repeat` of AutoDJ; `null` = no"
           },
           "auto_dj_min_gap": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Like `min_song_gap` of AutoDJ; `null` = 3"
           },
           "auto_dj_songs_ahead": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Like `songs_ahead` of AutoDJ. `null`: 5, or the setting of AutoDJ if `auto_dj_mode` is `null`, too"
           }
         }
       },
@@ -1554,17 +1520,17 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 6,
-            "description": "0 = Monday"
+            "description": "0 = Monday. The day it starts on"
           },
           "start_time": {
             "type": "string",
             "example": "09:00",
-            "description": "HH:MM, time of the server"
+            "description": "HH:MM, by the clock of the server"
           },
           "end_time": {
             "type": "string",
-            "example": "09:00",
-            "description": "HH:MM. Before `start_time`: on the next day"
+            "example": "11:00",
+            "description": "HH:MM. If it is before `start_time`, the program ends on the next day"
           },
           "source_type": {
             "$ref": "#/components/schemas/ProgramSourceType"
@@ -1583,13 +1549,13 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
           "auto_dj_mode": {
-            "description": "null: a playlist in its own order",
+            "description": "Order of the songs. `null`: a playlist plays in its own order, any other source at random. The items of a clock have an order of their own",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AutoDjMode"
@@ -1603,24 +1569,55 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Like `avoid_artist_repeat` of AutoDJ; `null` = no"
           },
           "auto_dj_min_gap": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Like `min_song_gap` of AutoDJ; `null` = 3"
           },
           "auto_dj_songs_ahead": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Like `songs_ahead` of AutoDJ. `null`: 5, or the setting of AutoDJ if `auto_dj_mode` is `null`, too"
           }
         }
       },
       "ScheduleEvent": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "title",
+          "start_date",
+          "start_time",
+          "end_time",
+          "source_type",
+          "playlist_id",
+          "clock_id",
+          "start_mode",
+          "auto_dj_mode",
+          "auto_dj_avoid_repeat",
+          "auto_dj_min_gap",
+          "auto_dj_songs_ahead",
+          "playlist_name",
+          "clock_name",
+          "recurrence_type",
+          "recurrence_interval",
+          "recurrence_days",
+          "recurrence_end_date",
+          "recurrence_count",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -1634,21 +1631,23 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Shown in the panel"
           },
           "start_date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "The first date"
           },
           "start_time": {
             "type": "string",
             "example": "09:00",
-            "description": "HH:MM, time of the server"
+            "description": "HH:MM, by the clock of the server"
           },
           "end_time": {
             "type": "string",
-            "example": "09:00",
-            "description": "HH:MM. Before `start_time`: on the next day"
+            "example": "11:00",
+            "description": "HH:MM. If it is before `start_time`, the program ends on the next day"
           },
           "source_type": {
             "$ref": "#/components/schemas/ProgramSourceType"
@@ -1667,13 +1666,13 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
           "auto_dj_mode": {
-            "description": "null: a playlist in its own order",
+            "description": "Order of the songs. `null`: a playlist plays in its own order, any other source at random. The items of a clock have an order of their own",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AutoDjMode"
@@ -1687,19 +1686,26 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Like `avoid_artist_repeat` of AutoDJ; `null` = no"
           },
           "auto_dj_min_gap": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Like `min_song_gap` of AutoDJ; `null` = 3"
           },
           "auto_dj_songs_ahead": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Like `songs_ahead` of AutoDJ. `null`: 5, or the setting of AutoDJ if `auto_dj_mode` is `null`, too"
           },
           "playlist_name": {
             "type": [
@@ -1723,14 +1729,15 @@
               "biweekly",
               "monthly",
               "custom_days"
-            ]
+            ],
+            "description": "`none`: only on `start_date`. `every_n_days`: see `recurrence_interval`. `monthly`: on the same day of the month, skipping months without it. `custom_days`: on the weekdays in `recurrence_days`"
           },
           "recurrence_interval": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Days, for `every_n_days`"
+            "description": "Days from one date to the next, for `every_n_days`"
           },
           "recurrence_days": {
             "type": [
@@ -1742,20 +1749,22 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday, for `custom_days`"
+            "description": "Weekdays for `custom_days`, 0 = Monday"
           },
           "recurrence_end_date": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date"
+            "format": "date",
+            "description": "The last possible date; `null` = no end"
           },
           "recurrence_count": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "How often it takes place; `null` = no limit"
           },
           "created_at": {
             "type": "string",
@@ -1775,24 +1784,31 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Shown in the panel"
           },
           "start_date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "The first date"
           },
           "start_time": {
             "type": "string",
             "example": "09:00",
-            "description": "HH:MM, time of the server"
+            "description": "HH:MM, by the clock of the server"
           },
           "end_time": {
             "type": "string",
-            "example": "09:00",
-            "description": "HH:MM. Before `start_time`: on the next day"
+            "example": "11:00",
+            "description": "HH:MM. If it is before `start_time`, the program ends on the next day"
           },
           "source_type": {
-            "$ref": "#/components/schemas/ProgramSourceType"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProgramSourceType"
+              }
+            ],
+            "default": "playlist"
           },
           "playlist_id": {
             "type": [
@@ -1808,13 +1824,13 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
           "auto_dj_mode": {
-            "description": "null: a playlist in its own order",
+            "description": "Order of the songs. `null`: a playlist plays in its own order, any other source at random. The items of a clock have an order of their own",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AutoDjMode"
@@ -1828,19 +1844,26 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Like `avoid_artist_repeat` of AutoDJ; `null` = no"
           },
           "auto_dj_min_gap": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Like `min_song_gap` of AutoDJ; `null` = 3"
           },
           "auto_dj_songs_ahead": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Like `songs_ahead` of AutoDJ. `null`: 5, or the setting of AutoDJ if `auto_dj_mode` is `null`, too"
           },
           "recurrence_type": {
             "type": "string",
@@ -1852,14 +1875,16 @@
               "biweekly",
               "monthly",
               "custom_days"
-            ]
+            ],
+            "description": "`none`: only on `start_date`. `every_n_days`: see `recurrence_interval`. `monthly`: on the same day of the month, skipping months without it. `custom_days`: on the weekdays in `recurrence_days`",
+            "default": "none"
           },
           "recurrence_interval": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Days, for `every_n_days`"
+            "description": "Days from one date to the next, for `every_n_days`"
           },
           "recurrence_days": {
             "type": [
@@ -1871,20 +1896,22 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday, for `custom_days`"
+            "description": "Weekdays for `custom_days`, 0 = Monday"
           },
           "recurrence_end_date": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date"
+            "format": "date",
+            "description": "The last possible date; `null` = no end"
           },
           "recurrence_count": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "How often it takes place; `null` = no limit"
           }
         }
       },
@@ -1895,21 +1922,23 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Shown in the panel"
           },
           "start_date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "The first date"
           },
           "start_time": {
             "type": "string",
             "example": "09:00",
-            "description": "HH:MM, time of the server"
+            "description": "HH:MM, by the clock of the server"
           },
           "end_time": {
             "type": "string",
-            "example": "09:00",
-            "description": "HH:MM. Before `start_time`: on the next day"
+            "example": "11:00",
+            "description": "HH:MM. If it is before `start_time`, the program ends on the next day"
           },
           "source_type": {
             "$ref": "#/components/schemas/ProgramSourceType"
@@ -1928,13 +1957,13 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for the source `clock`"
+            "description": "Required for the source `clock`, otherwise `null`"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
           "auto_dj_mode": {
-            "description": "null: a playlist in its own order",
+            "description": "Order of the songs. `null`: a playlist plays in its own order, any other source at random. The items of a clock have an order of their own",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AutoDjMode"
@@ -1948,19 +1977,26 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Like `avoid_artist_repeat` of AutoDJ; `null` = no"
           },
           "auto_dj_min_gap": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Like `min_song_gap` of AutoDJ; `null` = 3"
           },
           "auto_dj_songs_ahead": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0,
+            "maximum": 500,
+            "description": "Like `songs_ahead` of AutoDJ. `null`: 5, or the setting of AutoDJ if `auto_dj_mode` is `null`, too"
           },
           "recurrence_type": {
             "type": "string",
@@ -1972,14 +2008,15 @@
               "biweekly",
               "monthly",
               "custom_days"
-            ]
+            ],
+            "description": "`none`: only on `start_date`. `every_n_days`: see `recurrence_interval`. `monthly`: on the same day of the month, skipping months without it. `custom_days`: on the weekdays in `recurrence_days`"
           },
           "recurrence_interval": {
             "type": [
               "integer",
               "null"
             ],
-            "description": "Days, for `every_n_days`"
+            "description": "Days from one date to the next, for `every_n_days`"
           },
           "recurrence_days": {
             "type": [
@@ -1991,25 +2028,35 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday, for `custom_days`"
+            "description": "Weekdays for `custom_days`, 0 = Monday"
           },
           "recurrence_end_date": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date"
+            "format": "date",
+            "description": "The last possible date; `null` = no end"
           },
           "recurrence_count": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "How often it takes place; `null` = no limit"
           }
         }
       },
       "Clock": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "name",
+          "items",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -2026,7 +2073,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClockItem"
-            }
+            },
+            "description": "In the order they play"
           },
           "created_at": {
             "type": "string",
@@ -2040,6 +2088,16 @@
       },
       "ClockItem": {
         "type": "object",
+        "required": [
+          "id",
+          "source_type",
+          "playlist_id",
+          "jingle_set_id",
+          "count",
+          "mode",
+          "playlist_name",
+          "jingle_set_name"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -2052,7 +2110,8 @@
               "station_library",
               "global_library",
               "jingle_set"
-            ]
+            ],
+            "description": "`playlist`: songs of a playlist. `station_library`: the library of the station. `global_library`: every song. `jingle_set`: jingles"
           },
           "playlist_id": {
             "type": [
@@ -2075,7 +2134,7 @@
             "minimum": 1,
             "maximum": 50,
             "default": 1,
-            "description": "Songs or jingles taken before the clock moves on"
+            "description": "Songs or jingles that play before the next item"
           },
           "mode": {
             "allOf": [
@@ -2083,7 +2142,8 @@
                 "$ref": "#/components/schemas/AutoDjMode"
               }
             ],
-            "default": "shuffle"
+            "default": "shuffle",
+            "description": "Order of the songs. Jingles follow the order of their set"
           },
           "playlist_name": {
             "type": [
@@ -2112,7 +2172,8 @@
               "station_library",
               "global_library",
               "jingle_set"
-            ]
+            ],
+            "description": "`playlist`: songs of a playlist. `station_library`: the library of the station. `global_library`: every song. `jingle_set`: jingles"
           },
           "playlist_id": {
             "type": [
@@ -2135,7 +2196,7 @@
             "minimum": 1,
             "maximum": 50,
             "default": 1,
-            "description": "Songs or jingles taken before the clock moves on"
+            "description": "Songs or jingles that play before the next item"
           },
           "mode": {
             "allOf": [
@@ -2143,7 +2204,8 @@
                 "$ref": "#/components/schemas/AutoDjMode"
               }
             ],
-            "default": "shuffle"
+            "default": "shuffle",
+            "description": "Order of the songs. Jingles follow the order of their set"
           }
         }
       },
@@ -2157,7 +2219,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Different from the other clocks of the station"
           },
           "items": {
             "type": "array",
@@ -2166,12 +2229,48 @@
             "items": {
               "$ref": "#/components/schemas/SaveClockItem"
             },
-            "description": "At least one with songs"
+            "description": "In the order they play. At least one item needs songs, because jingles alone do not fill a program"
           }
+        },
+        "example": {
+          "name": "Daytime",
+          "items": [
+            {
+              "source_type": "playlist",
+              "playlist_id": "6f1c0f0e-54a5-4a3b-9d2c-0c6f5b1a2e11",
+              "count": 2
+            },
+            {
+              "source_type": "jingle_set",
+              "jingle_set_id": "b2b7a8f4-3c1d-4f5e-8a90-7d6e5f4c3b2a"
+            },
+            {
+              "source_type": "station_library",
+              "mode": "oldest"
+            }
+          ]
         }
       },
       "Rotation": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "playlist_id",
+          "name",
+          "enabled",
+          "pace",
+          "every",
+          "minute_of_hour",
+          "mode",
+          "days",
+          "window_start",
+          "window_end",
+          "playlist_name",
+          "position",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -2183,11 +2282,13 @@
           },
           "playlist_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Where the songs come from"
           },
           "name": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Shown in the panel. May be empty"
           },
           "enabled": {
             "type": "boolean"
@@ -2199,17 +2300,19 @@
               "minutes",
               "hourly"
             ],
-            "description": "`songs`: after `every` songs. `minutes`: after `every` minutes. `hourly`: once an hour, from `minute_of_hour` on"
+            "description": "When a song of the rotation is due.\n\n- `songs`: after `every` other songs.\n- `minutes`: `every` minutes after its last song.\n- `hourly`: once an hour, as the first song after `minute_of_hour`."
           },
           "every": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1440
+            "maximum": 1440,
+            "description": "Songs or minutes, for the paces `songs` and `minutes`"
           },
           "minute_of_hour": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 59
+            "maximum": 59,
+            "description": "For the pace `hourly`; 0 = the full hour"
           },
           "mode": {
             "$ref": "#/components/schemas/AutoDjMode"
@@ -2221,7 +2324,7 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday; empty = every day"
+            "description": "Weekdays, 0 = Monday, without duplicates; empty = every day"
           },
           "window_start": {
             "type": [
@@ -2229,21 +2332,22 @@
               "null"
             ],
             "example": "22:00:00",
-            "description": "HH:MM:SS, time of the server"
+            "description": "HH:MM or HH:MM:SS, by the clock of the server. `null`: all day"
           },
           "window_end": {
             "type": [
               "string",
               "null"
             ],
-            "example": "22:00:00",
-            "description": "Set together with `window_start`. May be on the next day"
+            "example": "02:00:00",
+            "description": "Set together with `window_start`. May be on the next day, which then belongs to the weekday before"
           },
           "playlist_name": {
             "type": "string"
           },
           "position": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Order among rotations that are due at the same time"
           },
           "created_at": {
             "type": "string",
@@ -2264,14 +2368,18 @@
         "properties": {
           "playlist_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Where the songs come from"
           },
           "name": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Shown in the panel. May be empty",
+            "default": ""
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "pace": {
             "type": "string",
@@ -2280,20 +2388,29 @@
               "minutes",
               "hourly"
             ],
-            "description": "`songs`: after `every` songs. `minutes`: after `every` minutes. `hourly`: once an hour, from `minute_of_hour` on"
+            "description": "When a song of the rotation is due.\n\n- `songs`: after `every` other songs.\n- `minutes`: `every` minutes after its last song.\n- `hourly`: once an hour, as the first song after `minute_of_hour`."
           },
           "every": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1440
+            "maximum": 1440,
+            "description": "Songs or minutes, for the paces `songs` and `minutes`",
+            "default": 1
           },
           "minute_of_hour": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 59
+            "maximum": 59,
+            "description": "For the pace `hourly`; 0 = the full hour",
+            "default": 0
           },
           "mode": {
-            "$ref": "#/components/schemas/AutoDjMode"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              }
+            ],
+            "default": "shuffle"
           },
           "days": {
             "type": "array",
@@ -2302,7 +2419,8 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday; empty = every day"
+            "description": "Weekdays, 0 = Monday, without duplicates; empty = every day",
+            "default": []
           },
           "window_start": {
             "type": [
@@ -2310,16 +2428,22 @@
               "null"
             ],
             "example": "22:00:00",
-            "description": "HH:MM:SS, time of the server"
+            "description": "HH:MM or HH:MM:SS, by the clock of the server. `null`: all day"
           },
           "window_end": {
             "type": [
               "string",
               "null"
             ],
-            "example": "22:00:00",
-            "description": "Set together with `window_start`. May be on the next day"
+            "example": "02:00:00",
+            "description": "Set together with `window_start`. May be on the next day, which then belongs to the weekday before"
           }
+        },
+        "example": {
+          "playlist_id": "6f1c0f0e-54a5-4a3b-9d2c-0c6f5b1a2e11",
+          "name": "New releases",
+          "pace": "songs",
+          "every": 4
         }
       },
       "RotationOrderRequest": {

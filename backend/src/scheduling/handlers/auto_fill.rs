@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::checked_clock;
+use super::{check_playlist, check_window, checked_clock, find_station};
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
 use crate::config::Config;
@@ -21,6 +21,8 @@ use crate::stations::handlers::stream::StationLifecycleLocks;
 
 /// A week.
 const MAX_SEPARATION_MINUTES: i32 = 7 * 24 * 60;
+/// Weights are added up when a playlist is drawn.
+const MAX_WEIGHT: i32 = 1000;
 
 pub fn time_to_sec(t: NaiveTime) -> i32 {
     t.hour() as i32 * 3600 + t.minute() as i32 * 60 + t.second() as i32
@@ -92,17 +94,21 @@ async fn get_auto_fill_response(db: &PgPool, station_id: Uuid) -> Result<AutoFil
 pub async fn get_auto_fill(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
+    Path(station_id): Path<String>,
 ) -> Result<Json<AutoFillResponse>, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     Ok(Json(get_auto_fill_response(&db, station_id).await?))
 }
 
 pub async fn update_auto_fill(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
+    Path(station_id): Path<String>,
     Json(req): Json<UpdateAutoFillRequest>,
 ) -> Result<Json<AutoFillResponse>, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
+    check_window(req.songs_ahead, req.min_song_gap)?;
+    check_playlist(&db, req.source_playlist_id.flatten()).await?;
     let current = repository::find_auto_fill_config(&db, station_id).await?.unwrap_or_default();
     let source_type = req.source_type.unwrap_or(current.source_type);
     let config = StationAutoFill {
@@ -132,13 +138,24 @@ pub async fn update_auto_fill(
     Ok(Json(get_auto_fill_response(&db, station_id).await?))
 }
 
+/// 0 keeps a playlist in the list without playing it.
+fn checked_weight(weight: Option<i32>) -> Result<i32, AppError> {
+    let weight = weight.unwrap_or(1);
+    if !(0..=MAX_WEIGHT).contains(&weight) {
+        return Err(AppError::bad_request(format!("weight must be 0-{MAX_WEIGHT}")));
+    }
+    Ok(weight)
+}
+
 pub async fn add_auto_fill_playlist(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
+    Path(station_id): Path<String>,
     Json(req): Json<AddAutoFillPlaylistRequest>,
 ) -> Result<(StatusCode, Json<AutoFillPlaylistResponse>), AppError> {
-    let weight = req.weight.unwrap_or(1);
+    let station_id = find_station(&db, &station_id).await?;
+    let weight = checked_weight(req.weight)?;
+    check_playlist(&db, Some(req.playlist_id)).await?;
 
     let row = repository::insert_auto_fill_playlist(&db, station_id, req.playlist_id, weight).await?;
 
@@ -172,11 +189,13 @@ async fn check_station_entry(db: &PgPool, station_id: Uuid, entry_id: Uuid) -> R
 pub async fn update_auto_fill_playlist(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((station_id, entry_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, entry_id)): Path<(String, Uuid)>,
     Json(req): Json<UpdateAutoFillPlaylistRequest>,
 ) -> Result<Json<AutoFillPlaylistResponse>, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
+    let weight = checked_weight(req.weight)?;
     check_station_entry(&db, station_id, entry_id).await?;
-    let row = repository::update_auto_fill_playlist_weight(&db, entry_id, req.weight.unwrap_or(1))
+    let row = repository::update_auto_fill_playlist_weight(&db, entry_id, weight)
         .await?
         .ok_or_else(entry_not_found)?;
 
@@ -193,8 +212,9 @@ pub async fn update_auto_fill_playlist(
 pub async fn delete_auto_fill_playlist(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((station_id, entry_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, entry_id)): Path<(String, Uuid)>,
 ) -> Result<StatusCode, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     check_station_entry(&db, station_id, entry_id).await?;
     repository::delete_auto_fill_playlist(&db, entry_id).await?;
 
@@ -209,12 +229,12 @@ pub async fn trigger_auto_fill(
     State(lifecycle): State<Arc<StationLifecycleLocks>>,
     Path(station_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let sid: Uuid = station_id.parse().map_err(|_| AppError::bad_request("Invalid station ID".into()))?;
-    fill_queue_from_schedule(&db, sid, &config.music_dir).await?;
+    let station_id = find_station(&db, &station_id).await?;
+    fill_queue_from_schedule(&db, station_id, &config.music_dir).await?;
     // The refill above writes rows straight into the DB; a live streamer keeps
     // its own in-memory queue copy, so reload it or the new tracks are never
     // picked up by the running pipeline.
-    crate::stations::handlers::sync_streamer_songs(&db, &streamers, &lifecycle, &config.music_dir, sid, false).await?;
+    crate::stations::handlers::sync_streamer_songs(&db, &streamers, &lifecycle, &config.music_dir, station_id, false).await?;
     Ok(Json(json!({ "status": "ok" })))
 }
 #[cfg(test)]

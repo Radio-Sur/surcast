@@ -6,7 +6,7 @@ use chrono::{NaiveTime, Timelike};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::checked_program;
+use super::{checked_program, find_station};
 use crate::auth::middleware::AuthUser;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
@@ -82,8 +82,9 @@ fn schedule_response(row: StationSchedule) -> ScheduleResponse {
 pub async fn list_schedules(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
+    Path(station_id): Path<String>,
 ) -> Result<Json<Vec<ScheduleResponse>>, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     let rows = repository::find_schedules_for_station(&db, station_id).await?;
 
     Ok(Json(rows.into_iter().map(schedule_response).collect()))
@@ -92,9 +93,10 @@ pub async fn list_schedules(
 pub async fn create_schedule(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
+    Path(station_id): Path<String>,
     Json(req): Json<CreateScheduleRequest>,
 ) -> Result<(StatusCode, Json<ScheduleResponse>), AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     let start_time = NaiveTime::parse_from_str(&req.start_time, "%H:%M")
         .map_err(|_| AppError::bad_request("Invalid start_time format, use HH:MM".into()))?;
 
@@ -143,9 +145,10 @@ async fn find_station_schedule(db: &PgPool, station_id: Uuid, schedule_id: Uuid)
 pub async fn update_schedule(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((station_id, schedule_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, schedule_id)): Path<(String, Uuid)>,
     Json(req): Json<UpdateScheduleRequest>,
 ) -> Result<Json<ScheduleResponse>, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     let existing = find_station_schedule(&db, station_id, schedule_id).await?;
 
     let day_of_week = req.day_of_week.unwrap_or(existing.day_of_week);
@@ -195,8 +198,9 @@ pub async fn update_schedule(
 pub async fn delete_schedule(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((station_id, schedule_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, schedule_id)): Path<(String, Uuid)>,
 ) -> Result<StatusCode, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     find_station_schedule(&db, station_id, schedule_id).await?;
     repository::delete_schedule(&db, schedule_id).await?;
 

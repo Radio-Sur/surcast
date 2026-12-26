@@ -251,7 +251,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             delete(stations::handlers::remove_playlist_songs_from_queue),
         )
         .route(
-            "/api/stations/{id}/queue/{song_id}",
+            "/api/stations/{id}/queue/{item_id}",
             delete(stations::handlers::remove_song_from_queue),
         )
         .route("/api/stations/{id}/playlist", get(stations::handlers::get_station_playlist_m3u))
@@ -358,7 +358,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             post(scheduling::handlers::add_auto_fill_playlist),
         )
         .route(
-            "/api/stations/{id}/auto-fill/playlists/{playlist_id}",
+            "/api/stations/{id}/auto-fill/playlists/{entry_id}",
             put(scheduling::handlers::update_auto_fill_playlist).delete(scheduling::handlers::delete_auto_fill_playlist),
         )
         .route(

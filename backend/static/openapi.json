@@ -2631,6 +2631,29 @@
       },
       "TtsRule": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "template_id",
+          "name",
+          "enabled",
+          "trigger",
+          "placement",
+          "playlist_id",
+          "match_title",
+          "match_artist",
+          "match_album",
+          "every_n",
+          "every_minutes",
+          "days",
+          "times",
+          "window_start",
+          "window_end",
+          "pregenerate",
+          "pregenerate_songs",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -2646,7 +2669,8 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Shown in the panel. May be empty"
           },
           "enabled": {
             "type": "boolean"
@@ -2659,14 +2683,16 @@
               "playlist_end",
               "schedule",
               "interval"
-            ]
+            ],
+            "description": "What makes the rule play.\n\n- `song`: next to every `every_n`th song that fits `playlist_id` and `match_...`.\n- `playlist_start`, `playlist_end`: next to the first or last song of the playlist in `playlist_id`.\n- `schedule`: at the `times`.\n- `interval`: every `every_minutes` minutes.\n\nThe last two wait for the end of the song on air."
           },
           "placement": {
             "type": "string",
             "enum": [
               "before",
               "after"
-            ]
+            ],
+            "description": "Before or after the song. For the triggers `schedule` and `interval` it changes nothing"
           },
           "playlist_id": {
             "type": [
@@ -2674,31 +2700,34 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
+            "description": "Required for `playlist_start` and `playlist_end`. For `song`: only songs of this playlist. Not accepted for `schedule` and `interval`"
           },
           "match_title": {
             "type": "string",
             "maxLength": 255,
-            "description": "Case-insensitive substring condition; empty matches all"
+            "description": "For `song`: only songs with this text in the title. Case does not matter; empty = every song"
           },
           "match_artist": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Like `match_title`, for the artist"
           },
           "match_album": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Like `match_title`, for the album"
           },
           "every_n": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000
+            "maximum": 1000,
+            "description": "For `song`: 1 = every song that fits, 2 = every second one"
           },
           "every_minutes": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1440,
-            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
+            "description": "For `interval`: minutes from one time to the next, counted from the moment the rule was saved"
           },
           "days": {
             "type": "array",
@@ -2707,7 +2736,7 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+            "description": "Weekdays, 0 = Monday, without duplicates; empty = every day"
           },
           "times": {
             "type": "array",
@@ -2718,27 +2747,29 @@
                 "08:30"
               ]
             },
-            "description": "Required for the `schedule` trigger"
+            "description": "Required for `schedule`: HH:MM or HH:MM:SS, by the clock of the server. Returned as HH:MM:SS"
           },
           "window_start": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Set together with `window_end`",
+            "description": "Only from this time on, HH:MM or HH:MM:SS. `null`: all day",
             "examples": [
               "08:30"
-            ]
+            ],
+            "example": "08:30:00"
           },
           "window_end": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
+            "description": "Set together with `window_start`. May be on the next day",
             "examples": [
               "08:30"
-            ]
+            ],
+            "example": "08:30:00"
           },
           "pregenerate": {
             "type": "string",
@@ -2762,29 +2793,7 @@
             "type": "string",
             "format": "date-time"
           }
-        },
-        "required": [
-          "id",
-          "station_id",
-          "template_id",
-          "name",
-          "enabled",
-          "trigger",
-          "placement",
-          "playlist_id",
-          "match_title",
-          "match_artist",
-          "match_album",
-          "every_n",
-          "days",
-          "times",
-          "window_start",
-          "window_end",
-          "pregenerate",
-          "pregenerate_songs",
-          "created_at",
-          "updated_at"
-        ]
+        }
       },
       "SaveTtsRuleRequest": {
         "type": "object",
@@ -2801,7 +2810,8 @@
           "name": {
             "type": "string",
             "maxLength": 255,
-            "default": ""
+            "default": "",
+            "description": "Shown in the panel. May be empty"
           },
           "enabled": {
             "type": "boolean",
@@ -2815,14 +2825,16 @@
               "playlist_end",
               "schedule",
               "interval"
-            ]
+            ],
+            "description": "What makes the rule play.\n\n- `song`: next to every `every_n`th song that fits `playlist_id` and `match_...`.\n- `playlist_start`, `playlist_end`: next to the first or last song of the playlist in `playlist_id`.\n- `schedule`: at the `times`.\n- `interval`: every `every_minutes` minutes.\n\nThe last two wait for the end of the song on air."
           },
           "placement": {
             "type": "string",
             "enum": [
               "before",
               "after"
-            ]
+            ],
+            "description": "Before or after the song. For the triggers `schedule` and `interval` it changes nothing"
           },
           "playlist_id": {
             "type": [
@@ -2830,36 +2842,39 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
+            "description": "Required for `playlist_start` and `playlist_end`. For `song`: only songs of this playlist. Not accepted for `schedule` and `interval`"
           },
           "match_title": {
             "type": "string",
             "maxLength": 255,
             "default": "",
-            "description": "Case-insensitive substring condition; empty matches all"
+            "description": "For `song`: only songs with this text in the title. Case does not matter; empty = every song"
           },
           "match_artist": {
             "type": "string",
             "maxLength": 255,
-            "default": ""
+            "default": "",
+            "description": "Like `match_title`, for the artist"
           },
           "match_album": {
             "type": "string",
             "maxLength": 255,
-            "default": ""
+            "default": "",
+            "description": "Like `match_title`, for the album"
           },
           "every_n": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1000,
-            "default": 1
+            "default": 1,
+            "description": "For `song`: 1 = every song that fits, 2 = every second one"
           },
           "every_minutes": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1440,
             "default": 60,
-            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
+            "description": "For `interval`: minutes from one time to the next, counted from the moment the rule was saved"
           },
           "days": {
             "type": "array",
@@ -2868,7 +2883,8 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+            "description": "Weekdays, 0 = Monday, without duplicates; empty = every day",
+            "default": []
           },
           "times": {
             "type": "array",
@@ -2879,27 +2895,30 @@
                 "08:30"
               ]
             },
-            "description": "Required for the `schedule` trigger"
+            "description": "Required for `schedule`: HH:MM or HH:MM:SS, by the clock of the server. Returned as HH:MM:SS",
+            "default": []
           },
           "window_start": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Set together with `window_end`",
+            "description": "Only from this time on, HH:MM or HH:MM:SS. `null`: all day",
             "examples": [
               "08:30"
-            ]
+            ],
+            "example": "08:30:00"
           },
           "window_end": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
+            "description": "Set together with `window_start`. May be on the next day",
             "examples": [
               "08:30"
-            ]
+            ],
+            "example": "08:30:00"
           },
           "pregenerate": {
             "type": "string",
@@ -5075,33 +5094,6 @@
           }
         }
       },
-      "AutoDjPlaylist": {
-        "type": "object",
-        "required": [
-          "id",
-          "playlist_id",
-          "playlist_name",
-          "weight"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Entry, not the playlist"
-          },
-          "playlist_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "playlist_name": {
-            "type": "string"
-          },
-          "weight": {
-            "type": "integer",
-            "description": "How often it is chosen compared to the others"
-          }
-        }
-      },
       "Scope": {
         "type": "string",
         "enum": [
@@ -5422,19 +5414,21 @@
         "name": "X-Surcast-Delivery",
         "in": "header",
         "required": true,
-        "description": "`id` of the delivery, the same when it is repeated",
+        "description": "Number of the delivery, the same when it is repeated. Use it to recognize an event you have seen already",
         "schema": {
-          "type": "string",
-          "format": "uuid"
-        }
+          "type": "integer",
+          "format": "int64"
+        },
+        "example": 4711
       },
       "EventSignature": {
         "name": "X-Surcast-Signature",
         "in": "header",
-        "description": "`sha256=` and the HMAC-SHA256 of the raw body in hex, with the secret of the webhook as the key. Missing when the webhook has no secret",
+        "description": "`sha256=` and the HMAC-SHA256 of the raw body in lower-case hex, with the secret of the webhook as the key. Missing when the webhook has no secret",
         "schema": {
           "type": "string"
-        }
+        },
+        "example": "sha256=9f2c4e..."
       }
     },
     "responses": {
@@ -8723,20 +8717,6 @@
         ],
         "parameters": [
           {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "song",
-                "tts",
-                "jingle",
-                "live"
-              ]
-            }
-          },
-          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -8783,8 +8763,8 @@
               "enum": [
                 "song",
                 "tts",
-                "live",
-                "jingle"
+                "jingle",
+                "live"
               ]
             },
             "description": "Only this kind"
@@ -9793,10 +9773,9 @@
             "name": "station_id",
             "in": "path",
             "required": true,
-            "description": "`id` of the station",
+            "description": "`id` or `slug` of the station",
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           }
         ],
@@ -10441,42 +10420,6 @@
           },
           "409": {
             "description": "`CHART_ORDER_LOCKED`: songs of a chart keep their order"
-          },
-          "500": {
-            "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
-          }
-        }
-      }
-    },
-    "/stations/{id}/queue/{song_id}": {
-      "delete": {
-        "tags": [
-          "Queue"
-        ],
-        "operationId": "removeFromQueue",
-        "summary": "Remove an item from the queue",
-        "description": "Automatic speech and jingles that belong to the song go with it.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Station"
-          },
-          {
-            "name": "song_id",
-            "in": "path",
-            "required": true,
-            "description": "`id` of the queue item, **not** of the song",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Removed, or it was not there"
-          },
-          "404": {
-            "description": "No such station"
           },
           "500": {
             "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
@@ -11312,6 +11255,42 @@
           }
         }
       }
+    },
+    "/stations/{id}/queue/{item_id}": {
+      "delete": {
+        "tags": [
+          "Queue"
+        ],
+        "operationId": "removeFromQueue",
+        "summary": "Remove an item from the queue",
+        "description": "Automatic speech and jingles that belong to the song go with it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "description": "`id` of the queue item, **not** of the song",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or it was not there"
+          },
+          "404": {
+            "description": "No such station"
+          },
+          "500": {
+            "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
+          }
+        }
+      }
     }
   },
   "tags": [
@@ -11345,15 +11324,15 @@
     },
     {
       "name": "Schedules",
-      "description": "What plays when"
+      "description": "What plays when: weekly schedules and events on dates"
     },
     {
       "name": "AutoDJ",
-      "description": "What plays when nothing else is planned"
+      "description": "What plays when nothing else is planned, and the clocks and rotations that shape it"
     },
     {
       "name": "Jingles",
-      "description": "Short recordings between songs"
+      "description": "Short recordings between songs, in sets, and the rules that play them"
     },
     {
       "name": "TTS",

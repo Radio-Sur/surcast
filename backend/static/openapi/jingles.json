@@ -3,6 +3,7 @@
     "/stations/{id}/jingles/sets": {
       "get": {
         "summary": "List the jingle sets of a station",
+        "description": "Jingles are short recordings that play between songs. They belong to a set, which decides which one is next. Rules put them into the queue, see `/stations/{id}/jingles/rules`; clocks and `POST /stations/{id}/jingles/queue` can do so, too.",
         "tags": [
           "Jingles"
         ],
@@ -13,18 +14,12 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
           "200": {
-            "description": "Sets by name with their jingles",
+            "description": "By name, with their jingles",
             "content": {
               "application/json": {
                 "schema": {
@@ -37,13 +32,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         },
         "operationId": "listJingleSets"
       },
       "post": {
         "summary": "Create a jingle set",
+        "description": "Then fill it with `POST /stations/{id}/jingles/sets/{set_id}/jingles`.",
         "tags": [
           "Jingles"
         ],
@@ -54,13 +50,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -85,13 +75,13 @@
             }
           },
           "400": {
-            "description": "Invalid name"
+            "description": "The name is empty or longer than 255 characters"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           },
           "409": {
-            "description": "`JINGLE_SET_NAME_TAKEN`"
+            "description": "`JINGLE_SET_NAME_TAKEN`: the station has another set with this name"
           }
         },
         "operationId": "createJingleSet"
@@ -100,6 +90,7 @@
     "/stations/{id}/jingles/sets/{set_id}": {
       "put": {
         "summary": "Change a jingle set",
+        "description": "Fields that are not sent get their default values. The jingles stay.",
         "tags": [
           "Jingles"
         ],
@@ -110,13 +101,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "set_id",
@@ -125,7 +110,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the set"
           }
         ],
         "requestBody": {
@@ -150,19 +136,20 @@
             }
           },
           "400": {
-            "description": "Invalid name"
+            "description": "The name is empty or longer than 255 characters"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or set"
           },
           "409": {
-            "description": "`JINGLE_SET_NAME_TAKEN`"
+            "description": "`JINGLE_SET_NAME_TAKEN`: the station has another set with this name"
           }
         },
         "operationId": "updateJingleSet"
       },
       "delete": {
-        "summary": "Delete a jingle set with its jingles, files and rules; its queued jingles disappear",
+        "summary": "Delete a jingle set",
+        "description": "Its jingles, their files and its rules go with it, and its jingles leave the queue. A jingle on air plays to its end.",
         "tags": [
           "Jingles"
         ],
@@ -173,13 +160,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "set_id",
@@ -188,7 +169,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the set"
           }
         ],
         "responses": {
@@ -196,7 +178,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or set"
           }
         },
         "operationId": "deleteJingleSet"
@@ -204,7 +186,8 @@
     },
     "/stations/{id}/jingles/sets/{set_id}/jingles": {
       "post": {
-        "summary": "Upload jingles",
+        "summary": "Upload jingles to a set",
+        "description": "Takes any number of audio files, each at most 100 MB, as repeated `file` fields. Every file is decoded before it is stored. One that cannot be used is listed in `errors` and does not stop the others, so check `errors` even though the answer is 201.\n\n```bash\ncurl https://radio.example.com/api/v1/stations/my-radio/jingles/sets/$SET/jingles \\\n  -H \"Authorization: Bearer $SURCAST_TOKEN\" -F file=@morning.wav -F file=@evening.mp3\n```",
         "tags": [
           "Jingles"
         ],
@@ -215,13 +198,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "set_id",
@@ -230,12 +207,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the set"
           }
         ],
         "responses": {
           "201": {
-            "description": "What was stored, and what was not",
+            "description": "What was stored and what was not",
             "content": {
               "application/json": {
                 "schema": {
@@ -245,13 +223,12 @@
             }
           },
           "400": {
-            "description": "No file in the request"
+            "description": "There is no file in the request"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or set"
           }
         },
-        "description": "Every file is decoded before it is stored. A file that fails does not stop the others.",
         "requestBody": {
           "required": true,
           "content": {
@@ -280,7 +257,8 @@
     },
     "/stations/{id}/jingles/sets/{set_id}/order": {
       "put": {
-        "summary": "Order the jingles of a set",
+        "summary": "Change the order of the jingles in a set",
+        "description": "It matters for sets with the `playback_order` `sequential`.",
         "tags": [
           "Jingles"
         ],
@@ -291,13 +269,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "set_id",
@@ -306,7 +278,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the set"
           }
         ],
         "requestBody": {
@@ -331,10 +304,10 @@
             }
           },
           "400": {
-            "description": "The list is not exactly the jingles of the set"
+            "description": "The list is not every jingle of the set once"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or set"
           }
         },
         "operationId": "reorderJingles"
@@ -342,7 +315,8 @@
     },
     "/stations/{id}/jingles/items/{jingle_id}": {
       "put": {
-        "summary": "Rename, turn on or off, or move a jingle",
+        "summary": "Rename, switch or move a jingle",
+        "description": "Fields that are not sent keep their values.",
         "tags": [
           "Jingles"
         ],
@@ -353,13 +327,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "jingle_id",
@@ -368,7 +336,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the jingle"
           }
         ],
         "requestBody": {
@@ -393,16 +362,17 @@
             }
           },
           "400": {
-            "description": "Invalid name"
+            "description": "The name is empty or longer than 255 characters"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station, jingle or set"
           }
         },
         "operationId": "updateJingle"
       },
       "delete": {
-        "summary": "Delete a jingle and its file; one that is on air plays to its end",
+        "summary": "Delete a jingle and its file",
+        "description": "It also leaves the queue. If it is on air, it plays to its end.",
         "tags": [
           "Jingles"
         ],
@@ -413,13 +383,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "jingle_id",
@@ -428,7 +392,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the jingle"
           }
         ],
         "responses": {
@@ -436,7 +401,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or jingle"
           }
         },
         "operationId": "deleteJingle"
@@ -444,7 +409,7 @@
     },
     "/stations/{id}/jingles/items/{jingle_id}/file": {
       "get": {
-        "summary": "Play a jingle",
+        "summary": "Download the file of a jingle",
         "tags": [
           "Jingles"
         ],
@@ -455,13 +420,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "jingle_id",
@@ -470,20 +429,16 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the jingle"
           },
           {
-            "name": "token",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "Access token, for players that cannot send the Authorization header"
+            "$ref": "#/components/parameters/Token"
           }
         ],
         "responses": {
           "200": {
-            "description": "The file",
+            "description": "The file, with its own type",
             "content": {
               "audio/*": {
                 "schema": {
@@ -494,10 +449,21 @@
             }
           },
           "206": {
-            "description": "The requested range"
+            "description": "The part asked for with a `Range` header",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or jingle, or its file is gone"
+          },
+          "416": {
+            "description": "The range is outside the file"
           }
         },
         "operationId": "downloadJingle"
@@ -506,6 +472,7 @@
     "/stations/{id}/jingles/rules": {
       "get": {
         "summary": "List the jingle rules of a station",
+        "description": "A rule puts jingles of a set into the queue by itself: next to songs, at the edges of a playlist, or at certain times.",
         "tags": [
           "Jingles"
         ],
@@ -516,18 +483,12 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "responses": {
           "200": {
-            "description": "Rules, oldest first",
+            "description": "Oldest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -540,7 +501,7 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         },
         "operationId": "listJingleRules"
@@ -557,13 +518,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -588,10 +543,10 @@
             }
           },
           "400": {
-            "description": "`JINGLE_RULE_INVALID`"
+            "description": "`JINGLE_RULE_INVALID`: a field is missing, out of range or does not fit the `trigger`; `error` says which"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station"
           }
         },
         "operationId": "createJingleRule"
@@ -599,7 +554,8 @@
     },
     "/stations/{id}/jingles/rules/{rule_id}": {
       "put": {
-        "summary": "Replace a jingle rule; its queued jingles are chosen again",
+        "summary": "Replace a jingle rule",
+        "description": "Fields that are not sent get their default values. Jingles the rule has queued already are chosen again.",
         "tags": [
           "Jingles"
         ],
@@ -610,13 +566,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "rule_id",
@@ -625,7 +575,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the rule"
           }
         ],
         "requestBody": {
@@ -650,16 +601,17 @@
             }
           },
           "400": {
-            "description": "`JINGLE_RULE_INVALID`"
+            "description": "`JINGLE_RULE_INVALID`: a field is missing, out of range or does not fit the `trigger`; `error` says which"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or rule"
           }
         },
         "operationId": "updateJingleRule"
       },
       "delete": {
-        "summary": "Delete a jingle rule and its queued jingles",
+        "summary": "Delete a jingle rule",
+        "description": "The jingles it has queued disappear, too.",
         "tags": [
           "Jingles"
         ],
@@ -670,13 +622,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           },
           {
             "name": "rule_id",
@@ -685,7 +631,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "`id` of the rule"
           }
         ],
         "responses": {
@@ -693,7 +640,7 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station or rule"
           }
         },
         "operationId": "deleteJingleRule"
@@ -701,7 +648,8 @@
     },
     "/stations/{id}/jingles/queue": {
       "post": {
-        "summary": "Insert a jingle into the queue",
+        "summary": "Put a jingle into the queue",
+        "description": "Send either `jingle_id` for a certain jingle or `set_id` for the one that is next in a set. Nothing can be put before the item on air.",
         "tags": [
           "Jingles"
         ],
@@ -712,13 +660,7 @@
         ],
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Station ID or slug"
+            "$ref": "#/components/parameters/Station"
           }
         ],
         "requestBody": {
@@ -733,7 +675,7 @@
         },
         "responses": {
           "201": {
-            "description": "Inserted",
+            "description": "The new item of the queue",
             "content": {
               "application/json": {
                 "schema": {
@@ -746,10 +688,10 @@
             "description": "Not exactly one of `jingle_id` and `set_id`"
           },
           "404": {
-            "description": "Not found"
+            "description": "No such station, jingle, set or queue item"
           },
           "409": {
-            "description": "`JINGLE_SET_EMPTY`"
+            "description": "`JINGLE_SET_EMPTY`: no jingle of the set is enabled"
           }
         },
         "operationId": "queueJingle"
@@ -760,6 +702,16 @@
     "schemas": {
       "JingleSet": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "name",
+          "playback_order",
+          "show_title",
+          "jingles",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -780,11 +732,11 @@
               "random",
               "sequential"
             ],
-            "description": "`shuffle` plays every enabled jingle once before any is repeated, `sequential` follows `position`"
+            "description": "Which jingle is next. `shuffle`: every enabled jingle once, in random order, before any is repeated. `random`: any, every time anew. `sequential`: by `position`"
           },
           "show_title": {
             "type": "boolean",
-            "description": "When false, listeners keep seeing the title of the song before"
+            "description": "Whether listeners see the name of the jingle. Otherwise the title of the song before it stays"
           },
           "jingles": {
             "type": "array",
@@ -821,16 +773,31 @@
               "random",
               "sequential"
             ],
-            "default": "shuffle"
+            "default": "shuffle",
+            "description": "Which jingle is next. `shuffle`: every enabled jingle once, in random order, before any is repeated. `random`: any, every time anew. `sequential`: by `position`"
           },
           "show_title": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "Whether listeners see the name of the jingle. Otherwise the title of the song before it stays"
           }
         }
       },
       "Jingle": {
         "type": "object",
+        "required": [
+          "id",
+          "set_id",
+          "name",
+          "enabled",
+          "position",
+          "file_size",
+          "mime_type",
+          "duration_ms",
+          "loudness",
+          "last_queued_at",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -845,10 +812,12 @@
             "maxLength": 255
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the set may choose it"
           },
           "position": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Place in the set, from 0"
           },
           "file_size": {
             "type": "integer",
@@ -865,14 +834,15 @@
               "number",
               "null"
             ],
-            "description": "LUFS"
+            "description": "LUFS; `null` when it could not be measured"
           },
           "last_queued_at": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When it was last put into the queue"
           },
           "created_at": {
             "type": "string",
@@ -916,6 +886,10 @@
       },
       "JingleUploadResponse": {
         "type": "object",
+        "required": [
+          "jingles",
+          "errors"
+        ],
         "properties": {
           "jingles": {
             "type": "array",
@@ -938,13 +912,39 @@
                     "JINGLE_FILE_TOO_LARGE"
                   ]
                 }
-              }
-            }
+              },
+              "required": [
+                "file_name",
+                "code"
+              ]
+            },
+            "description": "Files that were not stored. `JINGLE_FILE_INVALID`: not a sound file that can be decoded. `JINGLE_FILE_TOO_LARGE`: more than 100 MB"
           }
         }
       },
       "JingleRule": {
         "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "set_id",
+          "name",
+          "enabled",
+          "trigger",
+          "placement",
+          "playlist_id",
+          "match_title",
+          "match_artist",
+          "match_album",
+          "every_n",
+          "every_minutes",
+          "days",
+          "times",
+          "window_start",
+          "window_end",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -960,7 +960,8 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Shown in the panel. May be empty"
           },
           "enabled": {
             "type": "boolean"
@@ -973,14 +974,16 @@
               "playlist_end",
               "schedule",
               "interval"
-            ]
+            ],
+            "description": "What makes the rule play.\n\n- `song`: next to every `every_n`th song that fits `playlist_id` and `match_...`.\n- `playlist_start`, `playlist_end`: next to the first or last song of the playlist in `playlist_id`.\n- `schedule`: at the `times`.\n- `interval`: every `every_minutes` minutes.\n\nThe last two wait for the end of the song on air."
           },
           "placement": {
             "type": "string",
             "enum": [
               "before",
               "after"
-            ]
+            ],
+            "description": "Before or after the song. For the triggers `schedule` and `interval` it changes nothing"
           },
           "playlist_id": {
             "type": [
@@ -988,31 +991,34 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
+            "description": "Required for `playlist_start` and `playlist_end`. For `song`: only songs of this playlist. Not accepted for `schedule` and `interval`"
           },
           "match_title": {
             "type": "string",
             "maxLength": 255,
-            "description": "Case-insensitive substring condition; empty matches all"
+            "description": "For `song`: only songs with this text in the title. Case does not matter; empty = every song"
           },
           "match_artist": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Like `match_title`, for the artist"
           },
           "match_album": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Like `match_title`, for the album"
           },
           "every_n": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1000
+            "maximum": 1000,
+            "description": "For `song`: 1 = every song that fits, 2 = every second one"
           },
           "every_minutes": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1440,
-            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
+            "description": "For `interval`: minutes from one time to the next, counted from the moment the rule was saved"
           },
           "days": {
             "type": "array",
@@ -1021,7 +1027,7 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+            "description": "Weekdays, 0 = Monday, without duplicates; empty = every day"
           },
           "times": {
             "type": "array",
@@ -1030,23 +1036,23 @@
               "example": "08:30",
               "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
             },
-            "description": "Required for the `schedule` trigger"
+            "description": "Required for `schedule`: HH:MM or HH:MM:SS, by the clock of the server. Returned as HH:MM:SS"
           },
           "window_start": {
             "type": [
               "string",
               "null"
             ],
-            "example": "08:30",
-            "description": "Set together with `window_end`"
+            "example": "08:30:00",
+            "description": "Only from this time on, HH:MM or HH:MM:SS. `null`: all day"
           },
           "window_end": {
             "type": [
               "string",
               "null"
             ],
-            "example": "08:30",
-            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
+            "example": "08:30:00",
+            "description": "Set together with `window_start`. May be on the next day"
           },
           "created_at": {
             "type": "string",
@@ -1073,7 +1079,8 @@
           "name": {
             "type": "string",
             "maxLength": 255,
-            "default": ""
+            "default": "",
+            "description": "Shown in the panel. May be empty"
           },
           "enabled": {
             "type": "boolean",
@@ -1087,14 +1094,16 @@
               "playlist_end",
               "schedule",
               "interval"
-            ]
+            ],
+            "description": "What makes the rule play.\n\n- `song`: next to every `every_n`th song that fits `playlist_id` and `match_...`.\n- `playlist_start`, `playlist_end`: next to the first or last song of the playlist in `playlist_id`.\n- `schedule`: at the `times`.\n- `interval`: every `every_minutes` minutes.\n\nThe last two wait for the end of the song on air."
           },
           "placement": {
             "type": "string",
             "enum": [
               "before",
               "after"
-            ]
+            ],
+            "description": "Before or after the song. For the triggers `schedule` and `interval` it changes nothing"
           },
           "playlist_id": {
             "type": [
@@ -1102,36 +1111,39 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
+            "description": "Required for `playlist_start` and `playlist_end`. For `song`: only songs of this playlist. Not accepted for `schedule` and `interval`"
           },
           "match_title": {
             "type": "string",
             "maxLength": 255,
             "default": "",
-            "description": "Case-insensitive substring condition; empty matches all"
+            "description": "For `song`: only songs with this text in the title. Case does not matter; empty = every song"
           },
           "match_artist": {
             "type": "string",
             "maxLength": 255,
-            "default": ""
+            "default": "",
+            "description": "Like `match_title`, for the artist"
           },
           "match_album": {
             "type": "string",
             "maxLength": 255,
-            "default": ""
+            "default": "",
+            "description": "Like `match_title`, for the album"
           },
           "every_n": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1000,
-            "default": 1
+            "default": 1,
+            "description": "For `song`: 1 = every song that fits, 2 = every second one"
           },
           "every_minutes": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1440,
             "default": 60,
-            "description": "For the `interval` trigger: minutes from one block to the next, counted from the moment the rule was saved"
+            "description": "For `interval`: minutes from one time to the next, counted from the moment the rule was saved"
           },
           "days": {
             "type": "array",
@@ -1140,7 +1152,8 @@
               "minimum": 0,
               "maximum": 6
             },
-            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+            "description": "Weekdays, 0 = Monday, without duplicates; empty = every day",
+            "default": []
           },
           "times": {
             "type": "array",
@@ -1149,24 +1162,32 @@
               "example": "08:30",
               "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
             },
-            "description": "Required for the `schedule` trigger"
+            "description": "Required for `schedule`: HH:MM or HH:MM:SS, by the clock of the server. Returned as HH:MM:SS",
+            "default": []
           },
           "window_start": {
             "type": [
               "string",
               "null"
             ],
-            "example": "08:30",
-            "description": "Set together with `window_end`"
+            "example": "08:30:00",
+            "description": "Only from this time on, HH:MM or HH:MM:SS. `null`: all day"
           },
           "window_end": {
             "type": [
               "string",
               "null"
             ],
-            "example": "08:30",
-            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
+            "example": "08:30:00",
+            "description": "Set together with `window_start`. May be on the next day"
           }
+        },
+        "example": {
+          "set_id": "b2b7a8f4-3c1d-4f5e-8a90-7d6e5f4c3b2a",
+          "name": "Station ID",
+          "trigger": "song",
+          "placement": "after",
+          "every_n": 4
         }
       },
       "QueueJingleRequest": {
@@ -1186,7 +1207,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Plays the next jingle of this set"
+            "description": "The next jingle of this set"
           },
           "queue_item_id": {
             "type": [
@@ -1194,7 +1215,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Neighbouring queue item; without it the jingle goes to the end of the queue"
+            "description": "Item of the queue the jingle goes next to. Without it: the end of the queue"
           },
           "placement": {
             "type": [
@@ -1205,12 +1226,16 @@
               "before",
               "after",
               null
-            ]
+            ],
+            "description": "Before or after `queue_item_id`; `null` = before"
           }
         }
       },
       "QueuedJingle": {
         "type": "object",
+        "required": [
+          "id"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -1221,6 +1246,14 @@
       },
       "QueueItemJingle": {
         "type": "object",
+        "required": [
+          "jingle_id",
+          "set_id",
+          "set_name",
+          "rule_id",
+          "anchor_item_id",
+          "placement"
+        ],
         "properties": {
           "jingle_id": {
             "type": "string",

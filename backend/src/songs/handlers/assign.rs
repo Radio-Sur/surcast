@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::errors::AppError;
 use crate::songs::models::*;
 use crate::songs::repository;
-use crate::stations::handlers::{sync_streamer_songs, StationLifecycleLocks};
+use crate::stations::handlers::{resolve_station_id, sync_streamer_songs, StationLifecycleLocks};
 use crate::stations::queue_repo;
 use std::sync::Arc;
 
@@ -66,8 +66,9 @@ pub async fn remove_song_station(
     State(streamers): State<StreamersMap>,
     State(config): State<Config>,
     State(lifecycle): State<Arc<StationLifecycleLocks>>,
-    Path((song_id, station_id)): Path<(Uuid, Uuid)>,
+    Path((song_id, station_id)): Path<(Uuid, String)>,
 ) -> Result<StatusCode, AppError> {
+    let station_id = resolve_station_id(&db, &station_id).await?;
     queue_repo::remove_song_from_station(&db, station_id, song_id).await?;
 
     // Same removal semantics as `remove_station_song` (station library

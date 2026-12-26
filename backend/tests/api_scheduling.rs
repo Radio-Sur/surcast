@@ -580,3 +580,53 @@ async fn null_clears_a_field_and_an_absent_one_stays(pool: PgPool) {
     }
     assert_eq!(changed, expected);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn unknown_ids_and_absurd_numbers_are_refused_not_saved(pool: PgPool) {
+    let (mut api, _) = Api::new(pool.clone()).await;
+    let playlist = insert_playlist(&pool, "Hits").await;
+    let slot = |program: serde_json::Value| {
+        let mut slot = json!({"day_of_week": 1, "start_date": "2030-01-01", "start_time": "09:00", "end_time": "10:00",
+            "source_type": "station_library"});
+        slot.as_object_mut().unwrap().extend(program.as_object().unwrap().clone());
+        slot
+    };
+    let unknown = Uuid::new_v4();
+    for path in ["/schedules", "/schedule-events"] {
+        let missing = api
+            .post(path, slot(json!({"source_type": "playlist", "playlist_id": unknown})))
+            .await;
+        assert_eq!(code(&missing), (404, "NOT_FOUND"), "{path}");
+        for wrong in [
+            json!({"auto_dj_songs_ahead": 1_000_000}),
+            json!({"auto_dj_songs_ahead": -1}),
+            json!({"auto_dj_min_gap": -1}),
+        ] {
+            assert_eq!(api.post(path, slot(wrong.clone())).await.0, 400, "{path} {wrong}");
+        }
+    }
+    let missing = api.put("/auto-fill", json!({"source_playlist_id": unknown})).await;
+    assert_eq!(code(&missing), (404, "NOT_FOUND"));
+    for wrong in [json!({"songs_ahead": 1_000_000}), json!({"min_song_gap": -1})] {
+        assert_eq!(api.put("/auto-fill", wrong.clone()).await.0, 400, "{wrong}");
+    }
+    let missing = api.post("/auto-fill/playlists", json!({"playlist_id": unknown})).await;
+    assert_eq!(code(&missing), (404, "NOT_FOUND"));
+    for weight in [-1, i32::MAX] {
+        let entry = json!({"playlist_id": playlist, "weight": weight});
+        assert_eq!(api.post("/auto-fill/playlists", entry).await.0, 400, "{weight}");
+    }
+
+    // The slug works like the id, and a station that is gone is not found.
+    api.base = "/api/stations/schedule-station".into();
+    let (status, schedule) = api.post("/schedules", slot(json!({}))).await;
+    assert_eq!(status, 201, "{schedule}");
+    assert_eq!(api.get("/schedules").await[0]["id"], schedule["id"]);
+    api.base = format!("/api/stations/{unknown}");
+    for path in ["/schedules", "/schedule-events", "/auto-fill"] {
+        let gone = api.call(axum::http::Method::GET, path, json!(null)).await;
+        assert_eq!(code(&gone), (404, "NOT_FOUND"), "{path}");
+    }
+    assert_eq!(code(&api.put("/auto-fill", json!({"enabled": false})).await), (404, "NOT_FOUND"));
+    assert_eq!(code(&api.post("/auto-fill/trigger", json!(null)).await), (404, "NOT_FOUND"));
+}

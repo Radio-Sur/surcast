@@ -525,7 +525,7 @@ async fn the_history_is_limited() {
         let webhook = setup.generic("/").await;
         sqlx::query(
             "INSERT INTO webhook_deliveries (webhook_id, event_id, event_type, payload, state, finished_at)
-             SELECT $1, uuid_generate_v4(), 'old', '{}', 'delivered', NOW() - make_interval(days => n) FROM generate_series(0, 104) n",
+             SELECT $1, uuid_generate_v4(), 'old', '{}', 'delivered', NOW() - make_interval(hours => n) FROM generate_series(0, 104) n",
         )
         .bind(webhook)
         .execute(&setup.db)
@@ -533,9 +533,13 @@ async fn the_history_is_limited() {
         .unwrap();
         setup.events.publish(Some(setup.station), EventData::StationStarted {});
         eventually("the shortened history", async || setup.history(webhook).await.len() == 100).await;
+        // Rows 6-104 are left of the old ones.
+        sqlx::query("UPDATE webhook_deliveries SET finished_at = finished_at - INTERVAL '30 days' WHERE finished_at < NOW() - INTERVAL '49.5 hours'")
+            .execute(&setup.db)
+            .await
+            .unwrap();
         super::repository::delete_expired(&setup.db).await.unwrap();
-        // Rows 6-104 are left of the old ones, those of 6-29 days ago are recent.
-        assert_eq!(setup.history(webhook).await.len(), 24 + 1);
+        assert_eq!(setup.history(webhook).await.len(), 44 + 1);
     })
     .await;
 }

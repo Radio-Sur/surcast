@@ -353,9 +353,15 @@ fn webhooks(schemas: &Value) -> Value {
             ],
             "requestBody": {
                 "required": true,
-                "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{name}") } } },
+                "content": { "application/json": { "schema": { "allOf": [
+                    { "$ref": format!("#/components/schemas/{name}") },
+                    { "$ref": "#/components/schemas/WebhookAdditions" },
+                ] } } },
             },
-            "responses": { "2XX": { "description": "Received. Any other answer, or none, is repeated later" } },
+            "responses": {
+                "2XX": { "description": "Received" },
+                "default": { "description": "After 408, 429, 5xx or no answer the event is sent again. Other answers are final" },
+            },
         });
         if let Some(description) = schemas[&name]["description"].as_str() {
             call["description"] = description.into();
@@ -618,9 +624,12 @@ mod tests {
         let document = public_document();
         for name in EventData::TYPES {
             let body = &document["webhooks"][*name]["post"]["requestBody"]["content"]["application/json"]["schema"];
-            let reference = body["$ref"].as_str().unwrap_or_default();
-            let schema = resolve(document, body);
-            assert!(schema.is_object(), "static/openapi/gateway.json has no {reference} for {name}");
+            let event = &body["allOf"][0];
+            assert!(
+                resolve(document, event)["properties"].is_object(),
+                "static/openapi/gateway.json has no {} for {name}",
+                event["$ref"]
+            );
         }
         assert_eq!(event_schema("song.changed"), "EventSongChanged");
     }

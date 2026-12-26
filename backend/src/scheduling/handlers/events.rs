@@ -1,14 +1,13 @@
 use axum::extract::Extension;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{Local, NaiveDate, NaiveTime};
+use chrono::{NaiveDate, NaiveTime};
 use sqlx::PgPool;
-use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::auto_fill::times_overlap;
-use super::checked_program;
+use super::{checked_program, find_station};
 use crate::auth::middleware::AuthUser;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
@@ -112,18 +111,9 @@ fn event_response(row: StationScheduleEvent) -> ScheduleEventResponse {
 pub async fn list_schedule_events(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
-    Query(params): Query<HashMap<String, String>>,
+    Path(station_id): Path<String>,
 ) -> Result<Json<Vec<ScheduleEventResponse>>, AppError> {
-    let _from = params
-        .get("from")
-        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-        .unwrap_or_else(|| Local::now().date_naive());
-    let _to = params
-        .get("to")
-        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-        .unwrap_or_else(|| _from + chrono::Duration::days(7));
-
+    let station_id = find_station(&db, &station_id).await?;
     let rows = repository::find_events_for_station(&db, station_id).await?;
 
     Ok(Json(rows.into_iter().map(event_response).collect()))
@@ -132,9 +122,10 @@ pub async fn list_schedule_events(
 pub async fn create_schedule_event(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(station_id): Path<Uuid>,
+    Path(station_id): Path<String>,
     Json(req): Json<CreateScheduleEventRequest>,
 ) -> Result<(StatusCode, Json<ScheduleEventResponse>), AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     let start_date = NaiveDate::parse_from_str(&req.start_date, "%Y-%m-%d")
         .map_err(|_| AppError::bad_request("Invalid start_date format, use YYYY-MM-DD".into()))?;
 
@@ -199,9 +190,10 @@ async fn find_station_event(db: &PgPool, station_id: Uuid, event_id: Uuid) -> Re
 pub async fn update_schedule_event(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((station_id, event_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, event_id)): Path<(String, Uuid)>,
     Json(req): Json<UpdateScheduleEventRequest>,
 ) -> Result<Json<ScheduleEventResponse>, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     let existing = find_station_event(&db, station_id, event_id).await?;
 
     let start_date = match req.start_date {
@@ -269,8 +261,9 @@ pub async fn update_schedule_event(
 pub async fn delete_schedule_event(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((station_id, event_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, event_id)): Path<(String, Uuid)>,
 ) -> Result<StatusCode, AppError> {
+    let station_id = find_station(&db, &station_id).await?;
     find_station_event(&db, station_id, event_id).await?;
     repository::delete_event(&db, event_id).await?;
 

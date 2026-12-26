@@ -11,7 +11,8 @@ const DOCS = path.resolve(process.cwd(), "../backend/static");
 const NOT_RECORDED = /\/(count|preview|conflicts|assist)$|^POST (admin\/icecast\/test|auth\/refresh)$/;
 
 it("has a name for every documented change in both languages", () => {
-  const files = ["openapi.json", ...readdirSync(`${DOCS}/openapi`).map((name) => `openapi/${name}`)];
+  const areas = readdirSync(`${DOCS}/openapi`).filter((name) => name.endsWith(".json"));
+  const files = ["openapi.json", ...areas.map((name) => `openapi/${name}`)];
   const changes = files.flatMap((name) => {
     const { paths } = JSON.parse(readFileSync(path.join(DOCS, name), "utf8")) as { paths: Record<string, object> };
     return Object.entries(paths).flatMap(([route, operations]) =>

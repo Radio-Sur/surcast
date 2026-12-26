@@ -1583,7 +1583,7 @@ impl StationController {
             expected_is_broken,
             decode_retries_left: if expected_is_broken { decode_retries_left } else { 0 },
         });
-        tracing::info!(station_id = %self.station_id, %context, "preparing a correlated realign");
+        tracing::debug!(station_id = %self.station_id, %context, "preparing a correlated realign");
         Some(PreparedOperation {
             operation: PipelineOperation::Roll(Box::new(RollingPlan {
                 generation,
