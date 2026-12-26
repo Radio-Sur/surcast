@@ -108,6 +108,19 @@ pub(crate) struct GStreamerPipeline {
     teardown_hook: Arc<Mutex<Option<TeardownHook>>>,
 }
 
+/// GStreamer elements must not be freed while their threads run, and the last
+/// reference may go away without a `stop`, for example when starting fails.
+impl Drop for GStreamerPipeline {
+    fn drop(&mut self) {
+        self.output.close();
+        // The preloaded next track is locked in a state of its own.
+        for element in self.pipeline.children() {
+            element.set_locked_state(false);
+        }
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
 struct RetiringGuard {
     registry: Arc<Mutex<branch::BranchRegistry>>,
     retirement_id: u64,
@@ -1201,11 +1214,19 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn a_pipeline_that_played_is_freed_with_its_last_reference() {
-        let harness = GstHarness::start_playing(1).await;
-        let pipeline = harness.pipeline.gst_pipeline().downgrade();
-        harness.pipeline.stop().await.unwrap();
-        drop(harness);
-        assert!(pipeline.upgrade().is_none());
+        for stopped in [true, false] {
+            let mut harness = GstHarness::new().await;
+            let current = harness.track(Duration::from_secs(2), 8_000, 0);
+            let next = harness.track(Duration::from_secs(2), 8_000, 1);
+            let plan = initial_plan(1, current, Some(next), TransitionPlan::Cut);
+            harness.pipeline.replace(plan).await.unwrap();
+            let pipeline = harness.pipeline.gst_pipeline().downgrade();
+            if stopped {
+                harness.pipeline.stop().await.unwrap();
+            }
+            drop(harness);
+            assert!(pipeline.upgrade().is_none());
+        }
     }
 
     #[tokio::test]
