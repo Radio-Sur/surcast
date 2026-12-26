@@ -5,7 +5,9 @@ use surcast_backend::auth::models::Role;
 use surcast_backend::auth::repository as auth_repo;
 use surcast_backend::playlists::models::PlaylistMode;
 use surcast_backend::playlists::repository as playlists_repo;
-use surcast_backend::scheduling::models::{AutoDjMode, RecurrenceType, SourceType};
+use surcast_backend::scheduling::models::{
+    AutoDjMode, EventInput, Recurrence, RecurrenceType, ScheduleInput, SlotProgram, SourceType, StationAutoFill,
+};
 use surcast_backend::scheduling::repository;
 use surcast_backend::scheduling::service;
 use surcast_backend::stations::repository as stations_repo;
@@ -46,15 +48,19 @@ async fn make_auto_dj_schedule(db: &PgPool, station_id: Uuid) {
     repository::insert_schedule(
         db,
         station_id,
-        chrono::Local::now().weekday().num_days_from_monday() as i16,
-        NaiveTime::MIN,
-        NaiveTime::from_hms_opt(23, 59, 59).unwrap(),
-        &SourceType::StationLibrary,
-        None,
-        Some(AutoDjMode::Sequential),
-        Some(false),
-        Some(0),
-        Some(2),
+        &ScheduleInput {
+            day_of_week: chrono::Local::now().weekday().num_days_from_monday() as i16,
+            start_time: NaiveTime::MIN,
+            end_time: NaiveTime::from_hms_opt(23, 59, 59).unwrap(),
+            program: SlotProgram {
+                source_type: SourceType::StationLibrary,
+                auto_dj_mode: Some(AutoDjMode::Sequential),
+                auto_dj_avoid_repeat: Some(false),
+                auto_dj_min_gap: Some(0),
+                auto_dj_songs_ahead: Some(2),
+                ..SlotProgram::default()
+            },
+        },
     )
     .await
     .unwrap();
@@ -96,15 +102,15 @@ async fn test_schedule_crud(db: PgPool) {
     let schedule = repository::insert_schedule(
         &db,
         station_id,
-        1,
-        NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
-        &SourceType::StationLibrary,
-        None,
-        None,
-        None,
-        None,
-        None,
+        &ScheduleInput {
+            day_of_week: 1,
+            start_time: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+            end_time: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            program: SlotProgram {
+                source_type: SourceType::StationLibrary,
+                ..SlotProgram::default()
+            },
+        },
     )
     .await
     .expect("insert schedule failed");
@@ -123,21 +129,24 @@ async fn test_schedule_crud(db: PgPool) {
     let updated = repository::update_schedule(
         &db,
         schedule.id,
-        2,
-        NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
-        &SourceType::Playlist,
-        None,
-        &Some(AutoDjMode::Sequential),
-        Some(true),
-        Some(3),
-        Some(5),
+        &ScheduleInput {
+            day_of_week: 2,
+            start_time: NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+            end_time: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            program: SlotProgram {
+                auto_dj_mode: Some(AutoDjMode::Sequential),
+                auto_dj_avoid_repeat: Some(true),
+                auto_dj_min_gap: Some(3),
+                auto_dj_songs_ahead: Some(5),
+                ..SlotProgram::default()
+            },
+        },
     )
     .await
     .expect("update failed");
 
     assert_eq!(updated.day_of_week, 2);
-    assert_eq!(updated.auto_dj_mode, Some(AutoDjMode::Sequential));
+    assert_eq!(updated.program.auto_dj_mode, Some(AutoDjMode::Sequential));
 
     let deleted = repository::delete_schedule(&db, schedule.id).await.expect("delete failed");
     assert_eq!(deleted, 1);
@@ -145,6 +154,17 @@ async fn test_schedule_crud(db: PgPool) {
     let not_found = repository::find_schedule_by_id(&db, schedule.id).await.expect("find failed");
     assert!(not_found.is_none());
 }
+
+fn recurring(recurrence_type: RecurrenceType) -> Recurrence {
+    Recurrence {
+        recurrence_type,
+        recurrence_interval: None,
+        recurrence_days: None,
+        recurrence_end_date: None,
+        recurrence_count: None,
+    }
+}
+
 #[ignore]
 #[sqlx::test(migrations = "./migrations")]
 async fn test_event_crud_with_recurrence(db: PgPool) {
@@ -154,27 +174,20 @@ async fn test_event_crud_with_recurrence(db: PgPool) {
     let event = repository::insert_event(
         &db,
         station_id,
-        &Some("Test Event".into()),
-        NaiveDate::from_ymd_opt(2025, 1, 15).unwrap(),
-        NaiveTime::from_hms_opt(14, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(16, 0, 0).unwrap(),
-        &SourceType::Playlist,
-        None,
-        None,
-        None,
-        None,
-        None,
-        &RecurrenceType::Weekly,
-        None,
-        None,
-        None,
-        None,
+        &EventInput {
+            title: Some("Test Event".into()),
+            start_date: NaiveDate::from_ymd_opt(2025, 1, 15).unwrap(),
+            start_time: NaiveTime::from_hms_opt(14, 0, 0).unwrap(),
+            end_time: NaiveTime::from_hms_opt(16, 0, 0).unwrap(),
+            program: SlotProgram::default(),
+            recurrence: recurring(RecurrenceType::Weekly),
+        },
     )
     .await
     .expect("insert event failed");
 
     assert_eq!(event.title, Some("Test Event".into()));
-    assert_eq!(event.recurrence_type, RecurrenceType::Weekly);
+    assert_eq!(event.recurrence.recurrence_type, RecurrenceType::Weekly);
 
     let found = repository::find_event_by_id(&db, event.id)
         .await
@@ -188,27 +201,24 @@ async fn test_event_crud_with_recurrence(db: PgPool) {
     let updated = repository::update_event(
         &db,
         event.id,
-        Some("Updated Event".into()),
-        NaiveDate::from_ymd_opt(2025, 2, 1).unwrap(),
-        NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
-        NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
-        &SourceType::GlobalLibrary,
-        None,
-        Some(AutoDjMode::Random),
-        Some(false),
-        Some(2),
-        Some(3),
-        &RecurrenceType::Daily,
-        Some(1),
-        None,
-        None,
-        None,
+        &EventInput {
+            title: Some("Updated Event".into()),
+            start_date: NaiveDate::from_ymd_opt(2025, 2, 1).unwrap(),
+            start_time: NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+            end_time: NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
+            program: SlotProgram {
+                source_type: SourceType::GlobalLibrary,
+                auto_dj_mode: Some(AutoDjMode::Random),
+                ..SlotProgram::default()
+            },
+            recurrence: recurring(RecurrenceType::Daily),
+        },
     )
     .await
     .expect("update failed");
 
     assert_eq!(updated.title, Some("Updated Event".into()));
-    assert_eq!(updated.recurrence_type, RecurrenceType::Daily);
+    assert_eq!(updated.recurrence.recurrence_type, RecurrenceType::Daily);
 
     let deleted = repository::delete_event(&db, event.id).await.expect("delete failed");
     assert_eq!(deleted, 1);
@@ -237,13 +247,11 @@ async fn test_auto_fill_config_upsert_and_find(db: PgPool) {
     repository::upsert_auto_fill_config(
         &db,
         station_id,
-        true,
-        &AutoDjMode::Random,
-        &SourceType::StationLibrary,
-        None,
-        true,
-        3,
-        10,
+        &StationAutoFill {
+            avoid_artist_repeat: true,
+            songs_ahead: 10,
+            ..StationAutoFill::default()
+        },
     )
     .await
     .expect("upsert failed");
@@ -258,13 +266,12 @@ async fn test_auto_fill_config_upsert_and_find(db: PgPool) {
     repository::upsert_auto_fill_config(
         &db,
         station_id,
-        false,
-        &AutoDjMode::Sequential,
-        &SourceType::Playlist,
-        None,
-        false,
-        5,
-        8,
+        &StationAutoFill {
+            enabled: false,
+            mode: AutoDjMode::Sequential,
+            source_type: SourceType::Playlist,
+            ..StationAutoFill::default()
+        },
     )
     .await
     .expect("second upsert failed");
@@ -554,15 +561,20 @@ async fn schedule_now(
     repository::insert_schedule(
         db,
         station_id,
-        chrono::Local::now().weekday().num_days_from_monday() as i16,
-        NaiveTime::MIN,
-        NaiveTime::from_hms_opt(23, 59, 59).unwrap(),
-        &source_type,
-        playlist_id,
-        mode,
-        Some(true),
-        Some(3),
-        Some(songs_ahead),
+        &ScheduleInput {
+            day_of_week: chrono::Local::now().weekday().num_days_from_monday() as i16,
+            start_time: NaiveTime::MIN,
+            end_time: NaiveTime::from_hms_opt(23, 59, 59).unwrap(),
+            program: SlotProgram {
+                source_type,
+                playlist_id,
+                auto_dj_mode: mode,
+                auto_dj_avoid_repeat: Some(true),
+                auto_dj_min_gap: Some(3),
+                auto_dj_songs_ahead: Some(songs_ahead),
+                ..SlotProgram::default()
+            },
+        },
     )
     .await
     .unwrap();
@@ -572,13 +584,14 @@ async fn set_auto_dj(db: &PgPool, station_id: Uuid, source_type: SourceType, pla
     repository::upsert_auto_fill_config(
         db,
         station_id,
-        true,
-        &AutoDjMode::Reverse,
-        &source_type,
-        playlist_id,
-        true,
-        3,
-        songs_ahead,
+        &StationAutoFill {
+            mode: AutoDjMode::Reverse,
+            source_type,
+            source_playlist_id: playlist_id,
+            avoid_artist_repeat: true,
+            songs_ahead,
+            ..StationAutoFill::default()
+        },
     )
     .await
     .unwrap();

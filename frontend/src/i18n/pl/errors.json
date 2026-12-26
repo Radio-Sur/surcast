@@ -131,7 +131,11 @@
     "STEREO_TOOL_FILE_INVALID": "To nie jest program dla Linuksa i procesora tego serwera. Wybierz wersję wiersza poleceń Stereo Tool dla Linuksa.",
     "STEREO_TOOL_CHECK_FAILED": "Przesłany program nie działa na tym serwerze.",
     "STEREO_TOOL_KEY_INVALID": "Stereo Tool nie przyjmuje tego klucza licencyjnego.",
-    "STEREO_TOOL_PRESET_INVALID": "To nie jest preset Stereo Tool (.sts)."
+    "STEREO_TOOL_PRESET_INVALID": "To nie jest preset Stereo Tool (.sts).",
+    "CLOCK_INVALID": "Sprawdź zegar. Potrzebuje nazwy, co najmniej jednej pozycji z utworami oraz istniejących playlist i zestawów dżingli",
+    "CLOCK_IN_USE": "Tego zegara używa AutoDJ lub ramówka. Najpierw wybierz tam coś innego",
+    "CLOCK_NAME_TAKEN": "Inny zegar ma już tę nazwę",
+    "ROTATION_INVALID": "Rotacja ma nieprawidłowe ustawienia"
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",

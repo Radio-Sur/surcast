@@ -307,7 +307,7 @@ async fn the_creator_of_a_station_keeps_every_permission(pool: PgPool) {
     assert_eq!(removed.status_code(), 204);
     let me: Value = panel.get(&token, "/auth/me").await.json();
     assert_eq!(me["permissions"]["global"], json!([]));
-    assert_eq!(me["permissions"]["stations"][station.to_string()].as_array().unwrap().len(), 10);
+    assert_eq!(me["permissions"]["stations"][station.to_string()].as_array().unwrap().len(), 11);
     let path = format!("/stations/{station}");
     let updated = panel.call(&token, Method::PUT, &path, Some(json!({"name": "Renamed"}))).await;
     assert_eq!(updated.status_code(), 200, "{}", updated.text());
@@ -381,7 +381,29 @@ async fn entries_of_a_foreign_station_cannot_be_reached_through_an_own_one(pool:
             .await
             .unwrap();
 
+    let clock: Uuid = sqlx::query_scalar("INSERT INTO station_clocks(station_id,name) VALUES($1,'Theirs') RETURNING id")
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let rotation: Uuid =
+        sqlx::query_scalar("INSERT INTO station_rotations(station_id,playlist_id,pace) VALUES($1,$2,'songs') RETURNING id")
+            .bind(other)
+            .bind(playlist)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let clock_change = json!({"name": "Mine", "items": [{"source_type": "station_library"}]});
+    let rotation_change = json!({"playlist_id": playlist, "pace": "songs", "every": 3});
+    let foreign = json!({"source_type": "clock", "clock_id": clock});
+    let refused = panel
+        .call(&token, Method::PUT, &format!("/stations/{mine}/auto-fill"), Some(foreign))
+        .await;
+    assert_refused(&refused, 400, "CLOCK_INVALID");
+
     for (area, id, change) in [
+        ("clocks", clock, clock_change),
+        ("rotations", rotation, rotation_change),
         ("schedules", schedule, json!({"end_time": "10:00"})),
         ("schedule-events", event, json!({"end_time": "10:00"})),
         ("auto-fill/playlists", weighted, json!({"weight": 9})),
@@ -396,6 +418,27 @@ async fn entries_of_a_foreign_station_cannot_be_reached_through_an_own_one(pool:
         assert_eq!(changed.status_code(), 200, "{}", changed.text());
         assert_eq!(panel.call(&panel.admin, Method::DELETE, &path, None).await.status_code(), 204);
     }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn seeing_a_station_does_not_allow_changing_its_program(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let station = panel.station(&panel.admin, "Mine").await;
+    let role = panel.role("Listener", &[], &[], &[(station, &["station.view"])]).await;
+    let (_, token) = panel.user("listener", &[role]).await;
+    for area in ["clocks", "rotations"] {
+        let path = format!("/stations/{station}/{area}");
+        assert_eq!(panel.get(&token, &path).await.status_code(), 200);
+        for (method, path) in [
+            (Method::POST, path.clone()),
+            (Method::PUT, format!("{path}/{station}")),
+            (Method::DELETE, format!("{path}/{station}")),
+        ] {
+            assert_eq!(panel.call(&token, method, &path, Some(json!({}))).await.status_code(), 403);
+        }
+    }
+    let order = format!("/stations/{station}/rotations/order");
+    assert_eq!(panel.call(&token, Method::PUT, &order, Some(json!({}))).await.status_code(), 403);
 }
 
 fn upload(name: &str, field: &'static str, value: String) -> MultipartForm {

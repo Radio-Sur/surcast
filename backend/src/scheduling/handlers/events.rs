@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::auto_fill::times_overlap;
+use super::checked_program;
 use crate::auth::middleware::AuthUser;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
@@ -20,34 +21,19 @@ struct EventOverlapParams {
     start_date: NaiveDate,
     start_time: NaiveTime,
     end_time: NaiveTime,
-    recurrence_type: RecurrenceType,
-    recurrence_interval: Option<i32>,
-    recurrence_days: Option<String>,
-    recurrence_end_date: Option<NaiveDate>,
-    recurrence_count: Option<i32>,
+    recurrence: Recurrence,
     exclude_id: Option<Uuid>,
 }
 
-fn validate_event_input(
-    start_time: NaiveTime,
-    end_time: NaiveTime,
-    source_type: &SourceType,
-    playlist_id: Option<Uuid>,
-    _recurrence_type: &RecurrenceType,
-) -> Result<(), AppError> {
+fn validate_times(start_time: NaiveTime, end_time: NaiveTime) -> Result<(), AppError> {
     if end_time == start_time {
         return Err(AppError::bad_request("end_time must differ from start_time".into()).with_code("INVALID_TIME_RANGE"));
     }
-
-    if *source_type == SourceType::Playlist && playlist_id.is_none() {
-        return Err(AppError::bad_request("playlist_id is required when source_type is playlist".into()).with_code("PLAYLIST_REQUIRED"));
-    }
-
     Ok(())
 }
 
 async fn check_event_overlap(params: &EventOverlapParams) -> Result<(), AppError> {
-    let all = repository::find_all_events_for_station(&params.db, params.station_id).await?;
+    let all = repository::find_events_for_station(&params.db, params.station_id).await?;
 
     if all.is_empty() {
         return Ok(());
@@ -64,26 +50,9 @@ async fn check_event_overlap(params: &EventOverlapParams) -> Result<(), AppError
         for day_offset in 0..365 {
             let date = params.start_date + chrono::Duration::days(day_offset);
 
-            if !matches_recurrence(
-                date,
-                params.start_date,
-                &params.recurrence_type,
-                params.recurrence_interval,
-                params.recurrence_days.as_deref(),
-                params.recurrence_end_date,
-                params.recurrence_count,
-            ) {
-                continue;
-            }
-            if !matches_recurrence(
-                date,
-                event.start_date,
-                &event.recurrence_type,
-                event.recurrence_interval,
-                event.recurrence_days.as_deref(),
-                event.recurrence_end_date,
-                event.recurrence_count,
-            ) {
+            if !matches_recurrence(date, params.start_date, &params.recurrence)
+                || !matches_recurrence(date, event.start_date, &event.recurrence)
+            {
                 continue;
             }
 
@@ -112,39 +81,32 @@ async fn check_event_overlap(params: &EventOverlapParams) -> Result<(), AppError
     Ok(())
 }
 
-async fn build_event_response(db: &sqlx::PgPool, row: StationScheduleEvent) -> Result<ScheduleEventResponse, AppError> {
-    let playlist_name = if let Some(pid) = row.playlist_id {
-        repository::find_playlist_name_for_schedule(db, pid).await?
-    } else {
-        None
-    };
+/// As stored in `recurrence_days`.
+fn join_days(days: &[i32]) -> String {
+    days.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
+}
 
-    let recurrence_days: Option<Vec<i32>> = row
-        .recurrence_days
-        .as_ref()
-        .map(|s| s.split(',').filter_map(|v| v.trim().parse::<i32>().ok()).collect());
-
-    Ok(ScheduleEventResponse {
+fn event_response(row: StationScheduleEvent) -> ScheduleEventResponse {
+    let recurrence = row.recurrence;
+    ScheduleEventResponse {
         id: row.id,
         station_id: row.station_id,
         title: row.title,
         start_date: row.start_date.format("%Y-%m-%d").to_string(),
         start_time: row.start_time.format("%H:%M").to_string(),
         end_time: row.end_time.format("%H:%M").to_string(),
-        source_type: row.source_type,
-        playlist_id: row.playlist_id,
-        playlist_name,
-        auto_dj_mode: row.auto_dj_mode,
-        auto_dj_avoid_repeat: row.auto_dj_avoid_repeat,
-        auto_dj_min_gap: row.auto_dj_min_gap,
-        auto_dj_songs_ahead: row.auto_dj_songs_ahead,
-        recurrence_type: row.recurrence_type,
-        recurrence_interval: row.recurrence_interval,
-        recurrence_days,
-        recurrence_end_date: row.recurrence_end_date.map(|d| d.format("%Y-%m-%d").to_string()),
-        recurrence_count: row.recurrence_count,
+        program: row.program,
+        playlist_name: row.playlist_name,
+        clock_name: row.clock_name,
+        recurrence_type: recurrence.recurrence_type,
+        recurrence_interval: recurrence.recurrence_interval,
+        recurrence_days: recurrence
+            .recurrence_days
+            .map(|days| days.split(',').filter_map(|day| day.trim().parse().ok()).collect()),
+        recurrence_end_date: recurrence.recurrence_end_date.map(|d| d.format("%Y-%m-%d").to_string()),
+        recurrence_count: recurrence.recurrence_count,
         created_at: row.created_at,
-    })
+    }
 }
 
 pub async fn list_schedule_events(
@@ -164,12 +126,7 @@ pub async fn list_schedule_events(
 
     let rows = repository::find_events_for_station(&db, station_id).await?;
 
-    let mut responses = Vec::new();
-    for row in rows {
-        responses.push(build_event_response(&db, row).await?);
-    }
-
-    Ok(Json(responses))
+    Ok(Json(rows.into_iter().map(event_response).collect()))
 }
 
 pub async fn create_schedule_event(
@@ -187,14 +144,10 @@ pub async fn create_schedule_event(
     let end_time = NaiveTime::parse_from_str(&req.end_time, "%H:%M")
         .map_err(|_| AppError::bad_request("Invalid end_time format, use HH:MM".into()))?;
 
-    let source_type = req.source_type.unwrap_or(SourceType::Playlist);
-    let recurrence_type = req.recurrence_type.unwrap_or(RecurrenceType::None);
-    validate_event_input(start_time, end_time, &source_type, req.playlist_id, &recurrence_type)?;
+    validate_times(start_time, end_time)?;
+    let program = checked_program(&db, station_id, req.program.apply(SlotProgram::default())).await?;
 
-    let recurrence_days_str = req
-        .recurrence_days
-        .as_ref()
-        .map(|days| days.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(","));
+    let recurrence_days = req.recurrence_days.as_deref().map(join_days);
 
     let recurrence_end_date = match req.recurrence_end_date {
         Some(ref d) => Some(
@@ -204,43 +157,35 @@ pub async fn create_schedule_event(
         None => None,
     };
 
+    let recurrence = Recurrence {
+        recurrence_type: req.recurrence_type.unwrap_or(RecurrenceType::None),
+        recurrence_interval: req.recurrence_interval,
+        recurrence_days,
+        recurrence_end_date,
+        recurrence_count: req.recurrence_count,
+    };
     check_event_overlap(&EventOverlapParams {
         db: db.clone(),
         station_id,
         start_date,
         start_time,
         end_time,
-        recurrence_type: recurrence_type.clone(),
-        recurrence_interval: req.recurrence_interval,
-        recurrence_days: recurrence_days_str.clone(),
-        recurrence_end_date,
-        recurrence_count: req.recurrence_count,
+        recurrence: recurrence.clone(),
         exclude_id: None,
     })
     .await?;
 
-    let row = repository::insert_event(
-        &db,
-        station_id,
-        &req.title,
+    let event = EventInput {
+        title: req.title,
         start_date,
         start_time,
         end_time,
-        &source_type,
-        req.playlist_id,
-        req.auto_dj_mode,
-        req.auto_dj_avoid_repeat,
-        req.auto_dj_min_gap,
-        req.auto_dj_songs_ahead,
-        &recurrence_type,
-        req.recurrence_interval,
-        recurrence_days_str,
-        recurrence_end_date,
-        req.recurrence_count,
-    )
-    .await?;
+        program,
+        recurrence,
+    };
+    let row = repository::insert_event(&db, station_id, &event).await?;
 
-    Ok((StatusCode::CREATED, Json(build_event_response(&db, row).await?)))
+    Ok((StatusCode::CREATED, Json(event_response(row))))
 }
 
 /// Permissions are checked for the station in the path, so the event must be its own.
@@ -274,17 +219,12 @@ pub async fn update_schedule_event(
         None => existing.end_time,
     };
 
-    let source_type = req.source_type.unwrap_or(existing.source_type);
-    let playlist_id = req.playlist_id.unwrap_or(existing.playlist_id);
-    let recurrence_type = req.recurrence_type.unwrap_or(existing.recurrence_type);
-    validate_event_input(start_time, end_time, &source_type, playlist_id, &recurrence_type)?;
+    validate_times(start_time, end_time)?;
+    let program = checked_program(&db, station_id, req.program.apply(existing.program)).await?;
 
-    let recurrence_interval = req.recurrence_interval.or(existing.recurrence_interval);
-
-    let recurrence_days_str = match req.recurrence_days {
-        Some(Some(ref d)) => Some(d.clone()),
-        Some(None) => None,
-        None => existing.recurrence_days,
+    let recurrence_days = match req.recurrence_days {
+        Some(days) => days.as_deref().map(join_days),
+        None => existing.recurrence.recurrence_days,
     };
 
     let recurrence_end_date = match req.recurrence_end_date {
@@ -292,48 +232,38 @@ pub async fn update_schedule_event(
             Some(NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| AppError::bad_request("Invalid recurrence_end_date".into()))?)
         }
         Some(None) => None,
-        None => existing.recurrence_end_date,
+        None => existing.recurrence.recurrence_end_date,
     };
 
-    let recurrence_count = req.recurrence_count.or(existing.recurrence_count);
-
+    let recurrence = Recurrence {
+        recurrence_type: req.recurrence_type.unwrap_or(existing.recurrence.recurrence_type),
+        recurrence_interval: req.recurrence_interval.unwrap_or(existing.recurrence.recurrence_interval),
+        recurrence_days,
+        recurrence_end_date,
+        recurrence_count: req.recurrence_count.unwrap_or(existing.recurrence.recurrence_count),
+    };
     check_event_overlap(&EventOverlapParams {
         db: db.clone(),
-        station_id: existing.station_id,
+        station_id,
         start_date,
         start_time,
         end_time,
-        recurrence_type: recurrence_type.clone(),
-        recurrence_interval,
-        recurrence_days: recurrence_days_str.clone(),
-        recurrence_end_date,
-        recurrence_count,
+        recurrence: recurrence.clone(),
         exclude_id: Some(existing.id),
     })
     .await?;
 
-    let row = repository::update_event(
-        &db,
-        event_id,
-        req.title.or(existing.title),
+    let event = EventInput {
+        title: req.title.unwrap_or(existing.title),
         start_date,
         start_time,
         end_time,
-        &source_type,
-        playlist_id,
-        req.auto_dj_mode.unwrap_or(existing.auto_dj_mode),
-        req.auto_dj_avoid_repeat.unwrap_or(existing.auto_dj_avoid_repeat),
-        req.auto_dj_min_gap.unwrap_or(existing.auto_dj_min_gap),
-        req.auto_dj_songs_ahead.unwrap_or(existing.auto_dj_songs_ahead),
-        &recurrence_type,
-        recurrence_interval,
-        recurrence_days_str,
-        recurrence_end_date,
-        recurrence_count,
-    )
-    .await?;
+        program,
+        recurrence,
+    };
+    let row = repository::update_event(&db, event_id, &event).await?;
 
-    Ok(Json(build_event_response(&db, row).await?))
+    Ok(Json(event_response(row)))
 }
 
 pub async fn delete_schedule_event(

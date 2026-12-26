@@ -6,6 +6,7 @@ use chrono::{NaiveTime, Timelike};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::checked_program;
 use crate::auth::middleware::AuthUser;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
@@ -35,13 +36,14 @@ async fn check_schedule_overlap(
     end_time: NaiveTime,
     exclude_id: Option<Uuid>,
 ) -> Result<Vec<StationSchedule>, AppError> {
-    let all = repository::find_schedules_by_station_and_day(db, station_id, day_of_week, exclude_id).await?;
+    let all = repository::find_schedules_for_station(db, station_id).await?;
 
     let a_start = to_sec(start_time);
     let a_end = to_sec(end_time);
 
     let overlapping = all
         .into_iter()
+        .filter(|existing| existing.day_of_week == day_of_week && Some(existing.id) != exclude_id)
         .filter(|existing| {
             let b_start = to_sec(existing.start_time);
             let b_end = to_sec(existing.end_time);
@@ -52,13 +54,7 @@ async fn check_schedule_overlap(
     Ok(overlapping)
 }
 
-fn validate_schedule_input(
-    day_of_week: i16,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
-    source_type: &SourceType,
-    playlist_id: Option<Uuid>,
-) -> Result<(), AppError> {
+fn validate_schedule_input(day_of_week: i16, start_time: NaiveTime, end_time: NaiveTime) -> Result<(), AppError> {
     if !(0..=6).contains(&day_of_week) {
         return Err(AppError::bad_request("day_of_week must be 0-6".into()).with_code("INVALID_DAY_OF_WEEK"));
     }
@@ -67,34 +63,20 @@ fn validate_schedule_input(
         return Err(AppError::bad_request("end_time must differ from start_time".into()).with_code("INVALID_TIME_RANGE"));
     }
 
-    if *source_type == SourceType::Playlist && playlist_id.is_none() {
-        return Err(AppError::bad_request("playlist_id is required when source_type is playlist".into()).with_code("PLAYLIST_REQUIRED"));
-    }
-
     Ok(())
 }
 
-async fn build_schedule_response(db: &sqlx::PgPool, row: StationSchedule) -> Result<ScheduleResponse, AppError> {
-    let playlist_name = if let Some(pid) = row.playlist_id {
-        repository::find_playlist_name_for_schedule(db, pid).await?
-    } else {
-        None
-    };
-
-    Ok(ScheduleResponse {
+fn schedule_response(row: StationSchedule) -> ScheduleResponse {
+    ScheduleResponse {
         id: row.id,
         station_id: row.station_id,
         day_of_week: row.day_of_week,
         start_time: row.start_time.format("%H:%M").to_string(),
         end_time: row.end_time.format("%H:%M").to_string(),
-        source_type: row.source_type,
-        playlist_id: row.playlist_id,
-        playlist_name,
-        auto_dj_mode: row.auto_dj_mode,
-        auto_dj_avoid_repeat: row.auto_dj_avoid_repeat,
-        auto_dj_min_gap: row.auto_dj_min_gap,
-        auto_dj_songs_ahead: row.auto_dj_songs_ahead,
-    })
+        program: row.program,
+        playlist_name: row.playlist_name,
+        clock_name: row.clock_name,
+    }
 }
 
 pub async fn list_schedules(
@@ -104,12 +86,7 @@ pub async fn list_schedules(
 ) -> Result<Json<Vec<ScheduleResponse>>, AppError> {
     let rows = repository::find_schedules_for_station(&db, station_id).await?;
 
-    let mut responses = Vec::new();
-    for row in rows {
-        responses.push(build_schedule_response(&db, row).await?);
-    }
-
-    Ok(Json(responses))
+    Ok(Json(rows.into_iter().map(schedule_response).collect()))
 }
 
 pub async fn create_schedule(
@@ -124,17 +101,18 @@ pub async fn create_schedule(
     let end_time = NaiveTime::parse_from_str(&req.end_time, "%H:%M")
         .map_err(|_| AppError::bad_request("Invalid end_time format, use HH:MM".into()))?;
 
-    let source_type = req.source_type.unwrap_or(SourceType::Playlist);
-    validate_schedule_input(req.day_of_week, start_time, end_time, &source_type, req.playlist_id)?;
+    validate_schedule_input(req.day_of_week, start_time, end_time)?;
+    let program = checked_program(&db, station_id, req.program.apply(SlotProgram::default())).await?;
 
     let overlapping = check_schedule_overlap(&db, station_id, req.day_of_week, start_time, end_time, None).await?;
     if !overlapping.is_empty() {
         let names: Vec<String> = overlapping
             .iter()
             .map(|s| {
-                s.playlist_id
+                s.program
+                    .playlist_id
                     .map(|pid| format!("{}", pid))
-                    .unwrap_or_else(|| s.source_type.to_string())
+                    .unwrap_or_else(|| s.program.source_type.to_string())
             })
             .collect();
         return Err(
@@ -143,22 +121,15 @@ pub async fn create_schedule(
         );
     }
 
-    let row = repository::insert_schedule(
-        &db,
-        station_id,
-        req.day_of_week,
+    let schedule = ScheduleInput {
+        day_of_week: req.day_of_week,
         start_time,
         end_time,
-        &source_type,
-        req.playlist_id,
-        req.auto_dj_mode,
-        req.auto_dj_avoid_repeat,
-        req.auto_dj_min_gap,
-        req.auto_dj_songs_ahead,
-    )
-    .await?;
+        program,
+    };
+    let row = repository::insert_schedule(&db, station_id, &schedule).await?;
 
-    Ok((StatusCode::CREATED, Json(build_schedule_response(&db, row).await?)))
+    Ok((StatusCode::CREATED, Json(schedule_response(row))))
 }
 
 /// Permissions are checked for the station in the path, so the schedule must be its own.
@@ -190,18 +161,18 @@ pub async fn update_schedule(
         }
         None => existing.end_time,
     };
-    let source_type = req.source_type.unwrap_or(existing.source_type);
-    let playlist_id = req.playlist_id.unwrap_or(existing.playlist_id);
-    validate_schedule_input(day_of_week, start_time, end_time, &source_type, playlist_id)?;
+    validate_schedule_input(day_of_week, start_time, end_time)?;
+    let program = checked_program(&db, station_id, req.program.apply(existing.program)).await?;
 
     let overlapping = check_schedule_overlap(&db, existing.station_id, day_of_week, start_time, end_time, Some(schedule_id)).await?;
     if !overlapping.is_empty() {
         let names: Vec<String> = overlapping
             .iter()
             .map(|s| {
-                s.playlist_id
+                s.program
+                    .playlist_id
                     .map(|pid| format!("{}", pid))
-                    .unwrap_or_else(|| s.source_type.to_string())
+                    .unwrap_or_else(|| s.program.source_type.to_string())
             })
             .collect();
         return Err(
@@ -210,27 +181,15 @@ pub async fn update_schedule(
         );
     }
 
-    let auto_dj_mode = req.auto_dj_mode.unwrap_or(existing.auto_dj_mode);
-    let auto_dj_avoid_repeat = req.auto_dj_avoid_repeat.unwrap_or(existing.auto_dj_avoid_repeat);
-    let auto_dj_min_gap = req.auto_dj_min_gap.unwrap_or(existing.auto_dj_min_gap);
-    let auto_dj_songs_ahead = req.auto_dj_songs_ahead.unwrap_or(existing.auto_dj_songs_ahead);
-
-    let row = repository::update_schedule(
-        &db,
-        schedule_id,
+    let schedule = ScheduleInput {
         day_of_week,
         start_time,
         end_time,
-        &source_type,
-        playlist_id,
-        &auto_dj_mode,
-        auto_dj_avoid_repeat,
-        auto_dj_min_gap,
-        auto_dj_songs_ahead,
-    )
-    .await?;
+        program,
+    };
+    let row = repository::update_schedule(&db, schedule_id, &schedule).await?;
 
-    Ok(Json(build_schedule_response(&db, row).await?))
+    Ok(Json(schedule_response(row)))
 }
 
 pub async fn delete_schedule(

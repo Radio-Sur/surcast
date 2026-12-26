@@ -1,0 +1,230 @@
+//! Which schedule or event is on, and when the next one begins.
+
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use super::recurrence::matches_recurrence;
+use crate::errors::AppError;
+use crate::scheduling::models::{SlotProgram, StartMode, StationSchedule, StationScheduleEvent};
+use crate::scheduling::repository;
+
+/// The schedules and events of a station.
+pub(crate) struct Slots {
+    schedules: Vec<StationSchedule>,
+    events: Vec<StationScheduleEvent>,
+}
+
+/// One occurrence of a schedule or event.
+#[derive(Clone, Debug)]
+pub(crate) struct ActiveSlot {
+    /// Names the occurrence by the date it started on, so an overnight slot
+    /// stays the same run after midnight.
+    pub run_key: String,
+    pub starts_at: NaiveDateTime,
+    pub program: SlotProgram,
+}
+
+/// Start and end of a slot that begins on `date`.
+fn span(date: NaiveDate, start: NaiveTime, end: NaiveTime) -> (NaiveDateTime, NaiveDateTime) {
+    let end_date = if end > start { date } else { date + Days::new(1) };
+    (date.and_time(start), end_date.and_time(end))
+}
+
+impl Slots {
+    pub async fn load(connection: &mut PgConnection, station_id: Uuid) -> Result<Self, AppError> {
+        Ok(Self {
+            schedules: repository::find_schedules_for_station(&mut *connection, station_id).await?,
+            events: repository::find_events_for_station(connection, station_id).await?,
+        })
+    }
+
+    /// The occurrence that is on. Schedules come before events, among
+    /// schedules the one that began last counts.
+    pub fn active(&self, now: NaiveDateTime) -> Option<ActiveSlot> {
+        // An overnight slot may have begun yesterday.
+        let dates = [now.date(), now.date() - Days::new(1)];
+        let started = |date: NaiveDate, start, end| {
+            let (starts_at, ends_at) = span(date, start, end);
+            (starts_at <= now && now < ends_at).then_some(starts_at)
+        };
+        let mut schedule: Option<(NaiveDateTime, &StationSchedule)> = None;
+        for entry in &self.schedules {
+            let begun = dates
+                .into_iter()
+                .filter(|date| on_weekday(entry, *date))
+                .find_map(|date| started(date, entry.start_time, entry.end_time));
+            if let Some(starts_at) = begun.filter(|begun| schedule.is_none_or(|(latest, _)| *begun > latest)) {
+                schedule = Some((starts_at, entry));
+            }
+        }
+        if let Some((starts_at, entry)) = schedule {
+            return Some(ActiveSlot {
+                run_key: format!("schedule:{}:{}", entry.id, starts_at.date()),
+                starts_at,
+                program: entry.program.clone(),
+            });
+        }
+        self.events.iter().find_map(|event| {
+            let starts_at = dates
+                .into_iter()
+                .filter(|date| matches_recurrence(*date, event.start_date, &event.recurrence))
+                .find_map(|date| started(date, event.start_time, event.end_time))?;
+            Some(ActiveSlot {
+                run_key: format!("event:{}:{}", event.id, starts_at.date()),
+                starts_at,
+                program: event.program.clone(),
+            })
+        })
+    }
+
+    /// The earliest moment after `now`, but not after `until`, at which a slot
+    /// takes over the queue.
+    pub fn next_takeover(&self, now: NaiveDateTime, until: NaiveDateTime) -> Option<NaiveDateTime> {
+        let dates = [now.date(), now.date() + Days::new(1)];
+        let schedules = self
+            .schedules
+            .iter()
+            .filter(|entry| entry.program.start_mode != StartMode::Queue)
+            .flat_map(|entry| {
+                dates
+                    .into_iter()
+                    .filter(|date| on_weekday(entry, *date))
+                    .map(|date| date.and_time(entry.start_time))
+            });
+        let events = self
+            .events
+            .iter()
+            .filter(|event| event.program.start_mode != StartMode::Queue)
+            .flat_map(|event| {
+                dates
+                    .into_iter()
+                    .filter(|date| matches_recurrence(*date, event.start_date, &event.recurrence))
+                    .map(|date| date.and_time(event.start_time))
+            });
+        schedules
+            .chain(events)
+            .filter(|starts_at| *starts_at > now && *starts_at <= until)
+            .min()
+    }
+}
+
+fn on_weekday(schedule: &StationSchedule, date: NaiveDate) -> bool {
+    i64::from(schedule.day_of_week) == i64::from(date.weekday().num_days_from_monday())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::scheduling::models::{Recurrence, RecurrenceType};
+
+    fn time(hour: u32, minute: u32) -> NaiveTime {
+        NaiveTime::from_hms_opt(hour, minute, 0).unwrap()
+    }
+
+    fn program(start_mode: StartMode) -> SlotProgram {
+        SlotProgram {
+            start_mode,
+            ..SlotProgram::default()
+        }
+    }
+
+    fn schedule(day_of_week: i16, start_time: NaiveTime, end_time: NaiveTime, start_mode: StartMode) -> StationSchedule {
+        StationSchedule {
+            id: Uuid::new_v4(),
+            station_id: Uuid::nil(),
+            day_of_week,
+            start_time,
+            end_time,
+            program: program(start_mode),
+            playlist_name: None,
+            clock_name: None,
+            created_at: Utc::now(),
+        }
+    }
+
+    fn daily(start_date: NaiveDate, start_time: NaiveTime, end_time: NaiveTime, start_mode: StartMode) -> StationScheduleEvent {
+        StationScheduleEvent {
+            id: Uuid::new_v4(),
+            station_id: Uuid::nil(),
+            title: None,
+            start_date,
+            start_time,
+            end_time,
+            program: program(start_mode),
+            playlist_name: None,
+            clock_name: None,
+            recurrence: Recurrence {
+                recurrence_type: RecurrenceType::Daily,
+                recurrence_interval: None,
+                recurrence_days: None,
+                recurrence_end_date: None,
+                recurrence_count: None,
+            },
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    fn monday() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()
+    }
+
+    #[test]
+    fn overnight_slots_belong_to_their_start_day() {
+        let tuesday = monday() + Days::new(1);
+        let schedules = Slots {
+            schedules: vec![schedule(0, time(23, 0), time(1, 0), StartMode::Queue)],
+            events: Vec::new(),
+        };
+        let events = Slots {
+            schedules: Vec::new(),
+            events: vec![daily(monday(), time(23, 0), time(1, 0), StartMode::Queue)],
+        };
+        for (slots, prefix) in [
+            (&schedules, format!("schedule:{}", schedules.schedules[0].id)),
+            (&events, format!("event:{}", events.events[0].id)),
+        ] {
+            let run_key = |date: NaiveDate, hour, minute| slots.active(date.and_time(time(hour, minute))).map(|slot| slot.run_key);
+            let started_monday = Some(format!("{prefix}:2026-01-05"));
+            assert_eq!(run_key(monday(), 0, 30), None);
+            assert_eq!(run_key(monday(), 23, 30), started_monday);
+            assert_eq!(run_key(tuesday, 0, 30), started_monday);
+            assert_eq!(run_key(tuesday, 1, 0), None);
+        }
+    }
+
+    #[test]
+    fn schedules_come_before_events() {
+        let slots = Slots {
+            schedules: vec![schedule(0, time(12, 0), time(13, 0), StartMode::Queue)],
+            events: vec![daily(monday(), time(10, 0), time(14, 0), StartMode::Queue)],
+        };
+        let kind = |hour| {
+            let active = slots.active(monday().and_time(time(hour, 30))).unwrap();
+            active.run_key.split(':').next().unwrap().to_owned()
+        };
+        assert_eq!([11, 12, 13].map(kind), ["event", "schedule", "event"]);
+    }
+
+    #[test]
+    fn only_slots_that_take_over_wake_the_watcher() {
+        let slots = Slots {
+            schedules: vec![
+                schedule(0, time(12, 1), time(13, 0), StartMode::Queue),
+                schedule(0, time(12, 3), time(13, 0), StartMode::Next),
+                schedule(1, time(0, 2), time(1, 0), StartMode::Exact),
+            ],
+            events: vec![daily(monday(), time(12, 2), time(12, 3), StartMode::Exact)],
+        };
+        let next = |from: NaiveDateTime| slots.next_takeover(from, from + chrono::TimeDelta::minutes(5));
+        let monday_at = |hour, minute| monday().and_time(time(hour, minute));
+        assert_eq!(next(monday_at(11, 50)), None);
+        assert_eq!(next(monday_at(12, 0)), Some(monday_at(12, 2)));
+        // A start that is reached is no longer ahead.
+        assert_eq!(next(monday_at(12, 2)), Some(monday_at(12, 3)));
+        assert_eq!(next(monday_at(23, 58)), Some((monday() + Days::new(1)).and_time(time(0, 2))));
+    }
+}

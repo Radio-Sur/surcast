@@ -1,15 +1,14 @@
-//! Chart playlists always play in playlist order. Where a run stands is kept
+//! Playlists that play in playlist order: charts, and the playlist of a slot
+//! without a mode. Where a run stands is kept
 //! in `station_chart_progress`, never derived from the queue: rows there are
 //! trimmed, moved and removed freely.
 
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::auto_fill::{close_previous_run, insert_song};
+use super::picks::Undo;
+use super::selection::{key_columns, Candidate};
 use crate::errors::{AppError, DbResult};
-
-/// `run_key` of the station's own AutoDJ.
-pub(super) const AUTO_FILL_RUN: &str = "auto_fill";
 
 /// `last_position` of a chart that already played in full during its run.
 const FINISHED: i32 = i32::MAX;
@@ -27,13 +26,25 @@ pub(super) struct ChartRun<'a> {
     pub looping: bool,
 }
 
+type Progress = (String, Option<Uuid>, i32);
+
+#[derive(Clone, Debug)]
 pub(super) struct ChartSong {
-    pub song_id: Uuid,
-    playlist_id: Uuid,
+    pub song: Candidate,
+    pub playlist_id: Uuid,
+    pub first: bool,
+    pub last: bool,
     position: i32,
     run_key: String,
-    first: bool,
-    last: bool,
+    /// The stored progress, whatever run it belongs to.
+    previous: Option<Progress>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PlacedSong {
+    #[sqlx(flatten)]
+    song: Candidate,
+    position: i32,
 }
 
 /// The next song of the chart, or `None` when the run is over or nothing in
@@ -44,15 +55,17 @@ pub(super) async fn next_song(
     playlist_id: Uuid,
     run: ChartRun<'_>,
 ) -> Result<Option<ChartSong>, AppError> {
-    let progress = sqlx::query_as::<_, (String, Option<Uuid>, i32)>(
+    let previous = sqlx::query_as::<_, Progress>(
         "SELECT run_key, last_song_id, last_position FROM station_chart_progress WHERE station_id = $1 AND playlist_id = $2",
     )
     .bind(station_id)
     .bind(playlist_id)
     .fetch_optional(&mut *connection)
     .await
-    .db_error("failed to load chart progress")?
-    .filter(|(key, _, _)| key == run.key || Some(key.as_str()) == run.slot_key);
+    .db_error("failed to load chart progress")?;
+    let progress = previous
+        .clone()
+        .filter(|(key, _, _)| key == run.key || Some(key.as_str()) == run.slot_key);
 
     let mut first = progress.is_none();
     let (run_key, last_song_id, last_position) = progress.unwrap_or_else(|| (run.key.to_owned(), None, -1));
@@ -63,13 +76,14 @@ pub(super) async fn next_song(
         songs = songs_after(&mut *connection, playlist_id, None, -1).await?;
     }
 
-    Ok(songs.first().map(|&(song_id, position)| ChartSong {
-        song_id,
+    Ok(songs.first().map(|placed| ChartSong {
+        song: placed.song,
         playlist_id,
-        position,
-        run_key,
         first,
         last: songs.len() == 1,
+        position: placed.position,
+        run_key,
+        previous,
     }))
 }
 
@@ -80,9 +94,9 @@ async fn songs_after(
     playlist_id: Uuid,
     last_song_id: Option<Uuid>,
     last_position: i32,
-) -> Result<Vec<(Uuid, i32)>, AppError> {
-    sqlx::query_as(
-        "SELECT ps.song_id, ps.position
+) -> Result<Vec<PlacedSong>, AppError> {
+    sqlx::query_as(&format!(
+        "SELECT s.id, s.duration AS seconds, {}, ps.position
          FROM playlist_songs ps
          JOIN songs s ON s.id = ps.song_id
          WHERE ps.playlist_id = $1
@@ -90,7 +104,8 @@ async fn songs_after(
            AND ps.position > COALESCE((SELECT position FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2), $3)
          ORDER BY ps.position
          LIMIT 2",
-    )
+        key_columns("s")
+    ))
     .bind(playlist_id)
     .bind(last_song_id)
     .bind(last_position)
@@ -99,26 +114,15 @@ async fn songs_after(
     .db_error("failed to find next chart songs")
 }
 
-/// Queues the song and advances the chart in the caller's transaction.
-pub(super) async fn append(connection: &mut PgConnection, station_id: Uuid, song: &ChartSong, run: ChartRun<'_>) -> Result<(), AppError> {
-    close_previous_run(&mut *connection, station_id, Some(song.playlist_id)).await?;
-    insert_song(
-        &mut *connection,
-        station_id,
-        song.song_id,
-        Some(song.playlist_id),
-        true,
-        song.first,
-        song.last,
-    )
-    .await?;
-
+/// Moves the chart on to the song, which the caller queues in the same
+/// transaction.
+pub(super) async fn advance(connection: &mut PgConnection, station_id: Uuid, song: ChartSong, run: ChartRun<'_>) -> Result<Undo, AppError> {
     let (last_song_id, last_position) = if song.last && !run.looping {
         // Not the song itself: re-sorting the chart later in the slot would
         // put songs behind it again.
         (None, FINISHED)
     } else {
-        (Some(song.song_id), song.position)
+        (Some(song.song.id), song.position)
     };
     sqlx::query(
         "INSERT INTO station_chart_progress (station_id, playlist_id, run_key, last_song_id, last_position)
@@ -134,5 +138,8 @@ pub(super) async fn append(connection: &mut PgConnection, station_id: Uuid, song
     .execute(connection)
     .await
     .db_error("failed to save chart progress")?;
-    Ok(())
+    Ok(Undo::Chart {
+        playlist_id: song.playlist_id,
+        last: song.previous,
+    })
 }

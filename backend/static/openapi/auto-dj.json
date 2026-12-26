@@ -1,4 +1,2343 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/stations/{id}/auto-fill": {
+      "get": {
+        "operationId": "getAutoFill",
+        "summary": "AutoDJ settings of a station",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoFill"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateAutoFill",
+        "summary": "Change AutoDJ settings",
+        "description": "Absent fields keep their value, null clears it.",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAutoFillRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoFill"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/auto-fill/trigger": {
+      "post": {
+        "operationId": "triggerAutoFill",
+        "summary": "Fill the queue now",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filled"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/auto-fill/playlists": {
+      "post": {
+        "operationId": "addAutoFillPlaylist",
+        "summary": "Add a weighted playlist, or change its weight",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddAutoFillPlaylistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoFillPlaylist"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/auto-fill/playlists/{playlist_id}": {
+      "put": {
+        "operationId": "updateAutoFillPlaylist",
+        "summary": "Change the weight of a playlist",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          },
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the entry in `weighted_playlists`"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAutoFillPlaylistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoFillPlaylist"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAutoFillPlaylist",
+        "summary": "Remove a weighted playlist",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          },
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the entry in `weighted_playlists`"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/schedules": {
+      "get": {
+        "operationId": "listSchedules",
+        "summary": "Weekly schedules of a station",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Schedule"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSchedule",
+        "summary": "Create a weekly schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_DAY_OF_WEEK` or `INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`SCHEDULE_OVERLAP`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/schedules/{schedule_id}": {
+      "put": {
+        "operationId": "updateSchedule",
+        "summary": "Change a weekly schedule",
+        "description": "Absent fields keep their value, null clears it.",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateScheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_DAY_OF_WEEK` or `INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`SCHEDULE_OVERLAP`"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSchedule",
+        "summary": "Delete a weekly schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/schedule-events": {
+      "get": {
+        "operationId": "listScheduleEvents",
+        "summary": "Schedule events of a station",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScheduleEvent"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createScheduleEvent",
+        "summary": "Create a schedule event",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScheduleEventRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`SCHEDULE_OVERLAP`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/schedule-events/{event_id}": {
+      "put": {
+        "operationId": "updateScheduleEvent",
+        "summary": "Change a schedule event",
+        "description": "Absent fields keep their value, null clears it.",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          },
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateScheduleEventRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_TIME_RANGE` or `PLAYLIST_REQUIRED` or `CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`SCHEDULE_OVERLAP`"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteScheduleEvent",
+        "summary": "Delete a schedule event",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Station ID"
+          },
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/clocks": {
+      "get": {
+        "operationId": "listClocks",
+        "summary": "Clocks of a station",
+        "description": "A clock is a repeating sequence of sources.",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clocks by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Clock"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createClock",
+        "summary": "Create a clock",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveClockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Clock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`CLOCK_NAME_TAKEN`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/clocks/{clock_id}": {
+      "put": {
+        "operationId": "updateClock",
+        "summary": "Replace a clock with all of its items",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "clock_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveClockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Clock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CLOCK_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`CLOCK_NAME_TAKEN`"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteClock",
+        "summary": "Delete a clock",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "clock_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`CLOCK_IN_USE`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/rotations": {
+      "get": {
+        "operationId": "listRotations",
+        "summary": "Rotations of a station",
+        "description": "A rotation mixes songs of a playlist into what AutoDJ chooses.",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rotations by position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Rotation"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRotation",
+        "summary": "Create a rotation",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRotationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created, behind the others",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rotation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ROTATION_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/rotations/order": {
+      "put": {
+        "operationId": "reorderRotations",
+        "summary": "Order the rotations",
+        "description": "When several are due, their songs come in this order.",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotationOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rotations by position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Rotation"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ROTATION_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/rotations/{rotation_id}": {
+      "put": {
+        "operationId": "updateRotation",
+        "summary": "Replace a rotation",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "rotation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRotationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rotation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ROTATION_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRotation",
+        "summary": "Delete a rotation",
+        "tags": [
+          "AutoDJ"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "rotation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AutoDjMode": {
+        "type": "string",
+        "enum": [
+          "random",
+          "shuffle",
+          "oldest",
+          "sequential",
+          "reverse"
+        ],
+        "description": "`shuffle`: every song once before any is repeated. `oldest`: what has not been on air for longest"
+      },
+      "StartMode": {
+        "type": "string",
+        "enum": [
+          "queue",
+          "next",
+          "exact"
+        ],
+        "default": "queue",
+        "description": "`queue`: after everything queued. `next`: after the current item. `exact`: at the start time, fading out the current item. The last two drop automatically queued songs; a DJ is never cut off"
+      },
+      "ProgramSourceType": {
+        "type": "string",
+        "enum": [
+          "playlist",
+          "station_library",
+          "global_library",
+          "weighted_playlists",
+          "clock"
+        ]
+      },
+      "AutoFill": {
+        "type": "object",
+        "properties": {
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AutoDjMode"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "source_playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "avoid_artist_repeat": {
+            "type": "boolean"
+          },
+          "min_song_gap": {
+            "type": "integer",
+            "description": "Different artists before one is repeated, with `avoid_artist_repeat`"
+          },
+          "songs_ahead": {
+            "type": "integer",
+            "description": "Songs kept ready behind the current one"
+          },
+          "song_separation_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically"
+          },
+          "artist_separation_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically"
+          },
+          "album_separation_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Minutes before the same album is on air again; 0 = off. Applies to everything chosen automatically"
+          },
+          "source_playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clock_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weighted_playlists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoFillPlaylist"
+            }
+          }
+        }
+      },
+      "UpdateAutoFillRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AutoDjMode"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "source_playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "avoid_artist_repeat": {
+            "type": "boolean"
+          },
+          "min_song_gap": {
+            "type": "integer",
+            "description": "Different artists before one is repeated, with `avoid_artist_repeat`"
+          },
+          "songs_ahead": {
+            "type": "integer",
+            "description": "Songs kept ready behind the current one"
+          },
+          "song_separation_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically"
+          },
+          "artist_separation_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically"
+          },
+          "album_separation_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10080,
+            "description": "Minutes before the same album is on air again; 0 = off. Applies to everything chosen automatically"
+          }
+        }
+      },
+      "AutoFillPlaylist": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "playlist_name": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "integer"
+          }
+        }
+      },
+      "AddAutoFillPlaylistRequest": {
+        "type": "object",
+        "required": [
+          "playlist_id"
+        ],
+        "properties": {
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "weight": {
+            "type": "integer",
+            "default": 1
+          }
+        }
+      },
+      "UpdateAutoFillPlaylistRequest": {
+        "type": "object",
+        "properties": {
+          "weight": {
+            "type": "integer",
+            "default": 1
+          }
+        }
+      },
+      "Schedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "day_of_week": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "0 = Monday"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM. Before `start_time`: on the next day"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `playlist`"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "start_mode": {
+            "$ref": "#/components/schemas/StartMode"
+          },
+          "auto_dj_mode": {
+            "description": "null: a playlist in its own order",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_dj_avoid_repeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "auto_dj_min_gap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "auto_dj_songs_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clock_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreateScheduleRequest": {
+        "type": "object",
+        "required": [
+          "day_of_week",
+          "start_time",
+          "end_time"
+        ],
+        "properties": {
+          "day_of_week": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "0 = Monday"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM. Before `start_time`: on the next day"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `playlist`"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "start_mode": {
+            "$ref": "#/components/schemas/StartMode"
+          },
+          "auto_dj_mode": {
+            "description": "null: a playlist in its own order",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_dj_avoid_repeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "auto_dj_min_gap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "auto_dj_songs_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateScheduleRequest": {
+        "type": "object",
+        "properties": {
+          "day_of_week": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "0 = Monday"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM. Before `start_time`: on the next day"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `playlist`"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "start_mode": {
+            "$ref": "#/components/schemas/StartMode"
+          },
+          "auto_dj_mode": {
+            "description": "null: a playlist in its own order",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_dj_avoid_repeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "auto_dj_min_gap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "auto_dj_songs_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "ScheduleEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM. Before `start_time`: on the next day"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `playlist`"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "start_mode": {
+            "$ref": "#/components/schemas/StartMode"
+          },
+          "auto_dj_mode": {
+            "description": "null: a playlist in its own order",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_dj_avoid_repeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "auto_dj_min_gap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "auto_dj_songs_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clock_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurrence_type": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "every_n_days",
+              "weekly",
+              "biweekly",
+              "monthly",
+              "custom_days"
+            ]
+          },
+          "recurrence_interval": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Days, for `every_n_days`"
+          },
+          "recurrence_days": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday, for `custom_days`"
+          },
+          "recurrence_end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "recurrence_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateScheduleEventRequest": {
+        "type": "object",
+        "required": [
+          "start_date",
+          "start_time",
+          "end_time"
+        ],
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM. Before `start_time`: on the next day"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `playlist`"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "start_mode": {
+            "$ref": "#/components/schemas/StartMode"
+          },
+          "auto_dj_mode": {
+            "description": "null: a playlist in its own order",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_dj_avoid_repeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "auto_dj_min_gap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "auto_dj_songs_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recurrence_type": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "every_n_days",
+              "weekly",
+              "biweekly",
+              "monthly",
+              "custom_days"
+            ]
+          },
+          "recurrence_interval": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Days, for `every_n_days`"
+          },
+          "recurrence_days": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday, for `custom_days`"
+          },
+          "recurrence_end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "recurrence_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateScheduleEventRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "start_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM, time of the server"
+          },
+          "end_time": {
+            "type": "string",
+            "example": "09:00",
+            "description": "HH:MM. Before `start_time`: on the next day"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/ProgramSourceType"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `playlist`"
+          },
+          "clock_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for the source `clock`"
+          },
+          "start_mode": {
+            "$ref": "#/components/schemas/StartMode"
+          },
+          "auto_dj_mode": {
+            "description": "null: a playlist in its own order",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_dj_avoid_repeat": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "auto_dj_min_gap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "auto_dj_songs_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recurrence_type": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "every_n_days",
+              "weekly",
+              "biweekly",
+              "monthly",
+              "custom_days"
+            ]
+          },
+          "recurrence_interval": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Days, for `every_n_days`"
+          },
+          "recurrence_days": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday, for `custom_days`"
+          },
+          "recurrence_end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "recurrence_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "Clock": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockItem"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ClockItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "playlist",
+              "station_library",
+              "global_library",
+              "jingle_set"
+            ]
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For the source `playlist` only"
+          },
+          "jingle_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For the source `jingle_set` only"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 1,
+            "description": "Songs or jingles taken before the clock moves on"
+          },
+          "mode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              }
+            ],
+            "default": "shuffle"
+          },
+          "playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "jingle_set_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SaveClockItem": {
+        "type": "object",
+        "required": [
+          "source_type"
+        ],
+        "properties": {
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "playlist",
+              "station_library",
+              "global_library",
+              "jingle_set"
+            ]
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For the source `playlist` only"
+          },
+          "jingle_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For the source `jingle_set` only"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 1,
+            "description": "Songs or jingles taken before the clock moves on"
+          },
+          "mode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AutoDjMode"
+              }
+            ],
+            "default": "shuffle"
+          }
+        }
+      },
+      "SaveClockRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "items"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/SaveClockItem"
+            },
+            "description": "At least one with songs"
+          }
+        }
+      },
+      "Rotation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "songs",
+              "minutes",
+              "hourly"
+            ],
+            "description": "`songs`: after `every` songs. `minutes`: after `every` minutes. `hourly`: once an hour, from `minute_of_hour` on"
+          },
+          "every": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "minute_of_hour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 59
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AutoDjMode"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday; empty = every day"
+          },
+          "window_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "22:00:00",
+            "description": "HH:MM:SS, time of the server"
+          },
+          "window_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "22:00:00",
+            "description": "Set together with `window_start`. May be on the next day"
+          },
+          "playlist_name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveRotationRequest": {
+        "type": "object",
+        "required": [
+          "playlist_id",
+          "pace"
+        ],
+        "properties": {
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "songs",
+              "minutes",
+              "hourly"
+            ],
+            "description": "`songs`: after `every` songs. `minutes`: after `every` minutes. `hourly`: once an hour, from `minute_of_hour` on"
+          },
+          "every": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "minute_of_hour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 59
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AutoDjMode"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday; empty = every day"
+          },
+          "window_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "22:00:00",
+            "description": "HH:MM:SS, time of the server"
+          },
+          "window_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "22:00:00",
+            "description": "Set together with `window_start`. May be on the next day"
+          }
+        }
+      },
+      "RotationOrderRequest": {
+        "type": "object",
+        "required": [
+          "rotation_ids"
+        ],
+        "properties": {
+          "rotation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every rotation of the station once"
+          }
+        }
+      }
+    }
+  }
 }

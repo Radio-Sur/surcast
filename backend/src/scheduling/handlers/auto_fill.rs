@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::checked_clock;
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
 use crate::config::Config;
@@ -17,6 +18,9 @@ use crate::scheduling::models::*;
 use crate::scheduling::repository;
 use crate::scheduling::service::fill_queue_from_schedule;
 use crate::stations::handlers::stream::StationLifecycleLocks;
+
+/// A week.
+const MAX_SEPARATION_MINUTES: i32 = 7 * 24 * 60;
 
 pub fn time_to_sec(t: NaiveTime) -> i32 {
     t.hour() as i32 * 3600 + t.minute() as i32 * 60 + t.second() as i32
@@ -40,19 +44,15 @@ pub fn times_overlap(a_start: NaiveTime, a_end: NaiveTime, b_start: NaiveTime, b
 }
 
 async fn get_auto_fill_response(db: &PgPool, station_id: Uuid) -> Result<AutoFillResponse, AppError> {
-    let config = repository::find_auto_fill_config(db, station_id).await?.unwrap_or(StationAutoFill {
-        station_id,
-        enabled: true,
-        mode: AutoDjMode::Random,
-        source_type: SourceType::StationLibrary,
-        source_playlist_id: None,
-        avoid_artist_repeat: false,
-        min_song_gap: 3,
-        songs_ahead: 4,
-    });
+    let config = repository::find_auto_fill_config(db, station_id).await?.unwrap_or_default();
 
     let source_playlist_name = if let Some(pid) = config.source_playlist_id {
         repository::find_playlist_name(db, pid).await?
+    } else {
+        None
+    };
+    let clock_name = if let Some(clock_id) = config.clock_id {
+        repository::find_clock_name(db, station_id, clock_id).await?
     } else {
         None
     };
@@ -77,9 +77,14 @@ async fn get_auto_fill_response(db: &PgPool, station_id: Uuid) -> Result<AutoFil
         source_type: config.source_type,
         source_playlist_id: config.source_playlist_id,
         source_playlist_name,
+        clock_id: config.clock_id,
+        clock_name,
         avoid_artist_repeat: config.avoid_artist_repeat,
         min_song_gap: config.min_song_gap,
         songs_ahead: config.songs_ahead,
+        song_separation_minutes: config.song_separation_minutes,
+        artist_separation_minutes: config.artist_separation_minutes,
+        album_separation_minutes: config.album_separation_minutes,
         weighted_playlists,
     })
 }
@@ -98,39 +103,31 @@ pub async fn update_auto_fill(
     Path(station_id): Path<Uuid>,
     Json(req): Json<UpdateAutoFillRequest>,
 ) -> Result<Json<AutoFillResponse>, AppError> {
-    let current = repository::find_auto_fill_config(&db, station_id).await?;
-
-    let enabled = req.enabled.unwrap_or(current.as_ref().map(|c| c.enabled).unwrap_or(true));
-    let mode = req
-        .mode
-        .unwrap_or_else(|| current.as_ref().map(|c| c.mode.clone()).unwrap_or(AutoDjMode::Random));
-    let source_type = req.source_type.unwrap_or_else(|| {
-        current
-            .as_ref()
-            .map(|c| c.source_type.clone())
-            .unwrap_or(SourceType::StationLibrary)
-    });
-    let source_playlist_id = req
-        .source_playlist_id
-        .unwrap_or(current.as_ref().and_then(|c| c.source_playlist_id));
-    let avoid_artist_repeat = req
-        .avoid_artist_repeat
-        .unwrap_or(current.as_ref().map(|c| c.avoid_artist_repeat).unwrap_or(false));
-    let min_song_gap = req.min_song_gap.unwrap_or(current.as_ref().map(|c| c.min_song_gap).unwrap_or(3));
-    let songs_ahead = req.songs_ahead.unwrap_or(current.as_ref().map(|c| c.songs_ahead).unwrap_or(4));
-
-    repository::upsert_auto_fill_config(
-        &db,
-        station_id,
-        enabled,
-        &mode,
-        &source_type,
-        source_playlist_id,
-        avoid_artist_repeat,
-        min_song_gap,
-        songs_ahead,
-    )
-    .await?;
+    let current = repository::find_auto_fill_config(&db, station_id).await?.unwrap_or_default();
+    let source_type = req.source_type.unwrap_or(current.source_type);
+    let config = StationAutoFill {
+        enabled: req.enabled.unwrap_or(current.enabled),
+        mode: req.mode.unwrap_or(current.mode),
+        source_type,
+        source_playlist_id: req.source_playlist_id.unwrap_or(current.source_playlist_id),
+        clock_id: checked_clock(&db, station_id, source_type, req.clock_id.unwrap_or(current.clock_id)).await?,
+        avoid_artist_repeat: req.avoid_artist_repeat.unwrap_or(current.avoid_artist_repeat),
+        min_song_gap: req.min_song_gap.unwrap_or(current.min_song_gap),
+        songs_ahead: req.songs_ahead.unwrap_or(current.songs_ahead),
+        song_separation_minutes: req.song_separation_minutes.unwrap_or(current.song_separation_minutes),
+        artist_separation_minutes: req.artist_separation_minutes.unwrap_or(current.artist_separation_minutes),
+        album_separation_minutes: req.album_separation_minutes.unwrap_or(current.album_separation_minutes),
+    };
+    for minutes in [
+        config.song_separation_minutes,
+        config.artist_separation_minutes,
+        config.album_separation_minutes,
+    ] {
+        if !(0..=MAX_SEPARATION_MINUTES).contains(&minutes) {
+            return Err(AppError::bad_request("separation must be 0-10080 minutes".into()));
+        }
+    }
+    repository::upsert_auto_fill_config(&db, station_id, &config).await?;
 
     Ok(Json(get_auto_fill_response(&db, station_id).await?))
 }

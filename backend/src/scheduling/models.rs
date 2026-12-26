@@ -1,11 +1,11 @@
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::postgres::types::Oid;
 use sqlx::postgres::{PgTypeInfo, PgValueRef};
 use sqlx::{Decode, Encode, Postgres, Type};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceType {
     #[serde(rename = "playlist")]
     Playlist,
@@ -15,6 +15,8 @@ pub enum SourceType {
     GlobalLibrary,
     #[serde(rename = "weighted_playlists")]
     WeightedPlaylists,
+    #[serde(rename = "clock")]
+    Clock,
 }
 
 impl Type<Postgres> for SourceType {
@@ -57,6 +59,7 @@ impl std::fmt::Display for SourceType {
             SourceType::StationLibrary => write!(f, "station_library"),
             SourceType::GlobalLibrary => write!(f, "global_library"),
             SourceType::WeightedPlaylists => write!(f, "weighted_playlists"),
+            SourceType::Clock => write!(f, "clock"),
         }
     }
 }
@@ -69,6 +72,7 @@ impl std::str::FromStr for SourceType {
             "station_library" => Ok(SourceType::StationLibrary),
             "global_library" => Ok(SourceType::GlobalLibrary),
             "weighted_playlists" => Ok(SourceType::WeightedPlaylists),
+            "clock" => Ok(SourceType::Clock),
             _ => Err(()),
         }
     }
@@ -155,11 +159,18 @@ impl std::str::FromStr for RecurrenceType {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The order songs are chosen in from a source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AutoDjMode {
     #[default]
     #[serde(rename = "random")]
     Random,
+    /// Every song once before any is repeated.
+    #[serde(rename = "shuffle")]
+    Shuffle,
+    /// Whatever has not been on air for longest.
+    #[serde(rename = "oldest")]
+    Oldest,
     #[serde(rename = "sequential")]
     Sequential,
     #[serde(rename = "reverse")]
@@ -203,6 +214,8 @@ impl std::fmt::Display for AutoDjMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AutoDjMode::Random => write!(f, "random"),
+            AutoDjMode::Shuffle => write!(f, "shuffle"),
+            AutoDjMode::Oldest => write!(f, "oldest"),
             AutoDjMode::Sequential => write!(f, "sequential"),
             AutoDjMode::Reverse => write!(f, "reverse"),
         }
@@ -214,6 +227,8 @@ impl std::str::FromStr for AutoDjMode {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "random" => Ok(AutoDjMode::Random),
+            "shuffle" => Ok(AutoDjMode::Shuffle),
+            "oldest" => Ok(AutoDjMode::Oldest),
             "sequential" => Ok(AutoDjMode::Sequential),
             "reverse" => Ok(AutoDjMode::Reverse),
             _ => Err(()),
@@ -221,20 +236,104 @@ impl std::str::FromStr for AutoDjMode {
     }
 }
 
-#[derive(Debug, sqlx::FromRow, Serialize)]
+/// How a schedule slot takes over from whatever is queued when it begins.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum StartMode {
+    /// After everything already queued.
+    #[default]
+    Queue,
+    /// After the item on air.
+    Next,
+    /// At the start time, fading out the item on air.
+    Exact,
+}
+
+/// What a schedule or an event plays, and how it begins.
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct SlotProgram {
+    pub source_type: SourceType,
+    pub playlist_id: Option<Uuid>,
+    pub clock_id: Option<Uuid>,
+    pub start_mode: StartMode,
+    pub auto_dj_mode: Option<AutoDjMode>,
+    pub auto_dj_avoid_repeat: Option<bool>,
+    pub auto_dj_min_gap: Option<i32>,
+    pub auto_dj_songs_ahead: Option<i32>,
+}
+
+impl Default for SlotProgram {
+    fn default() -> Self {
+        Self {
+            source_type: SourceType::Playlist,
+            playlist_id: None,
+            clock_id: None,
+            start_mode: StartMode::Queue,
+            auto_dj_mode: None,
+            auto_dj_avoid_repeat: None,
+            auto_dj_min_gap: None,
+            auto_dj_songs_ahead: None,
+        }
+    }
+}
+
+/// The program fields of a request. Absent ones keep their value, null clears
+/// it.
+#[derive(Debug, Deserialize)]
+pub struct SlotProgramChange {
+    pub source_type: Option<SourceType>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub playlist_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub clock_id: Option<Option<Uuid>>,
+    pub start_mode: Option<StartMode>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub auto_dj_mode: Option<Option<AutoDjMode>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub auto_dj_avoid_repeat: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub auto_dj_min_gap: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub auto_dj_songs_ahead: Option<Option<i32>>,
+}
+
+impl SlotProgramChange {
+    pub fn apply(self, program: SlotProgram) -> SlotProgram {
+        SlotProgram {
+            source_type: self.source_type.unwrap_or(program.source_type),
+            playlist_id: self.playlist_id.unwrap_or(program.playlist_id),
+            clock_id: self.clock_id.unwrap_or(program.clock_id),
+            start_mode: self.start_mode.unwrap_or(program.start_mode),
+            auto_dj_mode: self.auto_dj_mode.unwrap_or(program.auto_dj_mode),
+            auto_dj_avoid_repeat: self.auto_dj_avoid_repeat.unwrap_or(program.auto_dj_avoid_repeat),
+            auto_dj_min_gap: self.auto_dj_min_gap.unwrap_or(program.auto_dj_min_gap),
+            auto_dj_songs_ahead: self.auto_dj_songs_ahead.unwrap_or(program.auto_dj_songs_ahead),
+        }
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
 pub struct StationSchedule {
     pub id: Uuid,
     pub station_id: Uuid,
     pub day_of_week: i16,
     pub start_time: NaiveTime,
     pub end_time: NaiveTime,
-    pub source_type: SourceType,
-    pub playlist_id: Option<Uuid>,
-    pub auto_dj_mode: Option<AutoDjMode>,
-    pub auto_dj_avoid_repeat: Option<bool>,
-    pub auto_dj_min_gap: Option<i32>,
-    pub auto_dj_songs_ahead: Option<i32>,
+    #[sqlx(flatten)]
+    pub program: SlotProgram,
+    pub playlist_name: Option<String>,
+    pub clock_name: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+/// Everything a schedule is saved with.
+#[derive(Debug)]
+pub struct ScheduleInput {
+    pub day_of_week: i16,
+    pub start_time: NaiveTime,
+    pub end_time: NaiveTime,
+    pub program: SlotProgram,
 }
 
 #[derive(Debug, Deserialize)]
@@ -242,12 +341,8 @@ pub struct CreateScheduleRequest {
     pub day_of_week: i16,
     pub start_time: String,
     pub end_time: String,
-    pub source_type: Option<SourceType>,
-    pub playlist_id: Option<Uuid>,
-    pub auto_dj_mode: Option<AutoDjMode>,
-    pub auto_dj_avoid_repeat: Option<bool>,
-    pub auto_dj_min_gap: Option<i32>,
-    pub auto_dj_songs_ahead: Option<i32>,
+    #[serde(flatten)]
+    pub program: SlotProgramChange,
 }
 
 #[derive(Debug, Deserialize)]
@@ -255,12 +350,8 @@ pub struct UpdateScheduleRequest {
     pub day_of_week: Option<i16>,
     pub start_time: Option<String>,
     pub end_time: Option<String>,
-    pub source_type: Option<SourceType>,
-    pub playlist_id: Option<Option<Uuid>>,
-    pub auto_dj_mode: Option<Option<AutoDjMode>>,
-    pub auto_dj_avoid_repeat: Option<Option<bool>>,
-    pub auto_dj_min_gap: Option<Option<i32>>,
-    pub auto_dj_songs_ahead: Option<Option<i32>>,
+    #[serde(flatten)]
+    pub program: SlotProgramChange,
 }
 
 #[derive(Debug, Serialize)]
@@ -270,16 +361,23 @@ pub struct ScheduleResponse {
     pub day_of_week: i16,
     pub start_time: String,
     pub end_time: String,
-    pub source_type: SourceType,
-    pub playlist_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub program: SlotProgram,
     pub playlist_name: Option<String>,
-    pub auto_dj_mode: Option<AutoDjMode>,
-    pub auto_dj_avoid_repeat: Option<bool>,
-    pub auto_dj_min_gap: Option<i32>,
-    pub auto_dj_songs_ahead: Option<i32>,
+    pub clock_name: Option<String>,
 }
 
-#[derive(Debug, sqlx::FromRow, Serialize)]
+/// The dates an event takes place on.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Recurrence {
+    pub recurrence_type: RecurrenceType,
+    pub recurrence_interval: Option<i32>,
+    pub recurrence_days: Option<String>,
+    pub recurrence_end_date: Option<NaiveDate>,
+    pub recurrence_count: Option<i32>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
 pub struct StationScheduleEvent {
     pub id: Uuid,
     pub station_id: Uuid,
@@ -287,19 +385,25 @@ pub struct StationScheduleEvent {
     pub start_date: NaiveDate,
     pub start_time: NaiveTime,
     pub end_time: NaiveTime,
-    pub source_type: SourceType,
-    pub playlist_id: Option<Uuid>,
-    pub auto_dj_mode: Option<AutoDjMode>,
-    pub auto_dj_avoid_repeat: Option<bool>,
-    pub auto_dj_min_gap: Option<i32>,
-    pub auto_dj_songs_ahead: Option<i32>,
-    pub recurrence_type: RecurrenceType,
-    pub recurrence_interval: Option<i32>,
-    pub recurrence_days: Option<String>,
-    pub recurrence_end_date: Option<NaiveDate>,
-    pub recurrence_count: Option<i32>,
+    #[sqlx(flatten)]
+    pub program: SlotProgram,
+    pub playlist_name: Option<String>,
+    pub clock_name: Option<String>,
+    #[sqlx(flatten)]
+    pub recurrence: Recurrence,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Everything an event is saved with.
+#[derive(Debug)]
+pub struct EventInput {
+    pub title: Option<String>,
+    pub start_date: NaiveDate,
+    pub start_time: NaiveTime,
+    pub end_time: NaiveTime,
+    pub program: SlotProgram,
+    pub recurrence: Recurrence,
 }
 
 #[derive(Debug, Deserialize)]
@@ -308,12 +412,8 @@ pub struct CreateScheduleEventRequest {
     pub start_date: String,
     pub start_time: String,
     pub end_time: String,
-    pub source_type: Option<SourceType>,
-    pub playlist_id: Option<Uuid>,
-    pub auto_dj_mode: Option<AutoDjMode>,
-    pub auto_dj_avoid_repeat: Option<bool>,
-    pub auto_dj_min_gap: Option<i32>,
-    pub auto_dj_songs_ahead: Option<i32>,
+    #[serde(flatten)]
+    pub program: SlotProgramChange,
     pub recurrence_type: Option<RecurrenceType>,
     pub recurrence_interval: Option<i32>,
     pub recurrence_days: Option<Vec<i32>>,
@@ -323,21 +423,22 @@ pub struct CreateScheduleEventRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateScheduleEventRequest {
-    pub title: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub title: Option<Option<String>>,
     pub start_date: Option<String>,
     pub start_time: Option<String>,
     pub end_time: Option<String>,
-    pub source_type: Option<SourceType>,
-    pub playlist_id: Option<Option<Uuid>>,
-    pub auto_dj_mode: Option<Option<AutoDjMode>>,
-    pub auto_dj_avoid_repeat: Option<Option<bool>>,
-    pub auto_dj_min_gap: Option<Option<i32>>,
-    pub auto_dj_songs_ahead: Option<Option<i32>>,
+    #[serde(flatten)]
+    pub program: SlotProgramChange,
     pub recurrence_type: Option<RecurrenceType>,
-    pub recurrence_interval: Option<i32>,
-    pub recurrence_days: Option<Option<String>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub recurrence_interval: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub recurrence_days: Option<Option<Vec<i32>>>,
+    #[serde(default, deserialize_with = "nullable")]
     pub recurrence_end_date: Option<Option<String>>,
-    pub recurrence_count: Option<i32>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub recurrence_count: Option<Option<i32>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -348,13 +449,10 @@ pub struct ScheduleEventResponse {
     pub start_date: String,
     pub start_time: String,
     pub end_time: String,
-    pub source_type: SourceType,
-    pub playlist_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub program: SlotProgram,
     pub playlist_name: Option<String>,
-    pub auto_dj_mode: Option<AutoDjMode>,
-    pub auto_dj_avoid_repeat: Option<bool>,
-    pub auto_dj_min_gap: Option<i32>,
-    pub auto_dj_songs_ahead: Option<i32>,
+    pub clock_name: Option<String>,
     pub recurrence_type: RecurrenceType,
     pub recurrence_interval: Option<i32>,
     pub recurrence_days: Option<Vec<i32>>,
@@ -363,16 +461,38 @@ pub struct ScheduleEventResponse {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, sqlx::FromRow, Serialize)]
+/// The station's AutoDJ settings.
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct StationAutoFill {
-    pub station_id: Uuid,
     pub enabled: bool,
     pub mode: AutoDjMode,
     pub source_type: SourceType,
     pub source_playlist_id: Option<Uuid>,
+    pub clock_id: Option<Uuid>,
     pub avoid_artist_repeat: bool,
     pub min_song_gap: i32,
     pub songs_ahead: i32,
+    pub song_separation_minutes: i32,
+    pub artist_separation_minutes: i32,
+    pub album_separation_minutes: i32,
+}
+
+impl Default for StationAutoFill {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: AutoDjMode::Random,
+            source_type: SourceType::StationLibrary,
+            source_playlist_id: None,
+            clock_id: None,
+            avoid_artist_repeat: false,
+            min_song_gap: 3,
+            songs_ahead: 4,
+            song_separation_minutes: 0,
+            artist_separation_minutes: 0,
+            album_separation_minutes: 0,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -380,10 +500,16 @@ pub struct UpdateAutoFillRequest {
     pub enabled: Option<bool>,
     pub mode: Option<AutoDjMode>,
     pub source_type: Option<SourceType>,
+    #[serde(default, deserialize_with = "nullable")]
     pub source_playlist_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub clock_id: Option<Option<Uuid>>,
     pub avoid_artist_repeat: Option<bool>,
     pub min_song_gap: Option<i32>,
     pub songs_ahead: Option<i32>,
+    pub song_separation_minutes: Option<i32>,
+    pub artist_separation_minutes: Option<i32>,
+    pub album_separation_minutes: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -394,9 +520,14 @@ pub struct AutoFillResponse {
     pub source_type: SourceType,
     pub source_playlist_id: Option<Uuid>,
     pub source_playlist_name: Option<String>,
+    pub clock_id: Option<Uuid>,
+    pub clock_name: Option<String>,
     pub avoid_artist_repeat: bool,
     pub min_song_gap: i32,
     pub songs_ahead: i32,
+    pub song_separation_minutes: i32,
+    pub artist_separation_minutes: i32,
+    pub album_separation_minutes: i32,
     pub weighted_playlists: Vec<AutoFillPlaylistResponse>,
 }
 
@@ -425,6 +556,143 @@ pub struct AutoFillPlaylistResponse {
     pub playlist_id: Uuid,
     pub playlist_name: String,
     pub weight: i32,
+}
+
+/// Where a clock takes the songs or jingles of one of its items from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ClockSource {
+    Playlist,
+    StationLibrary,
+    GlobalLibrary,
+    JingleSet,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Clock {
+    #[serde(flatten)]
+    pub clock: ClockRow,
+    pub items: Vec<ClockItem>,
+}
+
+#[derive(Debug, sqlx::FromRow, Serialize)]
+pub struct ClockRow {
+    pub id: Uuid,
+    pub station_id: Uuid,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow, Serialize)]
+pub struct ClockItem {
+    pub id: Uuid,
+    #[serde(skip)]
+    pub clock_id: Uuid,
+    pub source_type: ClockSource,
+    pub playlist_id: Option<Uuid>,
+    pub playlist_name: Option<String>,
+    pub jingle_set_id: Option<Uuid>,
+    pub jingle_set_name: Option<String>,
+    pub count: i32,
+    pub mode: AutoDjMode,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveClockRequest {
+    pub name: String,
+    pub items: Vec<SaveClockItem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveClockItem {
+    pub source_type: ClockSource,
+    pub playlist_id: Option<Uuid>,
+    pub jingle_set_id: Option<Uuid>,
+    #[serde(default = "one")]
+    pub count: i32,
+    #[serde(default = "shuffled")]
+    pub mode: AutoDjMode,
+}
+
+/// When a rotation is due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum Pace {
+    /// After `every` songs.
+    Songs,
+    /// After `every` minutes.
+    Minutes,
+    /// Once an hour, from `minute_of_hour` on.
+    Hourly,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
+pub struct Rotation {
+    pub id: Uuid,
+    pub station_id: Uuid,
+    pub playlist_id: Uuid,
+    pub playlist_name: String,
+    pub name: String,
+    pub enabled: bool,
+    pub position: i32,
+    pub pace: Pace,
+    pub every: i32,
+    pub minute_of_hour: i16,
+    pub mode: AutoDjMode,
+    pub days: Vec<i16>,
+    pub window_start: Option<NaiveTime>,
+    pub window_end: Option<NaiveTime>,
+    #[serde(skip)]
+    pub songs_counter: i32,
+    #[serde(skip)]
+    pub last_fired_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveRotationRequest {
+    pub playlist_id: Uuid,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "enabled")]
+    pub enabled: bool,
+    pub pace: Pace,
+    #[serde(default = "one")]
+    pub every: i32,
+    #[serde(default)]
+    pub minute_of_hour: i16,
+    #[serde(default = "shuffled")]
+    pub mode: AutoDjMode,
+    #[serde(default)]
+    pub days: Vec<i16>,
+    pub window_start: Option<NaiveTime>,
+    pub window_end: Option<NaiveTime>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RotationOrderRequest {
+    pub rotation_ids: Vec<Uuid>,
+}
+
+/// Tells null (`Some(None)`) from an absent field, which needs `default`.
+fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+fn one() -> i32 {
+    1
+}
+
+fn shuffled() -> AutoDjMode {
+    AutoDjMode::Shuffle
+}
+
+fn enabled() -> bool {
+    true
 }
 
 #[cfg(test)]

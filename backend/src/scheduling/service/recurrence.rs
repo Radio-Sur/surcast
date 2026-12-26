@@ -1,6 +1,6 @@
 use chrono::{Datelike, NaiveDate};
 
-use crate::scheduling::models::RecurrenceType;
+use crate::scheduling::models::{Recurrence, RecurrenceType};
 
 fn match_daily(event_date: NaiveDate, date: NaiveDate, count: Option<i32>) -> bool {
     if let Some(max) = count {
@@ -71,20 +71,21 @@ fn match_custom_days(date: NaiveDate, days: Option<&str>) -> bool {
     }
 }
 
-pub fn matches_recurrence(
-    date: NaiveDate,
-    start_date: NaiveDate,
-    recurrence_type: &RecurrenceType,
-    recurrence_interval: Option<i32>,
-    recurrence_days: Option<&str>,
-    recurrence_end_date: Option<NaiveDate>,
-    recurrence_count: Option<i32>,
-) -> bool {
+pub fn matches_recurrence(date: NaiveDate, start_date: NaiveDate, recurrence: &Recurrence) -> bool {
+    let Recurrence {
+        recurrence_type,
+        recurrence_interval,
+        recurrence_days,
+        recurrence_end_date,
+        recurrence_count,
+    } = recurrence;
+    let (recurrence_interval, recurrence_count) = (*recurrence_interval, *recurrence_count);
+    let recurrence_days = recurrence_days.as_deref();
     if date < start_date {
         return false;
     }
     if let Some(end) = recurrence_end_date {
-        if date > end {
+        if date > *end {
             return false;
         }
     }
@@ -124,6 +125,24 @@ pub fn matches_recurrence(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn matches(
+        date: NaiveDate,
+        start_date: NaiveDate,
+        recurrence_type: RecurrenceType,
+        interval: Option<i32>,
+        days: Option<&str>,
+        end_date: Option<NaiveDate>,
+    ) -> bool {
+        let recurrence = Recurrence {
+            recurrence_type,
+            recurrence_interval: interval,
+            recurrence_days: days.map(str::to_owned),
+            recurrence_end_date: end_date,
+            recurrence_count: None,
+        };
+        matches_recurrence(date, start_date, &recurrence)
+    }
 
     #[test]
     fn test_match_daily_same_date() {
@@ -280,23 +299,23 @@ mod tests {
     #[test]
     fn test_matches_recurrence_none() {
         let d = NaiveDate::from_ymd_opt(2024, 6, 15).unwrap();
-        assert!(matches_recurrence(d, d, &RecurrenceType::None, None, None, None, None));
+        assert!(matches(d, d, RecurrenceType::None, None, None, None));
         let next = NaiveDate::from_ymd_opt(2024, 6, 16).unwrap();
-        assert!(!matches_recurrence(next, d, &RecurrenceType::None, None, None, None, None));
+        assert!(!matches(next, d, RecurrenceType::None, None, None, None));
     }
 
     #[test]
     fn test_matches_recurrence_daily() {
         let start = NaiveDate::from_ymd_opt(2024, 6, 1).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 6, 5).unwrap();
-        assert!(matches_recurrence(d, start, &RecurrenceType::Daily, None, None, None, None));
+        assert!(matches(d, start, RecurrenceType::Daily, None, None, None));
     }
 
     #[test]
     fn test_matches_recurrence_before_start() {
         let start = NaiveDate::from_ymd_opt(2024, 6, 10).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 6, 5).unwrap();
-        assert!(!matches_recurrence(d, start, &RecurrenceType::Daily, None, None, None, None));
+        assert!(!matches(d, start, RecurrenceType::Daily, None, None, None));
     }
 
     #[test]
@@ -304,59 +323,43 @@ mod tests {
         let start = NaiveDate::from_ymd_opt(2024, 6, 1).unwrap();
         let end = NaiveDate::from_ymd_opt(2024, 6, 10).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 6, 15).unwrap();
-        assert!(!matches_recurrence(d, start, &RecurrenceType::Daily, None, None, Some(end), None));
+        assert!(!matches(d, start, RecurrenceType::Daily, None, None, Some(end)));
     }
 
     #[test]
     fn test_matches_recurrence_weekly() {
         let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 1, 8).unwrap();
-        assert!(matches_recurrence(d, start, &RecurrenceType::Weekly, None, None, None, None));
+        assert!(matches(d, start, RecurrenceType::Weekly, None, None, None));
     }
 
     #[test]
     fn test_matches_recurrence_biweekly() {
         let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-        assert!(matches_recurrence(d, start, &RecurrenceType::Biweekly, None, None, None, None));
+        assert!(matches(d, start, RecurrenceType::Biweekly, None, None, None));
     }
 
     #[test]
     fn test_matches_recurrence_monthly() {
         let start = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 3, 15).unwrap();
-        assert!(matches_recurrence(d, start, &RecurrenceType::Monthly, None, None, None, None));
+        assert!(matches(d, start, RecurrenceType::Monthly, None, None, None));
     }
 
     #[test]
     fn test_matches_recurrence_every_n_days() {
         let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         let d = NaiveDate::from_ymd_opt(2024, 1, 4).unwrap();
-        assert!(matches_recurrence(d, start, &RecurrenceType::EveryNDays, Some(3), None, None, None));
+        assert!(matches(d, start, RecurrenceType::EveryNDays, Some(3), None, None));
         let wrong = NaiveDate::from_ymd_opt(2024, 1, 5).unwrap();
-        assert!(!matches_recurrence(
-            wrong,
-            start,
-            &RecurrenceType::EveryNDays,
-            Some(3),
-            None,
-            None,
-            None
-        ));
+        assert!(!matches(wrong, start, RecurrenceType::EveryNDays, Some(3), None, None));
     }
 
     #[test]
     fn test_matches_recurrence_custom_days() {
         let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         let mon = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-        assert!(matches_recurrence(
-            mon,
-            start,
-            &RecurrenceType::CustomDays,
-            None,
-            Some("0"),
-            None,
-            None
-        ));
+        assert!(matches(mon, start, RecurrenceType::CustomDays, None, Some("0"), None));
     }
 }

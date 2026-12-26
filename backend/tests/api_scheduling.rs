@@ -312,3 +312,271 @@ async fn test_create_overlapping_events_returns_409(pool: PgPool) {
         .await;
     assert_eq!(resp.status_code(), 409);
 }
+
+struct Api {
+    server: TestServer,
+    token: String,
+    base: String,
+}
+
+impl Api {
+    async fn new(pool: PgPool) -> (Self, Uuid) {
+        let (server, token, station_id) = setup_with_station(pool).await;
+        let base = format!("/api/stations/{station_id}");
+        (Self { server, token, base }, station_id)
+    }
+
+    async fn call(&self, method: axum::http::Method, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+        let response = self
+            .server
+            .method(method, &format!("{}{path}", self.base))
+            .add_header("Authorization", &format!("Bearer {}", self.token))
+            .json(&body)
+            .await;
+        let status = response.status_code().as_u16();
+        (status, serde_json::from_str(&response.text()).unwrap_or_default())
+    }
+
+    async fn post(&self, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+        self.call(axum::http::Method::POST, path, body).await
+    }
+
+    async fn put(&self, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+        self.call(axum::http::Method::PUT, path, body).await
+    }
+
+    async fn get(&self, path: &str) -> serde_json::Value {
+        self.call(axum::http::Method::GET, path, json!(null)).await.1
+    }
+
+    async fn delete(&self, path: &str) -> (u16, serde_json::Value) {
+        self.call(axum::http::Method::DELETE, path, json!(null)).await
+    }
+}
+
+fn code((status, body): &(u16, serde_json::Value)) -> (u16, &str) {
+    (*status, body["code"].as_str().unwrap_or_default())
+}
+
+async fn insert_playlist(pool: &PgPool, name: &str) -> Uuid {
+    sqlx::query_scalar("INSERT INTO playlists (name, created_by) VALUES ($1, (SELECT id FROM users LIMIT 1)) RETURNING id")
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn insert_jingle_set(pool: &PgPool, station_id: Uuid) -> Uuid {
+    sqlx::query_scalar("INSERT INTO station_jingle_sets (station_id, name) VALUES ($1, 'Station IDs') RETURNING id")
+        .bind(station_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn clocks_are_saved_as_a_whole_and_validated(pool: PgPool) {
+    let (api, station_id) = Api::new(pool.clone()).await;
+    let playlist = insert_playlist(&pool, "Hits").await;
+    let set = insert_jingle_set(&pool, station_id).await;
+    let hits = json!({"source_type": "playlist", "playlist_id": playlist, "count": 2, "mode": "oldest"});
+    let jingle = json!({"source_type": "jingle_set", "jingle_set_id": set});
+    let (status, clock) = api.post("/clocks", json!({"name": " Prime time ", "items": [hits, jingle]})).await;
+    assert_eq!(status, 201, "{clock}");
+    assert_eq!(clock["name"], "Prime time");
+    assert_eq!(clock["items"][0]["playlist_name"], "Hits");
+    assert_eq!(clock["items"][0]["count"], 2);
+    assert_eq!(clock["items"][0]["mode"], "oldest");
+    assert_eq!(clock["items"][1]["jingle_set_name"], "Station IDs");
+    assert_eq!(clock["items"][1]["count"], 1);
+    assert_eq!(api.get("/clocks").await, json!([clock]));
+
+    for (name, items) in [
+        ("", json!([hits])),
+        ("No items", json!([])),
+        ("Only jingles", json!([jingle])),
+        ("Too many", json!([{"source_type": "station_library", "count": 51}])),
+        ("No playlist", json!([{"source_type": "playlist"}])),
+        ("Two sources", json!([{"source_type": "station_library", "playlist_id": playlist}])),
+        (
+            "Unknown playlist",
+            json!([{"source_type": "playlist", "playlist_id": Uuid::new_v4()}]),
+        ),
+        (
+            "Unknown set",
+            json!([hits, {"source_type": "jingle_set", "jingle_set_id": Uuid::new_v4()}]),
+        ),
+    ] {
+        let refused = api.post("/clocks", json!({"name": name, "items": items})).await;
+        assert_eq!(code(&refused), (400, "CLOCK_INVALID"), "{name}");
+    }
+    let taken = api.post("/clocks", json!({"name": "Prime time", "items": [hits]})).await;
+    assert_eq!(code(&taken), (409, "CLOCK_NAME_TAKEN"));
+
+    let path = format!("/clocks/{}", clock["id"].as_str().unwrap());
+    let (status, renamed) = api
+        .put(&path, json!({"name": "Night", "items": [{"source_type": "global_library"}]}))
+        .await;
+    assert_eq!(status, 200, "{renamed}");
+    assert_eq!(renamed["items"].as_array().unwrap().len(), 1);
+    assert_eq!(api.get("/clocks").await, json!([renamed]));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_clock_in_use_cannot_be_deleted(pool: PgPool) {
+    let (api, _) = Api::new(pool.clone()).await;
+    let (_, clock) = api
+        .post("/clocks", json!({"name": "Day", "items": [{"source_type": "station_library"}]}))
+        .await;
+    let clock_id = clock["id"].as_str().unwrap();
+    let path = format!("/clocks/{clock_id}");
+    let slot = |day: i32| json!({"day_of_week": day, "start_time": "09:00", "end_time": "10:00", "source_type": "clock"});
+
+    let missing = api.post("/schedules", slot(1)).await;
+    assert_eq!(code(&missing), (400, "CLOCK_INVALID"));
+
+    let mut with_clock = slot(1);
+    with_clock["clock_id"] = json!(clock_id);
+    with_clock["start_mode"] = json!("exact");
+    let (status, schedule) = api.post("/schedules", with_clock).await;
+    assert_eq!(status, 201, "{schedule}");
+    assert_eq!(
+        (&schedule["clock_id"], &schedule["clock_name"], &schedule["start_mode"]),
+        (&json!(clock_id), &json!("Day"), &json!("exact"))
+    );
+    assert_eq!(code(&api.delete(&path).await), (409, "CLOCK_IN_USE"));
+
+    // Another source lets go of the clock and keeps the start mode.
+    let schedule_path = format!("/schedules/{}", schedule["id"].as_str().unwrap());
+    let (_, changed) = api.put(&schedule_path, json!({"source_type": "station_library"})).await;
+    assert_eq!((&changed["clock_id"], &changed["start_mode"]), (&json!(null), &json!("exact")));
+
+    let event = json!({
+        "start_date": "2030-01-01", "start_time": "09:00", "end_time": "10:00",
+        "source_type": "clock", "clock_id": clock_id, "start_mode": "next"
+    });
+    let (status, event) = api.post("/schedule-events", event).await;
+    assert_eq!(status, 201, "{event}");
+    assert_eq!((&event["clock_name"], &event["start_mode"]), (&json!("Day"), &json!("next")));
+    assert_eq!(code(&api.delete(&path).await), (409, "CLOCK_IN_USE"));
+    let event_path = format!("/schedule-events/{}", event["id"].as_str().unwrap());
+    assert_eq!(api.delete(&event_path).await.0, 204);
+
+    let (status, auto_fill) = api
+        .put(
+            "/auto-fill",
+            json!({"source_type": "clock", "clock_id": clock_id, "artist_separation_minutes": 60}),
+        )
+        .await;
+    assert_eq!(status, 200, "{auto_fill}");
+    assert_eq!(
+        (&auto_fill["clock_name"], &auto_fill["artist_separation_minutes"]),
+        (&json!("Day"), &json!(60))
+    );
+    assert_eq!(code(&api.delete(&path).await), (409, "CLOCK_IN_USE"));
+
+    let (_, auto_fill) = api
+        .put("/auto-fill", json!({"source_type": "station_library", "mode": "shuffle"}))
+        .await;
+    assert_eq!(
+        (&auto_fill["clock_id"], &auto_fill["mode"], &auto_fill["artist_separation_minutes"]),
+        (&json!(null), &json!("shuffle"), &json!(60))
+    );
+    assert_eq!(api.delete(&path).await.0, 204);
+    assert_eq!(api.put("/auto-fill", json!({"song_separation_minutes": 10081})).await.0, 400);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn rotations_are_validated_and_ordered(pool: PgPool) {
+    let (api, _) = Api::new(pool.clone()).await;
+    let playlist = insert_playlist(&pool, "Power").await;
+    let rotation = |name: &str| json!({"playlist_id": playlist, "name": name, "pace": "songs", "every": 4});
+    let mut ids = Vec::new();
+    for name in ["A", "B", "C"] {
+        let (status, created) = api.post("/rotations", rotation(name)).await;
+        assert_eq!(status, 201, "{created}");
+        assert_eq!(created["playlist_name"], "Power");
+        ids.push(created["id"].clone());
+    }
+    for (field, value) in [
+        ("every", json!(0)),
+        ("every", json!(1441)),
+        ("minute_of_hour", json!(60)),
+        ("days", json!([1, 1])),
+        ("days", json!([7])),
+        ("window_start", json!("10:00:00")),
+        ("playlist_id", json!(Uuid::new_v4())),
+    ] {
+        let mut body = rotation("Bad");
+        body[field] = value.clone();
+        let refused = api.post("/rotations", body).await;
+        assert_eq!(code(&refused), (400, "ROTATION_INVALID"), "{field} {value}");
+    }
+
+    let path = format!("/rotations/{}", ids[0].as_str().unwrap());
+    let hourly = json!({
+        "playlist_id": playlist, "name": "News", "enabled": false, "pace": "hourly", "minute_of_hour": 58,
+        "days": [0, 4], "window_start": "22:00:00", "window_end": "02:00:00", "mode": "sequential"
+    });
+    let (status, changed) = api.put(&path, hourly.clone()).await;
+    assert_eq!(status, 200, "{changed}");
+    for (field, value) in hourly.as_object().unwrap() {
+        assert_eq!(&changed[field], value, "{field}");
+    }
+
+    let order = json!([ids[2], ids[0], ids[1]]);
+    let (status, _) = api.put("/rotations/order", json!({"rotation_ids": order})).await;
+    assert_eq!(status, 200);
+    let listed = api.get("/rotations").await;
+    let listed: Vec<_> = listed.as_array().unwrap().iter().map(|rotation| rotation["id"].clone()).collect();
+    assert_eq!(json!(listed), order);
+    for incomplete in [
+        json!([ids[0], ids[1]]),
+        json!([ids[0], ids[1], ids[1]]),
+        json!([ids[0], ids[1], Uuid::new_v4()]),
+    ] {
+        let refused = api.put("/rotations/order", json!({"rotation_ids": incomplete})).await;
+        assert_eq!(code(&refused), (400, "ROTATION_INVALID"));
+    }
+    assert_eq!(api.delete(&path).await.0, 204);
+    assert_eq!(api.delete(&path).await.0, 404);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn null_clears_a_field_and_an_absent_one_stays(pool: PgPool) {
+    let (api, _) = Api::new(pool.clone()).await;
+    let playlist = insert_playlist(&pool, "Show").await;
+    let (status, event) = api
+        .post(
+            "/schedule-events",
+            json!({
+                "title": "Show", "start_date": "2030-01-07", "start_time": "09:00", "end_time": "10:00",
+                "source_type": "playlist", "playlist_id": playlist, "auto_dj_mode": "random", "auto_dj_songs_ahead": 3,
+                "recurrence_type": "custom_days", "recurrence_days": [0, 2], "recurrence_count": 5, "recurrence_end_date": "2030-12-31"
+            }),
+        )
+        .await;
+    assert_eq!(status, 201, "{event}");
+    let path = format!("/schedule-events/{}", event["id"].as_str().unwrap());
+
+    let (status, kept) = api.put(&path, json!({"recurrence_days": [1, 3]})).await;
+    assert_eq!(status, 200, "{kept}");
+    let mut expected = event.clone();
+    expected["recurrence_days"] = json!([1, 3]);
+    assert_eq!(kept, expected);
+
+    let cleared = [
+        "title",
+        "auto_dj_mode",
+        "auto_dj_songs_ahead",
+        "recurrence_count",
+        "recurrence_end_date",
+    ];
+    let nulls: serde_json::Map<_, _> = cleared.iter().map(|field| ((*field).to_owned(), json!(null))).collect();
+    let (status, changed) = api.put(&path, json!(nulls)).await;
+    assert_eq!(status, 200, "{changed}");
+    for field in cleared {
+        expected[field] = json!(null);
+    }
+    assert_eq!(changed, expected);
+}

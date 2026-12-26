@@ -412,6 +412,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .merge(crate::backups::routes())
         .merge(crate::jingles::routes())
         .merge(crate::logs::routes())
+        .merge(scheduling::routes())
         .merge(crate::stereo_tool::routes())
         .merge(crate::web::routes())
         .merge(crate::webhooks::routes())

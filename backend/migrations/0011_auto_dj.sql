@@ -74,8 +74,28 @@ CREATE TABLE station_shuffle_played (
     -- 'playlist:<id>', 'station_library' or 'global_library'.
     source_key TEXT NOT NULL,
     song_id UUID NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    -- The round the song was last chosen in. The highest one of a source is
+    -- running; songs without its number are still to come.
+    cycle INTEGER NOT NULL,
     PRIMARY KEY (station_id, source_key, song_id)
 );
+CREATE INDEX idx_station_shuffle_played_song ON station_shuffle_played(song_id);
+
+-- Where 'sequential' and 'reverse' stand in a source.
+CREATE TABLE station_sequence_progress (
+    station_id UUID NOT NULL REFERENCES stations(id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('sequential', 'reverse')),
+    last_song_id UUID NOT NULL,
+    -- Its place in the source, for when the song is no longer there.
+    last_index INTEGER NOT NULL,
+    PRIMARY KEY (station_id, source_key, mode)
+);
+
+-- Set on rows queued automatically (AutoDJ, schedule slots), NULL for rows
+-- queued by hand: the slot they belong to, and how to take the choice back
+-- when the row is dropped before it plays.
+ALTER TABLE station_queue ADD COLUMN auto_pick JSONB;
 
 ALTER TABLE station_auto_fill DROP CONSTRAINT station_auto_fill_mode_check;
 ALTER TABLE station_auto_fill ADD CONSTRAINT station_auto_fill_mode_check
@@ -99,3 +119,12 @@ ALTER TABLE station_schedule_events ADD COLUMN clock_id UUID REFERENCES station_
 ALTER TABLE station_schedule_events DROP CONSTRAINT station_schedule_events_source_type_check;
 ALTER TABLE station_schedule_events ADD CONSTRAINT station_schedule_events_source_type_check
     CHECK (source_type IN ('playlist', 'station_library', 'global_library', 'weighted_playlists', 'clock'));
+
+-- Slots with start_mode 'next' or 'exact' that already took over the queue,
+-- so that each occurrence does so once, also across a restart.
+CREATE TABLE station_slot_starts (
+    station_id UUID NOT NULL REFERENCES stations(id) ON DELETE CASCADE,
+    run_key TEXT NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (station_id, run_key)
+);

@@ -131,7 +131,11 @@
     "STEREO_TOOL_FILE_INVALID": "This is not a Linux program for the processor of this server. Choose the command line version of Stereo Tool for Linux.",
     "STEREO_TOOL_CHECK_FAILED": "The uploaded program does not work on this server.",
     "STEREO_TOOL_KEY_INVALID": "Stereo Tool does not accept this licence key.",
-    "STEREO_TOOL_PRESET_INVALID": "This is not a Stereo Tool preset (.sts)."
+    "STEREO_TOOL_PRESET_INVALID": "This is not a Stereo Tool preset (.sts).",
+    "CLOCK_INVALID": "Check the clock. It needs a name, at least one item with songs, and existing playlists and jingle sets",
+    "CLOCK_IN_USE": "This clock is used by AutoDJ or the schedule. Choose something else there first",
+    "CLOCK_NAME_TAKEN": "Another clock already has this name",
+    "ROTATION_INVALID": "The rotation has invalid settings"
   },
   "boundary_title": "Something went wrong",
   "items_failed": "Could not delete {{count}} item(s).",

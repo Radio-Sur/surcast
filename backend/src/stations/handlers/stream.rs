@@ -1228,7 +1228,7 @@ pub async fn stream_status(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::streamer::pipeline::{PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PlaybackPipelineFactory};
     use crate::streamer::testsupport::{Call, Gate, RecordingPipeline};
@@ -1324,7 +1324,7 @@ mod tests {
     /// (failure injection via `fail_once`), without GStreamer or Icecast.
     /// Returns the streamer plus the factory's event-sender keep-alive
     /// (see [`RecordingPipelineFactory`]).
-    async fn recording_streamer(
+    pub(crate) async fn recording_streamer(
         pool: &PgPool,
         station_id: Uuid,
         pipeline: Arc<RecordingPipeline>,
