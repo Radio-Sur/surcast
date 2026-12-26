@@ -43,6 +43,8 @@ Copy `.env.example` to `.env` and adjust the values:
 | `SERVER_PORT`         | Backend port                                  | `3001`                      |
 | `MUSIC_DIR`           | Music library directory (original filenames, subfolders allowed) | `./music` |
 | `TTS_DIR`             | TTS clips and the managed Python environment; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.tts` |
+| `RECORDINGS_DIR`      | Recordings of live shows; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
+| `LIVE_PORT`           | Port DJs connect to                           | `8005`                      |
 | `RUST_LOG`            | Logging directives (debug opt-in: `surcast_backend=debug,tower_http=debug`) | `surcast_backend=info,tower_http=warn` |
 | `LASTFM_API_KEY`      | Optional Last.fm key                          | –                            |
 | `ICECAST_PUBLIC_URL`  | Public base URL of the Icecast stream         | – (falls back to `<host>:8000`) |
@@ -57,6 +59,7 @@ Builds the backend and frontend into a single image and exposes:
 
 - API + frontend at <http://localhost:80>
 - Icecast stream at <http://localhost:8000>
+- Live input for DJs on port 8005
 
 ### Nix
 
@@ -77,6 +80,65 @@ cp .env.example .env
 bun install        # at the repo root (frontend tooling)
 scripts/dev        # starts postgres, then backend (cargo watch) + frontend
 ```
+
+## Accounts and roles
+
+- **Administrators** may do everything and are the only ones who manage
+  accounts, roles and TTS scripts.
+- **Users** may do what their roles allow. A role grants permissions for the
+  library and playlists, for all stations, or for chosen stations. Without a
+  role an account sees nothing. Whoever creates a station keeps full access to
+  it.
+- **Demo** accounts work in a sandbox.
+
+DJs have separate accounts, kept per station, which cannot sign in to the panel.
+
+## Mounts
+
+A station can be broadcast on several mounts at once, each with its own format
+(MP3, AAC, Ogg Vorbis, Ogg Opus, FLAC), bitrate, sample rate and channels.
+Mounts are independent: a change or an error on one does not interrupt the
+others. They stay connected while the station is paused.
+
+## Live shows
+
+Turn on the DJ input in the *DJ* tab of a station and add an account for each
+DJ. Any program that can send to Icecast works (BUTT, Mixxx, OBS, Rocket
+Broadcaster, VirtualDJ, Traktor, ffmpeg):
+
+| Setting  | Value                                      |
+| -------- | ------------------------------------------ |
+| Type     | Icecast 2                                  |
+| Host     | the address of the server                  |
+| Port     | `8005` (`LIVE_PORT`)                       |
+| Mount    | `/<station slug>`, shown in the panel      |
+| User     | the DJ's username (not `source`)           |
+| Password | the DJ's password                          |
+| Format   | MP3, AAC (ADTS), or Vorbis, Opus, FLAC in Ogg |
+
+Software without a field for the username takes `username:password` as the
+password. The station has to be started; the queue waits until the show is over.
+
+- **Transition before the show** fades the current song out. The DJ is delayed
+  by the length of the fade, so listeners hear the show from its first second.
+- **Transition after the show** fades the next song in under the end of the
+  show.
+- **Recording** saves what the DJ sent, without songs or transitions. Recordings
+  are listed in the *Recordings* tab.
+- DJ accounts can be limited to a weekly schedule.
+
+The port has no TLS: passwords and audio travel unencrypted, as usual for this
+protocol. Do not reuse passwords.
+
+## Player for listeners
+
+Surcast does not include one. Players read what is on air from the public
+`GET /api/nowplaying` or, as an event stream, `GET /api/sse/nowplaying`.
+
+## Data retention
+
+*Administration → System* sets how many days play history, listener statistics
+and recordings are kept. `0` keeps them forever.
 
 ## TTS
 
@@ -106,6 +168,7 @@ the stream.
 | 6767 | Frontend dev server (Vite)             |
 | 3001 | Backend REST API + WebSocket (`/api/ws`) |
 | 8000 | Icecast stream                         |
+| 8005 | Live input for DJs (Icecast source protocol) |
 | 5433 | PostgreSQL (dev)                       |
 
 ## Scripts

@@ -16,6 +16,7 @@ uploads/
 music/
 *.sandboxes/
 *.tts/
+*.recordings/
 
 # Env
 .env

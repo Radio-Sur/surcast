@@ -34,5 +34,5 @@ COPY --from=backend-builder /workspace/target/release/surcast-backend ./
 COPY --from=backend-builder /workspace/backend/migrations ./migrations
 COPY --from=frontend-builder /app/dist ../frontend/dist
 
-EXPOSE 3001
+EXPOSE 3001 8005
 CMD ["./surcast-backend"]
