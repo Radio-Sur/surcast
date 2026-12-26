@@ -29,7 +29,7 @@ async fn make_station(db: &PgPool, user_id: Uuid) -> Uuid {
             name: "Sched Station".into(),
             description: "".into(),
             slug: format!("sched-{id}"),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,

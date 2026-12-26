@@ -116,6 +116,7 @@ impl Panel {
             .publish(ListenerUpdate {
                 station_id,
                 listeners,
+                unique: None,
                 updated_at: Utc::now(),
                 online: true,
             })

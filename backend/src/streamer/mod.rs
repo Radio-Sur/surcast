@@ -1,6 +1,7 @@
 pub mod controller;
 mod driver;
 pub mod gstreamer;
+mod on_air;
 pub mod pipeline;
 pub mod queue_manager;
 pub mod queue_repository;
@@ -12,15 +13,27 @@ pub(crate) mod testsupport;
 
 use serde::Serialize;
 use sqlx::PgPool;
-use std::sync::Arc;
-use tokio::sync::broadcast;
+use std::future::Future;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, mpsc, oneshot, watch, Notify};
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use self::controller::StationController;
+use self::on_air::{Logged, OnAir};
 use self::pipeline::{PipelineError, PlaybackPipelineFactory, StationPlaybackConfig};
 use self::queue_manager::QueueManager;
 use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
+use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
+use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
+use crate::live::LiveStatus;
+use crate::stats::history::PlayHistory;
+
+/// The DJ on air. Written by [`on_air`], read wherever a status is
+/// published.
+pub(crate) type SharedLive = Arc<RwLock<Option<LiveStatus>>>;
 
 /// One row of the station queue: a song or a TTS block.
 #[derive(Clone, Serialize, Debug, sqlx::FromRow)]
@@ -59,6 +72,8 @@ pub enum StatusEvent {
         title: String,
         artist: String,
         duration: i32,
+        /// Set while a DJ is on air instead of the queue.
+        live: Option<LiveStatus>,
     },
     #[serde(rename = "song_change")]
     SongChange {
@@ -69,6 +84,8 @@ pub enum StatusEvent {
         title: String,
         artist: String,
         duration: i32,
+        /// Set while a DJ is on air instead of the queue.
+        live: Option<LiveStatus>,
     },
 }
 
@@ -77,12 +94,26 @@ pub struct StationStreamer {
     queue: Arc<QueueManager>,
     status_tx: broadcast::Sender<StatusEvent>,
     queue_tx: broadcast::Sender<String>,
+    engine: Arc<ProgramEngine>,
+    outputs: Arc<OutputSet>,
+    live: SharedLive,
+    /// Asks [`OnAir`] to publish the status.
+    refresh: Arc<Notify>,
+    /// Ends once the play history is complete. Taken by the shutdown.
+    on_air: Mutex<Option<JoinHandle<()>>>,
+    /// The DJ disconnected last from the panel, and when.
+    dismissed: Mutex<Option<(Uuid, Instant)>>,
 }
 
+/// DJ software reconnects by itself within seconds, so a DJ who was
+/// disconnected from the panel is refused for this long.
+const DISMISSAL: Duration = Duration::from_secs(60);
+
 impl StationStreamer {
+    /// Connects `mounts` and broadcasts silence until something plays.
     pub(crate) async fn new(
         songs: Vec<SongInfo>,
-        mount: &str,
+        mounts: Vec<MountOutput>,
         station_id: Uuid,
         db: PgPool,
         prebuffer_bytes: i32,
@@ -114,22 +145,60 @@ impl StationStreamer {
             songs,
             cursor,
         ));
-        let (controller, events) = StationController::new(
+        let live = SharedLive::default();
+        let (playout_status_tx, playout_status) = broadcast::channel(64);
+        let (controller, playout) = StationController::new(
             queue.clone(),
-            db,
-            mount,
+            db.clone(),
             prebuffer_bytes,
             factory,
-            status_tx.clone(),
+            playout_status_tx,
             queue_tx.clone(),
+            live.clone(),
         )
         .await?;
-        let runtime = StationRuntime::spawn(controller, events);
+        let (title, title_rx) = watch::channel(playout.metadata.borrow().clone());
+        let outputs = OutputSet::new(title_rx);
+        let (engine, events) = ProgramEngine::start(playout.program, {
+            let outputs = outputs.clone();
+            move |block| outputs.push(block)
+        })
+        .map_err(PipelineError::Initialization)?;
+        let engine = Arc::new(engine);
+        let runtime = StationRuntime::spawn(controller, playout.events);
+        let refresh = Arc::new(Notify::new());
+        let (history, entries) = mpsc::unbounded_channel();
+        let on_air = OnAir {
+            playback: runtime.clone(),
+            engine: engine.clone(),
+            queue: queue.clone(),
+            live: live.clone(),
+            events,
+            playout_status,
+            playout_title: playout.metadata,
+            refresh: refresh.clone(),
+            status: status_tx.clone(),
+            title,
+            history,
+            logged: Logged::Nothing,
+            release: None,
+        };
+        let history = PlayHistory::new(db, station_id);
+        let on_air = tokio::spawn(async move {
+            tokio::join!(on_air.run(), on_air::write_history(history, entries));
+        });
+        outputs.configure(mounts);
         Ok(Arc::new(Self {
             runtime,
             queue,
             status_tx,
             queue_tx,
+            engine,
+            outputs,
+            live,
+            refresh,
+            on_air: Mutex::new(Some(on_air)),
+            dismissed: Mutex::default(),
         }))
     }
 
@@ -137,27 +206,62 @@ impl StationStreamer {
         self.runtime.skip().await
     }
     pub(crate) async fn play(&self) -> Result<(), PipelineError> {
-        self.runtime.play().await
+        self.runtime.play().await?;
+        self.refresh.notify_one();
+        Ok(())
     }
     pub(crate) async fn pause(&self) -> Result<(), PipelineError> {
-        self.runtime.pause().await
+        self.runtime.pause().await?;
+        self.refresh.notify_one();
+        Ok(())
     }
     /// Phase A of the terminal shutdown: enqueues the `Shutdown` command
     /// and returns its completion barrier (see
     /// [`StationRuntime::begin_shutdown`]). Successful return = the
     /// runtime is terminal from here on; the caller must hand the receiver
     /// to a cancellation-independent cleanup task, without awaiting
-    /// anything in between.
-    pub(crate) async fn begin_shutdown(&self) -> Result<tokio::sync::oneshot::Receiver<Result<(), PipelineError>>, PipelineError> {
-        self.runtime.begin_shutdown().await
+    /// anything in between. The receiver resolves once the mounts are
+    /// released too, so a restart can connect them again.
+    pub(crate) async fn begin_shutdown(&self) -> Result<oneshot::Receiver<Result<(), PipelineError>>, PipelineError> {
+        match self.runtime.begin_shutdown().await {
+            Ok(stopped) => Ok(self.end_program(async move {
+                stopped
+                    .await
+                    .unwrap_or_else(|_| Err(PipelineError::Pipeline("station runtime stopped".to_owned())))
+            })),
+            Err(error) => {
+                // The runtime is gone already, but the mounts may still be
+                // connected.
+                let _ = self.end_program(std::future::ready(Ok(()))).await;
+                Err(error)
+            }
+        }
     }
 
-    pub(crate) async fn reconnect(&self) -> Result<(), PipelineError> {
-        self.runtime.reconnect().await
+    /// Silences the station, disconnects the DJ and releases the mounts in a
+    /// task of its own. Resolves with the result of `playout_stopped`.
+    fn end_program(
+        &self,
+        playout_stopped: impl Future<Output = Result<(), PipelineError>> + Send + 'static,
+    ) -> oneshot::Receiver<Result<(), PipelineError>> {
+        self.engine.stop();
+        let outputs = self.outputs.clone();
+        let on_air = self.on_air.lock().unwrap_or_else(|error| error.into_inner()).take();
+        let (done, receiver) = oneshot::channel();
+        tokio::spawn(async move {
+            let (result, ()) = tokio::join!(playout_stopped, outputs.shutdown());
+            if let Some(on_air) = on_air {
+                let _ = on_air.await;
+            }
+            let _ = done.send(result);
+        });
+        receiver
     }
 
     pub async fn shutdown(&self) {
-        let _ = self.runtime.shutdown().await;
+        if let Ok(done) = self.begin_shutdown().await {
+            let _ = done.await;
+        }
     }
     pub(crate) async fn status(&self) -> Result<StatusEvent, PipelineError> {
         self.runtime.status().await
@@ -173,9 +277,10 @@ impl StationStreamer {
                 title,
                 artist,
                 duration,
+                live,
             } => Ok(serde_json::json!({
                 "playing": playing, "queue_item_id": queue_item_id, "song_index": song_index, "total": total, "elapsed": elapsed,
-                "title": title, "artist": artist, "duration": duration,
+                "title": title, "artist": artist, "duration": duration, "live": live,
             })),
             StatusEvent::SongChange { .. } => unreachable!(),
         }
@@ -204,5 +309,57 @@ impl StationStreamer {
 
     pub(crate) async fn update_config(&self, config: StationPlaybackConfig) -> Result<(), PipelineError> {
         self.runtime.update_config(config).await
+    }
+
+    /// Puts a DJ on air. The returned input takes their decoded audio.
+    pub(crate) async fn connect_live(&self, session: LiveSession) -> Result<LiveInput, LiveRefused> {
+        let dismissed = *self.dismissed.lock().unwrap_or_else(|error| error.into_inner());
+        if dismissed.is_some_and(|(streamer, at)| streamer == session.streamer_id && at.elapsed() < DISMISSAL) {
+            return Err(LiveRefused::Dismissed);
+        }
+        self.engine.connect(session)
+    }
+
+    /// The title sent by the DJ's software. Ignored for a broadcast that is
+    /// not the current one.
+    pub(crate) fn set_live_title(&self, broadcast_id: Uuid, title: String) {
+        self.engine.set_title(broadcast_id, title);
+    }
+
+    /// Disconnects the DJ, even one who is not heard yet, and keeps them out
+    /// for [`DISMISSAL`]. `false` when there is none.
+    pub(crate) fn disconnect_live(&self) -> bool {
+        let streamer = self.engine.connected_streamer();
+        let kicked = self.engine.kick();
+        if let Some(streamer) = streamer.filter(|_| kicked) {
+            *self.dismissed.lock().unwrap_or_else(|error| error.into_inner()) = Some((streamer, Instant::now()));
+        }
+        kicked
+    }
+
+    /// The DJ whose software is connected, heard or not.
+    pub(crate) fn connected_streamer(&self) -> Option<Uuid> {
+        self.engine.connected_streamer()
+    }
+
+    /// The DJ who is heard now.
+    pub(crate) fn live_status(&self) -> Option<LiveStatus> {
+        self.live.read().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    pub(crate) fn output_status(&self) -> Vec<OutputStatus> {
+        self.outputs.status()
+    }
+
+    pub(crate) fn configure_outputs(&self, outputs: Vec<MountOutput>) {
+        self.outputs.configure(outputs);
+    }
+}
+
+impl Drop for StationStreamer {
+    /// The audio thread would otherwise outlive a streamer that was never
+    /// shut down.
+    fn drop(&mut self) {
+        self.engine.stop();
     }
 }

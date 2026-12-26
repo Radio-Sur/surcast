@@ -1,20 +1,19 @@
 //! Test-only fixtures shared by the streamer unit test modules.
 //!
-//! Four concerns live here, all `#[cfg(test)]`-gated and invisible to
+//! Three concerns live here, all `#[cfg(test)]`-gated and invisible to
 //! production code:
-//! - value builders with sensible defaults (`song`, `track`, `target`,
+//! - value builders with sensible defaults (`song`, `track`,
 //!   `playback_config`, `unavailable_db`),
 //! - the programmable [`RecordingPipeline`] stand-in for `PlaybackPipeline`
-//!   (counts/records calls, injects failures, gates replace/reconnect),
-//! - bounded polling helpers (`wait_for`, `wait_for_commands`),
-//! - the [`HttpStub`] used by metadata HTTP tests.
+//!   (counts/records calls, injects failures, gates replace/roll/stop),
+//! - bounded polling helpers (`wait_for`).
 //!
 //! Controller and executor harnesses live inside their own modules because
 //! they need access to private state; this module only holds what can be
 //! expressed through public (crate-test) interfaces.
 
 use crate::streamer::pipeline::{
-    IcecastTarget, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
+    OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
     StationPlaybackConfig, TrackKey, TrackMetadata,
 };
 use crate::streamer::SongInfo;
@@ -24,8 +23,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
@@ -83,11 +80,6 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
     }
 }
 
-/// The default Icecast target used across the unit tests.
-pub(crate) fn target() -> IcecastTarget {
-    IcecastTarget::parse("localhost:8000", "secret".into(), "test", "test".into()).unwrap()
-}
-
 /// The default (off, no fade) persisted playback configuration.
 pub(crate) fn playback_config() -> StationPlaybackConfig {
     StationPlaybackConfig::from_persisted("off", 0, 0, 0).unwrap()
@@ -107,13 +99,7 @@ pub(crate) fn unavailable_db() -> sqlx::PgPool {
 /// The default pipeline config for GStreamer harness tests.
 pub(crate) fn pipeline_config() -> PipelineConfig {
     PipelineConfig {
-        target: target(),
-        output: OutputConfig {
-            prebuffer_bytes: 1024,
-            sample_rate: 44_100,
-            channels: 2,
-            bitrate_kbps: 128,
-        },
+        output: OutputConfig { prebuffer_bytes: 1024 },
     }
 }
 
@@ -157,7 +143,6 @@ pub(crate) enum Call {
     Roll,
     ApplyOutput,
     SetPlaying,
-    Reconnect,
     Snapshot,
     Stop,
 }
@@ -208,7 +193,7 @@ impl Gate {
 /// ([`RecordingPipeline::fail`]), on its first occurrence
 /// ([`RecordingPipeline::fail_once`]) or on the N-th invocation
 /// ([`RecordingPipeline::fail_nth`]), reports the neutral stopped snapshot,
-/// and can physically gate `replace`/`reconnect` for ordering tests.
+/// and can physically gate `replace` for ordering tests.
 /// No test currently needs a custom snapshot, so none is settable.
 pub(crate) struct RecordingPipeline {
     calls: Mutex<Vec<Call>>,
@@ -223,7 +208,6 @@ pub(crate) struct RecordingPipeline {
     attempts: Mutex<HashMap<Call, usize>>,
     snapshot: Mutex<PipelineSnapshot>,
     replace_gate: Mutex<Option<Arc<Gate>>>,
-    reconnect_gate: Mutex<Option<Arc<Gate>>>,
     stop_gate: Mutex<Option<Arc<Gate>>>,
     roll_gate: Mutex<Option<Arc<Gate>>>,
 }
@@ -242,17 +226,15 @@ impl RecordingPipeline {
                 elapsed: Duration::ZERO,
             }),
             replace_gate: Mutex::new(None),
-            reconnect_gate: Mutex::new(None),
             stop_gate: Mutex::new(None),
             roll_gate: Mutex::new(None),
         }
     }
 
-    /// A pipeline whose `replace` and `reconnect` block until released.
+    /// A pipeline whose `replace` blocks until released.
     pub(crate) fn with_gates() -> Self {
         Self {
             replace_gate: Mutex::new(Some(Gate::new())),
-            reconnect_gate: Mutex::new(Some(Gate::new())),
             ..Self::new()
         }
     }
@@ -277,10 +259,6 @@ impl RecordingPipeline {
 
     pub(crate) fn replace_gate(&self) -> Option<Arc<Gate>> {
         self.replace_gate.lock().clone()
-    }
-
-    pub(crate) fn reconnect_gate(&self) -> Option<Arc<Gate>> {
-        self.reconnect_gate.lock().clone()
     }
 
     pub(crate) fn stop_gate(&self) -> Option<Arc<Gate>> {
@@ -349,9 +327,6 @@ impl RecordingPipeline {
         if let Some(expected_stop) = expected.stop {
             assert_eq!(self.count(Call::Stop), expected_stop, "pipeline Stop count mismatch");
         }
-        if let Some(expected_reconnect) = expected.reconnect {
-            assert_eq!(self.count(Call::Reconnect), expected_reconnect, "pipeline Reconnect count mismatch");
-        }
         if let Some(exact) = &expected.exact_calls {
             assert_eq!(&self.calls(), exact, "pipeline exact calls mismatch");
         }
@@ -384,7 +359,6 @@ pub(crate) struct ExpectedPipelineOperations {
     pub(crate) replace: Option<usize>,
     pub(crate) roll: Option<usize>,
     pub(crate) stop: Option<usize>,
-    pub(crate) reconnect: Option<usize>,
     pub(crate) exact_calls: Option<Vec<Call>>,
 }
 
@@ -414,11 +388,6 @@ impl ExpectedPipelineOperations {
 
     pub(crate) fn stop(mut self, count: usize) -> Self {
         self.stop = Some(count);
-        self
-    }
-
-    pub(crate) fn reconnect(mut self, count: usize) -> Self {
-        self.reconnect = Some(count);
         self
     }
 
@@ -468,17 +437,6 @@ impl crate::streamer::pipeline::PlaybackPipeline for RecordingPipeline {
         Ok(())
     }
 
-    async fn reconnect(&self, _: IcecastTarget) -> Result<(), PipelineError> {
-        let result = self.record(Call::Reconnect);
-        let gate = self.reconnect_gate();
-        if let Some(gate) = &gate {
-            gate.started.notify_one();
-            gate.wait_released().await;
-        }
-        result?;
-        Ok(())
-    }
-
     async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError> {
         self.record(Call::Snapshot)?;
         Ok(self.snapshot.lock().clone())
@@ -518,81 +476,6 @@ pub(crate) fn write_wav(path: &Path, duration: Duration, sample: i16) {
         wav.extend_from_slice(&sample.to_le_bytes());
     }
     std::fs::write(path, wav).unwrap();
-}
-
-async fn read_http_request(stream: &mut TcpStream) -> String {
-    let mut request = Vec::new();
-    loop {
-        let mut chunk = vec![0; 1024];
-        let length = stream.read(&mut chunk).await.unwrap();
-        assert!(length > 0, "request ended before its form body");
-        request.extend_from_slice(&chunk[..length]);
-        let Some(header_end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
-            continue;
-        };
-        let headers = String::from_utf8_lossy(&request[..header_end]);
-        let content_length = headers
-            .lines()
-            .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ")?.parse::<usize>().ok())
-            .unwrap_or_default();
-        if request.len() >= header_end + 4 + content_length {
-            return String::from_utf8(request).unwrap();
-        }
-    }
-}
-
-/// A minimal HTTP server for metadata tests: binds an ephemeral port,
-/// accepts one connection per configured response, captures the full raw
-/// request, and answers with the configured status (after an optional
-/// delay). Requests are available through [`HttpStub::requests`].
-pub(crate) struct HttpStub {
-    pub(crate) port: u16,
-    requests: Arc<Mutex<Vec<String>>>,
-    task: Option<tokio::task::JoinHandle<()>>,
-}
-
-impl HttpStub {
-    /// Serves `responses` as `(status_line, delay_before_response)` pairs.
-    pub(crate) async fn spawn(responses: &[(&'static str, Duration)]) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let captured = requests.clone();
-        let responses = responses.to_vec();
-        let task = tokio::spawn(async move {
-            for (status, delay) in responses {
-                let Ok((mut stream, _)) = listener.accept().await else { break };
-                let request = read_http_request(&mut stream).await;
-                captured.lock().push(request);
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
-                }
-                stream
-                    .write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes())
-                    .await
-                    .expect("HttpStub failed to write its response");
-            }
-        });
-        Self {
-            port,
-            requests,
-            task: Some(task),
-        }
-    }
-
-    /// The captured raw requests, in arrival order.
-    pub(crate) fn requests(&self) -> Vec<String> {
-        self.requests.lock().clone()
-    }
-
-    /// Waits for the stub task to finish serving all configured responses.
-    /// A panic or cancellation inside the fixture fails the test — it must
-    /// never be swallowed.
-    pub(crate) async fn join(&mut self) {
-        if let Some(task) = self.task.take() {
-            task.await.unwrap_or_else(|error| panic!("HttpStub task failed: {error}"));
-        }
-    }
 }
 
 #[cfg(test)]

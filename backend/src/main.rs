@@ -1,17 +1,22 @@
 use std::collections::HashMap;
+use std::future::IntoFuture;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use surcast_backend::api;
 use surcast_backend::api::router::StreamersMap;
 use surcast_backend::config::Config;
 use surcast_backend::db;
 use surcast_backend::icecast;
-use surcast_backend::icecast::models::IcecastMode;
 use surcast_backend::listeners;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
+use surcast_backend::stats;
 use surcast_backend::tts::worker::{self, WorkerContext};
 use surcast_backend::tts::TtsService;
+use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::oneshot;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -37,8 +42,14 @@ async fn main() {
         .and_then(|p| p.canonicalize().ok())
         .unwrap_or_else(|| icecast_dir.to_path_buf());
     let icecast_manager = icecast::IcecastManager::new(icecast_dir);
+    // Reads the last listener samples of the previous run, so it precedes the
+    // poller.
+    if let Err(error) = stats::history::close_abandoned(&pool).await {
+        tracing::error!("History entries of the previous run stay open: {error}");
+    }
+    stats::retention::spawn(pool.clone());
     let listeners_state = listeners::ListenersState::new();
-    listeners::spawn_poller(pool.clone(), listeners_state.clone());
+    listeners::spawn_poller(pool.clone(), listeners_state.clone(), config.jwt_secret.clone());
     let streamers: StreamersMap = Arc::new(Mutex::new(HashMap::new()));
     let lifecycle = Arc::new(StationLifecycleLocks::default());
     let demos = Arc::new(surcast_backend::demo::Registry::default());
@@ -56,16 +67,8 @@ async fn main() {
 
     let settings = icecast::models::get_settings(&pool).await;
     if let Ok(settings) = settings {
-        if settings.enabled && settings.mode == IcecastMode::Managed {
-            match icecast_manager
-                .start(
-                    settings.port,
-                    &settings.source_password,
-                    &settings.admin_user,
-                    &settings.admin_password,
-                )
-                .await
-            {
+        if let Some(server) = settings.managed_server() {
+            match icecast_manager.start(&server).await {
                 Ok(msg) => tracing::info!("{msg}"),
                 Err(e) => tracing::warn!("Icecast auto-start failed: {e}"),
             }
@@ -96,8 +99,13 @@ async fn main() {
 
     let im = icecast_manager.clone();
     let shutdown_streamers = streamers.clone();
+    let (cleaning, cleaned) = oneshot::channel::<()>();
     let shutdown = async move {
-        tokio::signal::ctrl_c().await.ok();
+        let mut terminate = signal(SignalKind::terminate()).expect("SIGTERM handler can be installed");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
         tracing::info!("Shutting down...");
         demos.shutdown().await;
         let active = {
@@ -109,10 +117,16 @@ async fn main() {
         }))
         .await;
         let _ = im.stop().await;
+        drop(cleaning);
     };
 
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown)
-        .await
-        .expect("Server exited with error");
+    let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown);
+    tokio::select! {
+        result = server.into_future() => result.expect("Server exited with error"),
+        // Open WebSocket and event streams would hold the process up.
+        () = async {
+            let _ = cleaned.await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        } => {}
+    }
 }

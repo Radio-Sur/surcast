@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use surcast_backend::api::router::{self, StreamersMap};
 use surcast_backend::config::Config;
-use surcast_backend::icecast::IcecastManager;
+use surcast_backend::icecast::{IcecastManager, ServerConfig};
 use surcast_backend::listeners::ListenersState;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
 use tempfile::TempDir;
@@ -61,16 +61,27 @@ pub fn tone_wav(frequency: f32, seconds: u32) -> Vec<u8> {
     bytes
 }
 
+/// The managed Icecast of a test app.
+pub fn icecast_server(port: u16) -> ServerConfig {
+    ServerConfig {
+        port: port.into(),
+        source_password: "surcast".into(),
+        admin_user: "admin".into(),
+        admin_password: "surcast".into(),
+        max_listeners: 100,
+    }
+}
+
 pub fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 /// A station created through the API; `id` formats directly into URL paths
-/// and `stream_url` is the mount name the backend serves as `/{stream_url}.mp3`.
+/// and its default mount is `/{mount_name}.mp3`.
 #[derive(Clone, Debug)]
 pub struct TestStation {
     pub id: Uuid,
-    pub stream_url: String,
+    pub mount_name: String,
 }
 
 /// A song inserted into the library; `id` is a real database row id.
@@ -218,10 +229,7 @@ impl StreamerTestApp {
         // resource (Icecast child, backend session, SQL init) runs under
         // `with_build_teardown`, which tears the whole app down on error.
         with_build_teardown(&mut app, "icecast start failed", async |app| {
-            app.icecast
-                .start(port.into(), "surcast", "admin", "surcast")
-                .await
-                .map_err(failure)?;
+            app.icecast.start(&icecast_server(port)).await.map_err(failure)?;
             Ok(())
         })
         .await?;
@@ -500,15 +508,15 @@ impl StreamerTestApp {
     // ---- stations --------------------------------------------------------
 
     /// Creates a station with the default API transition mode (crossfade).
-    pub async fn create_station(&self, name: &str, stream_url: &str) -> Result<TestStation, Box<dyn std::error::Error>> {
-        self.create_station_with(name, stream_url, json!({})).await
+    pub async fn create_station(&self, name: &str, mount_name: &str) -> Result<TestStation, Box<dyn std::error::Error>> {
+        self.create_station_with(name, mount_name, json!({})).await
     }
 
     /// Creates a station; `extra` fields are merged into the request body
     /// (e.g. `{"transition_mode": "off"}` or `{"transition_mode": "autocue",
     /// "autocue_fade_max_ms": 5000}`).
-    pub async fn create_station_with(&self, name: &str, stream_url: &str, extra: Value) -> Result<TestStation, Box<dyn std::error::Error>> {
-        let mut body = json!({ "name": name, "stream_url": stream_url, "prebuffer_bytes": 1024 });
+    pub async fn create_station_with(&self, name: &str, mount_name: &str, extra: Value) -> Result<TestStation, Box<dyn std::error::Error>> {
+        let mut body = json!({ "name": name, "mount": format!("{mount_name}.mp3"), "prebuffer_bytes": 1024 });
         if let (Some(target), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
             for (key, value) in extra {
                 target.insert(key.clone(), value.clone());
@@ -523,7 +531,7 @@ impl StreamerTestApp {
             .to_owned();
         Ok(TestStation {
             id: Uuid::parse_str(&station_id)?,
-            stream_url: stream_url.to_owned(),
+            mount_name: mount_name.to_owned(),
         })
     }
 
@@ -942,10 +950,10 @@ impl StreamerTestApp {
         Ok(())
     }
 
-    /// Asserts the station's own mount (`/{stream_url}.mp3` on the app's
+    /// Asserts the station's own mount (`/{mount_name}.mp3` on the app's
     /// Icecast port) serves audio.
     pub async fn assert_station_serves_audio(&self, station: &TestStation) -> Result<(), Box<dyn std::error::Error>> {
-        let url = format!("http://127.0.0.1:{}/{}.mp3", self.port, station.stream_url);
+        let url = format!("http://127.0.0.1:{}/{}.mp3", self.port, station.mount_name);
         self.assert_mount_serves_audio(&url).await
     }
 

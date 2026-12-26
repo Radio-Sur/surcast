@@ -19,6 +19,10 @@ pub struct Config {
     /// `music_dir` so the library scanner never imports clips.
     pub tts_dir: String,
     pub icecast_public_url: String,
+    /// Recordings of live broadcasts. Outside `music_dir`, like `tts_dir`.
+    pub recordings_dir: String,
+    /// Port DJ software connects to.
+    pub live_port: u16,
 }
 
 impl Config {
@@ -53,6 +57,11 @@ impl Config {
                 .expect("SERVER_PORT must be a number"),
             lastfm_api_key: var("LASTFM_API_KEY").ok(),
             tts_dir: var("TTS_DIR").map_or_else(|_| format!("{}.tts", music_dir.trim_end_matches('/')), absolute_dir),
+            recordings_dir: var("RECORDINGS_DIR").map_or_else(|_| format!("{}.recordings", music_dir.trim_end_matches('/')), absolute_dir),
+            live_port: var("LIVE_PORT")
+                .unwrap_or_else(|_| "8005".to_string())
+                .parse()
+                .expect("LIVE_PORT must be a number"),
             music_dir,
             icecast_public_url: var("ICECAST_PUBLIC_URL").unwrap_or_default(),
         }
@@ -110,6 +119,8 @@ mod tests {
         ]);
         assert_eq!(config.music_dir, "/srv/music");
         assert_eq!(config.tts_dir, "/srv/music.tts");
+        assert_eq!(config.recordings_dir, "/srv/music.recordings");
+        assert_eq!(config.live_port, 8005);
     }
 
     #[test]

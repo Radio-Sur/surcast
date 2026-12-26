@@ -1,0 +1,482 @@
+//! Renders the program block by block at real-time pace and hands it to the
+//! outputs.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+use gstreamer as gst;
+use tokio::sync::{mpsc, watch};
+use uuid::Uuid;
+
+use super::mixer::{LiveTransition, MixerEvent, PcmSource, ProgramMixer};
+use super::{PcmBlock, BLOCK_FRAMES, BLOCK_SAMPLES, SAMPLE_RATE};
+use crate::live::LiveStatus;
+
+const BLOCK_DURATION: Duration = Duration::from_nanos(BLOCK_FRAMES as u64 * 1_000_000_000 / SAMPLE_RATE as u64);
+/// A longer interruption is skipped instead of caught up with.
+const MAX_LAG: Duration = Duration::from_secs(1);
+
+/// A DJ who passed authentication.
+#[derive(Clone, Debug)]
+pub(crate) struct LiveSession {
+    /// The `live_broadcasts` row of this connection.
+    pub broadcast_id: Uuid,
+    pub streamer_id: Uuid,
+    pub streamer_name: String,
+    pub transition: LiveTransition,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiveRefused {
+    /// Another DJ is on air.
+    Busy,
+    /// The station is shutting down.
+    Stopped,
+    /// This DJ was disconnected from the panel a moment ago.
+    Dismissed,
+}
+
+/// The DJ's end of the program. Dropping it means the DJ left: what is still
+/// buffered is played, then AutoDJ returns.
+pub(crate) struct LiveInput {
+    shared: Arc<Shared>,
+    broadcast_id: Uuid,
+    /// Closes when the DJ must go.
+    kicked: watch::Receiver<()>,
+}
+
+impl LiveInput {
+    /// Adds decoded program samples as they arrive. Never blocks.
+    pub fn push(&self, samples: &[i16]) {
+        let mut control = self.shared.lock();
+        if control.is_connected(self.broadcast_id) {
+            control.mixer.push(samples);
+        }
+    }
+
+    /// Resolves when the DJ must be disconnected: kicked from the panel, or
+    /// the station stopped.
+    pub async fn closed(&self) {
+        let mut kicked = self.kicked.clone();
+        while kicked.changed().await.is_ok() {}
+    }
+}
+
+impl Drop for LiveInput {
+    fn drop(&mut self) {
+        let mut control = self.shared.lock();
+        if control.is_connected(self.broadcast_id) {
+            control.disconnect();
+        }
+    }
+}
+
+/// What the station has to act on, in the order it was heard.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum EngineEvent {
+    /// The DJ is heard. Answer with [`ProgramEngine::playout_held`].
+    OnAir(LiveStatus),
+    /// The DJ on air left; the next song may be prepared.
+    PlayoutNeeded,
+    /// Sent for DJs who are not heard yet, too.
+    Title { broadcast_id: Uuid, title: String },
+    /// Nothing is left of this DJ. Sent for DJs who were never heard, too.
+    Over(Uuid),
+    /// The last event.
+    Stopped,
+}
+
+/// A DJ of whom something is still to be heard.
+struct Dj {
+    session: LiveSession,
+    title: String,
+    /// `None` once they left or were kicked.
+    connection: Option<watch::Sender<()>>,
+}
+
+/// Held by the audio thread while it renders a block, so every other holder
+/// must be quick.
+struct Control {
+    mixer: ProgramMixer,
+    /// In the order they are heard. Only the last one can be connected.
+    djs: Vec<Dj>,
+    stopped: bool,
+    events: mpsc::UnboundedSender<EngineEvent>,
+}
+
+impl Control {
+    fn is_connected(&self, broadcast_id: Uuid) -> bool {
+        self.djs
+            .last()
+            .is_some_and(|dj| dj.connection.is_some() && dj.session.broadcast_id == broadcast_id)
+    }
+
+    fn disconnect(&mut self) {
+        if let Some(dj) = self.djs.last_mut() {
+            dj.connection = None;
+            self.mixer.leave();
+        }
+    }
+
+    fn send(&self, event: EngineEvent) {
+        let _ = self.events.send(event);
+    }
+
+    fn report(&mut self, event: MixerEvent) {
+        match event {
+            MixerEvent::OnAir(id) => {
+                let position = self.djs.iter().position(|dj| dj.session.broadcast_id == id);
+                self.djs.drain(..position.expect("the mixer only knows DJs from this list"));
+                let Dj { session, title, .. } = &self.djs[0];
+                self.send(EngineEvent::OnAir(LiveStatus {
+                    broadcast_id: id,
+                    streamer_id: session.streamer_id,
+                    streamer_name: session.streamer_name.clone(),
+                    title: title.clone(),
+                    started_at: Utc::now(),
+                }));
+            }
+            MixerEvent::PlayoutNeeded => self.send(EngineEvent::PlayoutNeeded),
+            MixerEvent::Over(id) => {
+                self.djs.retain(|dj| dj.session.broadcast_id != id);
+                self.send(EngineEvent::Over(id));
+            }
+        }
+    }
+}
+
+struct Shared(Mutex<Control>);
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Control> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+/// Mixes the playout and the DJ on a thread of its own until it is stopped.
+pub(crate) struct ProgramEngine {
+    shared: Arc<Shared>,
+}
+
+impl ProgramEngine {
+    /// `output` receives every block and must not block.
+    pub fn start(
+        playout: Box<dyn PcmSource>,
+        output: impl FnMut(&PcmBlock) + Send + 'static,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<EngineEvent>), String> {
+        gst::init().map_err(|error| error.to_string())?;
+        let (events, receiver) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared(Mutex::new(Control {
+            mixer: ProgramMixer::new(),
+            djs: Vec::new(),
+            stopped: false,
+            events,
+        })));
+        std::thread::Builder::new()
+            .name("program".into())
+            .spawn({
+                let shared = shared.clone();
+                move || run(&shared, playout, output)
+            })
+            .map_err(|error| error.to_string())?;
+        Ok((Self { shared }, receiver))
+    }
+
+    pub fn connect(&self, session: LiveSession) -> Result<LiveInput, LiveRefused> {
+        let mut control = self.shared.lock();
+        if control.stopped {
+            return Err(LiveRefused::Stopped);
+        }
+        if control.djs.last().is_some_and(|dj| dj.connection.is_some()) {
+            return Err(LiveRefused::Busy);
+        }
+        let (connection, kicked) = watch::channel(());
+        let broadcast_id = session.broadcast_id;
+        control.mixer.connect(broadcast_id, session.transition);
+        control.djs.push(Dj {
+            session,
+            title: String::new(),
+            connection: Some(connection),
+        });
+        Ok(LiveInput {
+            shared: self.shared.clone(),
+            broadcast_id,
+            kicked,
+        })
+    }
+
+    /// The DJ whose software is connected, heard or not.
+    pub fn connected_streamer(&self) -> Option<Uuid> {
+        let control = self.shared.lock();
+        let dj = control.djs.last().filter(|dj| dj.connection.is_some())?;
+        Some(dj.session.streamer_id)
+    }
+
+    /// Ignored unless something of this broadcast is still to be heard.
+    pub fn set_title(&self, broadcast_id: Uuid, title: String) {
+        let mut control = self.shared.lock();
+        let Some(dj) = control.djs.iter_mut().find(|dj| dj.session.broadcast_id == broadcast_id) else {
+            return;
+        };
+        if dj.title != title {
+            dj.title.clone_from(&title);
+            control.send(EngineEvent::Title { broadcast_id, title });
+        }
+    }
+
+    /// Disconnects the DJ; what is buffered is still played. `false` when
+    /// there is no DJ.
+    pub fn kick(&self) -> bool {
+        let mut control = self.shared.lock();
+        control.disconnect();
+        !control.djs.is_empty()
+    }
+
+    /// The playout dropped the song that the DJ interrupted. Until then it
+    /// is not read, or a DJ who leaves at once would bring that song back.
+    pub fn playout_held(&self) {
+        self.shared.lock().mixer.playout_held();
+    }
+
+    /// Ends the program at once and disconnects the DJ.
+    pub fn stop(&self) {
+        let mut control = self.shared.lock();
+        if !control.stopped {
+            control.stopped = true;
+            control.djs.clear();
+            control.mixer = ProgramMixer::new();
+            control.send(EngineEvent::Stopped);
+        }
+    }
+}
+
+fn run(shared: &Shared, mut playout: Box<dyn PcmSource>, mut output: impl FnMut(&PcmBlock)) {
+    let mut schedule = Schedule { due: Instant::now() };
+    let mut samples = [0; BLOCK_SAMPLES];
+    let mut events = Vec::new();
+    loop {
+        {
+            let mut control = shared.lock();
+            if control.stopped {
+                return;
+            }
+            control.mixer.render(&mut *playout, &mut samples, &mut events);
+            for event in events.drain(..) {
+                control.report(event);
+            }
+        }
+        output(&block(&samples));
+        std::thread::sleep(schedule.next(Instant::now()));
+    }
+}
+
+fn block(samples: &[i16; BLOCK_SAMPLES]) -> PcmBlock {
+    let mut buffer = gst::Buffer::with_size(size_of_val(samples)).expect("a few kilobytes of memory");
+    {
+        let buffer = buffer.get_mut().expect("not shared yet");
+        let mut bytes = buffer.map_writable().expect("system memory is writable");
+        for (bytes, sample) in bytes.chunks_exact_mut(2).zip(samples) {
+            bytes.copy_from_slice(&sample.to_le_bytes());
+        }
+    }
+    buffer
+}
+
+/// When the blocks are due. Counting from the start instead of from the
+/// previous block keeps delays from adding up.
+struct Schedule {
+    due: Instant,
+}
+
+impl Schedule {
+    /// How long to wait for the next block.
+    fn next(&mut self, now: Instant) -> Duration {
+        self.due += BLOCK_DURATION;
+        if now.saturating_duration_since(self.due) > MAX_LAG {
+            self.due = now;
+        }
+        self.due.saturating_duration_since(now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc as blocks;
+
+    use super::*;
+    use crate::broadcast::CHANNELS;
+
+    const SONG: i16 = 1_000;
+
+    struct Song;
+
+    impl PcmSource for Song {
+        fn read(&mut self, out: &mut [i16]) -> usize {
+            out.fill(SONG);
+            out.len()
+        }
+    }
+
+    fn start() -> (ProgramEngine, mpsc::UnboundedReceiver<EngineEvent>, blocks::Receiver<PcmBlock>) {
+        let (sender, output) = blocks::channel();
+        let (engine, events) = ProgramEngine::start(Box::new(Song), move |block| {
+            let _ = sender.send(block.clone());
+        })
+        .unwrap();
+        (engine, events, output)
+    }
+
+    fn session(name: &str) -> LiveSession {
+        LiveSession {
+            broadcast_id: Uuid::new_v4(),
+            streamer_id: Uuid::new_v4(),
+            streamer_name: name.into(),
+            transition: LiveTransition {
+                buffer: BLOCK_DURATION,
+                before: None,
+                after: None,
+            },
+        }
+    }
+
+    async fn next(events: &mut mpsc::UnboundedReceiver<EngineEvent>) -> EngineEvent {
+        tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("an event in time")
+            .expect("the engine keeps the channel open")
+    }
+
+    async fn closes(input: &LiveInput) {
+        tokio::time::timeout(Duration::from_secs(5), input.closed())
+            .await
+            .expect("the DJ must be told to leave");
+    }
+
+    fn samples(block: &PcmBlock) -> Vec<i16> {
+        let bytes = block.map_readable().unwrap();
+        bytes
+            .chunks_exact(2)
+            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
+            .collect()
+    }
+
+    #[test]
+    fn the_schedule_catches_up_with_a_hiccup_and_skips_a_long_gap() {
+        let start = Instant::now();
+        let mut schedule = Schedule { due: start };
+        assert_eq!(schedule.next(start + Duration::from_millis(5)), Duration::from_millis(15));
+
+        // 480 ms late: 24 blocks follow without a pause, then the original
+        // rhythm continues.
+        let now = start + Duration::from_millis(505);
+        let immediate = std::iter::repeat_with(|| schedule.next(now)).take_while(Duration::is_zero).count();
+        assert_eq!(immediate, 24);
+        assert_eq!(schedule.due, start + Duration::from_millis(520));
+
+        let now = schedule.due + Duration::from_millis(1_500);
+        assert_eq!(schedule.next(now), Duration::ZERO);
+        assert_eq!(schedule.next(now), BLOCK_DURATION, "the gap must not be caught up with");
+    }
+
+    #[test]
+    fn blocks_follow_the_clock_even_after_a_stalled_output() {
+        let (sender, output) = blocks::channel();
+        let started = Instant::now();
+        let mut first = true;
+        let (engine, _events) = ProgramEngine::start(Box::new(Song), move |block| {
+            if std::mem::take(&mut first) {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            let _ = sender.send((Instant::now(), samples(block)));
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        engine.stop();
+
+        let blocks: Vec<_> = output.into_iter().collect();
+        for (count, (at, samples)) in blocks.iter().enumerate() {
+            assert_eq!(samples, &[SONG; BLOCK_SAMPLES]);
+            assert!(*at >= started + BLOCK_DURATION * count as u32, "block {count} came too early");
+        }
+        assert!(blocks.len() >= 35, "only {} of 40 blocks", blocks.len());
+    }
+
+    #[tokio::test]
+    async fn a_dj_who_drops_the_input_is_heard_to_the_end() {
+        let (engine, mut events, output) = start();
+        let dj = session("Ana");
+        let (broadcast_id, streamer_id) = (dj.broadcast_id, dj.streamer_id);
+        let input = engine.connect(dj).unwrap();
+        engine.set_title(broadcast_id, "Early title".into());
+        assert_eq!(engine.connected_streamer(), Some(streamer_id));
+        input.push(&[-5; 3 * BLOCK_SAMPLES]);
+        input.push(&[-5; 100 * CHANNELS]);
+        drop(input);
+        assert_eq!(engine.connected_streamer(), None);
+
+        assert!(matches!(next(&mut events).await, EngineEvent::Title { .. }));
+        let EngineEvent::OnAir(live) = next(&mut events).await else {
+            panic!("the DJ must be heard")
+        };
+        assert_eq!(live.title, "Early title", "a title sent before the DJ was heard must not be lost");
+        assert_eq!((live.broadcast_id, live.streamer_name.as_str()), (broadcast_id, "Ana"));
+        assert_eq!(next(&mut events).await, EngineEvent::PlayoutNeeded);
+        assert_eq!(next(&mut events).await, EngineEvent::Over(broadcast_id));
+        engine.playout_held();
+        tokio::time::sleep(BLOCK_DURATION * 3).await;
+        engine.stop();
+
+        let program: Vec<i16> = output.into_iter().flat_map(|block| samples(&block)).collect();
+        assert_eq!(
+            program.iter().filter(|sample| **sample == -5).count(),
+            3 * BLOCK_SAMPLES + 100 * CHANNELS
+        );
+        assert_eq!(program.last(), Some(&SONG), "the playout must return");
+    }
+
+    #[tokio::test]
+    async fn a_kicked_dj_is_cut_off_and_makes_room_for_the_next() {
+        let (engine, mut events, _output) = start();
+        assert!(!engine.kick(), "nobody is there");
+        let dj = session("Ana");
+        let broadcast_id = dj.broadcast_id;
+        let input = engine.connect(dj).unwrap();
+        assert_eq!(engine.connect(session("Ben")).err(), Some(LiveRefused::Busy));
+
+        // Kicked before being heard: only what was sent until then counts.
+        input.push(&[-5; 10 * CHANNELS]);
+        assert!(engine.kick());
+        closes(&input).await;
+        input.push(&[-5; 20 * BLOCK_SAMPLES]);
+        assert!(matches!(next(&mut events).await, EngineEvent::OnAir(_)));
+        assert_eq!(next(&mut events).await, EngineEvent::PlayoutNeeded);
+        assert_eq!(next(&mut events).await, EngineEvent::Over(broadcast_id));
+
+        let ben = session("Ben");
+        let ben_id = ben.streamer_id;
+        let _ben = engine.connect(ben).unwrap();
+        // The late goodbye of the first DJ must not disconnect the second.
+        drop(input);
+        assert_eq!(engine.connected_streamer(), Some(ben_id));
+        engine.stop();
+    }
+
+    #[tokio::test]
+    async fn stopping_disconnects_the_dj_and_ends_the_program() {
+        let (engine, mut events, output) = start();
+        let input = engine.connect(session("Ana")).unwrap();
+        input.push(&[-5; 5 * BLOCK_SAMPLES]);
+        assert!(matches!(next(&mut events).await, EngineEvent::OnAir(_)));
+
+        engine.stop();
+        engine.stop();
+        closes(&input).await;
+        input.push(&[-5; BLOCK_SAMPLES]);
+        assert_eq!(engine.connect(session("Ben")).err(), Some(LiveRefused::Stopped));
+        assert_eq!(next(&mut events).await, EngineEvent::Stopped);
+        assert!(events.try_recv().is_err(), "nothing may follow");
+        // Ends only when the audio thread is gone.
+        assert!(output.into_iter().count() < 10);
+    }
+}

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 
-use super::pipeline::{IcecastTarget, OutputConfig, PairPlan, PipelineError, PipelineSnapshot, PlaybackPipeline, RollingPlan};
+use super::pipeline::{OutputConfig, PairPlan, PipelineError, PipelineSnapshot, PlaybackPipeline, RollingPlan};
 
 #[derive(Debug)]
 pub(crate) enum PipelineOperation {
@@ -11,7 +11,6 @@ pub(crate) enum PipelineOperation {
     ApplyOutput(OutputConfig),
     SetPlaying(bool),
     Stop,
-    Reconnect(IcecastTarget),
     Snapshot,
 }
 
@@ -72,10 +71,6 @@ async fn execute(pipeline: &dyn PlaybackPipeline, operation: PipelineOperation) 
         }
         PipelineOperation::Stop => {
             pipeline.stop().await?;
-            Ok(PipelineOperationResult::Unit)
-        }
-        PipelineOperation::Reconnect(target) => {
-            pipeline.reconnect(target).await?;
             Ok(PipelineOperationResult::Unit)
         }
         PipelineOperation::Snapshot => Ok(PipelineOperationResult::Snapshot(pipeline.snapshot().await?)),

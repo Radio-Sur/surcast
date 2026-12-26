@@ -1,10 +1,10 @@
-//! Controller integration tests (146 tests, ~7k lines) grouped by domain.
+//! Controller integration tests grouped by domain.
 //! - Playback: play/pause/stop/idle, state-machine
-//! - Reconnect: manual/auto, token invalidation, pause/stop
+//! - Hold/Release: a DJ takes over and hands back
 //! - Skip/Reload: queue, DB cursor, handover, realign
-//! - Ordering: Gate-based concurrency (replace/reconnect/roll ordering)
+//! - Ordering: Gate-based concurrency (replace/roll ordering)
 //!
-//! Helpers: `ControllerScenario`, `Harness`, `run_reconnect_test`, `wait_for_db_cursor` (lines 1-950)
+//! Helpers: `ControllerScenario`, `Harness`, `wait_for_db_cursor`
 //! Run fast: `cargo test --lib` (364 tests, ~11s, skips 50 real GStreamer)
 //! Run GStreamer: `cargo test --lib -- --ignored` or `cargo nextest run --lib --run-ignored ignored-only`
 //! CI: `test-lib` (fast) + `test-gstreamer` (real) + `test-integration` (nextest, 4 threads)
@@ -47,7 +47,7 @@ struct ControllerScenario {
     explicit_current: Option<usize>,
     explicit_staged: Option<Option<usize>>,
     explicit_generation: Option<u64>,
-    explicit_output_epoch: Option<u64>,
+    explicit_pipeline_epoch: Option<u64>,
 }
 
 #[allow(dead_code)]
@@ -62,7 +62,7 @@ impl ControllerScenario {
             explicit_current: None,
             explicit_staged: None,
             explicit_generation: None,
-            explicit_output_epoch: None,
+            explicit_pipeline_epoch: None,
         }
     }
 
@@ -76,7 +76,7 @@ impl ControllerScenario {
             explicit_current: None,
             explicit_staged: None,
             explicit_generation: None,
-            explicit_output_epoch: None,
+            explicit_pipeline_epoch: None,
         }
     }
 
@@ -90,7 +90,7 @@ impl ControllerScenario {
             explicit_current: None,
             explicit_staged: None,
             explicit_generation: None,
-            explicit_output_epoch: None,
+            explicit_pipeline_epoch: None,
         }
     }
 
@@ -104,7 +104,7 @@ impl ControllerScenario {
             explicit_current: None,
             explicit_staged: None,
             explicit_generation: None,
-            explicit_output_epoch: None,
+            explicit_pipeline_epoch: None,
         }
     }
 
@@ -133,8 +133,8 @@ impl ControllerScenario {
         self
     }
 
-    fn with_output_epoch(mut self, output_epoch: u64) -> Self {
-        self.explicit_output_epoch = Some(output_epoch);
+    fn with_pipeline_epoch(mut self, pipeline_epoch: u64) -> Self {
+        self.explicit_pipeline_epoch = Some(pipeline_epoch);
         self
     }
 
@@ -201,8 +201,8 @@ impl ControllerScenario {
         if let Some(gen) = self.explicit_generation {
             harness.controller.generation = gen;
         }
-        if let Some(epoch) = self.explicit_output_epoch {
-            harness.controller.output_epoch = epoch;
+        if let Some(epoch) = self.explicit_pipeline_epoch {
+            harness.controller.pipeline_epoch = epoch;
         }
         if let Some(staged_override) = self.explicit_staged {
             match staged_override {
@@ -229,7 +229,7 @@ impl ControllerScenario {
 
 /// Builds a real `StationController` around the shared recording
 /// pipeline, hiding the recurring broadcast channels, queue manager,
-/// station id, playback config, driver, target, and reconnect/resume
+/// station id, playback config, driver, and resume
 /// defaults. Tests reach the controller through `harness.controller`
 /// and read pipeline effects through `harness.pipeline`.
 #[allow(dead_code)]
@@ -249,18 +249,17 @@ impl ControllerHarness {
         let queue = Arc::new(QueueManager::new(db.clone(), station_id, String::new(), songs, initial_idx));
         let controller = StationController {
             queue,
-            db,
             station_id,
             playback: testsupport::playback_config(),
             driver: PipelineDriver::spawn(pipeline.clone()),
-            target: testsupport::target(),
             state: PipelineState::Stopped,
             status_tx,
             queue_tx,
             generation: 0,
-            output_epoch: 0,
+            pipeline_epoch: 0,
             planned_next: None,
             idle: false,
+            held: None,
             pending_resume: None,
             resume_attempt_seq: 0,
             pending_play: None,
@@ -273,12 +272,8 @@ impl ControllerHarness {
             pending_realign: None,
             realign_seq: 0,
             deferred_terminal: None,
-            active_reconnect_retry: None,
-            reconnect_retry_seq: 0,
-            active_reconnect_output: None,
-            reconnect_token_shared: std::sync::Arc::default(),
-            known_disconnected_output: None,
             decode_exclusions: None,
+            live: Default::default(),
         };
         Self { controller, pipeline }
     }
@@ -304,7 +299,7 @@ impl ControllerHarness {
         Self::new(testsupport::unavailable_db(), pipeline, songs)
     }
 
-    /// A controller over a real test database (reconnect suite).
+    /// A controller over a real test database.
     fn with_db(db: PgPool, pipeline: Arc<RecordingPipeline>, songs: Vec<SongInfo>) -> Self {
         Self::new(db, pipeline, songs)
     }
@@ -442,68 +437,6 @@ impl ControllerHarness {
         self.controller.commit_realign(id, res)
     }
 
-    // --- Reconnect helpers ---
-
-    fn begin_reconnect_chain(&mut self) -> u64 {
-        self.controller.begin_reconnect_chain()
-    }
-
-    fn end_reconnect_chain(&mut self, token: u64) {
-        self.controller.end_reconnect_chain(token)
-    }
-
-    fn bind_reconnect_to_output(&mut self, generation: u64, output_epoch: u64) {
-        self.controller.bind_reconnect_to_output(generation, output_epoch)
-    }
-
-    fn reconnect_retry_is_current(&self, token: u64) -> bool {
-        self.controller.reconnect_retry_is_current(token)
-    }
-
-    fn current_reconnect_token(&self) -> u64 {
-        self.controller.current_reconnect_token()
-    }
-
-    fn is_output_known_disconnected(&self) -> bool {
-        self.controller.is_output_known_disconnected()
-    }
-
-    fn on_reconnect_succeeded(&mut self, token: u64) {
-        self.controller.on_reconnect_succeeded(token)
-    }
-
-    async fn reconnect_if_current(
-        &mut self,
-        generation: u64,
-        output_epoch: u64,
-        token: u64,
-    ) -> Result<Option<PipelineOperation>, PipelineError> {
-        self.controller.reconnect_if_current(generation, output_epoch, token).await
-    }
-
-    async fn reconnect(&mut self) -> Result<PipelineOperation, PipelineError> {
-        self.controller.reconnect().await
-    }
-
-    async fn resume_reconnect_for_break(&mut self) -> Option<Result<PipelineOperation, PipelineError>> {
-        self.controller.resume_reconnect_for_break().await
-    }
-
-    async fn disconnect(&mut self, generation: u64, output_epoch: u64, message: &str) -> Option<Result<PreparedOperation, PipelineError>> {
-        self.handle_event(PipelineEvent::SinkDisconnected {
-            generation,
-            output_epoch,
-            message: message.into(),
-        })
-        .await
-    }
-
-    async fn disconnect_current(&mut self, message: &str) -> Option<Result<PreparedOperation, PipelineError>> {
-        let gen = self.controller.generation();
-        let epoch = self.controller.output_epoch();
-        self.disconnect(gen, epoch, message).await
-    }
-
     // --- State assertions ---
 
     fn assert_state(&self, expected: PipelineState) {
@@ -514,46 +447,8 @@ impl ControllerHarness {
         assert_eq!(self.controller.generation, expected, "generation mismatch");
     }
 
-    fn assert_output_epoch(&self, expected: u64) {
-        assert_eq!(self.controller.output_epoch, expected, "output_epoch mismatch");
-    }
-
-    fn assert_retry_is_current(&self, token: u64) {
-        assert!(
-            self.reconnect_retry_is_current(token),
-            "reconnect retry token {token} must be current"
-        );
-    }
-
-    fn assert_retry_not_current(&self, token: u64) {
-        assert!(
-            !self.reconnect_retry_is_current(token),
-            "reconnect retry token {token} must not be current"
-        );
-    }
-
-    fn assert_shared_reconnect_token(&self, expected: u64) {
-        assert_eq!(
-            self.controller.reconnect_token_shared().token(),
-            expected,
-            "shared reconnect token mismatch"
-        );
-    }
-
-    fn assert_output_known_disconnected(&self, expected: bool) {
-        assert_eq!(
-            self.is_output_known_disconnected(),
-            expected,
-            "output known disconnected marker mismatch"
-        );
-    }
-
-    async fn assert_reconnect_if_current_dropped(&mut self, token: u64) {
-        let result = self.reconnect_if_current(1, 1, token).await;
-        assert!(
-            matches!(result, Ok(None)),
-            "reconnect_if_current for token {token} must be dropped, got {result:?}"
-        );
+    fn assert_pipeline_epoch(&self, expected: u64) {
+        assert_eq!(self.controller.pipeline_epoch, expected, "pipeline_epoch mismatch");
     }
 
     fn assert_idle(&self, expected: bool) {
@@ -670,7 +565,7 @@ impl ControllerHarness {
         ControllerSnapshot {
             state: self.controller.state,
             generation: self.controller.generation,
-            output_epoch: self.controller.output_epoch,
+            pipeline_epoch: self.controller.pipeline_epoch,
             current_key: self.controller.queue.current_song_info().as_ref().map(StationController::key_of),
             current_title: self.controller.queue.current_song_info().map(|s| s.title),
             staged_title: self.controller.planned_next.as_ref().map(|(s, _)| s.title.clone()),
@@ -678,7 +573,6 @@ impl ControllerHarness {
             pending_play: self.controller.pending_play(),
             pending_skip: self.controller.pending_skip(),
             pending_realign: self.controller.pending_realign(),
-            is_output_known_disconnected: self.controller.is_output_known_disconnected(),
             idle: self.controller.idle,
         }
     }
@@ -701,8 +595,8 @@ impl ControllerHarness {
         if let Some(generation) = expected.generation {
             self.assert_generation(generation);
         }
-        if let Some(output_epoch) = expected.output_epoch {
-            self.assert_output_epoch(output_epoch);
+        if let Some(pipeline_epoch) = expected.pipeline_epoch {
+            self.assert_pipeline_epoch(pipeline_epoch);
         }
         if let Some(idle) = expected.idle {
             self.assert_idle(idle);
@@ -731,7 +625,7 @@ impl ControllerHarness {
 struct ControllerSnapshot {
     state: PipelineState,
     generation: u64,
-    output_epoch: u64,
+    pipeline_epoch: u64,
     current_key: Option<TrackKey>,
     current_title: Option<String>,
     staged_title: Option<String>,
@@ -739,7 +633,6 @@ struct ControllerSnapshot {
     pending_play: Option<u64>,
     pending_skip: Option<u64>,
     pending_realign: Option<u64>,
-    is_output_known_disconnected: bool,
     idle: bool,
 }
 
@@ -749,7 +642,7 @@ struct ControllerSnapshot {
 struct ExpectedState<'a> {
     state: Option<PipelineState>,
     generation: Option<u64>,
-    output_epoch: Option<u64>,
+    pipeline_epoch: Option<u64>,
     idle: Option<bool>,
     current: Option<&'a str>,
     staged: Option<Option<&'a str>>,
@@ -803,8 +696,8 @@ impl<'a> ExpectedState<'a> {
         self
     }
 
-    fn output_epoch(mut self, output_epoch: u64) -> Self {
-        self.output_epoch = Some(output_epoch);
+    fn pipeline_epoch(mut self, pipeline_epoch: u64) -> Self {
+        self.pipeline_epoch = Some(pipeline_epoch);
         self
     }
 
@@ -1348,13 +1241,13 @@ async fn controller_scenario_setter_order_independence() {
         .with_queue(&["A", "B", "C"])
         .with_staged_next(2)
         .with_generation(5)
-        .with_output_epoch(7)
+        .with_pipeline_epoch(7)
         .build()
         .await;
 
-    // Order 2: with_queue before with_current, with_output_epoch before with_generation
+    // Order 2: with_queue before with_current, with_pipeline_epoch before with_generation
     let h2 = ControllerScenario::playing()
-        .with_output_epoch(7)
+        .with_pipeline_epoch(7)
         .with_queue(&["A", "B", "C"])
         .with_generation(5)
         .with_staged_next(2)
@@ -1364,7 +1257,7 @@ async fn controller_scenario_setter_order_independence() {
 
     assert_eq!(h1.controller.state, h2.controller.state);
     assert_eq!(h1.controller.generation, h2.controller.generation);
-    assert_eq!(h1.controller.output_epoch, h2.controller.output_epoch);
+    assert_eq!(h1.controller.pipeline_epoch, h2.controller.pipeline_epoch);
     assert_eq!(h1.song(h1.controller.queue.current_song_index()).title, "B");
     assert_eq!(h2.song(h2.controller.queue.current_song_index()).title, "B");
     assert_eq!(h1.controller.planned_next.as_ref().unwrap().0.title, "C");
@@ -1372,7 +1265,7 @@ async fn controller_scenario_setter_order_independence() {
 }
 
 #[tokio::test]
-async fn stale_events_do_not_replace_or_reconnect() {
+async fn stale_events_do_not_replace() {
     let pipeline = Arc::new(RecordingPipeline::new());
     let mut harness = ControllerScenario::stopped()
         .with_pipeline(pipeline.clone())
@@ -1393,15 +1286,6 @@ async fn stale_events_do_not_replace_or_reconnect() {
         )
         .await;
     assert_eq!(pipeline.count(Call::Replace), 0);
-
-    harness.controller.state = PipelineState::Playing;
-    harness.controller.output_epoch = 3;
-    assert!(harness.controller.output_is_current(1, 3));
-    assert!(!harness.controller.output_is_current(0, 3));
-    harness.controller.state = PipelineState::Paused;
-    assert!(!harness.controller.output_is_current(1, 3));
-    harness.controller.stop();
-    assert!(!harness.controller.output_is_current(1, 3));
 }
 
 #[tokio::test]
@@ -1492,7 +1376,7 @@ async fn fatal_pipeline_event_prepares_stop() {
     // Backbone error arrives
     let operation = harness
         .handle_event(PipelineEvent::FatalPipeline {
-            pipeline_epoch: harness.controller().output_epoch,
+            pipeline_epoch: harness.controller().pipeline_epoch,
             message: "encoder crashed".into(),
         })
         .await
@@ -1510,9 +1394,11 @@ async fn backbone_fatal_error_at_runtime_stops_station_and_pipeline() {
         .with_pipeline(pipeline.clone())
         .build()
         .await;
+    let mut status = harness.controller.status_tx.subscribe();
     let (runtime, events) = harness.into_runtime();
     runtime.play().await.unwrap();
     pipeline.assert_count(Call::Replace, 1);
+    expect_song_change(&mut status, "current").await;
 
     events
         .send(PipelineEvent::FatalPipeline {
@@ -1522,6 +1408,7 @@ async fn backbone_fatal_error_at_runtime_stops_station_and_pipeline() {
         .unwrap();
 
     testsupport::wait_for("the station to stop after fatal pipeline error", || pipeline.count(Call::Stop) > 0).await;
+    assert!(matches!(status.try_recv(), Ok(StatusEvent::State { playing: false, .. })));
 
     assert!(matches!(
         runtime.status().await.unwrap(),
@@ -1536,7 +1423,7 @@ async fn fatal_pipeline_during_pending_skip_stops_station_before_commit() {
     let (mut controller, _) = harness.into_parts();
     assert_eq!(controller.state, PipelineState::Playing);
     assert_eq!(controller.generation, 1);
-    assert_eq!(controller.output_epoch, 1);
+    assert_eq!(controller.pipeline_epoch, 1);
 
     // Prepare skip to B (generation 2 in flight)
     let _skip_op = controller.skip().await.expect("skip must prepare");
@@ -1565,7 +1452,7 @@ async fn fatal_pipeline_during_initial_play_stops_station_before_commit() {
     // Prepare initial play (play attempt in flight with pending_generation 1)
     let play_op = controller.play().await.expect("play must prepare");
     assert!(controller.pending_play.is_some());
-    assert_eq!(controller.output_epoch, 1);
+    assert_eq!(controller.pipeline_epoch, 1);
     let pending_generation = match &play_op.operation {
         PipelineOperation::Replace(plan) => plan.generation,
         _ => panic!("play must prepare a Replace operation"),
@@ -1575,7 +1462,7 @@ async fn fatal_pipeline_during_initial_play_stops_station_before_commit() {
     // Backbone error arrives BEFORE commit_play
     let operation = controller
         .handle_event(PipelineEvent::FatalPipeline {
-            pipeline_epoch: controller.output_epoch,
+            pipeline_epoch: controller.pipeline_epoch,
             message: "encoder crashed during initial play".into(),
         })
         .await
@@ -1670,7 +1557,7 @@ async fn stale_branch_error_with_unknown_track_key_is_inert() {
 async fn stale_backbone_error_from_older_pipeline_epoch_is_inert() {
     let mut harness = ControllerHarness::playing_queue(&["current"]).await;
     harness.assert_state(PipelineState::Playing);
-    harness.assert_output_epoch(1);
+    harness.assert_pipeline_epoch(1);
 
     // Stale older epoch backbone error
     harness
@@ -1689,19 +1576,19 @@ async fn delayed_fatal_pipeline_error_across_multiple_generations_stops_station(
     let mut harness = ControllerHarness::playing_queue(&["A", "B", "C"]).await;
     harness.assert_state(PipelineState::Playing);
     harness.assert_generation(1);
-    harness.assert_output_epoch(1);
+    harness.assert_pipeline_epoch(1);
 
     // Advance G1 -> G2
     let skip_prep = harness.skip().await.expect("skip to B");
     harness.commit_skip(skip_prep.attempt_id.unwrap(), &Ok(())).await;
     harness.assert_generation(2);
-    harness.assert_output_epoch(1);
+    harness.assert_pipeline_epoch(1);
 
     // Advance G2 -> G3
     let skip_prep = harness.skip().await.expect("skip to C");
     harness.commit_skip(skip_prep.attempt_id.unwrap(), &Ok(())).await;
     harness.assert_generation(3);
-    harness.assert_output_epoch(1);
+    harness.assert_pipeline_epoch(1);
 
     // Delayed fatal error generated during G1/G2 arrives while station is playing G3
     let op = harness
@@ -1726,7 +1613,7 @@ async fn stale_fatal_pipeline_error_after_controller_epoch_advance_is_ignored() 
     let play_prep = harness.play().await.expect("play P1");
     assert!(harness.commit_play(play_prep.play_attempt_id.unwrap(), &Ok(())));
     harness.assert_state(PipelineState::Playing);
-    harness.assert_output_epoch(1);
+    harness.assert_pipeline_epoch(1);
 
     // Full reset: Stop station
     let _ = harness.stop();
@@ -1736,7 +1623,7 @@ async fn stale_fatal_pipeline_error_after_controller_epoch_advance_is_ignored() 
     let play_prep = harness.play().await.expect("play P2");
     assert!(harness.commit_play(play_prep.play_attempt_id.unwrap(), &Ok(())));
     harness.assert_state(PipelineState::Playing);
-    harness.assert_output_epoch(2);
+    harness.assert_pipeline_epoch(2);
 
     // Delayed fatal error from lifecycle P1 arrives during lifecycle P2
     harness
@@ -2257,337 +2144,6 @@ async fn stale_successful_resume_does_not_override_a_manual_pause() {
     harness.assert_snapshot_unchanged(&before, "stale successful resume");
 }
 
-#[tokio::test]
-async fn reconnect_retry_token_is_invalidated_by_a_newer_chain_and_stop() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token_a = harness.begin_reconnect_chain();
-    harness.assert_retry_is_current(token_a);
-
-    let token_b = harness.begin_reconnect_chain();
-    harness.assert_retry_not_current(token_a);
-    harness.assert_retry_is_current(token_b);
-
-    harness.stop();
-    harness.assert_retry_not_current(token_b);
-}
-
-#[tokio::test]
-async fn duplicate_disconnects_for_the_same_output_start_a_single_chain() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-    harness.assert_state(PipelineState::Playing);
-
-    let first = harness.disconnect(1, 1, "output dropped").await;
-    assert!(first.is_some(), "the first disconnect must produce a reconnect attempt");
-    assert!(harness.disconnect(1, 1, "output dropped").await.is_none());
-    assert!(harness.disconnect(1, 1, "output dropped").await.is_none());
-
-    harness.assert_retry_is_current(1);
-    assert_eq!(harness.current_reconnect_token(), 1);
-}
-
-#[ignore]
-#[tokio::test]
-async fn a_new_disconnect_after_a_successful_chain_starts_a_fresh_one() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token = harness.begin_reconnect_chain();
-    harness.end_reconnect_chain(token);
-    harness.assert_retry_not_current(token);
-
-    let result = harness.disconnect(1, 1, "output dropped again").await;
-    assert!(result.is_some(), "a disconnect after a finished chain must start a new chain");
-    assert_ne!(harness.current_reconnect_token(), token);
-}
-
-#[ignore]
-#[tokio::test]
-async fn failed_manual_reconnect_leaves_the_automatic_chain_untouched() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token_x = harness.begin_reconnect_chain();
-    harness.assert_retry_is_current(token_x);
-
-    let result = harness.reconnect().await;
-    assert!(result.is_err(), "the manual reconnect must surface its refresh error");
-    harness.assert_retry_is_current(token_x);
-    harness.assert_shared_reconnect_token(token_x);
-    assert!(!harness.controller.reconnect_token_shared().is_current_completed());
-}
-
-#[tokio::test]
-async fn disconnect_after_completed_reconnect_starts_a_fresh_chain_before_reconnect_succeeded() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token_x = harness.begin_reconnect_chain();
-    harness.bind_reconnect_to_output(1, 1);
-    // Reconnect X finishes its pipeline call and marks shared state completed, but on_reconnect_succeeded is delayed.
-    harness.controller.reconnect_token_shared().mark_completed(token_x);
-
-    // A new disconnect of the same output arrives before the success notification is processed: must start chain Y.
-    let result = harness.disconnect(1, 1, "output dropped again").await;
-    assert!(result.is_some(), "a disconnect after a completed reconnect must never be lost");
-    let fresh = harness.current_reconnect_token();
-    assert_ne!(fresh, token_x, "a fresh chain must start after the completed one");
-    harness.assert_output_known_disconnected(true);
-
-    // Stale success of X arrives late: must not cancel active chain Y nor clear the recovery marker.
-    harness.on_reconnect_succeeded(token_x);
-    harness.assert_retry_is_current(fresh);
-    harness.assert_output_known_disconnected(true);
-}
-
-#[ignore]
-#[tokio::test]
-async fn manual_chain_binds_to_the_output_for_duplicate_coalescing() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token = harness.begin_reconnect_chain();
-    harness.bind_reconnect_to_output(harness.controller.generation(), harness.controller.output_epoch());
-    harness.assert_retry_is_current(token);
-
-    let duplicate = harness.disconnect_current("output dropped").await;
-    assert!(
-        duplicate.is_none(),
-        "a duplicate disconnect during a pending manual reconnect must be coalesced"
-    );
-    harness.assert_retry_is_current(token);
-
-    harness.end_reconnect_chain(token);
-    let fresh = harness.disconnect_current("output dropped again").await;
-    assert!(
-        fresh.is_some(),
-        "a disconnect after the manual chain ended must start a fresh chain"
-    );
-    assert_ne!(harness.current_reconnect_token(), token);
-}
-
-#[tokio::test]
-async fn pause_invalidates_the_reconnect_chain() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token = harness.begin_reconnect_chain();
-    harness.assert_retry_is_current(token);
-
-    harness.pause();
-    harness.assert_retry_not_current(token);
-    harness.assert_shared_reconnect_token(0);
-}
-
-#[ignore]
-#[tokio::test]
-async fn stale_chain_cleanup_does_not_end_a_newer_chain() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token_x = harness.begin_reconnect_chain();
-    let token_y = harness.begin_reconnect_chain();
-    harness.end_reconnect_chain(token_x);
-
-    harness.assert_retry_is_current(token_y);
-}
-
-#[ignore]
-#[tokio::test]
-async fn disconnect_after_pause_and_play_starts_a_fresh_chain() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token_x = harness.begin_reconnect_chain();
-    harness.bind_reconnect_to_output(harness.controller.generation(), harness.controller.output_epoch());
-    harness.pause();
-    harness.assert_retry_not_current(token_x);
-
-    harness.play().await.expect("play prepare");
-    let result = harness.disconnect_current("output dropped").await;
-    assert!(result.is_some(), "a disconnect after Pause->Play must start a fresh chain");
-    assert_ne!(harness.current_reconnect_token(), token_x);
-}
-
-#[tokio::test]
-async fn target_refresh_failure_keeps_the_chain_retryable() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token = harness.begin_reconnect_chain();
-    assert!(harness.reconnect_if_current(1, 1, token).await.is_err());
-    harness.assert_retry_is_current(token);
-    assert!(harness.reconnect_if_current(1, 1, token).await.is_err());
-    harness.assert_retry_is_current(token);
-}
-
-#[ignore]
-#[tokio::test]
-async fn retry_attempts_do_not_mint_a_new_chain_token() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token = harness.begin_reconnect_chain();
-    for _ in 0..3 {
-        assert!(harness.reconnect_if_current(1, 1, token).await.is_err());
-        assert_eq!(harness.current_reconnect_token(), token);
-        harness.assert_retry_is_current(token);
-    }
-}
-
-#[ignore]
-#[tokio::test]
-async fn superseded_chain_never_reconnects() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token_a = harness.begin_reconnect_chain();
-    let token_b = harness.begin_reconnect_chain();
-    harness.assert_retry_not_current(token_a);
-    harness.assert_retry_is_current(token_b);
-
-    harness.assert_reconnect_if_current_dropped(token_a).await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn stop_invalidates_the_chain_for_future_retries() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let token = harness.begin_reconnect_chain();
-    harness.stop();
-    harness.assert_reconnect_if_current_dropped(token).await;
-}
-
-#[tokio::test]
-async fn stop_clears_the_marker_so_play_does_not_reconnect_the_old_output() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    harness.play().await.expect("play prepare");
-    harness.pause();
-    assert!(harness.disconnect_current("output dropped while paused").await.is_none());
-    harness.assert_output_known_disconnected(true);
-
-    harness.stop();
-    harness.assert_output_known_disconnected(false);
-
-    play_and_commit(&mut harness.controller).await;
-    assert!(
-        harness.resume_reconnect_for_break().await.is_none(),
-        "a stopped station must not reconnect the old output"
-    );
-}
-
-#[tokio::test]
-async fn stale_success_does_not_clear_a_new_outputs_marker_after_replacement() {
-    let mut harness = ControllerHarness::playing_queue(&["A", "B"]).await;
-
-    let first = harness.disconnect(1, 1, "drop #1").await;
-    assert!(first.is_some(), "disconnect #1 must start a chain");
-    let token_x = harness.current_reconnect_token();
-    harness.assert_output_known_disconnected(true);
-
-    // Reconnect X completes, but before on_reconnect_succeeded arrives, a Skip replaces the output (gen 1 -> 2).
-    harness.controller.reconnect_token_shared().mark_completed(token_x);
-    harness.skip().await.unwrap();
-    let attempt = harness
-        .controller
-        .pending_skip()
-        .expect("a prepared skip must stay pending until the executor reports");
-    harness.commit_skip(attempt, &Ok(())).await;
-    harness.assert_generation(2);
-    harness.assert_output_known_disconnected(false);
-
-    // The new output (gen 2) drops: starts chain Y and sets its own disconnected marker.
-    let second = harness.disconnect(2, 1, "drop #2 of the new output").await;
-    assert!(second.is_some(), "the new output's disconnect must start a chain");
-    let token_y = harness.current_reconnect_token();
-    assert_ne!(token_y, token_x);
-    harness.assert_output_known_disconnected(true);
-
-    // Stale success of old output X arrives: must not invalidate chain Y or clear marker of gen 2.
-    let before = harness.snapshot();
-    harness.on_reconnect_succeeded(token_x);
-    harness.assert_snapshot_unchanged(&before, "stale reconnect success for old output");
-    harness.assert_retry_is_current(token_y);
-}
-/// Runs a reconnect-runtime scenario against an isolated, migrated test
-/// database with the deterministic managed-mode settings pinned (the
-/// migration seeds the singleton settings row). The database lifecycle
-/// (create, cleanup on success AND on scenario panic) is handled by the
-/// shared runner (`crate::test_db::run_with_test_db`); the scenario is
-/// skipped entirely when `DATABASE_URL` is absent.
-async fn run_reconnect_test(scenario: impl AsyncFnOnce(&crate::test_db::TestDb) -> ()) {
-    crate::test_db::run_with_test_db(async |db| {
-        sqlx::query(
-            "UPDATE icecast_settings
-             SET mode = 'managed', port = 8000, source_password = 'surcast-test',
-                 admin_user = 'admin', admin_password = 'surcast-test'
-             WHERE id = '00000000-0000-0000-0000-000000000001'",
-        )
-        .execute(&db.pool)
-        .await
-        .unwrap_or_else(|error| panic!("failed to configure reconnect test database: {error}"));
-        scenario(db).await;
-    })
-    .await;
-}
-
-struct ReconnectRuntimeTest {
-    runtime: StationRuntime,
-    events: mpsc::UnboundedSender<PipelineEvent>,
-    pipeline: Arc<RecordingPipeline>,
-}
-
-impl ReconnectRuntimeTest {
-    async fn setup(db: &crate::test_db::TestDb) -> Self {
-        let pipeline = Arc::new(RecordingPipeline::new());
-        let harness = ControllerScenario::stopped()
-            .with_db(db.pool.clone())
-            .with_pipeline(pipeline.clone())
-            .with_queue(&["A", "B"])
-            .build()
-            .await;
-        let (runtime, events) = harness.into_runtime();
-        Self { runtime, events, pipeline }
-    }
-
-    async fn setup_failing_once(db: &crate::test_db::TestDb) -> Self {
-        let test = Self::setup(db).await;
-        test.pipeline.fail_once(Call::Reconnect);
-        test
-    }
-
-    async fn play(&self) {
-        self.runtime.play().await.unwrap();
-    }
-
-    async fn pause(&self) {
-        self.runtime.pause().await.unwrap();
-    }
-
-    async fn reconnect(&self) -> Result<(), PipelineError> {
-        self.runtime.reconnect().await
-    }
-
-    async fn disconnect(&self, generation: u64, output_epoch: u64) {
-        self.events
-            .send(PipelineEvent::SinkDisconnected {
-                generation,
-                output_epoch,
-                message: "output dropped".into(),
-            })
-            .unwrap();
-    }
-
-    async fn wait_reconnect_count(&self, count: usize) {
-        testsupport::wait_for("reconnect count to reach target", || self.pipeline.count(Call::Reconnect) >= count).await;
-    }
-
-    fn assert_reconnect_count(&self, count: usize) {
-        assert_eq!(self.pipeline.count(Call::Reconnect), count);
-    }
-
-    async fn assert_reconnect_count_stays(&self, count: usize, duration: Duration) {
-        tokio::time::sleep(duration).await;
-        assert_eq!(self.pipeline.count(Call::Reconnect), count);
-    }
-
-    async fn finish(self) {
-        self.runtime.shutdown().await.unwrap();
-    }
-}
-
 /// Seeds the stations row (plus its owning user) so queue cursor commits
 /// are observable in the database; `current` optionally pins the
 /// persisted cursor to the given queue item. `songs` are mirrored into
@@ -2816,277 +2372,6 @@ async fn prepare_handover_attach(controller: &mut StationController, b_key: Trac
         .expect("the handover must not fail")
 }
 
-#[tokio::test]
-async fn manual_reconnect_through_the_runtime_reports_success() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup(db).await;
-        let result = test.reconnect().await;
-        assert!(result.is_ok(), "the manual caller must receive Ok, got {result:?}");
-        test.assert_reconnect_count(1);
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn manual_reconnect_through_the_runtime_reports_failure() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup_failing_once(db).await;
-        let result = test.reconnect().await;
-        match result {
-            Err(PipelineError::Pipeline(message)) => {
-                assert!(message.contains("injected failure"), "unexpected error: {message}")
-            }
-            other => panic!("expected the pipeline error, got {other:?}"),
-        }
-        test.assert_reconnect_count(1);
-        test.assert_reconnect_count_stays(1, Duration::from_millis(1000)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn pause_then_retry_then_play_does_not_block_future_reconnects() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup_failing_once(db).await;
-        test.play().await;
-        test.disconnect(1, 1).await;
-        test.wait_reconnect_count(1).await;
-        test.assert_reconnect_count(1);
-
-        test.pause().await;
-        test.play().await;
-        test.disconnect(1, 1).await;
-        test.wait_reconnect_count(2).await;
-        test.assert_reconnect_count(2);
-        test.assert_reconnect_count_stays(2, Duration::from_millis(1000)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn disconnect_while_paused_is_recovered_by_play() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup(db).await;
-        test.play().await;
-        test.pause().await;
-        test.disconnect(1, 1).await;
-        test.assert_reconnect_count_stays(0, Duration::from_millis(200)).await;
-
-        test.play().await;
-        test.wait_reconnect_count(1).await;
-        test.assert_reconnect_count(1);
-        test.assert_reconnect_count_stays(1, Duration::from_millis(1000)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn disconnect_before_pause_is_recovered_by_play_without_a_second_event() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup_failing_once(db).await;
-        test.play().await;
-        test.disconnect(1, 1).await;
-        test.wait_reconnect_count(1).await;
-        test.assert_reconnect_count(1);
-
-        test.pause().await;
-        test.play().await;
-        test.wait_reconnect_count(2).await;
-        test.assert_reconnect_count(2);
-        test.assert_reconnect_count_stays(2, Duration::from_millis(1000)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn pause_interrupting_recovery_keeps_the_output_recoverable() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup_failing_once(db).await;
-        test.play().await;
-        test.pause().await;
-        test.disconnect(1, 1).await;
-        test.play().await;
-        test.wait_reconnect_count(1).await;
-        test.assert_reconnect_count(1);
-
-        test.pause().await;
-        test.play().await;
-        test.wait_reconnect_count(2).await;
-        test.assert_reconnect_count(2);
-        test.assert_reconnect_count_stays(2, Duration::from_millis(1000)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn successful_recovery_clears_the_marker_for_later_cycles() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup(db).await;
-        test.play().await;
-        test.pause().await;
-        test.disconnect(1, 1).await;
-        test.play().await;
-        test.wait_reconnect_count(1).await;
-        test.assert_reconnect_count(1);
-
-        test.pause().await;
-        test.play().await;
-        test.assert_reconnect_count_stays(1, Duration::from_millis(500)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn successful_manual_reconnect_clears_the_marker() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup(db).await;
-        test.play().await;
-        test.pause().await;
-        test.disconnect(1, 1).await;
-        test.reconnect().await.unwrap();
-        test.assert_reconnect_count(1);
-
-        test.play().await;
-        test.assert_reconnect_count_stays(1, Duration::from_millis(500)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[ignore]
-#[tokio::test]
-async fn failed_manual_reconnect_keeps_the_marker_for_play_recovery() {
-    run_reconnect_test(async |db| {
-        let test = ReconnectRuntimeTest::setup_failing_once(db).await;
-        test.play().await;
-        test.pause().await;
-        test.disconnect(1, 1).await;
-        let result = test.reconnect().await;
-        assert!(result.is_err(), "the manual reconnect must report its failure");
-        test.assert_reconnect_count(1);
-
-        test.play().await;
-        test.wait_reconnect_count(2).await;
-        test.assert_reconnect_count(2);
-        test.assert_reconnect_count_stays(2, Duration::from_millis(1000)).await;
-        test.finish().await;
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn replaced_output_invalidates_a_queued_reconnect_before_the_pipeline() {
-    run_reconnect_test(async |db| {
-        let pipeline = Arc::new(RecordingPipeline::new());
-        let mut harness = ControllerScenario::stopped()
-            .with_db(db.pool.clone())
-            .with_pipeline(pipeline.clone())
-            .with_queue(&["A", "B"])
-            .build()
-            .await;
-        let station_id = harness.controller.station_id;
-        let a_item_id = harness.song(0).queue_item_id;
-        seed_station(&db.pool, station_id, Some(a_item_id), &queued_songs(&["A", "B"])).await;
-
-        play_and_commit(&mut harness.controller).await;
-        harness.assert_generation(1);
-        harness.assert_output_epoch(1);
-        harness.assert_state(PipelineState::Playing);
-
-        let driver = harness.controller.driver();
-        let (urgent_tx, urgent) = mpsc::unbounded_channel::<crate::streamer::runtime::ExecutorTask>();
-        let (regular_tx, regular) = mpsc::unbounded_channel::<crate::streamer::runtime::ExecutorTask>();
-        let executor = tokio::spawn(crate::streamer::runtime::run_executor(urgent, regular, driver));
-
-        // Gate blocks the executor on an in-flight replace so the subsequent reconnect is queued.
-        let gate = Gate::new();
-        pipeline.set_replace_gate(Some(gate.clone()));
-
-        let dummy_plan = PairPlan {
-            mode: ReplaceMode::InitialReplaceFromStopped,
-            generation: 99,
-            output_epoch: 99,
-            current: StationController::track(queued_song("in-flight", 99)),
-            next: None,
-        };
-        crate::streamer::runtime::ExecutorTask::Operation(crate::streamer::runtime::PendingPipelineAction::operation(
-            PipelineOperation::Replace(Box::new(dummy_plan)),
-            None,
-        ))
-        .submit(&urgent_tx);
-        gate.wait_started().await;
-
-        // Disconnect occurs while playing: prepares reconnect and enqueues it behind the gated operation.
-        let op = harness
-            .disconnect(1, 1, "output dropped")
-            .await
-            .expect("a disconnect while playing must start a chain")
-            .expect("the reconnect target must build against the test database");
-        let token_x = harness.current_reconnect_token();
-        assert!(harness.reconnect_retry_is_current(token_x));
-        let PipelineOperation::Reconnect(target) = op.operation else {
-            panic!("expected a reconnect operation, got {op:?}");
-        };
-        let (commands_tx, _commands_rx) = mpsc::channel(32);
-        crate::streamer::runtime::ExecutorTask::Operation(crate::streamer::runtime::PendingPipelineAction::reconnect(
-            target,
-            commands_tx,
-            1,
-            1,
-            0,
-            token_x,
-            harness.controller.reconnect_token_shared(),
-            None,
-            true,
-        ))
-        .submit(&urgent_tx);
-
-        // While reconnect X is queued behind the gate, a Skip replaces the output (advancing generation to 2).
-        harness.skip().await.unwrap();
-        let attempt = harness
-            .controller
-            .pending_skip()
-            .expect("a prepared skip must stay pending until the executor reports");
-        harness.commit_skip(attempt, &Ok(())).await;
-        harness.assert_generation(2);
-        assert!(
-            !harness.reconnect_retry_is_current(token_x),
-            "an output replacement must invalidate the reconnect chain of the old output"
-        );
-        assert_eq!(
-            harness.controller.reconnect_token_shared().token(),
-            0,
-            "the shared executor state must be invalidated by the replacement"
-        );
-
-        // Releasing the gate lets the executor reach reconnect X, which must be dropped before touching the pipeline.
-        gate.release();
-        drop(urgent_tx);
-        drop(regular_tx);
-        executor.await.unwrap();
-        assert_eq!(
-            pipeline.count(Call::Reconnect),
-            0,
-            "a stale queued reconnect of a replaced output must never call pipeline.reconnect()"
-        );
-    })
-    .await;
-}
-
 /// Regression: a failed manual Skip must not desynchronize the
 /// controller/queue/DB from the still-playing pipeline. The skip commit
 /// (queue cursor, generation, SongChange) happens only after the pipeline
@@ -3095,7 +2380,7 @@ async fn replaced_output_invalidates_a_queued_reconnect_before_the_pipeline() {
 /// progression, and later Skips still work.
 #[tokio::test]
 async fn failed_skip_keeps_queue_db_and_generation_on_the_old_track() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3162,7 +2447,7 @@ async fn failed_skip_keeps_queue_db_and_generation_on_the_old_track() {
 /// notifications must still describe the old track.
 #[tokio::test]
 async fn skip_commits_only_after_the_pipeline_replacement_finished() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B"]);
         let pipeline = Arc::new(RecordingPipeline::with_gates());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3250,7 +2535,7 @@ async fn stale_skip_completion_leaves_the_newer_pending_attempt_intact() {
 /// and the first skip still completes and commits normally afterwards.
 #[tokio::test]
 async fn skip_while_a_replacement_is_in_flight_is_refused_without_blocking_the_loop() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B"]);
         let pipeline = Arc::new(RecordingPipeline::with_gates());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3302,7 +2587,7 @@ async fn skip_while_a_replacement_is_in_flight_is_refused_without_blocking_the_l
 #[ignore]
 #[tokio::test]
 async fn failed_eos_skip_retries_through_the_runtime_loop() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3342,7 +2627,7 @@ async fn failed_eos_skip_retries_through_the_runtime_loop() {
 /// cleanly while a handover to the old staged branch stays stale.
 #[tokio::test]
 async fn skip_realigns_a_changed_queue_successor_instead_of_claiming_it() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::with_gates());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3418,7 +2703,7 @@ async fn skip_realigns_a_changed_queue_successor_instead_of_claiming_it() {
 #[ignore]
 #[tokio::test]
 async fn failed_realign_roll_keeps_the_staged_branch_claim_and_accepts_its_handover() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::with_gates());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3432,6 +2717,7 @@ async fn failed_realign_roll_keeps_the_staged_branch_claim_and_accepts_its_hando
         let d_key = StationController::track(d.clone()).key;
 
         play_through_gate(&runtime, &gate).await;
+        expect_song_change(&mut status_rx, "A").await;
 
         let skip = tokio::spawn({
             let runtime = runtime.clone();
@@ -3548,7 +2834,7 @@ async fn unrelated_event_operation_is_not_bound_to_the_pending_skip() {
 #[ignore]
 #[tokio::test]
 async fn an_unrelated_failed_roll_does_not_fail_the_in_flight_skip() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "X"]);
         let pipeline = Arc::new(RecordingPipeline::with_gates());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3559,6 +2845,7 @@ async fn an_unrelated_failed_roll_does_not_fail_the_in_flight_skip() {
         let gate = pipeline.replace_gate().expect("gated pipeline");
 
         play_through_gate(&runtime, &gate).await;
+        expect_song_change(&mut status_rx, "A").await;
 
         let skip = tokio::spawn({
             let runtime = runtime.clone();
@@ -3602,7 +2889,7 @@ async fn an_unrelated_failed_roll_does_not_fail_the_in_flight_skip() {
 #[ignore]
 #[tokio::test]
 async fn reload_removing_the_pending_skip_target_reconciles_the_physical_current() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::with_gates());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -3616,6 +2903,7 @@ async fn reload_removing_the_pending_skip_target_reconciles_the_physical_current
         let d_key = StationController::track(d.clone()).key;
 
         play_through_gate(&runtime, &gate).await;
+        expect_song_change(&mut status_rx, "A").await;
 
         let skip = tokio::spawn({
             let runtime = runtime.clone();
@@ -3677,7 +2965,7 @@ async fn reload_removing_the_pending_skip_target_reconciles_the_physical_current
 #[ignore]
 #[tokio::test]
 async fn reload_during_an_in_flight_realign_reconciles_the_newest_successor_after_success() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let (mut controller, _) = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone()).into_parts();
@@ -3769,7 +3057,7 @@ async fn reload_during_an_in_flight_realign_reconciles_the_newest_successor_afte
 #[ignore]
 #[tokio::test]
 async fn reload_during_an_in_flight_realign_reconciles_after_failure() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let (mut controller, _) = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone()).into_parts();
@@ -3841,7 +3129,7 @@ async fn reload_during_an_in_flight_realign_reconciles_after_failure() {
 #[ignore]
 #[tokio::test]
 async fn handover_of_a_removed_track_commits_the_phantom_identity() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let (mut controller, _) = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone()).into_parts();
@@ -3853,6 +3141,7 @@ async fn handover_of_a_removed_track_commits_the_phantom_identity() {
         let mut status_rx = controller.status_tx.subscribe();
 
         play_and_commit(&mut controller).await;
+        expect_song_change(&mut status_rx, "A").await;
         let attempt = prepare_skip_attempt(&mut controller).await;
         replace_persisted_successor(&db.pool, station_id, &c_key, &d).await;
         controller
@@ -3946,7 +3235,7 @@ async fn handover_of_a_removed_track_commits_the_phantom_identity() {
 #[ignore]
 #[tokio::test]
 async fn dirty_reload_to_an_exhausted_queue_drops_the_staged_branch_after_success() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let (mut controller, _) = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone()).into_parts();
@@ -4017,7 +3306,7 @@ async fn dirty_reload_to_an_exhausted_queue_drops_the_staged_branch_after_succes
 #[ignore]
 #[tokio::test]
 async fn dirty_reload_to_an_exhausted_queue_drops_the_staged_branch_after_failure() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let (mut controller, _) = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone()).into_parts();
@@ -4122,7 +3411,7 @@ async fn failed_reload_realign_keeps_the_staged_claim() {
 #[ignore]
 #[tokio::test]
 async fn failed_reload_realign_keeps_the_handover_valid() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -4423,7 +3712,7 @@ async fn dirty_queue_and_duplicate_decode_failure_compose_into_one_recovery() {
 /// first roll's completion.
 #[tokio::test]
 async fn duplicate_decode_failure_recovery_at_runtime() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -5117,7 +4406,7 @@ async fn old_expected_branch_handover_is_accepted_while_realign_unresolved() {
 #[ignore]
 #[tokio::test]
 async fn replacenext_desired_hands_over_at_runtime_before_realign_completion() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B"]);
         let c = queued_song("C", 1);
         let d = queued_song("D", 2);
@@ -5214,7 +4503,7 @@ async fn replacenext_desired_hands_over_at_runtime_before_realign_completion() {
 /// the recovery roll is issued exactly once.
 #[tokio::test]
 async fn failed_handover_attach_at_runtime_is_recovered_by_a_reload() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "X"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -6270,7 +5559,7 @@ async fn skip_while_paused_preserves_paused_state_and_advances_track() {
 
 #[tokio::test]
 async fn runtime_skip_while_paused_preserves_paused_state() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let songs = queued_songs(&["A", "B", "C"]);
         let pipeline = Arc::new(RecordingPipeline::new());
         let harness = Harness::with_db(db.pool.clone(), pipeline.clone(), songs.clone());
@@ -6833,7 +6122,7 @@ async fn setup_paused_failed_skip(
 #[ignore]
 #[tokio::test]
 async fn pause_during_failed_skip_resume_recovers_at_runtime() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let fixture = setup_paused_failed_skip(&db.pool, &["A", "B", "C"], false, None).await;
 
         let initial_snapshot = fixture.runtime.test_snapshot().await.unwrap();
@@ -6864,7 +6153,7 @@ async fn pause_during_failed_skip_resume_recovers_at_runtime() {
 #[ignore]
 #[tokio::test]
 async fn pause_during_failed_skip_resume_recovery_failure_returns_err_at_runtime() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let fixture = setup_paused_failed_skip(&db.pool, &["A", "B", "C"], false, None).await;
         let c_key = StationController::track(fixture.songs[2].clone()).key;
 
@@ -6917,7 +6206,7 @@ async fn pause_during_failed_skip_resume_recovery_failure_returns_err_at_runtime
 #[ignore]
 #[tokio::test]
 async fn pause_with_staged_failure_and_realign_play_recovers_to_valid_successor_at_runtime() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let roll_gate = testsupport::Gate::new();
         let fixture = setup_paused_failed_skip(&db.pool, &["A", "B", "C", "D"], true, Some(roll_gate.clone())).await;
         let c_key = StationController::track(fixture.songs[2].clone()).key;
@@ -7125,7 +6414,7 @@ async fn run_gated_manual_skip_interruption_case(db: &sqlx::PgPool, case: GatedM
 #[ignore]
 #[tokio::test]
 async fn manual_skip_failure_after_pause_preserves_paused() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         run_gated_manual_skip_interruption_case(
             &db.pool,
             GatedManualSkipInterruptionCase {
@@ -7145,7 +6434,7 @@ async fn manual_skip_failure_after_pause_preserves_paused() {
 #[ignore]
 #[tokio::test]
 async fn manual_skip_failure_after_stop_preserves_stopped() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         run_gated_manual_skip_interruption_case(
             &db.pool,
             GatedManualSkipInterruptionCase {
@@ -7165,7 +6454,7 @@ async fn manual_skip_failure_after_stop_preserves_stopped() {
 #[ignore]
 #[tokio::test]
 async fn resume_recovery_failure_after_stop_preserves_stopped() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let fixture = setup_paused_failed_skip(&db.pool, &["A", "B", "C"], false, None).await;
 
         // Set up a replace gate so recovery Replace to C will block:
@@ -7219,7 +6508,7 @@ async fn resume_recovery_failure_after_stop_preserves_stopped() {
 /// successful manual skip advances to C and clears the terminal record.
 #[tokio::test]
 async fn play_during_pending_terminal_skip_does_not_lose_deferred_terminal_or_resume_broken_track() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let fixture = setup_paused_failed_skip(&db.pool, &["A", "B", "C"], false, None).await;
         let b_key = StationController::track(fixture.songs[1].clone()).key;
         let c_key = StationController::track(fixture.songs[2].clone()).key;
@@ -7314,7 +6603,7 @@ async fn play_during_pending_terminal_skip_does_not_lose_deferred_terminal_or_re
 /// SetPlaying(true) on the broken track, and a subsequent manual skip succeeds to C.
 #[tokio::test]
 async fn second_play_after_failed_recovery_policy() {
-    run_reconnect_test(async |db| {
+    crate::test_db::run_with_test_db(async |db| {
         let fixture = setup_paused_failed_skip(&db.pool, &["A", "B", "C"], false, None).await;
         let b_key = StationController::track(fixture.songs[1].clone()).key;
 
@@ -7365,6 +6654,392 @@ async fn second_play_after_failed_recovery_policy() {
         assert_eq!(after_skip.state, PipelineState::Paused);
         assert!(after_skip.deferred_terminal.is_none());
 
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+/// A runtime over a seeded database, observed through its status events.
+struct HoldFixture {
+    runtime: StationRuntime,
+    events: mpsc::UnboundedSender<PipelineEvent>,
+    pipeline: Arc<RecordingPipeline>,
+    status: broadcast::Receiver<StatusEvent>,
+    live: SharedLive,
+    songs: Vec<SongInfo>,
+    station_id: Uuid,
+}
+
+impl HoldFixture {
+    async fn new(db: &sqlx::PgPool, titles: &[&str], pipeline: RecordingPipeline) -> Self {
+        let songs = queued_songs(titles);
+        let pipeline = Arc::new(pipeline);
+        let harness = Harness::with_db(db.clone(), pipeline.clone(), songs.clone());
+        let station_id = harness.controller.station_id;
+        let status = harness.controller.status_tx.subscribe();
+        let live = harness.controller.live.clone();
+        seed_station(db, station_id, songs.first().map(|song| song.queue_item_id), &songs).await;
+        let (runtime, events) = harness.into_runtime();
+        Self {
+            runtime,
+            events,
+            pipeline,
+            status,
+            live,
+            songs,
+            station_id,
+        }
+    }
+
+    async fn playing(db: &sqlx::PgPool, titles: &[&str]) -> Self {
+        let mut fixture = Self::new(db, titles, RecordingPipeline::new()).await;
+        fixture.runtime.play().await.unwrap();
+        fixture.expect_song(titles[0]).await;
+        fixture
+    }
+
+    /// The next song that is announced as playing.
+    async fn expect_song(&mut self, title: &str) {
+        let actual = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let StatusEvent::SongChange { title, .. } = self.status.recv().await.unwrap() {
+                    return title;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{title} never started"));
+        assert_eq!(actual, title);
+    }
+
+    async fn assert_stopped_after(&self, calls: &[Call]) {
+        assert_eq!(self.runtime.state().await.unwrap(), PipelineState::Stopped);
+        assert_eq!(self.pipeline.snapshot_state(), PipelineState::Stopped);
+        assert_eq!(self.pipeline.calls(), calls);
+    }
+
+    async fn consumed(&self, db: &sqlx::PgPool) -> Vec<Uuid> {
+        let (consumed,): (Vec<Uuid>,) = sqlx::query_as("SELECT consumed_queue_item_ids FROM stations WHERE id = $1")
+            .bind(self.station_id)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        consumed
+    }
+}
+
+fn live_status() -> LiveStatus {
+    LiveStatus {
+        broadcast_id: Uuid::new_v4(),
+        streamer_id: Uuid::new_v4(),
+        streamer_name: "DJ".into(),
+        title: "Set".into(),
+        started_at: chrono::Utc::now() - chrono::Duration::seconds(90),
+    }
+}
+
+#[tokio::test]
+async fn hold_finishes_the_current_song_and_release_starts_the_next() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::playing(&db.pool, &["A", "B", "C"]).await;
+
+        fixture.runtime.hold().await.unwrap();
+        fixture.assert_stopped_after(&[Call::Replace, Call::Stop]).await;
+        assert_eq!(persisted_cursor(&db.pool, fixture.station_id).await, None);
+        assert_eq!(fixture.consumed(&db.pool).await, [fixture.songs[0].queue_item_id]);
+        let next = fixture.songs[1].queue_item_id;
+        assert!(
+            matches!(fixture.status.try_recv(), Ok(StatusEvent::State { playing: false, queue_item_id: Some(id), .. }) if id == next),
+            "the panel must learn that the song ended"
+        );
+
+        // The pipeline reports the end of the song it was stopped in.
+        fixture
+            .events
+            .send(PipelineEvent::CurrentEos {
+                generation: 1,
+                current: StationController::key_of(&fixture.songs[0]),
+            })
+            .unwrap();
+
+        fixture.runtime.release().await.unwrap();
+        fixture.expect_song("B").await;
+        assert_eq!(fixture.pipeline.calls(), [Call::Replace, Call::Stop, Call::Replace]);
+        assert_eq!(fixture.runtime.test_snapshot().await.unwrap().state, PipelineState::Playing);
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_held_station_refuses_playback_commands_but_follows_its_queue() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::playing(&db.pool, &["A", "B", "C"]).await;
+        fixture.runtime.hold().await.unwrap();
+
+        for result in [
+            fixture.runtime.play().await,
+            fixture.runtime.pause().await,
+            fixture.runtime.skip().await,
+        ] {
+            assert!(matches!(result, Err(PipelineError::LiveOnAir)), "{result:?}");
+        }
+        fixture.runtime.push_queue_update().await.unwrap();
+        // The station keeps its idle ticker of one second.
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        fixture.assert_stopped_after(&[Call::Replace, Call::Stop]).await;
+
+        // B is moved behind C during the show.
+        let [_, b, c] = &fixture.songs[..] else { unreachable!() };
+        sqlx::query("UPDATE station_queue SET position = 9 WHERE id = $1")
+            .bind(b.queue_item_id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let songs = vec![fixture.songs[0].clone(), c.clone(), b.clone()];
+        fixture.runtime.reload(songs, true).await.unwrap();
+        fixture.runtime.release().await.unwrap();
+        fixture.expect_song("C").await;
+        fixture.runtime.shutdown().await.unwrap();
+        assert!(fixture.runtime.hold().await.is_err());
+        assert!(fixture.runtime.release().await.is_err());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_paused_station_stays_silent_after_the_show() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::playing(&db.pool, &["A", "B"]).await;
+        fixture.runtime.pause().await.unwrap();
+
+        fixture.runtime.hold().await.unwrap();
+        fixture.runtime.release().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        fixture.assert_stopped_after(&[Call::Replace, Call::SetPlaying, Call::Stop]).await;
+
+        fixture.runtime.play().await.unwrap();
+        fixture.expect_song("B").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_station_that_never_played_keeps_its_song_during_a_show() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::new(&db.pool, &["A", "B"], RecordingPipeline::new()).await;
+        fixture.runtime.hold().await.unwrap();
+        fixture.runtime.release().await.unwrap();
+        fixture.assert_stopped_after(&[Call::Stop]).await;
+
+        fixture.runtime.play().await.unwrap();
+        fixture.expect_song("A").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+/// The queue runs out during the last song, or was empty all along: after the
+/// show the station waits for songs again.
+#[tokio::test]
+async fn release_with_an_empty_queue_waits_for_songs() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::playing(&db.pool, &["A"]).await;
+        for _ in 0..2 {
+            fixture.runtime.hold().await.unwrap();
+            fixture.runtime.release().await.unwrap();
+            assert_eq!(fixture.pipeline.count(Call::Replace), 1, "there is nothing to start");
+        }
+
+        sqlx::query("INSERT INTO station_queue (id, station_id, song_id, position) VALUES ($1, $2, $3, 1)")
+            .bind(Uuid::new_v4())
+            .bind(fixture.station_id)
+            .bind(fixture.songs[0].song_id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        fixture.expect_song("A").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hold_during_an_initial_play_keeps_the_unheard_song() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::new(&db.pool, &["A", "B"], RecordingPipeline::with_gates()).await;
+        let gate = fixture.pipeline.replace_gate().unwrap();
+        let play = fixture.runtime.begin_command(StationCommand::Play).await.unwrap();
+        gate.wait_started().await;
+
+        let hold = fixture.runtime.submit_and_wait_admitted(StationCommand::Hold).await.unwrap();
+        gate.release();
+        play.await.unwrap().unwrap();
+        hold.await.unwrap().unwrap();
+        fixture.assert_stopped_after(&[Call::Replace, Call::Stop]).await;
+
+        gate.release();
+        fixture.runtime.release().await.unwrap();
+        fixture.expect_song("A").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hold_during_a_skip_finishes_only_the_skipped_song() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::new(&db.pool, &["A", "B", "C"], RecordingPipeline::with_gates()).await;
+        let gate = fixture.pipeline.replace_gate().unwrap();
+        play_through_gate(&fixture.runtime, &gate).await;
+        fixture.expect_song("A").await;
+
+        let skip = fixture.runtime.begin_command(StationCommand::Skip).await.unwrap();
+        gate.wait_started().await;
+        let hold = fixture.runtime.submit_and_wait_admitted(StationCommand::Hold).await.unwrap();
+        skip.await.unwrap().expect("the skipped song did end");
+        gate.release();
+        hold.await.unwrap().unwrap();
+        fixture.assert_stopped_after(&[Call::Replace, Call::Replace, Call::Stop]).await;
+        assert_eq!(fixture.consumed(&db.pool).await, [fixture.songs[0].queue_item_id]);
+
+        gate.release();
+        fixture.runtime.release().await.unwrap();
+        fixture.expect_song("B").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hold_during_a_realign_plays_the_reordered_queue_afterwards() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::playing(&db.pool, &["A", "B", "C"]).await;
+        let gate = Gate::new();
+        fixture.pipeline.set_roll_gate(Some(gate.clone()));
+        let [a, b, c] = &fixture.songs[..] else { unreachable!() };
+        sqlx::query("UPDATE station_queue SET position = 9 WHERE id = $1")
+            .bind(b.queue_item_id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        fixture.runtime.reload(vec![a.clone(), c.clone(), b.clone()], true).await.unwrap();
+        gate.wait_started().await;
+
+        let hold = fixture.runtime.submit_and_wait_admitted(StationCommand::Hold).await.unwrap();
+        gate.release();
+        hold.await.unwrap().unwrap();
+        let snapshot = fixture.runtime.test_snapshot().await.unwrap();
+        assert_eq!((snapshot.pending_realign, snapshot.planned_next), (None, None));
+
+        fixture.runtime.release().await.unwrap();
+        fixture.expect_song("C").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+/// DJs change over while the song after the first one is still starting.
+#[tokio::test]
+async fn hold_and_release_may_repeat_and_interleave() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::new(&db.pool, &["A", "B", "C"], RecordingPipeline::with_gates()).await;
+        let gate = fixture.pipeline.replace_gate().unwrap();
+        play_through_gate(&fixture.runtime, &gate).await;
+        fixture.expect_song("A").await;
+        fixture.runtime.release().await.unwrap();
+        assert_eq!(fixture.pipeline.calls(), [Call::Replace], "nothing was held");
+
+        fixture.runtime.hold().await.unwrap();
+        fixture.runtime.hold().await.unwrap();
+        let release = fixture.runtime.begin_command(StationCommand::Release).await.unwrap();
+        gate.wait_started().await;
+        let hold = fixture.runtime.submit_and_wait_admitted(StationCommand::Hold).await.unwrap();
+        gate.release();
+        release.await.unwrap().unwrap();
+        hold.await.unwrap().unwrap();
+        assert_eq!(fixture.pipeline.snapshot_state(), PipelineState::Stopped);
+        assert_eq!(fixture.consumed(&db.pool).await, [fixture.songs[0].queue_item_id]);
+
+        gate.release();
+        fixture.runtime.release().await.unwrap();
+        fixture.runtime.release().await.unwrap();
+        fixture.expect_song("B").await;
+        assert_eq!(fixture.pipeline.count(Call::Replace), 3);
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+/// Nobody is there to press skip when the first song after a show is broken.
+#[tokio::test]
+async fn an_automatic_start_moves_past_a_song_that_cannot_be_decoded() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::new(&db.pool, &["A", "B", "C"], RecordingPipeline::with_gates()).await;
+        let gate = fixture.pipeline.replace_gate().unwrap();
+        play_through_gate(&fixture.runtime, &gate).await;
+        fixture.expect_song("A").await;
+        fixture.runtime.hold().await.unwrap();
+
+        // The start of B fails, and so does the skip that its error causes:
+        // nothing is playing that it could replace.
+        fixture.pipeline.fail_nth(Call::Replace, 1);
+        fixture.pipeline.fail_nth(Call::Replace, 2);
+        let release = fixture.runtime.submit_and_wait_admitted(StationCommand::Release).await.unwrap();
+        gate.wait_started().await;
+        let generation = fixture.runtime.test_snapshot().await.unwrap().generation;
+        fixture
+            .events
+            .send(PipelineEvent::DecodeFailed {
+                generation,
+                track: StationController::key_of(&fixture.songs[1]),
+                message: "broken file".into(),
+            })
+            .unwrap();
+        for _ in 0..3 {
+            gate.release();
+        }
+        assert!(release.await.unwrap().is_err());
+        fixture.expect_song("C").await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_dj_on_air_is_the_status_until_the_show_ends() {
+    crate::test_db::run_with_test_db(async |db| {
+        let mut fixture = HoldFixture::playing(&db.pool, &["A", "B"]).await;
+        let live = live_status();
+        *fixture.live.write().unwrap() = Some(live.clone());
+        fixture.runtime.hold().await.unwrap();
+
+        let event = fixture.status.try_recv().unwrap();
+        for event in [event, fixture.runtime.status().await.unwrap()] {
+            let StatusEvent::State {
+                playing: true,
+                queue_item_id: None,
+                song_index: 1,
+                total: 2,
+                elapsed: 90..=95,
+                title,
+                artist,
+                duration: 0,
+                live: Some(status),
+            } = event
+            else {
+                panic!("{event:?}");
+            };
+            assert_eq!((title.as_str(), artist.as_str(), status), ("Set", "DJ", live.clone()));
+        }
+
+        *fixture.live.write().unwrap() = None;
+        let status = fixture.runtime.status().await.unwrap();
+        assert!(
+            matches!(status, StatusEvent::State { playing: false, live: None, ref title, .. } if title == "B"),
+            "{status:?}"
+        );
         fixture.runtime.shutdown().await.unwrap();
     })
     .await;

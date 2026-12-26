@@ -1,7 +1,7 @@
 mod branch;
 mod bus;
 mod graph;
-mod sink;
+mod output;
 mod transition;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,41 +11,33 @@ use std::time::Duration;
 use async_trait::async_trait;
 use gst::prelude::*;
 use gstreamer as gst;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use super::pipeline::{
-    resolve_transition, IcecastTarget, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance,
-    PipelineSnapshot, PipelineState, PlaybackPipeline, PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, TrackKey,
-    TrackMetadata, TransitionPlan,
+    resolve_transition, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PipelineSnapshot,
+    PipelineState, PlaybackPipeline, PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, TrackKey, TrackMetadata,
+    TransitionPlan,
 };
 use branch::Branch;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct GStreamerPipelineFactory {
-    sink_factory: &'static str,
-}
-
-impl Default for GStreamerPipelineFactory {
-    fn default() -> Self {
-        Self {
-            sink_factory: sink::DEFAULT_FACTORY,
-        }
-    }
+    paced_by_clock: bool,
 }
 
 impl GStreamerPipelineFactory {
+    /// Songs run in real time although nobody reads the program.
     #[cfg(test)]
-    fn with_test_sink() -> Self {
-        Self { sink_factory: "fakesink" }
+    fn paced_by_clock() -> Self {
+        Self { paced_by_clock: true }
     }
 }
 
 #[derive(Clone)]
 struct ActivePlan {
     generation: u64,
-    output_epoch: u64,
+    pipeline_epoch: u64,
     current: TrackKey,
-    current_metadata: TrackMetadata,
     next: Option<(TrackKey, TrackMetadata)>,
     handover_at: Option<gst::ClockTime>,
     started_at: Option<gst::ClockTime>,
@@ -96,46 +88,12 @@ impl Drop for PendingEpochCleanup {
     }
 }
 
-struct OutputReconnectGuard(Arc<Mutex<SinkState>>);
-
-impl Drop for OutputReconnectGuard {
-    fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|error| error.into_inner()).reconnecting = false;
-    }
-}
-
-#[derive(Debug)]
-pub(super) enum SinkSlot {
-    Active(gst::Element),
-    Replacing { old_sink: gst::Element, candidate: gst::Element },
-}
-
-#[derive(Debug)]
-pub(super) struct SinkState {
-    pub(super) slot: SinkSlot,
-    pub(super) reconnecting: bool,
-}
-
-impl SinkState {
-    pub(super) fn new(sink: gst::Element) -> Self {
-        Self {
-            slot: SinkSlot::Active(sink),
-            reconnecting: false,
-        }
-    }
-}
-
 pub(crate) struct GStreamerPipeline {
     pipeline: gst::Pipeline,
     mixer: gst::Element,
-    output_queue: gst::Element,
-    output_caps: gst::Element,
-    encoder: gst::Element,
-    sink: Arc<Mutex<SinkState>>,
-    metadata_target: Arc<Mutex<IcecastTarget>>,
-    metadata_publisher: Option<sink::MetadataPublisher>,
-    clock_gate: gst::Element,
-    sink_factory: &'static str,
+    prebuffer: gst::Element,
+    output: Arc<output::Output>,
+    metadata: watch::Sender<Option<TrackMetadata>>,
     registry: Arc<Mutex<branch::BranchRegistry>>,
     active: Arc<Mutex<Option<ActivePlan>>>,
     replacing: Arc<Mutex<Option<ReplaceCancellation>>>,
@@ -231,13 +189,6 @@ impl GStreamerPipeline {
         }
         Ok(())
     }
-    fn publish_metadata(&self, metadata: &TrackMetadata) {
-        let Some(publisher) = &self.metadata_publisher else {
-            return;
-        };
-        let target = self.metadata_target.lock().unwrap_or_else(|error| error.into_inner()).clone();
-        publisher.publish(target, metadata.clone());
-    }
     fn restore_state(&self, state: PipelineState) -> Result<(), PipelineError> {
         self.set_state(state)
     }
@@ -319,9 +270,11 @@ impl GStreamerPipeline {
             #[cfg(test)]
             assert!(reg.preparing.is_empty(), "preparing must be empty when force_stopped is called");
         }
+        self.output.close();
         let _ = self.pipeline.set_state(gst::State::Null);
         self.discard_retired(obsolete, guard);
         *self.active.lock().unwrap_or_else(|error| error.into_inner()) = None;
+        self.metadata.send_replace(None);
         let mut snapshot = self.snapshot.lock().unwrap_or_else(|error| error.into_inner());
         snapshot.state = PipelineState::Stopped;
         snapshot.elapsed = Duration::ZERO;
@@ -467,7 +420,7 @@ impl GStreamerPipeline {
                         expected_current,
                     },
                     Some(a),
-                ) => a.generation == *expected_generation && a.current == *expected_current && a.output_epoch == plan.output_epoch,
+                ) => a.generation == *expected_generation && a.current == *expected_current && a.pipeline_epoch == plan.pipeline_epoch,
                 _ => false,
             };
             let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
@@ -496,9 +449,8 @@ impl GStreamerPipeline {
 
             *active = Some(ActivePlan {
                 generation: plan.generation,
-                output_epoch: plan.output_epoch,
+                pipeline_epoch: plan.pipeline_epoch,
                 current: plan.current.key.clone(),
-                current_metadata: plan.current.metadata.clone(),
                 next: scheduled_next,
                 handover_at,
                 handed_over: false,
@@ -507,6 +459,7 @@ impl GStreamerPipeline {
                 current_epoch: gst::ClockTime::ZERO,
                 last_elapsed: gst::ClockTime::ZERO,
             });
+            self.metadata.send_replace(Some(plan.current.metadata.clone()));
 
             let guard = RetiringGuard {
                 registry: self.registry.clone(),
@@ -520,7 +473,6 @@ impl GStreamerPipeline {
         }
 
         self.discard_retired(obsolete, guard);
-        self.publish_metadata(&plan.current.metadata);
         if let Err(error) = self.restore_state(previous_state) {
             self.force_stopped();
             return Err(error);
@@ -533,56 +485,10 @@ impl GStreamerPipeline {
         }
         Ok(())
     }
-    fn rollback_sink_replacement(
-        &self,
-        old_sink: &gst::Element,
-        candidate: &gst::Element,
-        previous_state: PipelineState,
-    ) -> Result<(), PipelineError> {
-        self.clock_gate.unlink(candidate);
-        let mut failures = Vec::new();
-        if let Err(error) = candidate.set_state(gst::State::Null) {
-            failures.push(format!("could not stop candidate sink: {error}"));
-        }
-        if let Err(error) = self.pipeline.remove(candidate) {
-            failures.push(format!("could not remove candidate sink: {error}"));
-        }
-        if let Err(error) = self.clock_gate.link(old_sink) {
-            failures.push(format!("could not relink previous sink: {error}"));
-        }
-        if failures.is_empty() {
-            if let Err(error) = self.restore_state(previous_state) {
-                failures.push(format!("could not restore pipeline state: {error}"));
-            }
-        }
-        if failures.is_empty() {
-            self.sink.lock().unwrap_or_else(|error| error.into_inner()).slot = SinkSlot::Active(old_sink.clone());
-            Ok(())
-        } else {
-            self.force_stopped();
-            self.sink.lock().unwrap_or_else(|error| error.into_inner()).slot = SinkSlot::Active(old_sink.clone());
-            Err(PipelineError::Pipeline(format!(
-                "sink replacement rollback failed: {}",
-                failures.join("; ")
-            )))
-        }
-    }
-    fn suppress_output_events(&self) -> OutputReconnectGuard {
-        self.sink.lock().unwrap_or_else(|error| error.into_inner()).reconnecting = true;
-        OutputReconnectGuard(self.sink.clone())
-    }
 
     #[cfg(test)]
     pub(super) fn gst_pipeline(&self) -> &gst::Pipeline {
         &self.pipeline
-    }
-
-    #[cfg(test)]
-    pub(super) fn current_sink_element(&self) -> gst::Element {
-        match &self.sink.lock().unwrap_or_else(|error| error.into_inner()).slot {
-            SinkSlot::Active(sink) => sink.clone(),
-            SinkSlot::Replacing { candidate, .. } => candidate.clone(),
-        }
     }
 
     #[cfg(test)]
@@ -591,8 +497,8 @@ impl GStreamerPipeline {
     }
 
     #[cfg(test)]
-    pub(super) fn encoder_element(&self) -> gst::Element {
-        self.encoder.clone()
+    pub(super) fn prebuffer_element(&self) -> gst::Element {
+        self.prebuffer.clone()
     }
 
     #[cfg(test)]
@@ -732,13 +638,10 @@ impl GStreamerPipeline {
         }
 
         // The next branch's timing/offset is now configured. Release its
-        // streaming gate BEFORE waiting for Playing: adding the mixer pad
-        // can force a new preroll at the real asynchronous shout2send sink.
-        // Waiting first creates a cycle (sink waits for mixer data, mixer
-        // waits for the gated next, gate waits for Playing). Test fakesinks
-        // use async=false and therefore do not expose that startup race.
-        // Candidates remain registered as preparing until the successful
-        // state change, so a decode failure still cancels/rolls back them.
+        // streaming gate BEFORE waiting for Playing: the mixer needs data
+        // from every branch before it produces anything. Candidates remain
+        // registered as preparing until the successful state change, so a
+        // decode failure still cancels/rolls back them.
         for candidate in &mut candidates {
             if let Some(action) = branch::take_paused_release(candidate) {
                 branch::apply_paused_release(action);
@@ -771,9 +674,8 @@ impl GStreamerPipeline {
             reg.live = candidates;
             *active = Some(ActivePlan {
                 generation: plan.generation,
-                output_epoch: plan.output_epoch,
+                pipeline_epoch: plan.pipeline_epoch,
                 current: plan.current.key,
-                current_metadata: plan.current.metadata.clone(),
                 next: scheduled_next,
                 handover_at,
                 handed_over: false,
@@ -782,9 +684,9 @@ impl GStreamerPipeline {
                 current_epoch: gst::ClockTime::ZERO,
                 last_elapsed: gst::ClockTime::ZERO,
             });
+            self.metadata.send_replace(Some(plan.current.metadata));
         }
-
-        self.publish_metadata(&plan.current.metadata);
+        self.output.open();
         #[cfg(test)]
         let hook = self.post_commit_hook.lock().unwrap_or_else(|error| error.into_inner()).take();
         #[cfg(test)]
@@ -798,7 +700,7 @@ impl GStreamerPipeline {
 #[async_trait]
 impl PlaybackPipeline for GStreamerPipeline {
     async fn apply_output(&self, output: OutputConfig) -> Result<(), PipelineError> {
-        graph::configure_output(&self.output_queue, &self.output_caps, &self.encoder, output);
+        graph::configure_prebuffer(&self.prebuffer, output);
         Ok(())
     }
 
@@ -815,11 +717,11 @@ impl PlaybackPipeline for GStreamerPipeline {
                     Some(active),
                 ) if active.generation == *expected_generation
                     && active.current == *expected_current
-                    && active.output_epoch == plan.output_epoch => {}
+                    && active.pipeline_epoch == plan.pipeline_epoch => {}
                 _ => return Err(PipelineError::StalePlan),
             }
         }
-        *self.pending_epoch.lock().unwrap_or_else(|error| error.into_inner()) = Some(plan.output_epoch);
+        *self.pending_epoch.lock().unwrap_or_else(|error| error.into_inner()) = Some(plan.pipeline_epoch);
         let _pending_cleanup = PendingEpochCleanup(self.pending_epoch.clone());
         let (expected_generation, expected_current) = match &plan.mode {
             ReplaceMode::ActiveReplace {
@@ -861,7 +763,7 @@ impl PlaybackPipeline for GStreamerPipeline {
         let (current_index, active_epoch) = {
             let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
             let active_ref = active.as_ref().filter(|a| matches_plan(a)).ok_or(PipelineError::StalePlan)?;
-            let active_epoch = active_ref.output_epoch;
+            let active_epoch = active_ref.pipeline_epoch;
             let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
             let current_index = reg
                 .live
@@ -1042,122 +944,14 @@ impl PlaybackPipeline for GStreamerPipeline {
     }
 
     async fn set_playing(&self, playing: bool) -> Result<(), PipelineError> {
-        self.set_state(if playing { PipelineState::Playing } else { PipelineState::Paused })
-    }
-
-    async fn reconnect(&self, target: IcecastTarget) -> Result<(), PipelineError> {
-        let _reconnect_guard = self.suppress_output_events();
-        let previous_state = self.snapshot.lock().unwrap_or_else(|error| error.into_inner()).state;
-        if previous_state == PipelineState::Stopped {
-            let state = self.sink.lock().unwrap_or_else(|error| error.into_inner());
-            if let SinkSlot::Active(sink) = &state.slot {
-                if self.sink_factory == sink::DEFAULT_FACTORY {
-                    sink::configure(sink, &target);
-                }
-            }
-            *self.metadata_target.lock().unwrap_or_else(|error| error.into_inner()) = target;
-            return Ok(());
-        }
-
-        let expected_state = match previous_state {
-            PipelineState::Playing => gst::State::Playing,
-            PipelineState::Paused => gst::State::Paused,
-            PipelineState::Stopped => unreachable!("stopped reconnect returned above"),
-        };
-        // Settings changes quiesce the stream first. `shout2send` applies its
-        // endpoint properties only from Null, so fully reset the graph before
-        // changing the active sink and then restore Paused for the caller to
-        // resume.
-        if previous_state == PipelineState::Paused {
-            self.pipeline
-                .set_state(gst::State::Null)
-                .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            let (result, current, pending) = self.pipeline.state(gst::ClockTime::from_seconds(5));
-            result.map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            if current != gst::State::Null {
-                return Err(PipelineError::Pipeline(format!(
-                    "output reset stalled at {current:?} with {pending:?} pending"
-                )));
-            }
-            {
-                let state = self.sink.lock().unwrap_or_else(|error| error.into_inner());
-                let SinkSlot::Active(sink) = &state.slot else {
-                    return Err(PipelineError::StalePlan);
-                };
-                if self.sink_factory == sink::DEFAULT_FACTORY {
-                    sink::configure(sink, &target);
-                }
-            }
-            *self.metadata_target.lock().unwrap_or_else(|error| error.into_inner()) = target;
-            let metadata = self
-                .active
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .as_ref()
-                .map(|active| active.current_metadata.clone());
-            if let Some(metadata) = metadata {
-                self.publish_metadata(&metadata);
-            }
-            return self.restore_state(PipelineState::Paused);
-        }
-
-        let old_sink = match &self.sink.lock().unwrap_or_else(|error| error.into_inner()).slot {
-            SinkSlot::Active(sink) => sink.clone(),
-            SinkSlot::Replacing { .. } => return Err(PipelineError::StalePlan),
-        };
-        let candidate = sink::build(self.sink_factory, &target)?;
-        self.pipeline
-            .add(&candidate)
-            .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-        self.sink.lock().unwrap_or_else(|error| error.into_inner()).slot = SinkSlot::Replacing {
-            old_sink: old_sink.clone(),
-            candidate: candidate.clone(),
-        };
-
-        let replacement = (|| -> Result<(), PipelineError> {
-            self.clock_gate.unlink(&old_sink);
-            self.clock_gate
-                .link(&candidate)
-                .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            candidate
-                .sync_state_with_parent()
-                .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            self.pipeline
-                .set_state(expected_state)
-                .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            let (result, current, pending) = self.pipeline.state(gst::ClockTime::from_seconds(5));
-            result.map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            if current != expected_state {
-                return Err(PipelineError::Pipeline(format!(
-                    "reconnect transition to {expected_state:?} stalled at {current:?} with {pending:?} pending"
-                )));
-            }
-            old_sink
-                .set_state(gst::State::Null)
-                .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-            self.pipeline
-                .remove(&old_sink)
-                .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
+        if playing {
+            self.set_state(PipelineState::Playing)?;
+            self.output.open();
             Ok(())
-        })();
-
-        if let Err(error) = replacement {
-            self.rollback_sink_replacement(&old_sink, &candidate, previous_state)?;
-            return Err(error);
+        } else {
+            self.output.hold_back();
+            self.set_state(PipelineState::Paused)
         }
-
-        self.sink.lock().unwrap_or_else(|error| error.into_inner()).slot = SinkSlot::Active(candidate);
-        *self.metadata_target.lock().unwrap_or_else(|error| error.into_inner()) = target;
-        let metadata = self
-            .active
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_ref()
-            .map(|active| active.current_metadata.clone());
-        if let Some(metadata) = metadata {
-            self.publish_metadata(&metadata);
-        }
-        Ok(())
     }
 
     async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError> {
@@ -1172,62 +966,55 @@ impl PlaybackPipeline for GStreamerPipeline {
 
     async fn stop(&self) -> Result<(), PipelineError> {
         *self.replacing.lock().unwrap_or_else(|error| error.into_inner()) = None;
+        self.output.close();
         let (guard, obsolete) = self.retire_all_live();
         self.discard_retired(obsolete, guard);
-        *self.active.lock().unwrap_or_else(|error| error.into_inner()) = None;
-        if let Some(publisher) = &self.metadata_publisher {
-            publisher.clear();
+        {
+            // Under the lock, so a handover on the streaming thread cannot
+            // publish its title afterwards.
+            let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
+            *active = None;
+            self.metadata.send_replace(None);
         }
         self.set_state(PipelineState::Stopped)
     }
 }
 
 impl GStreamerPipelineFactory {
-    pub(super) async fn create_pipeline(
+    pub(super) fn create_pipeline(
         &self,
         config: PipelineConfig,
     ) -> Result<(Arc<GStreamerPipeline>, mpsc::UnboundedReceiver<PipelineEvent>), PipelineError> {
         let graph::Backbone {
             pipeline,
             mixer,
-            output_queue,
-            output_caps,
-            encoder,
-            sink,
+            prebuffer,
             clock_gate,
-        } = graph::build_backbone(&config, self.sink_factory)?;
+            sink,
+        } = graph::build_backbone(config.output, self.paced_by_clock)?;
         let (events, receiver) = mpsc::unbounded_channel();
         let active: Arc<Mutex<Option<ActivePlan>>> = Arc::new(Mutex::new(None));
         let replacing: Arc<Mutex<Option<ReplaceCancellation>>> = Arc::new(Mutex::new(None));
         let pending_epoch: Arc<Mutex<Option<u64>>> = Arc::new(Mutex::new(None));
-        let metadata_target = Arc::new(Mutex::new(config.target.clone()));
-        let metadata_publisher = (self.sink_factory == sink::DEFAULT_FACTORY).then(sink::MetadataPublisher::spawn);
-        let sink_state = Arc::new(Mutex::new(SinkState::new(sink)));
+        let metadata = watch::Sender::new(None);
         let registry = Arc::new(Mutex::new(branch::BranchRegistry::new()));
         bus::install(
             &pipeline,
             &clock_gate,
-            sink_state.clone(),
+            &sink,
             registry.clone(),
-            metadata_target.clone(),
-            metadata_publisher.clone(),
+            metadata.clone(),
             active.clone(),
             replacing.clone(),
             pending_epoch.clone(),
             events.clone(),
-        )
-        .expect("bus installed");
+        )?;
         let pipeline = Arc::new(GStreamerPipeline {
             pipeline,
             mixer,
-            output_queue,
-            output_caps,
-            encoder,
-            sink: sink_state,
-            metadata_target,
-            metadata_publisher,
-            clock_gate,
-            sink_factory: self.sink_factory,
+            prebuffer,
+            output: output::Output::new(sink),
+            metadata,
             registry,
             active,
             replacing,
@@ -1251,18 +1038,25 @@ impl GStreamerPipelineFactory {
 #[async_trait]
 impl PlaybackPipelineFactory for GStreamerPipelineFactory {
     async fn create(&self, config: PipelineConfig) -> Result<PipelineInstance, PipelineError> {
-        let (pipeline, events) = self.create_pipeline(config).await?;
-        Ok(PipelineInstance { pipeline, events })
+        let (pipeline, events) = self.create_pipeline(config)?;
+        Ok(PipelineInstance {
+            program: Box::new(output::Program(pipeline.output.clone())),
+            metadata: pipeline.metadata.subscribe(),
+            pipeline,
+            events,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::broadcast::mixer::PcmSource;
+    use crate::broadcast::samples_in_ms;
     use crate::streamer::controller::StationController;
-    use crate::streamer::pipeline::{IcecastTarget, PipelineTrack, PlannedNext, TransitionPlan};
+    use crate::streamer::pipeline::{PipelineTrack, PlannedNext, TransitionPlan};
     use crate::streamer::runtime::StationRuntime;
-    use crate::streamer::testsupport::{self, track, write_wav, HttpStub};
+    use crate::streamer::testsupport::{self, track, write_wav};
     use std::path::PathBuf;
     use tokio::sync::mpsc;
     struct GstHarness {
@@ -1273,9 +1067,8 @@ mod tests {
 
     impl GstHarness {
         async fn new() -> Self {
-            let (pipeline, events) = GStreamerPipelineFactory::with_test_sink()
+            let (pipeline, events) = GStreamerPipelineFactory::paced_by_clock()
                 .create_pipeline(testsupport::pipeline_config())
-                .await
                 .unwrap();
             Self {
                 pipeline,
@@ -1359,7 +1152,7 @@ mod tests {
             let track_b = self.track(Duration::from_secs(4), -8_000, 1);
             let initial_plan = PairPlan {
                 generation: 1,
-                output_epoch: 1,
+                pipeline_epoch: 1,
                 current: track_a.clone(),
                 next: None,
                 mode: ReplaceMode::InitialReplaceFromStopped,
@@ -1375,7 +1168,7 @@ mod tests {
             let track_c = self.track(Duration::from_secs(4), 4_000, 2);
             let initial_plan = PairPlan {
                 generation: 1,
-                output_epoch: 1,
+                pipeline_epoch: 1,
                 current: track_a.clone(),
                 next: Some(PlannedNext {
                     track: track_b.clone(),
@@ -1387,19 +1180,6 @@ mod tests {
             assert_eq!(self.pipeline.snapshot.lock().unwrap().state, PipelineState::Playing);
             (track_a, track_b, track_c)
         }
-    }
-
-    #[tokio::test]
-    async fn output_sink_error_generates_sink_disconnected() {
-        let mut harness = GstHarness::start_playing(1).await;
-        let sink = harness.pipeline.current_sink_element();
-        harness.post_error(&sink, "icecast connection lost");
-
-        let event = harness.next_event().await;
-        assert!(
-            matches!(event, PipelineEvent::SinkDisconnected { generation: 1, output_epoch: 1, ref message } if message.contains("icecast connection lost")),
-            "expected SinkDisconnected event, got {event:?}"
-        );
     }
 
     #[tokio::test]
@@ -1416,6 +1196,16 @@ mod tests {
             matches!(event, PipelineEvent::DecodeFailed { generation: 1, ref track, ref message } if track == &track_key && message.contains("corrupt audio payload")),
             "expected DecodeFailed event for media branch error, got {event:?}"
         );
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_pipeline_that_played_is_freed_with_its_last_reference() {
+        let harness = GstHarness::start_playing(1).await;
+        let pipeline = harness.pipeline.gst_pipeline().downgrade();
+        harness.pipeline.stop().await.unwrap();
+        drop(harness);
+        assert!(pipeline.upgrade().is_none());
     }
 
     #[tokio::test]
@@ -1502,26 +1292,26 @@ mod tests {
     #[ignore]
     async fn backbone_error_during_pending_operation_uses_pipeline_epoch() {
         let mut harness = GstHarness::start_playing(1).await;
-        let encoder = harness.pipeline.encoder_element();
+        let prebuffer = harness.pipeline.prebuffer_element();
         let file_c = harness.wav(Duration::from_secs(2), 8_000);
         let mut song_c = testsupport::queued_song("song_c", 2);
         song_c.file_path = file_c.to_str().unwrap().to_string();
         let track_c = StationController::track(song_c);
 
-        // Active plan is generation 1, output_epoch 1.
+        // Active plan is generation 1, pipeline_epoch 1.
         assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().generation, 1);
-        assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().output_epoch, 1);
+        assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().pipeline_epoch, 1);
 
-        // Setup hook: during replace generation 2, before active commit, post error on encoder!
+        // Setup hook: during replace generation 2, before active commit, post error on prebuffer!
         let pipeline_for_hook = harness.pipeline.clone();
-        let encoder_for_hook = encoder.clone();
+        let prebuffer_for_hook = prebuffer.clone();
         let (hook_ran_tx, hook_ran_rx) = tokio::sync::oneshot::channel();
         let hook_ran_tx = std::sync::Mutex::new(Some(hook_ran_tx));
         harness.pipeline.set_pre_commit_hook(move || {
             assert_eq!(*pipeline_for_hook.pending_epoch.lock().unwrap(), Some(1));
             assert_eq!(pipeline_for_hook.active.lock().unwrap().as_ref().unwrap().generation, 1);
-            let error_msg = gst::message::Error::builder(gst::StreamError::Failed, "backbone encoder failed during replace G2")
-                .src(&encoder_for_hook)
+            let error_msg = gst::message::Error::builder(gst::StreamError::Failed, "backbone prebuffer failed during replace G2")
+                .src(&prebuffer_for_hook)
                 .build();
             let _ = pipeline_for_hook.pipeline.bus().unwrap().post(error_msg);
             if let Some(tx) = hook_ran_tx.lock().unwrap().take() {
@@ -1531,7 +1321,7 @@ mod tests {
         });
         let replace_plan = PairPlan {
             generation: 2,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             mode: ReplaceMode::ActiveReplace {
                 expected_generation: 1,
                 expected_current: harness.pipeline.active.lock().unwrap().as_ref().unwrap().current.clone(),
@@ -1545,7 +1335,7 @@ mod tests {
         // Bus event MUST carry pipeline_epoch 1!
         let event = harness.next_event().await;
         assert!(
-            matches!(event, PipelineEvent::FatalPipeline { pipeline_epoch: 1, ref message } if message.contains("backbone encoder failed during replace G2")),
+            matches!(event, PipelineEvent::FatalPipeline { pipeline_epoch: 1, ref message } if message.contains("backbone prebuffer failed during replace G2")),
             "fatal backbone error during pending operation G2 must carry pipeline_epoch 1, got {event:?}"
         );
         harness.stop().await;
@@ -1554,7 +1344,7 @@ mod tests {
     #[ignore]
     async fn stale_replace_plan_does_not_claim_backbone_error_and_preserves_pipeline_epoch() {
         let mut harness = GstHarness::start_playing(1).await;
-        let encoder = harness.pipeline.encoder_element();
+        let prebuffer = harness.pipeline.prebuffer_element();
         let file_c = harness.wav(Duration::from_secs(2), 8_000);
         let mut song_c = testsupport::queued_song("song_c", 2);
         song_c.file_path = file_c.to_str().unwrap().to_string();
@@ -1562,12 +1352,12 @@ mod tests {
 
         // Active plan is generation 1, epoch 1.
         assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().generation, 1);
-        assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().output_epoch, 1);
+        assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().pipeline_epoch, 1);
 
         // A stale replace plan with wrong expected_generation 99:
         let stale_replace_plan = PairPlan {
             generation: 2,
-            output_epoch: 99,
+            pipeline_epoch: 99,
             mode: ReplaceMode::ActiveReplace {
                 expected_generation: 99,
                 expected_current: harness.pipeline.active.lock().unwrap().as_ref().unwrap().current.clone(),
@@ -1581,13 +1371,13 @@ mod tests {
         // Pending epoch MUST NOT have been published / must be None.
         assert_eq!(*harness.pipeline.pending_epoch.lock().unwrap(), None);
 
-        // Inject backbone error on encoder
-        harness.post_error(&encoder, "encoder error during active G1 after rejected stale replace");
+        // Inject backbone error on prebuffer
+        harness.post_error(&prebuffer, "prebuffer error during active G1 after rejected stale replace");
 
         // FatalPipeline MUST carry active pipeline_epoch 1!
         let event = harness.next_event().await;
         assert!(
-            matches!(event, PipelineEvent::FatalPipeline { pipeline_epoch: 1, ref message } if message.contains("encoder error during active G1")),
+            matches!(event, PipelineEvent::FatalPipeline { pipeline_epoch: 1, ref message } if message.contains("prebuffer error during active G1")),
             "fatal backbone error after rejected stale replace must use active pipeline_epoch 1, got {event:?}"
         );
         harness.stop().await;
@@ -1605,7 +1395,7 @@ mod tests {
 
         // Active plan is generation 1, epoch 1.
         assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().generation, 1);
-        assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().output_epoch, 1);
+        assert_eq!(harness.pipeline.active.lock().unwrap().as_ref().unwrap().pipeline_epoch, 1);
 
         // A stale roll plan with mismatched generation 99:
         let stale_roll_plan = RollingPlan {
@@ -1774,11 +1564,11 @@ mod tests {
         let fixture = start_real_runtime_with_two_tracks().await;
 
         // 2. Set hook: during Replace G2 (skip to song B), before active commit:
-        //    - post fatal error on encoder
+        //    - post fatal error on prebuffer
         //    - signal hook_entered
         //    - wait for release barrier
         let pipeline_for_hook = fixture.harness.pipeline.clone();
-        let encoder = fixture.harness.pipeline.encoder_element();
+        let prebuffer = fixture.harness.pipeline.prebuffer_element();
         let (hook_entered_tx, hook_entered_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
         let hook_entered_tx = std::sync::Mutex::new(Some(hook_entered_tx));
@@ -1786,9 +1576,9 @@ mod tests {
         fixture.harness.pipeline.set_pre_commit_hook(move || {
             let error_msg = gst::message::Error::builder(
                 gst::StreamError::Failed,
-                "fatal encoder crash during accepted replace before commit",
+                "fatal prebuffer crash during accepted replace before commit",
             )
-            .src(&encoder)
+            .src(&prebuffer)
             .build();
             let _ = pipeline_for_hook.pipeline.bus().unwrap().post(error_msg);
             if let Some(tx) = hook_entered_tx.lock().unwrap().take() {
@@ -1833,12 +1623,12 @@ mod tests {
 
         // 2. Set hook on pipeline to make replace fail and inject backbone error
         let pipeline_for_hook = fixture.harness.pipeline.clone();
-        let encoder = fixture.harness.pipeline.encoder_element();
+        let prebuffer = fixture.harness.pipeline.prebuffer_element();
         let (hook_ran_tx, hook_ran_rx) = tokio::sync::oneshot::channel();
         let hook_ran_tx = std::sync::Mutex::new(Some(hook_ran_tx));
         fixture.harness.pipeline.set_pre_commit_hook(move || {
-            let error_msg = gst::message::Error::builder(gst::StreamError::Failed, "fatal encoder crash during failed replace")
-                .src(&encoder)
+            let error_msg = gst::message::Error::builder(gst::StreamError::Failed, "fatal prebuffer crash during failed replace")
+                .src(&prebuffer)
                 .build();
             let _ = pipeline_for_hook.pipeline.bus().unwrap().post(error_msg);
             if let Some(tx) = hook_ran_tx.lock().unwrap().take() {
@@ -1968,7 +1758,7 @@ mod tests {
 
         let active_replace_plan = PairPlan {
             generation: 2,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_b.clone(),
             next: None,
             mode: ReplaceMode::ActiveReplace {
@@ -1984,7 +1774,7 @@ mod tests {
 
         // 5. Verify the error event sent to controller:
         // MUST be DecodeFailed { generation: 2, track: track_b.key }
-        // MUST NOT be FatalPipeline or SinkDisconnected
+        // MUST NOT be FatalPipeline
         let event = harness.try_recv_event().expect("an event must be emitted");
         match event {
             PipelineEvent::DecodeFailed { generation, track, .. } => {
@@ -2046,7 +1836,7 @@ mod tests {
 
         let active_replace_plan = PairPlan {
             generation: 2,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_b.clone(),
             next: Some(PlannedNext {
                 track: track_c.clone(),
@@ -2091,7 +1881,6 @@ mod tests {
         let (track_a, track_b) = harness.start_with_current().await;
         let pipeline_weak = Arc::downgrade(&harness.pipeline);
         let b_key = track_b.key.clone();
-        let b_metadata = track_b.metadata.clone();
 
         // Simulate concurrent Handover occurring right before replace_active commit boundary
         harness.pipeline.set_pre_commit_hook(move || {
@@ -2100,7 +1889,6 @@ mod tests {
             if let Some(a) = active.as_mut() {
                 a.generation = 2;
                 a.current = b_key.clone();
-                a.current_metadata = b_metadata.clone();
                 a.next = None;
                 a.handed_over = true;
             }
@@ -2109,7 +1897,7 @@ mod tests {
 
         let active_replace_plan = PairPlan {
             generation: 2,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_b.clone(),
             next: None,
             mode: ReplaceMode::ActiveReplace {
@@ -2210,7 +1998,7 @@ mod tests {
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: None,
             mode: ReplaceMode::InitialReplaceFromStopped,
@@ -2263,7 +2051,7 @@ mod tests {
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2363,7 +2151,7 @@ mod tests {
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2392,7 +2180,7 @@ mod tests {
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2434,7 +2222,7 @@ mod tests {
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2892,7 +2680,7 @@ mod tests {
         // 1. Station is playing track A in epoch 1
         assert_eq!(fixture.runtime.state().await.unwrap(), PipelineState::Playing);
         assert_eq!(
-            fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.output_epoch),
+            fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.pipeline_epoch),
             Some(1)
         );
         // 2. Set hook on pipeline to intercept preparing candidate B during skip's replace_active
@@ -3023,7 +2811,6 @@ mod tests {
 
         let pipeline_weak = Arc::downgrade(&harness.pipeline);
         let b_key = track_b.key.clone();
-        let b_metadata = track_b.metadata.clone();
 
         // Simulate concurrent Handover occurring right before roll's commit boundary
         harness.pipeline.set_pre_commit_hook(move || {
@@ -3031,7 +2818,6 @@ mod tests {
             let mut active = pipeline.active.lock().unwrap();
             if let Some(a) = active.as_mut() {
                 a.current = b_key.clone();
-                a.current_metadata = b_metadata.clone();
                 a.next = None;
                 a.handed_over = true;
             }
@@ -3076,7 +2862,7 @@ mod tests {
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -3148,7 +2934,7 @@ mod tests {
             .expect("teardown hook must have executed for retiring branch B");
 
         // Verify:
-        // 1. Retiring branch error did NOT emit FatalPipeline, DecodeFailed, or SinkDisconnected
+        // 1. Retiring branch error did NOT emit FatalPipeline or DecodeFailed
         assert!(
             harness.try_recv_event().is_none(),
             "error from retiring branch during roll must be suppressed and emit no event"
@@ -3162,14 +2948,14 @@ mod tests {
 
     #[tokio::test]
     #[ignore]
-    async fn active_replace_with_mismatched_output_epoch_is_rejected_as_stale_plan() {
+    async fn active_replace_with_mismatched_pipeline_epoch_is_rejected_as_stale_plan() {
         let mut harness = GstHarness::new().await;
         let track_a = harness.track(Duration::from_secs(4), 8_000, 0);
         let track_b = harness.track(Duration::from_secs(4), -8_000, 1);
 
         let initial_plan = PairPlan {
             generation: 1,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: track_a.clone(),
             next: None,
             mode: ReplaceMode::InitialReplaceFromStopped,
@@ -3183,7 +2969,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .map(|a| (a.generation, a.output_epoch)),
+                .map(|a| (a.generation, a.pipeline_epoch)),
             Some((1, 1))
         );
 
@@ -3197,10 +2983,10 @@ mod tests {
             .map(|b| (b.generation, b.key.clone()))
             .collect();
         // ActiveReplace plan with generation 2, expected_generation 1 (CORRECT),
-        // expected_current track_a (CORRECT), but output_epoch 2 (MISMATCHED - ONLY difference).
+        // expected_current track_a (CORRECT), but pipeline_epoch 2 (MISMATCHED - ONLY difference).
         let stale_epoch_plan = PairPlan {
             generation: 2,
-            output_epoch: 2,
+            pipeline_epoch: 2,
             current: track_b,
             next: None,
             mode: ReplaceMode::ActiveReplace {
@@ -3212,7 +2998,7 @@ mod tests {
         let result = harness.pipeline.replace(stale_epoch_plan).await;
         assert!(
             matches!(result, Err(PipelineError::StalePlan)),
-            "ActiveReplace with mismatched output_epoch must be rejected as StalePlan, got {result:?}"
+            "ActiveReplace with mismatched pipeline_epoch must be rejected as StalePlan, got {result:?}"
         );
 
         assert_eq!(
@@ -3227,9 +3013,9 @@ mod tests {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .map(|a| (a.generation, a.output_epoch)),
+                .map(|a| (a.generation, a.pipeline_epoch)),
             Some((1, 1)),
-            "active plan must retain original generation and output_epoch"
+            "active plan must retain original generation and pipeline_epoch"
         );
         let branches_after: Vec<_> = harness
             .pipeline
@@ -3254,7 +3040,7 @@ mod tests {
         // P1: playing in epoch 1
         assert_eq!(fixture.harness.pipeline.snapshot.lock().unwrap().state, PipelineState::Playing);
         assert_eq!(
-            fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.output_epoch),
+            fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.pipeline_epoch),
             Some(1)
         );
 
@@ -3282,7 +3068,7 @@ mod tests {
 
         testsupport::wait_for_timeout(Duration::from_secs(5), "pipeline to be playing in epoch 2", || {
             fixture.harness.pipeline.snapshot.lock().unwrap().state == PipelineState::Playing
-                && fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.output_epoch) == Some(2)
+                && fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.pipeline_epoch) == Some(2)
         })
         .await;
 
@@ -3315,7 +3101,7 @@ mod tests {
         );
         assert_eq!(fixture.harness.pipeline.snapshot.lock().unwrap().state, PipelineState::Playing);
         assert_eq!(
-            fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.output_epoch),
+            fixture.harness.pipeline.active.lock().unwrap().as_ref().map(|a| a.pipeline_epoch),
             Some(2)
         );
 
@@ -3347,15 +3133,15 @@ mod tests {
         let _ = fixture.runtime.shutdown().await;
     }
     #[tokio::test]
-    async fn backbone_encoder_and_mixer_errors_emit_fatal_pipeline() {
+    async fn backbone_prebuffer_and_mixer_errors_emit_fatal_pipeline() {
         let mut harness = GstHarness::start_playing(1).await;
-        let encoder = harness.pipeline.encoder_element();
-        harness.post_error(&encoder, "encoder internal failure");
+        let prebuffer = harness.pipeline.prebuffer_element();
+        harness.post_error(&prebuffer, "prebuffer internal failure");
 
         let event = harness.next_event().await;
         assert!(
-            matches!(event, PipelineEvent::FatalPipeline { pipeline_epoch: 1, ref message } if message.contains("encoder internal failure")),
-            "expected FatalPipeline event for encoder error, got {event:?}"
+            matches!(event, PipelineEvent::FatalPipeline { pipeline_epoch: 1, ref message } if message.contains("prebuffer internal failure")),
+            "expected FatalPipeline event for prebuffer error, got {event:?}"
         );
 
         let mixer = harness.pipeline.mixer_element();
@@ -3367,148 +3153,215 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn error_classification_tracks_current_sink_across_reconnect() {
-        let mut harness = GstHarness::start_playing(1).await;
-        let old_sink = harness.pipeline.current_sink_element();
-
-        // Reconnect to a new target to replace the sink element
-        let target = testsupport::target();
-        harness.pipeline.reconnect(target).await.unwrap();
-
-        let new_sink = harness.pipeline.current_sink_element();
-        assert_ne!(old_sink, new_sink, "sink element must have been replaced");
-
-        // Old sink error must NOT generate SinkDisconnected
-        harness.post_error(&old_sink, "stale sink late error");
-        assert!(
-            harness.try_recv_event().is_none(),
-            "stale sink error must not generate SinkDisconnected"
-        );
-
-        // New active sink error MUST generate SinkDisconnected
-        harness.post_error(&new_sink, "new sink disconnected");
-        let event = harness.next_event().await;
-        assert!(
-            matches!(event, PipelineEvent::SinkDisconnected { generation: 1, output_epoch: 1, ref message } if message.contains("new sink disconnected")),
-            "expected SinkDisconnected from active replacement sink, got {event:?}"
-        );
-    }
-
-    #[tokio::test]
-    #[ignore]
-    async fn old_sink_error_is_suppressed_during_reconnect_and_stale_afterward() {
-        let mut harness = GstHarness::start_playing(1).await;
-        let old_sink = harness.pipeline.current_sink_element();
-
-        // 1. Enter output reconnect suppression (as occurs during reconnect())
-        let guard = harness.pipeline.suppress_output_events();
-
-        // 2. An error arrives from the old sink while reconnect is active
-        harness.post_error(&old_sink, "old sink network drop during reconnect");
-        assert!(
-            harness.try_recv_event().is_none(),
-            "error during active reconnect must be suppressed"
-        );
-
-        // 3. Reconnect completes successfully, replacing old_sink with new_sink
-        drop(guard);
-        let target = testsupport::target();
-        harness.pipeline.reconnect(target).await.unwrap();
-
-        let new_sink = harness.pipeline.current_sink_element();
-        assert_ne!(old_sink, new_sink, "sink must be replaced");
-
-        // 4. Any subsequent error from the old stale sink must be rejected
-        harness.post_error(&old_sink, "old sink after reconnect completed");
-        assert!(
-            harness.try_recv_event().is_none(),
-            "stale old sink error must not trigger SinkDisconnected after reconnect"
-        );
-
-        // 5. New active sink error MUST generate SinkDisconnected
-        harness.post_error(&new_sink, "new active sink dropped");
-        let event = harness.next_event().await;
-        assert!(
-            matches!(event, PipelineEvent::SinkDisconnected { generation: 1, output_epoch: 1, ref message } if message.contains("new active sink dropped")),
-            "expected SinkDisconnected from new active sink, got {event:?}"
-        );
-    }
-
-    #[tokio::test]
-    #[ignore]
-    async fn failed_sink_replacement_rollback_restores_old_sink_and_clears_suppression() {
-        let mut harness = GstHarness::start_playing(1).await;
-        let old_sink = harness.pipeline.current_sink_element();
-
-        // 1. Enter output reconnect suppression via RAII guard (as done in reconnect())
-        let guard = harness.pipeline.suppress_output_events();
-        assert!(
-            harness.pipeline.sink.lock().unwrap().reconnecting,
-            "suppression must be active during reconnect"
-        );
-
-        // 2. Set up a replacing candidate
-        let dummy_candidate = gst::ElementFactory::make("fakesink").name("failing-candidate").build().unwrap();
-        harness.pipeline.gst_pipeline().add(&dummy_candidate).unwrap();
-        harness.pipeline.clock_gate.unlink(&old_sink);
-        harness.pipeline.clock_gate.link(&dummy_candidate).unwrap();
-        harness.pipeline.sink.lock().unwrap().slot = SinkSlot::Replacing {
-            old_sink: old_sink.clone(),
-            candidate: dummy_candidate.clone(),
-        };
-
-        // 3. Rollback the replacement to old_sink
-        harness
-            .pipeline
-            .rollback_sink_replacement(&old_sink, &dummy_candidate, PipelineState::Playing)
-            .unwrap();
-        assert_eq!(harness.pipeline.current_sink_element(), old_sink, "old sink must be restored");
-
-        // 4. Drop the reconnect guard, which must clear suppression
-        drop(guard);
-        assert!(
-            !harness.pipeline.sink.lock().unwrap().reconnecting,
-            "suppression must be cleared after guard drop"
-        );
-
-        // 5. Candidate error must NOT trigger SinkDisconnected
-        harness.post_error(&dummy_candidate, "candidate dropped after rollback");
-        assert!(
-            harness.try_recv_event().is_none(),
-            "failed candidate must not trigger SinkDisconnected"
-        );
-
-        // 6. Restored old sink error MUST trigger SinkDisconnected
-        harness.post_error(&old_sink, "restored old sink error");
-        let event = harness.next_event().await;
-        assert!(
-            matches!(event, PipelineEvent::SinkDisconnected { generation: 1, output_epoch: 1, ref message } if message.contains("restored old sink error")),
-            "expected SinkDisconnected from restored old sink, got {event:?}"
-        );
-    }
-    /// An initial replace from a stopped pipeline (output epoch 1).
+    /// An initial replace from a stopped pipeline (pipeline epoch 1).
     fn initial_plan(generation: u64, current: PipelineTrack, next: Option<PipelineTrack>, transition: TransitionPlan) -> PairPlan {
         PairPlan {
             mode: ReplaceMode::InitialReplaceFromStopped,
             generation,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current,
             next: next.map(|track| PlannedNext { track, transition }),
         }
     }
 
-    fn metadata_song(request: &str) -> String {
-        // The raw request ends with headers, not with the query string, so
-        // parse the request line and compare the *decoded* song parameter
-        // (robust against `+` vs `%20` and header ordering).
-        let request_line = request.split("\r\n").next().expect("request line present");
-        let path = request_line.split_whitespace().nth(1).expect("request target present");
-        let url = reqwest::Url::parse(&format!("http://localhost{path}")).expect("metadata request URL parses");
-        url.query_pairs()
-            .find(|(key, _)| key == "song")
-            .map(|(_, value)| value.into_owned())
-            .expect("metadata request carries a song parameter")
+    /// A pipeline as in production, together with the reader that paces it.
+    struct ReadHarness {
+        inner: GstHarness,
+        program: Box<dyn PcmSource>,
+        metadata: watch::Receiver<Option<TrackMetadata>>,
+    }
+
+    impl ReadHarness {
+        async fn new() -> Self {
+            let (pipeline, events) = GStreamerPipelineFactory::default()
+                .create_pipeline(testsupport::pipeline_config())
+                .unwrap();
+            Self {
+                program: Box::new(output::Program(pipeline.output.clone())),
+                metadata: pipeline.metadata.subscribe(),
+                inner: GstHarness {
+                    pipeline,
+                    events,
+                    files: Vec::new(),
+                },
+            }
+        }
+
+        /// Reads `samples`, waiting for the decoder but not for a clock.
+        async fn read(&mut self, samples: usize) -> Vec<i16> {
+            let mut audio = vec![0; samples];
+            let mut filled = 0;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while filled < samples {
+                    // An odd size, so buffers are split between reads.
+                    let end = samples.min(filled + 1_234);
+                    let count = self.program.read(&mut audio[filled..end]);
+                    filled += count;
+                    if count == 0 {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("the program ran dry after {filled} of {samples} samples"));
+            audio
+        }
+
+        async fn elapsed(&self) -> Duration {
+            self.inner.pipeline.snapshot().await.unwrap().elapsed
+        }
+
+        /// Until the buffers are full and the song stands still.
+        async fn settle(&self) -> Duration {
+            let mut last = self.elapsed().await;
+            loop {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let now = self.elapsed().await;
+                if now == last && !now.is_zero() {
+                    return now;
+                }
+                last = now;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_song_advances_only_as_far_as_it_is_read() {
+        let mut harness = ReadHarness::new().await;
+        let track = harness.inner.track(Duration::from_secs(10), 8_000, 0);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(initial_plan(1, track, None, TransitionPlan::Cut)).await.unwrap();
+
+        let unread = harness.settle().await;
+        assert!((250..=350).contains(&unread.as_millis()), "{unread:?} buffered");
+
+        // The reader sets the pace, not a clock.
+        let started = std::time::Instant::now();
+        let audio = harness.read(samples_in_ms(8_000)).await;
+        assert!(started.elapsed() < Duration::from_secs(4));
+        assert!(audio.iter().all(|sample| (7_990..=8_010).contains(sample)), "not one gapless tone");
+        let read = harness.settle().await;
+        assert!((8_250..=8_350).contains(&read.as_millis()), "{read:?} after reading 8 s");
+        pipeline.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_pause_holds_the_program_back_without_losing_any() {
+        let mut harness = ReadHarness::new().await;
+        let length = Duration::from_millis(1_500);
+        let track = harness.inner.track(length, 8_000, 0);
+        let key = track.key.clone();
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(initial_plan(1, track, None, TransitionPlan::Cut)).await.unwrap();
+
+        let total = samples_in_ms(length.as_millis() as u64);
+        // Twice in the song, and once with only its buffered end left.
+        let parts = [total / 4 + 1, total / 4, total / 2 - samples_in_ms(100)];
+        for part in parts {
+            harness.read(part).await;
+            pipeline.set_playing(false).await.unwrap();
+            assert_eq!(harness.program.read(&mut [0; 100]), 0);
+            pipeline.set_playing(true).await.unwrap();
+        }
+        assert!(harness.inner.try_recv_event().is_none(), "the end was reported before it was read");
+        let audio = harness.read(total - parts.iter().sum::<usize>()).await;
+        assert!(audio.iter().all(|sample| (7_990..=8_010).contains(sample)));
+        assert!(matches!(harness.inner.next_event().await, PipelineEvent::CurrentEos { current, .. } if current == key));
+        assert_eq!(harness.program.read(&mut [0; 100]), 0);
+        pipeline.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_stop_leaves_nothing_of_the_old_song_in_the_program() {
+        let mut harness = ReadHarness::new().await;
+        let pipeline = harness.inner.pipeline.clone();
+        for (run, sample) in [8_000, -8_000, 4_000].into_iter().enumerate() {
+            let track = harness.inner.track(Duration::from_secs(5), sample, run as i32);
+            pipeline
+                .replace(initial_plan(run as u64 + 1, track, None, TransitionPlan::Cut))
+                .await
+                .unwrap();
+            let audio = harness.read(samples_in_ms(500) + 2).await;
+            let expected = sample - 10..=sample + 10;
+            assert!(audio.iter().all(|sample| expected.contains(sample)), "run {run} is mixed up");
+            harness.settle().await;
+
+            let started = std::time::Instant::now();
+            pipeline.stop().await.unwrap();
+            assert!(started.elapsed() < Duration::from_secs(1), "the full buffer blocked the stop");
+            assert_eq!(harness.program.read(&mut [0; 100]), 0);
+            assert_eq!(*harness.metadata.borrow(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_title_follows_replace_and_handover() {
+        let mut harness = ReadHarness::new().await;
+        let [first, second, third] = [0, 1, 2].map(|position| harness.inner.track(Duration::from_secs(2), 8_000, position));
+        let second_key = second.key.clone();
+        let pipeline = harness.inner.pipeline.clone();
+        let title = |harness: &mut ReadHarness| harness.metadata.borrow_and_update().as_ref().map(|metadata| metadata.title.clone());
+        assert_eq!(title(&mut harness), None);
+
+        pipeline
+            .replace(initial_plan(1, first, Some(second), TransitionPlan::Cut))
+            .await
+            .unwrap();
+        assert_eq!(title(&mut harness).as_deref(), Some("Track 0"));
+        harness.read(samples_in_ms(1_000)).await;
+        assert!(!harness.metadata.has_changed().unwrap());
+        harness.read(samples_in_ms(1_500)).await;
+        assert_eq!(title(&mut harness).as_deref(), Some("Track 1"));
+
+        pipeline
+            .replace(PairPlan {
+                mode: ReplaceMode::ActiveReplace {
+                    expected_generation: 1,
+                    expected_current: second_key,
+                },
+                generation: 2,
+                pipeline_epoch: 1,
+                current: third,
+                next: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(title(&mut harness).as_deref(), Some("Track 2"));
+        pipeline.stop().await.unwrap();
+        assert_eq!(title(&mut harness), None);
+    }
+
+    /// The queue got a successor only when the song was already over.
+    #[tokio::test]
+    async fn a_replace_after_the_end_of_the_song_is_heard() {
+        let mut harness = ReadHarness::new().await;
+        let first = harness.inner.track(Duration::from_millis(500), 8_000, 0);
+        let first_key = first.key.clone();
+        let second = harness.inner.track(Duration::from_secs(3), -8_000, 1);
+        let second_key = second.key.clone();
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(initial_plan(1, first, None, TransitionPlan::Cut)).await.unwrap();
+        harness.read(samples_in_ms(500)).await;
+        assert!(matches!(harness.inner.next_event().await, PipelineEvent::CurrentEos { .. }));
+
+        pipeline
+            .replace(PairPlan {
+                mode: ReplaceMode::ActiveReplace {
+                    expected_generation: 1,
+                    expected_current: first_key,
+                },
+                generation: 2,
+                pipeline_epoch: 1,
+                current: second,
+                next: None,
+            })
+            .await
+            .unwrap();
+        let audio = harness.read(samples_in_ms(2_950)).await;
+        assert!(audio.iter().all(|sample| (-8_010..=-7_990).contains(sample)));
+        harness.program.read(&mut vec![0; samples_in_ms(100)]);
+        assert!(matches!(harness.inner.next_event().await, PipelineEvent::CurrentEos { current, .. } if current == second_key));
+        pipeline.stop().await.unwrap();
     }
 
     #[test]
@@ -3529,40 +3382,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn creates_clocked_mp3_backbone_with_test_sink() {
+    async fn an_empty_pipeline_can_be_paused_and_stopped() {
         let harness = GstHarness::new().await;
         assert_eq!(harness.pipeline.snapshot().await.unwrap().state, PipelineState::Stopped);
         harness.pipeline.set_playing(false).await.unwrap();
         assert_eq!(harness.pipeline.snapshot().await.unwrap().state, PipelineState::Paused);
-        harness.stop().await;
-    }
-
-    #[tokio::test]
-    async fn reconnect_preserves_paused_and_playing_state() {
-        let target = testsupport::target();
-        let mut harness = GstHarness::new().await;
-        let current = harness.track(Duration::from_secs(5), 0, 0);
-        harness
-            .pipeline
-            .replace(initial_plan(1, current, None, TransitionPlan::Cut))
-            .await
-            .unwrap();
-        harness.pipeline.set_playing(false).await.unwrap();
-        harness.pipeline.reconnect(target.clone()).await.unwrap();
-        assert_eq!(harness.pipeline.snapshot().await.unwrap().state, PipelineState::Paused);
-        harness.pipeline.set_playing(true).await.unwrap();
-        assert_eq!(harness.pipeline.snapshot().await.unwrap().state, PipelineState::Playing);
-        harness.stop().await;
-
-        let mut harness = GstHarness::new().await;
-        let current = harness.track(Duration::from_secs(5), 0, 0);
-        harness
-            .pipeline
-            .replace(initial_plan(1, current, None, TransitionPlan::Cut))
-            .await
-            .unwrap();
-        harness.pipeline.reconnect(target).await.unwrap();
-        assert_eq!(harness.pipeline.snapshot().await.unwrap().state, PipelineState::Playing);
         harness.stop().await;
     }
 
@@ -3649,7 +3473,7 @@ mod tests {
         let plan = |generation, mode, current, next| PairPlan {
             mode,
             generation,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current,
             next: Some(PlannedNext {
                 track: next,
@@ -3881,7 +3705,7 @@ mod tests {
         let plan = |generation, mode| PairPlan {
             mode,
             generation,
-            output_epoch: 1,
+            pipeline_epoch: 1,
             current: PipelineTrack {
                 key: testsupport::track_key(),
                 metadata: crate::streamer::pipeline::TrackMetadata {
@@ -3990,31 +3814,6 @@ mod tests {
         run_to_eos(decoder);
     }
 
-    #[test]
-    fn backbone_encoder_produces_nonempty_mp3() {
-        use tempfile::TempDir;
-
-        graph::init().unwrap();
-        let directory = TempDir::new().unwrap();
-        let path = directory.path().join("output.mp3");
-        let location = path.to_str().unwrap();
-        let pipeline = gst::parse::launch(&format!(
-            "audiotestsrc num-buffers=128 ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=44100,channels=2 ! lamemp3enc target=bitrate cbr=true bitrate=128 ! mpegaudioparse ! filesink location={location}"
-        ))
-        .unwrap()
-        .downcast::<gst::Pipeline>()
-        .unwrap();
-        pipeline.set_state(gst::State::Playing).unwrap();
-        let message = pipeline
-            .bus()
-            .unwrap()
-            .timed_pop_filtered(gst::ClockTime::from_seconds(10), &[gst::MessageType::Eos, gst::MessageType::Error])
-            .expect("MP3 encoder pipeline must reach EOS");
-        pipeline.set_state(gst::State::Null).unwrap();
-        assert_eq!(message.type_(), gst::MessageType::Eos, "{message:?}");
-        assert!(!std::fs::read(path).unwrap().is_empty());
-    }
-
     #[tokio::test]
     async fn roll_replace_next_mid_stream_does_not_interrupt_the_output() {
         use std::sync::Arc;
@@ -4031,72 +3830,11 @@ mod tests {
         let current_key = current.key.clone();
         let next_key = next.key.clone();
         let replacement_key = replacement.key.clone();
-        let mut stub = HttpStub::spawn(&[("200 OK", Duration::ZERO), ("200 OK", Duration::from_millis(300))]).await;
-        let metadata_port = stub.port;
-
-        // Build the concrete pipeline so the test can probe the clock gate pad.
-        let graph::Backbone {
-            pipeline,
-            mixer,
-            output_queue,
-            output_caps,
-            encoder,
-            sink,
-            clock_gate,
-        } = graph::build_backbone(&testsupport::pipeline_config(), "fakesink").expect("backbone built");
-        let (events, receiver) = mpsc::unbounded_channel();
-        let active: Arc<Mutex<Option<ActivePlan>>> = Arc::new(Mutex::new(None));
-        let replacing: Arc<Mutex<Option<ReplaceCancellation>>> = Arc::new(Mutex::new(None));
-        let pending_epoch: Arc<Mutex<Option<u64>>> = Arc::new(Mutex::new(None));
-        let metadata_target = Arc::new(Mutex::new(
-            IcecastTarget::parse(&format!("127.0.0.1:{metadata_port}"), "secret".into(), "test", "test".into()).unwrap(),
-        ));
-        let metadata_publisher = Some(sink::MetadataPublisher::spawn());
-        let sink_state = Arc::new(Mutex::new(SinkState::new(sink)));
-        let registry = Arc::new(Mutex::new(branch::BranchRegistry::new()));
-        bus::install(
-            &pipeline,
-            &clock_gate,
-            sink_state.clone(),
-            registry.clone(),
-            metadata_target.clone(),
-            metadata_publisher.clone(),
-            active.clone(),
-            replacing.clone(),
-            pending_epoch.clone(),
-            events.clone(),
-        )
-        .expect("bus installed");
-        let pipeline = GStreamerPipeline {
-            pipeline,
-            mixer,
-            output_queue,
-            output_caps,
-            encoder,
-            sink: sink_state,
-            metadata_target,
-            metadata_publisher,
-            clock_gate,
-            sink_factory: "fakesink",
-            registry,
-            active,
-            replacing,
-            pending_epoch,
-            snapshot: Mutex::new(PipelineSnapshot {
-                state: PipelineState::Stopped,
-                elapsed: Duration::ZERO,
-            }),
-            events,
-            #[cfg(test)]
-            pre_commit_hook: Arc::new(Mutex::new(None)),
-            #[cfg(test)]
-            post_commit_hook: Arc::new(Mutex::new(None)),
-            #[cfg(test)]
-            teardown_hook: Arc::new(Mutex::new(None)),
-        };
-        let mut pipeline_events = receiver;
-        // cadence): a mid-track stall longer than the ~64ms output prebuffer
-        // would show up here as a gap well over one frame period.
+        let mut titles = harness.pipeline.metadata.subscribe();
+        let mut pipeline_events = harness.take_events();
+        let pipeline = &harness.pipeline;
+        // Buffers pass the clock gate every 10ms: a mid-track stall longer than
+        // the ~64ms prebuffer shows up here as a gap.
         let clock_gate = pipeline.pipeline.by_name("clock_gate").expect("clock gate present");
         let gate_src = clock_gate.static_pad("src").expect("clock gate src pad");
         let arrivals: Arc<StdMutex<Vec<Instant>>> = Arc::new(StdMutex::new(Vec::new()));
@@ -4113,10 +3851,7 @@ mod tests {
         }
 
         // Seconds 0-1: tone A. 300ms in we replace the staged next (B) with
-        // the moved track X, exactly like a reorder during playback. The swap
-        // pauses the pipeline, so the output prebuffer queue must keep the MP3
-        // frames flowing: a gap of more than one frame period (100ms bound,
-        // one ~26ms frame nominal) would be audible mid-track.
+        // the moved track X, exactly like a reorder during playback.
         pipeline
             .replace(initial_plan(17, current, Some(next), TransitionPlan::Cut))
             .await
@@ -4146,20 +3881,7 @@ mod tests {
         })
         .await
         .expect("replacement handover");
-        tokio::time::timeout(Duration::from_secs(3), stub.join())
-            .await
-            .expect("metadata requests");
-        let metadata_requests = stub.requests();
-        assert_eq!(
-            metadata_song(&metadata_requests[0]),
-            "Artist 0 - Track 0",
-            "unexpected metadata requests: {metadata_requests:#?}"
-        );
-        assert_eq!(
-            metadata_song(&metadata_requests[1]),
-            "Artist 2 - Track 2",
-            "unexpected metadata requests: {metadata_requests:#?}"
-        );
+        assert_eq!(titles.borrow_and_update().as_ref().unwrap().title, "Track 2");
         tokio::time::sleep(Duration::from_millis(100)).await;
         pipeline.stop().await.unwrap();
 
@@ -4175,10 +3897,8 @@ mod tests {
             samples = arrivals.len(),
             "mid-stream replace next output gaps"
         );
-        // The output runs at a steady ~26ms frame cadence; the swap must not
-        // stall it beyond the ~64ms prebuffer absorption (two frame periods of
-        // headroom for jitter). Any future regression that pauses the pipeline
-        // mid-track (or decodes the replacement slowly) trips this.
+        // Any regression that pauses the pipeline mid-track (or decodes the
+        // replacement slowly) trips this.
         assert!(
             max_gap < Duration::from_millis(50),
             "audible output gap {max_gap:?} during a mid-stream replace (roll took {roll_elapsed:?})"

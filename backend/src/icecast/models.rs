@@ -3,7 +3,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::config::Config;
 use crate::errors::{AppError, DbResult};
+use crate::icecast::ServerConfig;
+
+const MAX_LISTENERS: std::ops::RangeInclusive<i32> = 1..=100_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
@@ -25,8 +29,27 @@ pub struct IcecastSettings {
     pub external_url: Option<String>,
     pub external_source_pw: Option<String>,
     pub external_admin_pw: Option<String>,
+    /// Limit of connections to the managed server, for all stations together.
+    pub max_listeners: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl IcecastSettings {
+    /// What the managed server runs with; `None` when it should not run.
+    pub fn managed_server(&self) -> Option<ServerConfig> {
+        (self.enabled && self.mode == IcecastMode::Managed).then(|| self.server_config())
+    }
+
+    pub fn server_config(&self) -> ServerConfig {
+        ServerConfig {
+            port: self.port,
+            source_password: self.source_password.clone(),
+            admin_user: self.admin_user.clone(),
+            admin_password: self.admin_password.clone(),
+            max_listeners: self.max_listeners,
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -40,6 +63,7 @@ pub struct IcecastSettingsUpdate {
     pub external_url: Option<String>,
     pub external_source_pw: Option<String>,
     pub external_admin_pw: Option<String>,
+    pub max_listeners: Option<i32>,
 }
 
 pub async fn get_settings(pool: &PgPool) -> Result<IcecastSettings, AppError> {
@@ -47,6 +71,39 @@ pub async fn get_settings(pool: &PgPool) -> Result<IcecastSettings, AppError> {
         .fetch_one(pool)
         .await
         .db_error("failed to read icecast settings")
+}
+
+/// The address listeners use, without a trailing slash.
+pub async fn public_url(pool: &PgPool, config: &Config) -> Result<String, AppError> {
+    let configured = config.icecast_public_url.trim_end_matches('/');
+    if !configured.is_empty() {
+        return Ok(configured.to_owned());
+    }
+    // Without `ICECAST_PUBLIC_URL` this is only a guess.
+    let settings = get_settings(pool).await?;
+    let external = settings
+        .external_url
+        .filter(|url| settings.mode == IcecastMode::External && !url.is_empty());
+    Ok(external.map_or_else(|| format!("http://localhost:{}", settings.port), |url| without_credentials(&url)))
+}
+
+/// The setting for an external Icecast may carry a password; what is on air
+/// is public.
+fn without_credentials(url: &str) -> String {
+    let url = if url.contains("://") {
+        url.to_owned()
+    } else {
+        format!("http://{url}")
+    };
+    let Ok(mut url) = reqwest::Url::parse(&url) else {
+        return String::new();
+    };
+    if url.set_username("").is_err() || url.set_password(None).is_err() {
+        return String::new();
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    url.as_str().trim_end_matches('/').to_owned()
 }
 
 pub async fn get_connection_config(pool: &PgPool) -> Result<(String, String), AppError> {
@@ -73,12 +130,16 @@ pub async fn update_settings(pool: &PgPool, update: &IcecastSettingsUpdate) -> R
     let external_url = update.external_url.clone().or(current.external_url);
     let external_source_pw = update.external_source_pw.clone().or(current.external_source_pw);
     let external_admin_pw = update.external_admin_pw.clone().or(current.external_admin_pw);
+    let max_listeners = update.max_listeners.unwrap_or(current.max_listeners);
+    if !MAX_LISTENERS.contains(&max_listeners) {
+        return Err(AppError::bad_request("max_listeners must be between 1 and 100000".into()));
+    }
 
     sqlx::query(
         r#"UPDATE icecast_settings SET
            enabled = $1, mode = $2, port = $3, source_password = $4,
            admin_user = $5, admin_password = $6,
-           external_url = $7, external_source_pw = $8, external_admin_pw = $9,
+           external_url = $7, external_source_pw = $8, external_admin_pw = $9, max_listeners = $10,
            updated_at = NOW()
            WHERE id = '00000000-0000-0000-0000-000000000001'"#,
     )
@@ -91,9 +152,26 @@ pub async fn update_settings(pool: &PgPool, update: &IcecastSettingsUpdate) -> R
     .bind(&external_url)
     .bind(&external_source_pw)
     .bind(&external_admin_pw)
+    .bind(max_listeners)
     .execute(pool)
     .await
     .db_error("failed to update icecast settings")?;
 
     get_settings(pool).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_of_an_external_icecast_hides_credentials() {
+        for (setting, url) in [
+            ("https://admin:secret@radio.example:8443/?x=1", "https://radio.example:8443"),
+            ("admin:secret@radio.example:8000", "http://radio.example:8000"),
+            ("http://admin:secret@", ""),
+        ] {
+            assert_eq!(without_credentials(setting), url);
+        }
+    }
 }

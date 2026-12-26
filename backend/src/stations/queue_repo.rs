@@ -7,33 +7,6 @@ use crate::stations::models::QueueItemResponse;
 use crate::stations::repository;
 use crate::tts;
 
-#[derive(Debug, sqlx::FromRow)]
-pub struct CurrentSongMetadata {
-    pub id: Uuid,
-    pub album: String,
-    pub has_cover: bool,
-    pub playlist_name: Option<String>,
-}
-
-pub async fn find_current_song_metadata(
-    db: &PgPool,
-    station_id: Uuid,
-    queue_item_id: Uuid,
-    song_id: Uuid,
-) -> Result<Option<CurrentSongMetadata>, AppError> {
-    sqlx::query_as::<_, CurrentSongMetadata>(
-        "SELECT s.id, s.album, s.has_cover, p.name AS playlist_name FROM songs s \
-         LEFT JOIN station_queue q ON q.song_id=s.id AND q.id=$1 AND q.station_id=$2 \
-         LEFT JOIN playlists p ON p.id=q.origin_playlist_id WHERE s.id=$3 LIMIT 1",
-    )
-    .bind(queue_item_id)
-    .bind(station_id)
-    .bind(song_id)
-    .fetch_optional(db)
-    .await
-    .db_error("failed to read current song metadata")
-}
-
 /// Opens a transaction that owns the station's queue until it commits, so the
 /// change cannot interleave with an AutoDJ fill or the TTS worker.
 pub async fn begin_queue_change(db: &PgPool, station_id: Uuid) -> Result<Transaction<'static, Postgres>, AppError> {

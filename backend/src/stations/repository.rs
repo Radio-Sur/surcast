@@ -5,15 +5,18 @@ use crate::errors::{AppError, DbResult};
 use crate::stations::models::*;
 use crate::streamer::SongInfo;
 
+/// Every column plus the address the station is advertised under.
+const STATION_COLUMNS: &str = "s.*, (SELECT m.path FROM station_mounts m WHERE m.station_id = s.id AND m.is_default) AS default_mount";
+
 pub async fn find_all_stations(db: &PgPool) -> Result<Vec<Station>, AppError> {
-    sqlx::query_as::<_, Station>("SELECT * FROM stations ORDER BY created_at DESC")
+    sqlx::query_as::<_, Station>(&format!("SELECT {STATION_COLUMNS} FROM stations s ORDER BY s.created_at DESC"))
         .fetch_all(db)
         .await
         .db_error("failed to list stations")
 }
 
 pub async fn find_station_by_id(db: &PgPool, id: Uuid) -> Result<Option<Station>, AppError> {
-    sqlx::query_as::<_, Station>("SELECT * FROM stations WHERE id = $1")
+    sqlx::query_as::<_, Station>(&format!("SELECT {STATION_COLUMNS} FROM stations s WHERE s.id = $1"))
         .bind(id)
         .fetch_optional(db)
         .await
@@ -46,7 +49,8 @@ pub struct CreateStationParams {
     pub name: String,
     pub description: String,
     pub slug: String,
-    pub stream_url: Option<String>,
+    /// Path of the default mount, normalized.
+    pub mount: String,
     pub prebuffer_bytes: i32,
     pub played_limit: i32,
     pub default_fade_ms: i32,
@@ -58,13 +62,12 @@ pub struct CreateStationParams {
 pub async fn insert_station(db: &PgPool, params: &CreateStationParams) -> Result<(), AppError> {
     let mut transaction = db.begin().await.db_error("failed to begin station creation")?;
     sqlx::query(
-        "INSERT INTO stations (id, name, description, slug, stream_url, prebuffer_bytes, played_limit, default_fade_ms, transition_mode, autocue_fade_max_ms, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        "INSERT INTO stations (id, name, description, slug, prebuffer_bytes, played_limit, default_fade_ms, transition_mode, autocue_fade_max_ms, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(params.id)
     .bind(&params.name)
     .bind(&params.description)
     .bind(&params.slug)
-    .bind(&params.stream_url)
     .bind(params.prebuffer_bytes)
     .bind(params.played_limit)
     .bind(params.default_fade_ms)
@@ -80,6 +83,8 @@ pub async fn insert_station(db: &PgPool, params: &CreateStationParams) -> Result
         .execute(&mut *transaction)
         .await
         .db_error("failed to create default AutoDJ configuration")?;
+
+    crate::mounts::repository::insert_first(&mut transaction, params.id, &params.mount).await?;
 
     transaction.commit().await.db_error("failed to create station")?;
     Ok(())
@@ -99,7 +104,6 @@ pub struct UpdateStationParams {
     pub name: String,
     pub description: String,
     pub slug: String,
-    pub stream_url: Option<String>,
     pub prebuffer_bytes: i32,
     pub played_limit: i32,
     pub default_fade_ms: i32,
@@ -125,10 +129,12 @@ pub async fn set_station_started(db: &PgPool, id: Uuid, started: bool) -> Result
 
 /// Stations the user wants broadcasting; used by the startup restore.
 pub async fn find_started_stations(db: &PgPool) -> Result<Vec<Station>, AppError> {
-    sqlx::query_as::<_, Station>("SELECT * FROM stations WHERE is_started = TRUE ORDER BY name")
-        .fetch_all(db)
-        .await
-        .db_error("failed to list started stations")
+    sqlx::query_as::<_, Station>(&format!(
+        "SELECT {STATION_COLUMNS} FROM stations s WHERE s.is_started = TRUE ORDER BY s.name"
+    ))
+    .fetch_all(db)
+    .await
+    .db_error("failed to list started stations")
 }
 
 /// The current desired state of one station (`None` when the row no longer
@@ -144,12 +150,11 @@ pub async fn find_station_started(db: &PgPool, id: Uuid) -> Result<Option<bool>,
 
 pub async fn update_station_fields(db: &PgPool, params: &UpdateStationParams) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE stations SET name = $1, description = $2, slug = $3, stream_url = $4, prebuffer_bytes = $5, played_limit = $6, default_fade_ms = $7, transition_mode = $8, autocue_fade_max_ms = $9, updated_at = NOW() WHERE id = $10",
+        "UPDATE stations SET name = $1, description = $2, slug = $3, prebuffer_bytes = $4, played_limit = $5, default_fade_ms = $6, transition_mode = $7, autocue_fade_max_ms = $8, updated_at = NOW() WHERE id = $9",
     )
     .bind(&params.name)
     .bind(&params.description)
     .bind(&params.slug)
-    .bind(&params.stream_url)
     .bind(params.prebuffer_bytes)
     .bind(params.played_limit)
     .bind(params.default_fade_ms)

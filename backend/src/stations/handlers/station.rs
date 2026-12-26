@@ -9,6 +9,7 @@ use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
 use crate::auth::permissions::Access;
 use crate::errors::AppError;
+use crate::mounts::models::{default_path, encode_path, validate_path};
 use crate::stations::models::*;
 use crate::stations::repository;
 use crate::streamer::pipeline::TransitionMode;
@@ -58,16 +59,10 @@ pub async fn create_station(
         return Err(AppError::bad_request("Station name is required".into()));
     }
 
-    let new_mount = Station::mount_for(&req.name, req.stream_url.as_deref())
-        .trim_start_matches('/')
-        .to_string();
-    for station in repository::find_all_stations(&db).await? {
-        if station.mount().trim_start_matches('/') == new_mount {
-            return Err(
-                AppError::conflict(format!("Mount /{new_mount} is already used by station '{}'", station.name)).with_code("MOUNT_IN_USE"),
-            );
-        }
-    }
+    let mount = match &req.mount {
+        Some(mount) => validate_path(mount)?,
+        None => default_path(&req.name),
+    };
 
     let station_id = Uuid::new_v4();
     let slug = slugify(&req.name);
@@ -83,7 +78,7 @@ pub async fn create_station(
             name: req.name.clone(),
             description: req.description.clone().unwrap_or_default(),
             slug: slug.clone(),
-            stream_url: req.stream_url.clone(),
+            mount,
             prebuffer_bytes,
             played_limit,
             default_fade_ms,
@@ -106,10 +101,11 @@ pub async fn update_station(
     Extension(auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
+    State(lifecycle): State<Arc<StationLifecycleLocks>>,
     Path(id): Path<String>,
     Json(req): Json<UpdateStationRequest>,
 ) -> Result<Json<StationResponse>, AppError> {
-    if auth_user.role == crate::auth::models::Role::Demo && (req.name.is_some() || req.description.is_some() || req.stream_url.is_some()) {
+    if auth_user.role == crate::auth::models::Role::Demo && (req.name.is_some() || req.description.is_some()) {
         return Err(AppError::forbidden("Station identity is read-only in demo mode".into()).with_code("DEMO_STATION_READONLY"));
     }
     let id = resolve_station_id(&db, &id).await?;
@@ -118,23 +114,13 @@ pub async fn update_station(
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
 
     let name = req.name.as_deref().unwrap_or(&station.name).to_string();
-    let new_mount = Station::mount_for(&name, req.stream_url.as_deref().or(station.stream_url.as_deref()))
-        .trim_start_matches('/')
-        .to_string();
-    for other in repository::find_all_stations(&db).await? {
-        if other.id != id && other.mount().trim_start_matches('/') == new_mount {
-            return Err(
-                AppError::conflict(format!("Mount /{new_mount} is already used by station '{}'", other.name)).with_code("MOUNT_IN_USE"),
-            );
-        }
-    }
-    let description = req.description.unwrap_or(station.description);
+    let description = req.description.unwrap_or_else(|| station.description.clone());
+    let identity_changed = name != station.name || description != station.description;
     let slug = if name == station.name {
         station.slug.clone()
     } else {
         slugify(&name)
     };
-    let stream_url = req.stream_url.or(station.stream_url);
     let prebuffer_bytes = req.prebuffer_bytes.unwrap_or(station.prebuffer_bytes);
     let played_limit = req.played_limit.unwrap_or(station.played_limit).clamp(0, 500);
     let default_fade_ms = req.default_fade_ms.unwrap_or(station.default_fade_ms).clamp(0, 15000);
@@ -148,7 +134,6 @@ pub async fn update_station(
             name,
             description,
             slug,
-            stream_url,
             prebuffer_bytes,
             played_limit,
             default_fade_ms,
@@ -163,6 +148,10 @@ pub async fn update_station(
         AppError::internal("".into())
     })?;
     super::stream::sync_streamer_playback_config(&streamers, &updated).await?;
+    if identity_changed {
+        let _guard = lifecycle.lock(id).await;
+        crate::mounts::sync_outputs(&db, &streamers, id).await?;
+    }
 
     Ok(Json(updated.into()))
 }
@@ -178,8 +167,6 @@ pub async fn delete_station(
     super::stream::delete_station_lifecycle(&db, &streamers, &lifecycle, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-
-use crate::util;
 
 pub async fn get_station_playlist_m3u(
     Extension(_auth_user): Extension<AuthUser>,
@@ -200,8 +187,9 @@ pub async fn get_station_playlist_m3u(
     })?;
     let mut playlist = String::from("#EXTM3U\n");
     playlist.push_str(&format!("#EXTINF:-1,{} Stream\n", station.name));
-    let mount_name = station.mount();
-    playlist.push_str(&format!("http://{}/{}\n", addr, util::url_encode(&mount_name)));
+    let server = if addr.contains("://") { addr } else { format!("http://{addr}") };
+    let mount = encode_path(&station.default_mount.unwrap_or_default());
+    playlist.push_str(&format!("{}{mount}\n", server.trim_end_matches('/')));
 
     Ok((StatusCode::OK, [("Content-Type", "audio/x-mpegurl")], playlist))
 }

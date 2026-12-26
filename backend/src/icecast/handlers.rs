@@ -5,43 +5,25 @@ use serde_json::json;
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::net::TcpStream;
+use uuid::Uuid;
 
 use crate::api::router::StreamersMap;
 use crate::errors::AppError;
 use crate::icecast::IcecastManager;
-use crate::streamer::StationStreamer;
+use crate::stations::handlers::stream::StationLifecycleLocks;
 
-use super::models::{self, IcecastMode, IcecastSettingsUpdate};
+use super::models::{self, IcecastMode, IcecastSettings, IcecastSettingsUpdate};
 
-async fn quiesce_streamers(streamers: &StreamersMap) -> Vec<(Arc<StationStreamer>, bool)> {
-    let active = {
+/// Points every running station at the current server.
+async fn sync_stations(db: &PgPool, streamers: &StreamersMap, lifecycle: &StationLifecycleLocks) {
+    let stations: Vec<Uuid> = {
         let streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
-        streamers.values().cloned().collect::<Vec<_>>()
+        streamers.keys().copied().collect()
     };
-    futures::future::join_all(active.into_iter().map(|streamer| async move {
-        let was_playing = streamer
-            .status_json()
-            .await
-            .is_ok_and(|status| status["playing"].as_bool().unwrap_or(false));
-        if was_playing {
-            if let Err(error) = streamer.pause().await {
-                tracing::warn!(%error, "failed to pause streamer before Icecast restart");
-            }
-        }
-        (streamer, was_playing)
-    }))
-    .await
-}
-
-async fn reconnect_streamers(active: Vec<(Arc<StationStreamer>, bool)>) {
-    futures::future::join_all(active.into_iter().map(|(streamer, was_playing)| async move {
-        if let Err(error) = streamer.reconnect().await {
-            tracing::warn!(%error, "failed to reconnect streamer after Icecast restart");
-        }
-        if was_playing {
-            if let Err(error) = streamer.play().await {
-                tracing::warn!(%error, "failed to resume streamer after Icecast restart");
-            }
+    futures::future::join_all(stations.into_iter().map(|station_id| async move {
+        let _guard = lifecycle.lock(station_id).await;
+        if let Err(error) = crate::mounts::sync_outputs(db, streamers, station_id).await {
+            tracing::warn!(%station_id, %error, "failed to apply Icecast settings to a running station");
         }
     }))
     .await;
@@ -87,48 +69,16 @@ pub async fn get_settings(
 pub async fn patch_settings(
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
+    State(lifecycle): State<Arc<StationLifecycleLocks>>,
     State(icecast_manager): State<IcecastManager>,
     Json(update): Json<IcecastSettingsUpdate>,
 ) -> Result<impl IntoResponse, AppError> {
-    let settings = models::update_settings(&db, &update).await?;
-    let active = if settings.mode == IcecastMode::External || settings.enabled {
-        quiesce_streamers(&streamers).await
-    } else {
-        Vec::new()
-    };
-
-    if settings.mode == IcecastMode::External {
-        if let Err(error) = icecast_manager.stop().await {
-            tracing::warn!(%error, "failed to stop managed Icecast during patch");
-        }
-        reconnect_streamers(active).await;
-    } else if settings.enabled {
-        if let Err(error) = icecast_manager
-            .restart(
-                settings.port,
-                &settings.source_password,
-                &settings.admin_user,
-                &settings.admin_password,
-            )
-            .await
-        {
-            tracing::warn!(%error, "failed to restart Icecast during patch");
-            // `quiesce_streamers` recorded the pre-restart intent. Restoring
-            // it here keeps a failed settings update from permanently pausing
-            // a station; output recovery will retry its target asynchronously.
-            for (streamer, was_playing) in active {
-                if was_playing {
-                    if let Err(error) = streamer.play().await {
-                        tracing::warn!(%error, "failed to restore streamer after Icecast restart failure");
-                    }
-                }
-            }
-        } else {
-            reconnect_streamers(active).await;
-        }
-    } else if let Err(error) = icecast_manager.stop().await {
-        tracing::warn!(%error, "failed to stop Icecast during patch");
-    }
+    // Detached: a closed browser tab must not leave Icecast stopped in the
+    // middle of its restart.
+    let manager = icecast_manager.clone();
+    let settings = tokio::spawn(async move { apply_settings(&db, &streamers, &lifecycle, &manager, &update).await })
+        .await
+        .map_err(|error| AppError::internal(format!("Icecast settings task failed: {error}")))??;
 
     let running = if settings.mode == IcecastMode::External {
         check_external_reachable(&settings).await
@@ -141,7 +91,39 @@ pub async fn patch_settings(
     })))
 }
 
+/// Saves the settings and restarts the managed server if they concern it.
+/// Stations keep playing: their outputs reconnect on their own.
+async fn apply_settings(
+    db: &PgPool,
+    streamers: &StreamersMap,
+    lifecycle: &StationLifecycleLocks,
+    icecast_manager: &IcecastManager,
+    update: &IcecastSettingsUpdate,
+) -> Result<IcecastSettings, AppError> {
+    let _turn = icecast_manager.settings_turn().await;
+    let before = models::get_settings(db).await?.managed_server();
+    let settings = models::update_settings(db, update).await?;
+    match settings.managed_server() {
+        Some(server) if before.as_ref() != Some(&server) => {
+            if let Err(error) = icecast_manager.restart(&server).await {
+                tracing::warn!(%error, "failed to restart Icecast with new settings");
+            }
+        }
+        Some(_) => {}
+        None => {
+            if icecast_manager.is_running().await {
+                if let Err(error) = icecast_manager.stop().await {
+                    tracing::warn!(%error, "failed to stop managed Icecast");
+                }
+            }
+        }
+    }
+    sync_stations(db, streamers, lifecycle).await;
+    Ok(settings)
+}
+
 pub async fn start_icecast(State(db): State<PgPool>, State(icecast_manager): State<IcecastManager>) -> Result<impl IntoResponse, AppError> {
+    let _turn = icecast_manager.settings_turn().await;
     let settings = models::get_settings(&db).await?;
     if settings.mode == IcecastMode::External {
         return Err(AppError::icecast("Cannot start Icecast in external mode".to_string()).with_code("ICECAST_EXTERNAL_MODE"));
@@ -154,21 +136,14 @@ pub async fn start_icecast(State(db): State<PgPool>, State(icecast_manager): Sta
         },
     )
     .await;
-    match icecast_manager
-        .start(
-            settings.port,
-            &settings.source_password,
-            &settings.admin_user,
-            &settings.admin_password,
-        )
-        .await
-    {
+    match icecast_manager.start(&settings.server_config()).await {
         Ok(msg) => Ok(Json(json!({ "ok": true, "message": msg }))),
         Err(msg) => Err(AppError::icecast(msg).with_code("ICECAST_ERROR")),
     }
 }
 
 pub async fn stop_icecast(State(icecast_manager): State<IcecastManager>) -> Result<impl IntoResponse, AppError> {
+    let _turn = icecast_manager.settings_turn().await;
     if !icecast_manager.is_running().await {
         return Err(AppError::bad_request("Icecast is not running".into()).with_code("ICECAST_NOT_RUNNING"));
     }

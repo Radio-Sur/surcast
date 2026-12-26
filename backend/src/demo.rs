@@ -8,9 +8,10 @@ use axum::http::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use futures::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+use sqlx::{postgres::PgPoolOptions, Executor, PgConnection, PgPool};
 use tokio::sync::{watch, Mutex, RwLock};
 use tower::Service;
 use uuid::Uuid;
@@ -20,6 +21,14 @@ use crate::auth::{middleware::authenticate, models::Role, repository};
 use crate::errors::{AppError, DbResult};
 
 type Slot = Arc<RwLock<Option<Arc<Workspace>>>>;
+
+static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
+/// Sandbox schemas are never migrated. One made for an older version is
+/// built again from its seed.
+fn schema_version() -> i64 {
+    MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or_default()
+}
 
 #[derive(Default)]
 pub struct Registry {
@@ -91,17 +100,63 @@ async fn open_pool(state: &AppState, generation: Uuid) -> Result<PgPool, AppErro
         .db_error("open sandbox database")
 }
 
+#[derive(sqlx::FromRow)]
+struct StoredSandbox {
+    generation: Uuid,
+    library_id: Option<String>,
+    station_id: Uuid,
+    outdated: bool,
+}
+
+async fn stored_sandbox(db: &PgPool, user: Uuid) -> Result<StoredSandbox, AppError> {
+    sqlx::query_as(
+        "SELECT generation, seed->>'library_id' AS library_id, (seed->>'station_id')::uuid AS station_id,
+                COALESCE((seed->>'schema_version')::bigint, 0) < $2 AS outdated
+         FROM demo_sandboxes WHERE user_id=$1 AND ready AND seed ? 'station_id'",
+    )
+    .bind(user)
+    .bind(schema_version())
+    .fetch_optional(db)
+    .await
+    .db_error("load sandbox")?
+    .ok_or_else(|| AppError::forbidden("Demo sandbox is not yet configured".into()).with_code("DEMO_NOT_READY"))
+}
+
+async fn rebuild_outdated(state: &AppState, user: Uuid) -> Result<(), AppError> {
+    let slot = state.demos.slot(user).await;
+    let mut guard = slot.write().await;
+    // Another request may have done it while this one waited.
+    if !stored_sandbox(&state.auth_db, user).await?.outdated {
+        return Ok(());
+    }
+    let seed: Value = sqlx::query_scalar("SELECT seed FROM demo_sandboxes WHERE user_id=$1")
+        .bind(user)
+        .fetch_one(&state.auth_db)
+        .await
+        .db_error("load sandbox seed")?;
+    install_locked(state, user, seed, &mut guard).await
+}
+
 pub async fn workspace(state: &AppState, user: Uuid) -> Result<Arc<Workspace>, AppError> {
     let slot = state.demos.slot(user).await;
     let mut guard = slot.write().await;
-    let stored: Option<(Uuid, Option<String>, Uuid)> =
-        sqlx::query_as("SELECT generation, seed->>'library_id', (seed->>'station_id')::uuid FROM demo_sandboxes WHERE user_id=$1 AND ready AND seed ? 'station_id'")
-            .bind(user)
-            .fetch_optional(&state.auth_db)
+    let mut stored = stored_sandbox(&state.auth_db, user).await?;
+    if stored.outdated {
+        drop(guard);
+        // Detached, so that a closed connection cannot interrupt it.
+        let owned = state.clone();
+        tokio::spawn(async move { rebuild_outdated(&owned, user).await })
             .await
-            .db_error("load sandbox")?;
-    let (generation, library_id, station_id) =
-        stored.ok_or_else(|| AppError::forbidden("Demo sandbox is not yet configured".into()).with_code("DEMO_NOT_READY"))?;
+            .map_err(|_| AppError::internal("Sandbox rebuild task failed".into()))??;
+        guard = slot.write().await;
+        stored = stored_sandbox(&state.auth_db, user).await?;
+    }
+    let StoredSandbox {
+        generation,
+        library_id,
+        station_id,
+        ..
+    } = stored;
     if let Some(current) = guard.as_ref().filter(|w| w.generation == generation) {
         return Ok(current.clone());
     }
@@ -146,7 +201,7 @@ fn allowed(method: &str, path: &str) -> bool {
         ["api", "admin", "icecast"] => method == "GET",
         ["api", "stations"] => method == "GET",
         ["api", "stations", _] => matches!(method, "GET" | "PUT"),
-        ["api", "stations", _, "songs" | "playlist"] => method == "GET",
+        ["api", "stations", _, "songs" | "playlist" | "mounts"] => method == "GET",
         ["api", "stations", _, "stream", "status"] => method == "GET",
         ["api", "stations", _, "stream", "play" | "pause" | "stop" | "skip" | "restart"] => method == "POST",
         ["api", "stations", _, "listeners", "live" | "history"] => method == "GET",
@@ -161,7 +216,8 @@ fn allowed(method: &str, path: &str) -> bool {
 
 pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path().to_owned();
-    let media = path.starts_with("/api/songs/") && (path.ends_with("/cover") || path.ends_with("/file"));
+    let media = (path.starts_with("/api/songs/") && (path.ends_with("/cover") || path.ends_with("/file")))
+        || (path.starts_with("/api/stations/") && path.ends_with("/recording"));
     if media && !req.headers().contains_key("Authorization") {
         if let Ok(Query(params)) = Query::<HashMap<String, String>>::try_from_uri(req.uri()) {
             if let Some(token) = params.get("token") {
@@ -600,20 +656,46 @@ pub async fn retire(state: &AppState, user: Uuid) -> Result<(), AppError> {
     Ok(())
 }
 
-fn install(
-    state: &AppState,
+/// Inserts rows of a seed. Columns the seed does not know, because an older
+/// version made it, get their defaults; columns that no longer exist are
+/// skipped. All rows of one table have the same keys.
+async fn insert_seed_rows(conn: &mut PgConnection, table: &str, rows: &Value, conflict: &str) -> Result<(), AppError> {
+    let columns: Option<String> = sqlx::query_scalar(
+        "SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum) FROM pg_attribute
+         WHERE attrelid = $1::text::regclass AND attnum > 0 AND NOT attisdropped AND $2::jsonb->0 ? attname::text",
+    )
+    .bind(table)
+    .bind(rows)
+    .fetch_one(&mut *conn)
+    .await
+    .db_error("read sandbox columns")?;
+    let Some(columns) = columns else {
+        return Ok(());
+    };
+    sqlx::query(&format!(
+        "INSERT INTO {table} ({columns}) SELECT {columns} FROM jsonb_populate_recordset(NULL::{table}, $1) {conflict}"
+    ))
+    .bind(rows)
+    .execute(conn)
+    .await
+    .db_error("populate sandbox")?;
+    Ok(())
+}
+
+async fn install(state: &AppState, user: Uuid, seed: Value) -> Result<(), AppError> {
+    let slot = state.demos.slot(user).await;
+    let mut guard = slot.write().await;
+    install_locked(state, user, seed, &mut guard).await
+}
+
+fn install_locked<'a>(
+    state: &'a AppState,
     user: Uuid,
     mut seed: Value,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AppError>> + Send + '_>> {
+    guard: &'a mut Option<Arc<Workspace>>,
+) -> BoxFuture<'a, Result<(), AppError>> {
     Box::pin(async move {
-        // Seeds stored before playlist modes existed do not name one.
-        for playlist in seed["playlists"].as_array_mut().into_iter().flatten() {
-            if playlist["mode"].is_null() {
-                playlist["mode"] = json!("standard");
-            }
-        }
-        let slot = state.demos.slot(user).await;
-        let mut guard = slot.write().await;
+        seed["schema_version"] = json!(schema_version());
         let generation = Uuid::new_v4();
         let schema = schema(generation);
         let mut tx = state.auth_db.begin().await.db_error("begin sandbox provisioning")?;
@@ -645,17 +727,11 @@ fn install(
             .execute(format!("CREATE SCHEMA {schema}; SET LOCAL search_path TO {schema}, public").as_str())
             .await
             .db_error("create sandbox schema")?;
-        for migration in sqlx::migrate!("./migrations").iter() {
+        for migration in MIGRATIONS.iter() {
             (&mut *tx).execute(&*migration.sql).await.db_error("initialize sandbox schema")?;
         }
         for table in ["users", "songs"] {
-            sqlx::query(&format!(
-                "INSERT INTO {schema}.{table} SELECT * FROM jsonb_populate_recordset(NULL::{schema}.{table}, $1)"
-            ))
-            .bind(&seed[table])
-            .execute(&mut *tx)
-            .await
-            .db_error("populate sandbox")?;
+            insert_seed_rows(&mut tx, &format!("{schema}.{table}"), &seed[table], "").await?;
         }
         // Real playlist rows keep station queue/schedule foreign keys valid;
         // request scoping keeps each demo's copies private from other accounts.
@@ -683,20 +759,15 @@ fn install(
             } else {
                 ""
             };
-            sqlx::query(&format!(
-                "INSERT INTO public.{table} SELECT * FROM jsonb_populate_recordset(NULL::public.{table}, $1) {conflict}"
-            ))
-            .bind(&seed[table])
-            .execute(&mut *tx)
-            .await
-            .db_error("copy demo playlists")?;
+            insert_seed_rows(&mut tx, &format!("public.{table}"), &seed[table], conflict).await?;
         }
         // Read-only catalog requests see only the assigned real station.
         (&mut *tx).execute(format!(
-            "DROP TABLE {schema}.station_songs, {schema}.listener_stats, {schema}.playlist_songs CASCADE;
+            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs CASCADE;
              DROP TABLE {schema}.stations, {schema}.playlists CASCADE;
              CREATE VIEW {schema}.stations AS SELECT * FROM public.stations WHERE id='{station}';
              CREATE VIEW {schema}.station_songs AS SELECT * FROM public.station_songs WHERE station_id='{station}';
+             CREATE VIEW {schema}.station_mounts AS SELECT * FROM public.station_mounts WHERE station_id='{station}';
              CREATE VIEW {schema}.listener_stats AS SELECT * FROM public.listener_stats WHERE station_id='{station}';
              CREATE VIEW {schema}.playlists AS SELECT * FROM public.playlists WHERE created_by='{user}';
              CREATE VIEW {schema}.playlist_songs AS SELECT ps.* FROM public.playlist_songs ps JOIN {schema}.playlists p ON p.id=ps.playlist_id;"
@@ -759,6 +830,10 @@ mod tests {
         assert!(!allowed("POST", "/api/uploads"));
         assert!(allowed("GET", "/api/admin/icecast"));
         assert!(allowed("PUT", "/api/stations/id"));
+        assert!(allowed("GET", "/api/stations/id/mounts"));
+        assert!(!allowed("POST", "/api/stations/id/mounts"));
+        assert!(!allowed("PUT", "/api/stations/id/mounts/mount"));
+        assert!(!allowed("DELETE", "/api/stations/id/mounts/mount"));
         assert!(!allowed("PATCH", "/api/admin/icecast"));
         assert!(!allowed("POST", "/api/admin/icecast/start"));
         assert!(!allowed("GET", "/api/users"));

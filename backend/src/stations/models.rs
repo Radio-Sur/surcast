@@ -12,8 +12,9 @@ pub struct Station {
     pub name: String,
     pub description: String,
     pub slug: String,
-    pub stream_url: Option<String>,
-    pub output_mount: Option<String>,
+    /// Path of the default mount.
+    #[sqlx(default)]
+    pub default_mount: Option<String>,
     pub current_song_index: i32,
     pub prebuffer_bytes: i32,
     pub played_limit: i32,
@@ -29,36 +30,12 @@ pub struct Station {
     pub is_started: bool,
 }
 
-impl Station {
-    /// The Icecast mount point this station streams to.
-    pub fn mount(&self) -> String {
-        self.output_mount
-            .clone()
-            .unwrap_or_else(|| Self::mount_for(&self.name, self.stream_url.as_deref()))
-    }
-
-    /// Mount point derived from a name + optional stream URL, without a row.
-    /// Used to reject collisions before insert/update: two stations on one
-    /// mount read the same Icecast `<source>` count, doubling totals.
-    pub fn mount_for(name: &str, stream_url: Option<&str>) -> String {
-        match stream_url {
-            Some(raw) if !raw.is_empty() => {
-                if raw.ends_with(".mp3") {
-                    raw.to_string()
-                } else {
-                    format!("{raw}.mp3")
-                }
-            }
-            _ => format!("{name}.mp3"),
-        }
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub struct CreateStationRequest {
     pub name: String,
     pub description: Option<String>,
-    pub stream_url: Option<String>,
+    /// Path of the first mount. Defaults to the station name.
+    pub mount: Option<String>,
     pub prebuffer_bytes: Option<i32>,
     pub played_limit: Option<i32>,
     pub default_fade_ms: Option<i32>,
@@ -70,7 +47,6 @@ pub struct CreateStationRequest {
 pub struct UpdateStationRequest {
     pub name: Option<String>,
     pub description: Option<String>,
-    pub stream_url: Option<String>,
     pub prebuffer_bytes: Option<i32>,
     pub played_limit: Option<i32>,
     pub default_fade_ms: Option<i32>,
@@ -84,8 +60,8 @@ pub struct StationResponse {
     pub name: String,
     pub description: String,
     pub slug: String,
-    pub stream_url: Option<String>,
-    pub output_mount: Option<String>,
+    /// Path of the default mount.
+    pub default_mount: Option<String>,
     pub current_song_index: i32,
     pub prebuffer_bytes: i32,
     pub played_limit: i32,
@@ -104,8 +80,7 @@ impl From<Station> for StationResponse {
             name: s.name,
             description: s.description,
             slug: s.slug,
-            stream_url: s.stream_url,
-            output_mount: s.output_mount,
+            default_mount: s.default_mount,
             current_song_index: s.current_song_index,
             prebuffer_bytes: s.prebuffer_bytes,
             played_limit: s.played_limit,

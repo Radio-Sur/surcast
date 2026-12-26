@@ -89,6 +89,13 @@ impl QueueState {
         self.consumed.retain(|id| present.contains(id));
     }
 
+    /// Takes the first upcoming item as the current one. Only for a current
+    /// item that has not started: it goes back among the upcoming ones.
+    pub(crate) fn reselect_current(&mut self) {
+        self.current = None;
+        self.current = self.peek_next_song();
+    }
+
     pub(crate) fn current_song_index(&self) -> usize {
         self.current
             .as_ref()

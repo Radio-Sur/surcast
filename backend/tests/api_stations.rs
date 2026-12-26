@@ -176,3 +176,52 @@ async fn test_create_station_empty_name_returns_400(pool: PgPool) {
         .await;
     assert_eq!(resp.status_code(), 400);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_new_station_gets_its_first_mount(pool: PgPool) {
+    let (server, token) = setup_auth(pool).await;
+    let create = |body: serde_json::Value| {
+        server
+            .post("/api/stations")
+            .add_header("Authorization", &format!("Bearer {token}"))
+            .json(&body)
+    };
+
+    let chosen: serde_json::Value = create(json!({"name": "Chosen", "mount": "//radio//hq.mp3"})).await.json();
+    assert_eq!(chosen["default_mount"], "/radio/hq.mp3");
+    let derived: serde_json::Value = create(json!({"name": "What? AC/DC"})).await.json();
+    assert_eq!(derived["default_mount"], "/What- AC-DC.mp3");
+
+    for (body, status, code) in [
+        (json!({"name": "Taken", "mount": "radio/hq.mp3"}), 409, "MOUNT_IN_USE"),
+        (json!({"name": "Reserved", "mount": "/admin/stats"}), 400, "MOUNT_INVALID"),
+        (json!({"name": "Empty", "mount": "/"}), 400, "MOUNT_INVALID"),
+    ] {
+        let response = create(body).await;
+        assert_eq!(response.status_code(), status);
+        assert_eq!(response.json::<serde_json::Value>()["code"], code);
+    }
+    let list: Vec<serde_json::Value> = server
+        .get("/api/stations")
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .await
+        .json();
+    assert_eq!(list.len(), 2, "a refused mount leaves no station behind");
+
+    // Renaming a station must not move its listeners.
+    let id = chosen["id"].as_str().unwrap();
+    let renamed: serde_json::Value = server
+        .put(&format!("/api/stations/{id}"))
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .json(&json!({"name": "Renamed"}))
+        .await
+        .json();
+    assert_eq!(renamed["default_mount"], "/radio/hq.mp3");
+
+    let playlist = server
+        .get(&format!("/api/stations/{id}/playlist"))
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .await
+        .text();
+    assert_eq!(playlist.lines().last(), Some("http://127.0.0.1:8000/radio/hq.mp3"));
+}

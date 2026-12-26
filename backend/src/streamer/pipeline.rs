@@ -3,8 +3,10 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
+
+use crate::broadcast::mixer::PcmSource;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TrackKey {
@@ -70,10 +72,9 @@ pub(crate) struct StationPlaybackConfig {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OutputConfig {
+    /// Decoded audio kept ahead of playback, as the size it would have in a
+    /// 128 kbit/s stream.
     pub prebuffer_bytes: usize,
-    pub sample_rate: u32,
-    pub channels: u32,
-    pub bitrate_kbps: u32,
 }
 
 impl StationPlaybackConfig {
@@ -93,18 +94,12 @@ impl StationPlaybackConfig {
             },
             output: OutputConfig {
                 prebuffer_bytes: prebuffer_bytes.max(0) as usize,
-                sample_rate: 44_100,
-                channels: 2,
-                bitrate_kbps: 128,
             },
         })
     }
 
-    pub(crate) fn pipeline_config(&self, target: IcecastTarget) -> PipelineConfig {
-        PipelineConfig {
-            target,
-            output: self.output,
-        }
+    pub(crate) fn pipeline_config(&self) -> PipelineConfig {
+        PipelineConfig { output: self.output }
     }
 }
 
@@ -143,7 +138,9 @@ pub(crate) struct PlannedNext {
 pub(crate) struct PairPlan {
     pub mode: ReplaceMode,
     pub generation: u64,
-    pub output_epoch: u64,
+    /// Identifies one run of the pipeline, from an initial replace to the
+    /// next stop. Active replaces keep it.
+    pub pipeline_epoch: u64,
     pub current: PipelineTrack,
     pub next: Option<PlannedNext>,
 }
@@ -164,71 +161,7 @@ pub(crate) struct RollingPlan {
     pub change: RollingChange,
 }
 
-#[derive(Clone)]
-pub(crate) struct IcecastTarget {
-    pub host: String,
-    pub port: u16,
-    pub mount: String,
-    pub password: String,
-    pub stream_name: String,
-}
-
-impl IcecastTarget {
-    pub(crate) fn parse(endpoint: &str, password: String, mount: &str, stream_name: String) -> Result<Self, PipelineError> {
-        let endpoint = if endpoint.contains("://") {
-            endpoint.to_owned()
-        } else {
-            format!("http://{endpoint}")
-        };
-        let url = reqwest::Url::parse(&endpoint).map_err(|error| PipelineError::InvalidTarget(error.to_string()))?;
-        if url.scheme() != "http"
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.path() != "/"
-        {
-            return Err(PipelineError::InvalidTarget("expected a bare http host and port".into()));
-        }
-        let mount = mount
-            .split('/')
-            .filter(|segment| !segment.is_empty())
-            .map(crate::util::url_encode)
-            .collect::<Vec<_>>()
-            .join("/");
-        if mount.is_empty() {
-            return Err(PipelineError::InvalidTarget("mount must not be empty".into()));
-        }
-        Ok(Self {
-            host: url.host_str().expect("checked above").to_owned(),
-            port: url.port_or_known_default().expect("http has a default port"),
-            mount: format!("/{mount}"),
-            password,
-            stream_name,
-        })
-    }
-}
-
-impl fmt::Debug for IcecastTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("IcecastTarget")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("mount", &self.mount)
-            .field("stream_name", &self.stream_name)
-            .finish_non_exhaustive()
-    }
-}
-
-impl fmt::Display for IcecastTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "http://{}:{}{}", self.host, self.port, self.mount)
-    }
-}
-
 pub(crate) struct PipelineConfig {
-    pub target: IcecastTarget,
     pub output: OutputConfig,
 }
 
@@ -264,11 +197,6 @@ pub(crate) enum PipelineEvent {
         pipeline_epoch: u64,
         message: String,
     },
-    SinkDisconnected {
-        generation: u64,
-        output_epoch: u64,
-        message: String,
-    },
     #[cfg(test)]
     TestBarrier(std::sync::Arc<tokio::sync::Notify>),
 }
@@ -277,7 +205,8 @@ pub(crate) enum PipelineEvent {
 pub(crate) enum PipelineError {
     MissingElement(&'static str),
     StalePlan,
-    InvalidTarget(String),
+    /// A DJ is on air, so the queue cannot be controlled.
+    LiveOnAir,
     InvalidTransitionMode(String),
     Initialization(String),
     Pipeline(String),
@@ -288,7 +217,7 @@ impl fmt::Display for PipelineError {
         match self {
             Self::MissingElement(element) => write!(f, "required GStreamer element is unavailable: {element}"),
             Self::StalePlan => write!(f, "stale playback plan"),
-            Self::InvalidTarget(message) => write!(f, "invalid Icecast target: {message}"),
+            Self::LiveOnAir => write!(f, "a DJ is on air"),
             Self::InvalidTransitionMode(mode) => write!(f, "invalid persisted transition mode: {mode}"),
             Self::Initialization(message) => write!(f, "GStreamer initialization failed: {message}"),
             Self::Pipeline(message) => write!(f, "GStreamer pipeline failure: {message}"),
@@ -304,7 +233,6 @@ pub(crate) trait PlaybackPipeline: Send + Sync {
     async fn roll(&self, plan: RollingPlan) -> Result<(), PipelineError>;
     async fn apply_output(&self, output: OutputConfig) -> Result<(), PipelineError>;
     async fn set_playing(&self, playing: bool) -> Result<(), PipelineError>;
-    async fn reconnect(&self, target: IcecastTarget) -> Result<(), PipelineError>;
     async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError>;
     async fn stop(&self) -> Result<(), PipelineError>;
 }
@@ -317,6 +245,10 @@ pub(crate) trait PlaybackPipelineFactory: Send + Sync {
 pub(crate) struct PipelineInstance {
     pub pipeline: Arc<dyn PlaybackPipeline>,
     pub events: mpsc::UnboundedReceiver<PipelineEvent>,
+    /// The decoded, crossfaded songs. Reading it is what makes them advance.
+    pub program: Box<dyn PcmSource>,
+    /// The title of the song being read from `program`.
+    pub metadata: watch::Receiver<Option<TrackMetadata>>,
 }
 
 /// Longest overlap next to a TTS block: speech must not be buried in a
@@ -592,22 +524,6 @@ mod tests {
                 fallback_fade: Duration::ZERO,
             }
         );
-    }
-    #[test]
-    fn icecast_target_normalizes_mount_without_leaking_password() {
-        let target = IcecastTarget::parse("localhost:8000", "secret".into(), "//daily mix//", "Daily".into()).unwrap();
-        assert_eq!(target.host, "localhost");
-        assert_eq!(target.port, 8000);
-        assert_eq!(target.mount, "/daily%20mix");
-        assert!(!format!("{target:?}").contains("secret"));
-        assert!(!target.to_string().contains("secret"));
-    }
-
-    #[test]
-    fn icecast_target_rejects_unsupported_urls() {
-        for endpoint in ["https://localhost:8000", "http://user@localhost:8000", "http://localhost:8000/?x=1"] {
-            assert!(IcecastTarget::parse(endpoint, "secret".into(), "mount", "name".into()).is_err());
-        }
     }
 
     #[test]

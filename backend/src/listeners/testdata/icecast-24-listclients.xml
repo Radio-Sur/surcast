@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<icestats><source mount="/one.mp3"><Listeners>2</Listeners><listener><IP>127.0.0.1</IP><UserAgent>A&amp;B "&lt;player&gt;"/1.0</UserAgent><Connected>3</Connected><ID>2</ID></listener><listener><IP>127.0.0.1</IP><UserAgent>VLC/3.0.20 LibVLC/3.0.20</UserAgent><Connected>3</Connected><ID>4</ID></listener></source></icestats>

@@ -5,13 +5,29 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
+
+/// Icecast refuses sources above this number. It reserves nothing for them,
+/// so there is room for many stations with several mounts each.
+const MAX_SOURCES: u32 = 1000;
+
+/// What the managed server is started with. Any change needs a restart.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ServerConfig {
+    pub port: i32,
+    pub source_password: String,
+    pub admin_user: String,
+    pub admin_password: String,
+    /// Limit of client connections, for all stations together.
+    pub max_listeners: i32,
+}
 
 #[derive(Clone)]
 pub struct IcecastManager {
     child: Arc<Mutex<Option<tokio::process::Child>>>,
     binary: Arc<std::sync::Mutex<Option<String>>>,
     port: Arc<std::sync::Mutex<Option<i32>>>,
+    settings_turn: Arc<Mutex<()>>,
     base_dir: PathBuf,
 }
 
@@ -21,8 +37,15 @@ impl IcecastManager {
             child: Arc::new(Mutex::new(None)),
             binary: Arc::new(std::sync::Mutex::new(find_icecast())),
             port: Arc::new(std::sync::Mutex::new(None)),
+            settings_turn: Arc::default(),
             base_dir,
         }
+    }
+
+    /// Held while settings are saved and applied. A restart takes seconds;
+    /// without it two overlapping changes could leave the older one running.
+    async fn settings_turn(&self) -> MutexGuard<'_, ()> {
+        self.settings_turn.lock().await
     }
 
     fn dir(&self) -> &Path {
@@ -65,15 +88,8 @@ impl IcecastManager {
         }
     }
 
-    fn write_config(
-        &self,
-        port: i32,
-        source_password: &str,
-        admin_user: &str,
-        admin_password: &str,
-        drop_privileges: bool,
-    ) -> Result<(), String> {
-        let config = generate_config(self.dir(), port, source_password, admin_user, admin_password, drop_privileges);
+    fn write_config(&self, server: &ServerConfig, drop_privileges: bool) -> Result<(), String> {
+        let config = generate_config(self.dir(), server, drop_privileges);
         let config_path = self.config_path();
         std::fs::write(&config_path, &config).map_err(|e| format!("Failed to write config: {e}"))?;
         std::fs::set_permissions(&config_path, std::fs::Permissions::from_mode(0o600)).ok();
@@ -88,6 +104,7 @@ impl IcecastManager {
             .arg(self.config_path())
             .stdout(log.try_clone().map_err(|e| format!("{e}"))?)
             .stderr(log)
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("Failed to start icecast: {e}"))?;
 
@@ -104,7 +121,8 @@ impl IcecastManager {
         Ok(child)
     }
 
-    pub async fn start(&self, port: i32, source_password: &str, admin_user: &str, admin_password: &str) -> Result<String, String> {
+    pub async fn start(&self, server: &ServerConfig) -> Result<String, String> {
+        let port = server.port;
         let mut guard = self.child.lock().await;
         if guard.is_some() {
             return Err("Icecast already running".into());
@@ -128,7 +146,7 @@ impl IcecastManager {
             tracing::info!("Running as root, dropping Icecast privileges to icecast2");
             chown_icecast_dir(self.dir());
         }
-        self.write_config(port, source_password, admin_user, admin_password, root)?;
+        self.write_config(server, root)?;
 
         let child = self.spawn_process(&binary).await?;
         *guard = Some(child);
@@ -148,10 +166,10 @@ impl IcecastManager {
         }
     }
 
-    pub async fn restart(&self, port: i32, source_password: &str, admin_user: &str, admin_password: &str) -> Result<String, String> {
+    pub async fn restart(&self, server: &ServerConfig) -> Result<String, String> {
         let _ = self.stop().await;
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        self.start(port, source_password, admin_user, admin_password).await
+        self.start(server).await
     }
 
     pub async fn is_running(&self) -> bool {
@@ -177,7 +195,14 @@ impl IcecastManager {
     }
 }
 
-fn generate_config(dir: &Path, port: i32, source_password: &str, admin_user: &str, admin_password: &str, drop_privileges: bool) -> String {
+fn generate_config(dir: &Path, server: &ServerConfig, drop_privileges: bool) -> String {
+    let ServerConfig {
+        port,
+        source_password,
+        admin_user,
+        admin_password,
+        max_listeners,
+    } = server;
     let logdir = dir.display();
     let security = if drop_privileges {
         r#"
@@ -195,8 +220,8 @@ fn generate_config(dir: &Path, port: i32, source_password: &str, admin_user: &st
     format!(
         r#"<icecast>
     <limits>
-        <clients>100</clients>
-        <sources>10</sources>
+        <clients>{max_listeners}</clients>
+        <sources>{MAX_SOURCES}</sources>
         <queue-size>524288</queue-size>
         <client-timeout>30</client-timeout>
         <header-timeout>15</header-timeout>
@@ -372,14 +397,25 @@ async fn port_is_listening(port: u16) -> bool {
 mod tests {
     use super::*;
 
+    fn server(port: i32) -> ServerConfig {
+        ServerConfig {
+            port,
+            source_password: "sourcepass".into(),
+            admin_user: "adminuser".into(),
+            admin_password: "adminpass".into(),
+            max_listeners: 2500,
+        }
+    }
+
     #[test]
     fn test_generate_config_contains_values() {
         let dir = std::path::Path::new("/tmp/icecast");
-        let config = generate_config(dir, 8000, "sourcepass", "adminuser", "adminpass", false);
-        assert!(config.contains("8000"));
-        assert!(config.contains("sourcepass"));
-        assert!(config.contains("adminuser"));
-        assert!(config.contains("adminpass"));
+        let config = generate_config(dir, &server(8000), false);
+        assert!(config.contains("<port>8000</port>"));
+        assert!(config.contains("<source-password>sourcepass</source-password>"));
+        assert!(config.contains("<admin-user>adminuser</admin-user>"));
+        assert!(config.contains("<admin-password>adminpass</admin-password>"));
+        assert!(config.contains("<clients>2500</clients>"));
         assert!(config.contains("<icecast>"));
         assert!(config.contains("</icecast>"));
         assert!(!config.contains("changeowner"));
@@ -388,20 +424,12 @@ mod tests {
     #[test]
     fn test_generate_config_privilege_drop() {
         let dir = std::path::Path::new("/tmp/icecast");
-        let root_config = generate_config(dir, 8000, "spw", "au", "ap", true);
+        let root_config = generate_config(dir, &server(8000), true);
         assert!(root_config.contains("changeowner"));
         assert!(root_config.contains("<user>icecast2</user>"));
         assert!(root_config.contains("<group>icecast2</group>"));
-        let non_root_config = generate_config(dir, 8000, "spw", "au", "ap", false);
+        let non_root_config = generate_config(dir, &server(8000), false);
         assert!(!non_root_config.contains("changeowner"));
-    }
-
-    #[test]
-    fn test_generate_config_different_port() {
-        let dir = std::path::Path::new("/tmp/icecast");
-        let config = generate_config(dir, 9000, "pw", "au", "ap", false);
-        assert!(config.contains("9000"));
-        assert!(!config.contains("8000"));
     }
 
     #[tokio::test]
@@ -420,7 +448,7 @@ mod tests {
         // No real Icecast binary is needed: the occupied-port check runs
         // before spawning anything.
         *manager.binary.lock().unwrap() = Some("icecast".into());
-        let error = manager.start(port.into(), "pw", "admin", "pw").await.unwrap_err();
+        let error = manager.start(&server(port.into())).await.unwrap_err();
         assert!(error.contains("already in use"));
         assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok());
     }

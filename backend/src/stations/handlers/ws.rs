@@ -23,9 +23,10 @@ use crate::demo::Workspace;
 use crate::errors::AppError;
 use crate::listeners::ListenersState;
 use crate::stations::repository;
+use crate::streamer::pipeline::PipelineError;
 use crate::streamer::{StationStreamer, StatusEvent};
 
-use super::stream::{resolve_station_id, start_station, StationEvent, StationLifecycleLocks};
+use super::stream::{refuse_while_live, resolve_station_id, start_station, StationEvent, StationLifecycleLocks};
 
 #[derive(Deserialize)]
 pub struct WsQuery {
@@ -69,6 +70,8 @@ enum Outbound {
     Listeners {
         station_id: Uuid,
         listeners: i32,
+        /// Different listeners among the connections.
+        unique: i32,
         updated_at: DateTime<Utc>,
         online: bool,
     },
@@ -312,7 +315,7 @@ async fn forward_listeners(
         let visible = access.borrow_and_update().clone();
         latest.retain(|station_id, _| visible.sees(*station_id));
         // False once the connection is gone.
-        let mut forward = |station_id: Uuid, listeners: i32, updated_at: DateTime<Utc>, online: bool| {
+        let mut forward = |station_id: Uuid, listeners: i32, unique: Option<i32>, updated_at: DateTime<Utc>, online: bool| {
             if !visible.sees(station_id) || latest.get(&station_id).is_some_and(|sent| *sent >= updated_at) {
                 return true;
             }
@@ -321,6 +324,7 @@ async fn forward_listeners(
                 .send(Outbound::Listeners {
                     station_id,
                     listeners,
+                    unique: unique.unwrap_or(listeners),
                     updated_at,
                     online,
                 })
@@ -328,7 +332,7 @@ async fn forward_listeners(
         };
 
         for (station_id, live) in listeners.live_all().await {
-            if !forward(station_id, live.listeners, live.updated_at, live.online) {
+            if !forward(station_id, live.listeners, live.unique, live.updated_at, live.online) {
                 return;
             }
         }
@@ -342,7 +346,7 @@ async fn forward_listeners(
                 }
                 update = rx.recv() => match update {
                     Ok(update) => {
-                        if !forward(update.station_id, update.listeners, update.updated_at, update.online) {
+                        if !forward(update.station_id, update.listeners, update.unique, update.updated_at, update.online) {
                             return;
                         }
                     }
@@ -515,17 +519,21 @@ async fn ws_recv_task(
             }
             Inbound::Skip { .. } => {
                 if let Some(s) = get_streamer(&streamers, &id) {
-                    if let Err(error) = s.skip().await {
+                    if let Err(error) = control(&s, s.skip()).await {
                         let _ = out_tx.send(Outbound::Error {
                             station_id: Some(id),
                             data: format!("skip failed: {error}"),
-                            code: "STREAM_PLAYBACK_FAILED",
+                            code: error.code(),
                         });
                     }
                 }
             }
             Inbound::Play { .. } => {
-                if let Err(error) = start_station(&db, &streamers, &lifecycle, &music_dir, id).await {
+                let started = match get_streamer(&streamers, &id).map_or(Ok(()), |s| refuse_while_live(&s)) {
+                    Ok(()) => start_station(&db, &streamers, &lifecycle, &music_dir, id).await.map(|_| ()),
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = started {
                     let _ = out_tx.send(Outbound::Error {
                         station_id: Some(id),
                         data: format!("play failed: {error}"),
@@ -535,11 +543,11 @@ async fn ws_recv_task(
             }
             Inbound::Pause { .. } => {
                 if let Some(s) = get_streamer(&streamers, &id) {
-                    if let Err(error) = s.pause().await {
+                    if let Err(error) = control(&s, s.pause()).await {
                         let _ = out_tx.send(Outbound::Error {
                             station_id: Some(id),
                             data: format!("pause failed: {error}"),
-                            code: "STREAM_PLAYBACK_FAILED",
+                            code: error.code(),
                         });
                     }
                 }
@@ -566,6 +574,12 @@ async fn forward_while_visible(
             });
         }
     }
+}
+
+/// Runs a playback command unless a DJ is on air.
+async fn control(streamer: &StationStreamer, command: impl Future<Output = Result<(), PipelineError>>) -> Result<(), AppError> {
+    refuse_while_live(streamer)?;
+    command.await.map_err(|error| AppError::from_pipeline(&error, error.to_string()))
 }
 
 /// Forwards one station's status + queue to the connection.
@@ -846,6 +860,7 @@ async fn no_runtime_snapshot(
                     title: String::new(),
                     artist: String::new(),
                     duration: 0,
+                    live: None,
                 },
             })
             .is_err()
@@ -1110,6 +1125,7 @@ mod tests {
             title: String::new(),
             artist: String::new(),
             duration: 0,
+            live: None,
         });
         let _ = queue_tx.send("[]".into());
     }

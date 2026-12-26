@@ -8,6 +8,7 @@ use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedM
 use uuid::Uuid;
 
 use crate::api::StreamersMap;
+use crate::broadcast::output::{MountOutput, OutputState};
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::stations::models::Station;
@@ -290,7 +291,7 @@ async fn get_or_create_streamer(
     streamers: &StreamersMap,
     music_dir: &str,
     station_id: Uuid,
-    station_name: &str,
+    mounts: Vec<MountOutput>,
     songs: Vec<SongInfo>,
     prebuffer_bytes: i32,
 ) -> Result<Arc<StationStreamer>, AppError> {
@@ -308,7 +309,7 @@ async fn get_or_create_streamer(
     }
     let streamer = StationStreamer::new(
         songs,
-        station_name,
+        mounts,
         station_id,
         db.clone(),
         prebuffer_bytes,
@@ -467,9 +468,9 @@ pub(crate) async fn get_or_create_streamer_for_station(
     if songs.is_empty() {
         tracing::info!("Station queue is empty, creating idle streamer for {station_id}");
     }
-    let mount = station.mount();
+    let mounts = crate::mounts::outputs_for(db, station_id).await?;
 
-    get_or_create_streamer(db, streamers, music_dir, station_id, &mount, songs, station.prebuffer_bytes).await
+    get_or_create_streamer(db, streamers, music_dir, station_id, mounts, songs, station.prebuffer_bytes).await
 }
 
 /// Control-plane Play shared by REST and WebSocket: persists the user's
@@ -990,6 +991,14 @@ async fn restore_station_if_still_started(
     }
 }
 
+/// A DJ on air has to be disconnected before the queue can be controlled.
+pub(super) fn refuse_while_live(streamer: &StationStreamer) -> Result<(), AppError> {
+    if streamer.live_status().is_some() {
+        return Err(AppError::conflict("A DJ is on air".to_string()).with_code("LIVE_ON_AIR"));
+    }
+    Ok(())
+}
+
 pub async fn stream_skip(
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
@@ -1001,6 +1010,7 @@ pub async fn stream_skip(
         map.get(&station_id).cloned()
     };
     if let Some(streamer) = streamer {
+        refuse_while_live(&streamer)?;
         streamer
             .skip()
             .await
@@ -1019,6 +1029,13 @@ pub async fn stream_play(
     Path(station_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
+    let streamer = {
+        let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(&station_id).cloned()
+    };
+    if let Some(streamer) = streamer {
+        refuse_while_live(&streamer)?;
+    }
     start_station(&db, &streamers, &lifecycle, &config.music_dir, station_id).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -1034,6 +1051,7 @@ pub async fn stream_pause(
         map.get(&station_id).cloned()
     };
     if let Some(streamer) = streamer {
+        refuse_while_live(&streamer)?;
         streamer
             .pause()
             .await
@@ -1095,23 +1113,31 @@ pub async fn stream_status(
         map.get(&station_id).cloned()
     };
     let runtime_active = streamer.is_some();
-    let mut status = if let Some(streamer) = streamer {
+    let mut status = if let Some(streamer) = &streamer {
         streamer.status_json().await.map_err(|error| {
             tracing::error!(station_id = %station_id, %error, "stream status failed");
             AppError::from_pipeline(&error, "Stream status failed".to_string())
         })?
     } else {
         serde_json::json!({
-            "playing": false, "queue_item_id": null, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "duration": 0,
+            "playing": false, "queue_item_id": null, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "duration": 0, "live": null,
         })
     };
     if query.verify_output {
         let station = repository::find_station_by_id(&db, station_id)
             .await?
             .ok_or_else(|| AppError::not_found("Station not found".into()))?;
-        let (source_connected, broadcasting) = crate::listeners::poller::verify_output(&db, &station.mount()).await?;
-        status["source_connected"] = source_connected.into();
-        status["broadcasting"] = broadcasting.into();
+        let mounts = crate::mounts::repository::find_by_station(&db, station_id).await?;
+        let default_mount = mounts.iter().find(|mount| mount.is_default).map(|mount| mount.id);
+        let connected = streamer.is_some_and(|streamer| {
+            let outputs = streamer.output_status();
+            outputs
+                .iter()
+                .any(|output| Some(output.mount_id) == default_mount && output.state == OutputState::Connected)
+        });
+        status["source_connected"] = connected.into();
+        // An idle station keeps its mounts connected, but sends silence.
+        status["broadcasting"] = (connected && status["playing"] == true).into();
         status["is_started"] = station.is_started.into();
         status["runtime_active"] = runtime_active.into();
     }
@@ -1205,6 +1231,8 @@ mod tests {
             Ok(PipelineInstance {
                 pipeline: self.pipeline.clone(),
                 events: events_rx,
+                program: Box::new(crate::broadcast::mixer::Silence),
+                metadata: tokio::sync::watch::channel(None).1,
             })
         }
     }
@@ -1215,7 +1243,6 @@ mod tests {
     /// (see [`RecordingPipelineFactory`]).
     async fn recording_streamer(
         pool: &PgPool,
-        name: &str,
         station_id: Uuid,
         pipeline: Arc<RecordingPipeline>,
     ) -> (
@@ -1225,7 +1252,7 @@ mod tests {
         let event_senders: Arc<std::sync::Mutex<Vec<mpsc::UnboundedSender<PipelineEvent>>>> = Default::default();
         let streamer = StationStreamer::new(
             Vec::new(),
-            name,
+            Vec::new(),
             station_id,
             pool.clone(),
             1024,
@@ -1255,7 +1282,7 @@ mod tests {
             // streamer stays mapped — the situation a failed/cancelled stop
             // used to leave behind before the cleanup fix.
             let pipeline = Arc::new(RecordingPipeline::new());
-            let (streamer, _keepalive) = recording_streamer(pool, "dead-send", station_id, Arc::clone(&pipeline)).await;
+            let (streamer, _keepalive) = recording_streamer(pool, station_id, Arc::clone(&pipeline)).await;
             streamer.shutdown().await;
             {
                 let mut map = map.lock().unwrap_or_else(|e| e.into_inner());
@@ -1278,7 +1305,7 @@ mod tests {
             // A fresh runtime for the same station is fully operational — the
             // dead entry never poisoned a later Play.
             let fresh = Arc::new(RecordingPipeline::new());
-            let (replacement, _keepalive) = recording_streamer(pool, "dead-send-fresh", station_id, Arc::clone(&fresh)).await;
+            let (replacement, _keepalive) = recording_streamer(pool, station_id, Arc::clone(&fresh)).await;
             replacement
                 .play()
                 .await
@@ -1327,7 +1354,7 @@ mod tests {
             // behind), so its reload fails on send; station B has no runtime
             // and must still receive its station-scoped queue notification.
             let broken = Arc::new(RecordingPipeline::new());
-            let (broken_streamer, _broken_keepalive) = recording_streamer(pool, "fan-a", station_a, Arc::clone(&broken)).await;
+            let (broken_streamer, _broken_keepalive) = recording_streamer(pool, station_a, Arc::clone(&broken)).await;
             broken_streamer.shutdown().await;
             {
                 let mut map = map.lock().unwrap_or_else(|e| e.into_inner());
@@ -1367,7 +1394,7 @@ mod tests {
             let station_id = Uuid::new_v4();
             let gate = Gate::new();
             let pipeline = Arc::new(RecordingPipeline::with_stop_gate(Arc::clone(&gate)));
-            let (streamer, _keepalive) = recording_streamer(pool, "cancel-stop", station_id, Arc::clone(&pipeline)).await;
+            let (streamer, _keepalive) = recording_streamer(pool, station_id, Arc::clone(&pipeline)).await;
             {
                 let mut map = map.lock().unwrap_or_else(|e| e.into_inner());
                 map.insert(station_id, streamer);
@@ -1430,8 +1457,97 @@ mod tests {
 
             // A fresh runtime for the same station is fully operational.
             let fresh_pipeline = Arc::new(RecordingPipeline::new());
-            let (fresh, _fresh_keepalive) = recording_streamer(pool, "cancel-stop-fresh", station_id, Arc::clone(&fresh_pipeline)).await;
+            let (fresh, _fresh_keepalive) = recording_streamer(pool, station_id, Arc::clone(&fresh_pipeline)).await;
             fresh.play().await.expect("a fresh runtime must work after the cancelled shutdown");
+        })
+        .await;
+    }
+
+    /// The queue cannot be controlled from under a DJ, and stopping the
+    /// station disconnects them.
+    #[tokio::test]
+    async fn a_dj_on_air_blocks_skip_and_pause_until_the_station_stops() {
+        use crate::broadcast::engine::{LiveRefused, LiveSession};
+        use crate::broadcast::mixer::LiveTransition;
+
+        run_with_test_db(async |pool| {
+            let map: StreamersMap = Default::default();
+            let station_id = Uuid::new_v4();
+            let (streamer, _keepalive) = recording_streamer(pool, station_id, Arc::new(RecordingPipeline::new())).await;
+            map.lock().unwrap().insert(station_id, streamer.clone());
+            let session = LiveSession {
+                broadcast_id: Uuid::new_v4(),
+                streamer_id: Uuid::new_v4(),
+                streamer_name: "Ana".into(),
+                transition: LiveTransition {
+                    buffer: Duration::from_millis(20),
+                    before: None,
+                    after: None,
+                },
+            };
+            let input = streamer.connect_live(session.clone()).await.expect("nobody else is on air");
+            input.push(&[0; 200 * crate::broadcast::BLOCK_SAMPLES]);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while streamer.live_status().is_none() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the DJ must be heard");
+
+            let id = || Path(station_id.to_string());
+            let skip = stream_skip(State(pool.pool.clone()), State(map.clone()), id()).await;
+            assert_eq!(skip.unwrap_err().code(), "LIVE_ON_AIR");
+            let pause = stream_pause(State(pool.pool.clone()), State(map.clone()), id()).await;
+            assert_eq!(pause.unwrap_err().code(), "LIVE_ON_AIR");
+            let status = streamer.status_json().await.unwrap();
+            assert_eq!(status["playing"], true);
+            assert_eq!(status["queue_item_id"], serde_json::Value::Null);
+            assert_eq!(status["artist"], "Ana");
+            assert_eq!(status["live"]["streamer_name"], "Ana");
+
+            streamer
+                .begin_shutdown()
+                .await
+                .expect("the runtime is alive")
+                .await
+                .expect("the shutdown answers")
+                .expect("the pipeline stops");
+            tokio::time::timeout(Duration::from_secs(5), input.closed())
+                .await
+                .expect("the DJ must be disconnected");
+            assert!(streamer.live_status().is_none());
+            assert_eq!(streamer.connect_live(session).await.err(), Some(LiveRefused::Stopped));
+        })
+        .await;
+    }
+
+    /// DJ software reconnects by itself, which would undo the disconnect.
+    #[tokio::test]
+    async fn a_dj_disconnected_from_the_panel_stays_out_but_another_may_connect() {
+        use crate::broadcast::engine::{LiveRefused, LiveSession};
+        use crate::broadcast::mixer::LiveTransition;
+
+        run_with_test_db(async |pool| {
+            let (streamer, _keepalive) = recording_streamer(pool, Uuid::new_v4(), Arc::new(RecordingPipeline::new())).await;
+            let session = |streamer_id| LiveSession {
+                broadcast_id: Uuid::new_v4(),
+                streamer_id,
+                streamer_name: "Ana".into(),
+                transition: LiveTransition {
+                    buffer: Duration::from_millis(20),
+                    before: None,
+                    after: None,
+                },
+            };
+            let ana = Uuid::new_v4();
+            assert!(!streamer.disconnect_live(), "nobody is there");
+            let input = streamer.connect_live(session(ana)).await.unwrap();
+            assert!(streamer.disconnect_live());
+            input.closed().await;
+            drop(input);
+            assert_eq!(streamer.connect_live(session(ana)).await.err(), Some(LiveRefused::Dismissed));
+            assert!(streamer.connect_live(session(Uuid::new_v4())).await.is_ok());
         })
         .await;
     }
@@ -1537,7 +1653,7 @@ mod tests {
                 .await
                 .expect("started persist");
             let pipeline = Arc::new(RecordingPipeline::new());
-            let (streamer, _keepalive) = recording_streamer(pool, "committed-stop", station_id, Arc::clone(&pipeline)).await;
+            let (streamer, _keepalive) = recording_streamer(pool, station_id, Arc::clone(&pipeline)).await;
             streamer.play().await.expect("the runtime must be live");
             {
                 let mut map = map.lock().unwrap_or_else(|e| e.into_inner());

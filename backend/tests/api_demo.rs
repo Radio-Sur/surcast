@@ -223,7 +223,7 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
     let source: Value = server
         .post("/api/stations")
         .add_header("Authorization", &auth)
-        .json(&json!({"name":"Real station","stream_url":"configured-radio.mp3"}))
+        .json(&json!({"name":"Real station","mount":"configured-radio.mp3"}))
         .await
         .json();
     let station: Uuid = source["id"].as_str().unwrap().parse().unwrap();
@@ -302,10 +302,9 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
     let list: Vec<Value> = list.json();
     assert_eq!(list.len(), 1);
     let demo_station = list[0]["id"].as_str().unwrap();
-    assert_eq!(list[0]["stream_url"], "configured-radio.mp3");
+    assert_eq!(list[0]["default_mount"], "/configured-radio.mp3");
     assert_eq!(list[0]["id"], source["id"]);
     assert_eq!(list[0]["slug"], source["slug"]);
-    assert_eq!(list[0]["output_mount"], source["output_mount"]);
     assert_eq!(list[0]["id"], other[0]["id"]);
     let started: bool = sqlx::query_scalar("SELECT is_started FROM stations WHERE id=$1")
         .bind(station)
@@ -320,7 +319,7 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
     assert_eq!(settings.json::<Value>()["prebuffer_bytes"], 32768);
     assert_eq!(settings.json::<Value>()["default_fade_ms"], 4000);
     assert_eq!(settings.json::<Value>()["slug"], demo_slug);
-    for field in ["name", "description", "stream_url"] {
+    for field in ["name", "description"] {
         let response = server
             .put(&format!("/api/stations/{demo_station}"))
             .add_header("Authorization", demo)
@@ -336,14 +335,14 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
         .json();
     assert_eq!(unchanged["prebuffer_bytes"], 32768);
     assert_eq!(unchanged["name"], "Real station");
-    assert_eq!(unchanged["stream_url"], "configured-radio.mp3");
+    assert_eq!(unchanged["default_mount"], "/configured-radio.mp3");
     let root: Value = server
         .get(&format!("/api/stations/{station}"))
         .add_header("Authorization", &auth)
         .await
         .json();
     assert_eq!(root["prebuffer_bytes"], 32768);
-    assert_eq!(root["stream_url"], "configured-radio.mp3");
+    assert_eq!(root["default_mount"], "/configured-radio.mp3");
     let settings = server.get("/api/admin/icecast").add_header("Authorization", demo).await;
     assert_eq!(settings.status_code(), 200, "{}", settings.text());
     let settings: Value = settings.json();
@@ -640,8 +639,7 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
         .add_header("Authorization", demo)
         .await
         .json();
-    assert_eq!(restored["stream_url"], "configured-radio.mp3");
-    assert_eq!(restored["output_mount"], list[0]["output_mount"]);
+    assert_eq!(restored["default_mount"], "/configured-radio.mp3");
     assert_eq!(restored["prebuffer_bytes"], 32768);
     let started: bool = sqlx::query_scalar("SELECT is_started FROM stations WHERE id=$1")
         .bind(station)
@@ -865,6 +863,119 @@ async fn demo_copies_more_than_1000_station_songs_without_cloning_the_station(po
         queue_count, 0,
         "provisioning must not populate or otherwise change the shared queue"
     );
+}
+
+/// What an update of Surcast leaves behind: a schema without the new tables
+/// and a seed without the new columns, but with ones that are gone.
+async fn age_sandbox(pool: &PgPool, user: Uuid) {
+    let generation: Uuid = sqlx::query_scalar("SELECT generation FROM demo_sandboxes WHERE user_id=$1")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let schema = format!("demo_{}", generation.simple());
+    sqlx::raw_sql(&format!("DROP VIEW {schema}.stations; DROP VIEW {schema}.station_mounts"))
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE demo_sandboxes SET seed = jsonb_set(seed - 'schema_version', '{users}',
+             (SELECT jsonb_agg(u - '{display_name,is_active,last_login_at,token_version}'::text[] || '{\"removed_column\": 1}')
+              FROM jsonb_array_elements(seed->'users') u)) WHERE user_id=$1",
+    )
+    .bind(user)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sandboxes_of_an_older_version_still_open_and_reset(pool: PgPool) {
+    let config = api_common::test_config();
+    tokio::fs::create_dir_all(&config.music_dir).await.unwrap();
+    let server = TestServer::new(api_common::create_test_app_with_config(pool.clone(), config));
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username":"admin","password":"password123"}))
+        .await;
+    let login = async |username: &str| {
+        let login: Value = server
+            .post("/api/auth/login")
+            .json(&json!({"username":username,"password":"password123"}))
+            .await
+            .json();
+        format!("Bearer {}", login["access_token"].as_str().unwrap())
+    };
+    let admin = login("admin").await;
+    let mut stations = Vec::new();
+    for name in ["Shared", "Other"] {
+        let station: Value = server
+            .post("/api/stations")
+            .add_header("Authorization", &admin)
+            .json(&json!({"name":name}))
+            .await
+            .json();
+        stations.push(station["id"].as_str().unwrap().to_owned());
+    }
+    let user: Value = server
+        .post("/api/users")
+        .add_header("Authorization", &admin)
+        .json(&json!({"username":"demo","password":"password123","role":"demo"}))
+        .await
+        .json();
+    let user: Uuid = user["id"].as_str().unwrap().parse().unwrap();
+    server
+        .post(&format!("/api/users/{user}/sandbox"))
+        .add_header("Authorization", &admin)
+        .json(&json!({"station_id":stations[0]}))
+        .await
+        .assert_status_ok();
+    let demo = login("demo").await;
+
+    age_sandbox(&pool, user).await;
+    let open = || server.get("/api/stations").add_header("Authorization", &demo);
+    let (first, second, third) = tokio::join!(open(), open(), open());
+    for response in [first, second, third] {
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+        let list: Vec<Value> = response.json();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["default_mount"], "/Shared.mp3");
+    }
+    let schemas: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'demo_%'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(schemas, 1, "the outdated schema is gone");
+
+    age_sandbox(&pool, user).await;
+    let reset = server
+        .post(&format!("/api/users/{user}/sandbox/reset"))
+        .add_header("Authorization", &admin)
+        .await;
+    assert_eq!(reset.status_code(), 200, "{}", reset.text());
+    open().await.assert_status_ok();
+
+    // Mounts of the shared station are visible, but not editable.
+    let mounts = format!("/api/stations/{}/mounts", stations[0]);
+    let listed: Vec<Value> = server.get(&mounts).add_header("Authorization", &demo).await.json();
+    assert_eq!(listed[0]["path"], "/Shared.mp3");
+    let mount = format!("{mounts}/{}", listed[0]["id"].as_str().unwrap());
+    for refused in [
+        server.post(&mounts).add_header("Authorization", &demo).json(&json!({})).await,
+        server
+            .put(&mount)
+            .add_header("Authorization", &demo)
+            .json(&json!({"name":"x"}))
+            .await,
+        server.delete(&mount).add_header("Authorization", &demo).await,
+    ] {
+        assert_eq!(refused.json::<Value>()["code"], "DEMO_RESTRICTED");
+    }
+    server
+        .get(&format!("/api/stations/{}/mounts", stations[1]))
+        .add_header("Authorization", &demo)
+        .await
+        .assert_status_not_found();
 }
 
 #[sqlx::test(migrations = "./migrations")]

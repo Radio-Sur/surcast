@@ -422,9 +422,9 @@
           "description": {
             "type": "string"
           },
-          "stream_url": {
+          "default_mount": {
             "type": "string",
-            "nullable": true
+            "description": "Path of the default mount, e.g. `/radio.mp3`"
           },
           "created_by": {
             "type": "string",
@@ -452,8 +452,9 @@
           "description": {
             "type": "string"
           },
-          "stream_url": {
-            "type": "string"
+          "mount": {
+            "type": "string",
+            "description": "Path of the first mount. Defaults to the station name and `.mp3`"
           }
         }
       },
@@ -465,9 +466,352 @@
           },
           "description": {
             "type": "string"
+          }
+        }
+      },
+      "Mount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "stream_url": {
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string",
+            "description": "1-254 bytes after the leading slash, unique on the server. Not allowed: control characters, `?`, `#`, `\\`, `.` and `..` segments, addresses of Icecast itself (`/admin`, `/status*.xsl`, `/server_version.xsl`, `/style.css`)"
+          },
+          "name": {
+            "type": "string",
+            "description": "Shown in the panel"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "bitrate_kbps": {
+            "type": "integer",
+            "description": "Ignored by lossless formats"
+          },
+          "sample_rate": {
+            "type": "integer"
+          },
+          "channels": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The mount advertised by the API. Setting it clears the flag of the previous default"
+          },
+          "is_public": {
+            "type": "boolean",
+            "description": "Listed in public Icecast directories"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "object",
+            "nullable": true,
+            "description": "Connection to Icecast; null while the station is stopped or the mount is disabled",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "connecting",
+                  "connected",
+                  "retrying"
+                ]
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "error": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          },
+          "listeners": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "CreateMountRequest": {
+        "type": "object",
+        "required": [
+          "path",
+          "format",
+          "bitrate_kbps",
+          "sample_rate",
+          "channels"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "1-254 bytes after the leading slash, unique on the server. Not allowed: control characters, `?`, `#`, `\\`, `.` and `..` segments, addresses of Icecast itself (`/admin`, `/status*.xsl`, `/server_version.xsl`, `/style.css`)"
+          },
+          "name": {
+            "type": "string",
+            "description": "Shown in the panel"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "bitrate_kbps": {
+            "type": "integer",
+            "description": "Ignored by lossless formats"
+          },
+          "sample_rate": {
+            "type": "integer"
+          },
+          "channels": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The mount advertised by the API. Setting it clears the flag of the previous default"
+          },
+          "is_public": {
+            "type": "boolean",
+            "description": "Listed in public Icecast directories"
+          }
+        }
+      },
+      "UpdateMountRequest": {
+        "type": "object",
+        "description": "Fields that are not sent keep their values",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "1-254 bytes after the leading slash, unique on the server. Not allowed: control characters, `?`, `#`, `\\`, `.` and `..` segments, addresses of Icecast itself (`/admin`, `/status*.xsl`, `/server_version.xsl`, `/style.css`)"
+          },
+          "name": {
+            "type": "string",
+            "description": "Shown in the panel"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "bitrate_kbps": {
+            "type": "integer",
+            "description": "Ignored by lossless formats"
+          },
+          "sample_rate": {
+            "type": "integer"
+          },
+          "channels": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The mount advertised by the API. Setting it clears the flag of the previous default"
+          },
+          "is_public": {
+            "type": "boolean",
+            "description": "Listed in public Icecast directories"
+          }
+        }
+      },
+      "MountFormat": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "bitrates": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "kbit/s; empty for lossless formats"
+          },
+          "sample_rates": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "supports_metadata": {
+            "type": "boolean",
+            "description": "Whether players see the current title"
+          }
+        }
+      },
+      "IcecastSettings": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "external"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "description": "Port of the managed server"
+          },
+          "source_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "admin_user": {
             "type": "string"
+          },
+          "admin_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "external_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "external_source_pw": {
+            "type": "string",
+            "format": "password",
+            "nullable": true
+          },
+          "external_admin_pw": {
+            "type": "string",
+            "format": "password",
+            "nullable": true
+          },
+          "max_listeners": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Client limit of the managed server, for all stations together"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IcecastStatus": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/IcecastSettings"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UpdateIcecastSettingsRequest": {
+        "type": "object",
+        "description": "Fields that are not sent keep their values",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "managed",
+              "external"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "description": "Port of the managed server"
+          },
+          "source_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "admin_user": {
+            "type": "string"
+          },
+          "admin_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "external_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "external_source_pw": {
+            "type": "string",
+            "format": "password",
+            "nullable": true
+          },
+          "external_admin_pw": {
+            "type": "string",
+            "format": "password",
+            "nullable": true
+          },
+          "max_listeners": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Client limit of the managed server, for all stations together"
           }
         }
       },
@@ -515,7 +859,7 @@
           },
           "key": {
             "type": "string",
-            "description": "Full API key \u2014 shown only once"
+            "description": "Full API key — shown only once"
           },
           "key_prefix": {
             "type": "string"
@@ -1670,6 +2014,366 @@
             "description": "Queue item id"
           }
         }
+      },
+      "ListenersLive": {
+        "type": "object",
+        "properties": {
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listeners": {
+            "type": "integer",
+            "description": "Connections to all enabled mounts"
+          },
+          "unique": {
+            "type": "integer",
+            "description": "Different listeners among them"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether Icecast answers"
+          }
+        }
+      },
+      "ListenersHistoryPoint": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "listeners": {
+            "type": "integer"
+          },
+          "unique": {
+            "type": "integer",
+            "nullable": true,
+            "description": "`null` for samples from before listeners were told apart"
+          }
+        }
+      },
+      "ListenersOverview": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "total_now": {
+            "type": "integer"
+          },
+          "unique_now": {
+            "type": "integer"
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "station_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "listeners": {
+                  "type": "integer"
+                },
+                "unique": {
+                  "type": "integer"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "online": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "by_hour": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hour": {
+                  "type": "integer",
+                  "description": "Server time"
+                },
+                "avg_listeners": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "by_weekday": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "description": "1 = Monday ... 7 = Sunday, server time"
+                },
+                "avg_listeners": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListenersHistoryPoint"
+            }
+          }
+        }
+      },
+      "NowPlaying": {
+        "type": "object",
+        "properties": {
+          "station": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shortcode": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "timezone": {
+                "type": "string",
+                "description": "IANA name of the server's time zone"
+              },
+              "listen_url": {
+                "type": "string",
+                "description": "Address of the default mount"
+              },
+              "url": {
+                "type": "string"
+              },
+              "mounts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "mp3",
+                        "aac",
+                        "vorbis",
+                        "opus",
+                        "flac"
+                      ]
+                    },
+                    "bitrate": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "kbit/s, `null` for lossless formats"
+                    },
+                    "listeners": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "description": "Connections"
+                        },
+                        "unique": {
+                          "type": "integer",
+                          "description": "Different listeners"
+                        },
+                        "current": {
+                          "type": "integer",
+                          "description": "Same as `total`"
+                        }
+                      }
+                    },
+                    "is_default": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "listeners": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "description": "Connections"
+              },
+              "unique": {
+                "type": "integer",
+                "description": "Different listeners"
+              },
+              "current": {
+                "type": "integer",
+                "description": "Same as `total`"
+              }
+            }
+          },
+          "live": {
+            "type": "object",
+            "properties": {
+              "is_live": {
+                "type": "boolean"
+              },
+              "streamer_name": {
+                "type": "string"
+              },
+              "broadcast_start": {
+                "type": "integer",
+                "nullable": true,
+                "description": "Unix time"
+              },
+              "art": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          },
+          "now_playing": {
+            "type": "object",
+            "properties": {
+              "sh_id": {
+                "type": "string",
+                "nullable": true
+              },
+              "played_at": {
+                "type": "integer",
+                "description": "Unix time"
+              },
+              "duration": {
+                "type": "integer",
+                "description": "Seconds, 0 for a DJ"
+              },
+              "playlist": {
+                "type": "string"
+              },
+              "streamer": {
+                "type": "string",
+                "description": "Name of the DJ on air"
+              },
+              "is_live": {
+                "type": "boolean"
+              },
+              "elapsed": {
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "integer"
+              },
+              "song": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  },
+                  "art": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "`artist - title`"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "album": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "nullable": true,
+            "description": "`null` while nothing is on air"
+          },
+          "song_history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sh_id": {
+                  "type": "integer"
+                },
+                "played_at": {
+                  "type": "integer",
+                  "description": "Unix time"
+                },
+                "duration": {
+                  "type": "integer"
+                },
+                "playlist": {
+                  "type": "string"
+                },
+                "song": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "art": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "`artist - title`"
+                    },
+                    "artist": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "album": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "The last 5 finished songs, newest first"
+          }
+        }
       }
     }
   },
@@ -1709,14 +2413,21 @@
       "get": {
         "summary": "Get current song metadata for all stations",
         "description": "Public snapshot; compatible with the now-playing data shape used by surradio.live.",
-        "tags": ["Now Playing"],
+        "tags": [
+          "Now Playing"
+        ],
         "security": [],
         "responses": {
           "200": {
             "description": "Current now-playing snapshot",
             "content": {
               "application/json": {
-                "schema": {"type": "array", "items": {"type": "object"}}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NowPlaying"
+                  }
+                }
               }
             }
           }
@@ -1727,12 +2438,20 @@
       "get": {
         "summary": "Stream current song metadata updates",
         "description": "Public Server-Sent Events. Each data event is {station: <slug>, np: <now-playing snapshot>}.",
-        "tags": ["Now Playing"],
+        "tags": [
+          "Now Playing"
+        ],
         "security": [],
         "responses": {
           "200": {
             "description": "Server-Sent Events stream",
-            "content": {"text/event-stream": {"schema": {"type": "string"}}}
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -2786,6 +3505,246 @@
         }
       }
     },
+    "/stations/{id}/mounts": {
+      "get": {
+        "summary": "List the mounts of a station",
+        "tags": [
+          "Mounts"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mounts by position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Mount"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a mount; a running station starts broadcasting it at once",
+        "tags": [
+          "Mounts"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`MOUNT_INVALID` or `AUDIO_FORMAT_UNSUPPORTED`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`MOUNT_IN_USE` or `MOUNT_DEFAULT_REQUIRED`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/mounts/formats": {
+      "get": {
+        "summary": "List the formats a mount can have",
+        "tags": [
+          "Mounts"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Formats with their parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MountFormat"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stations/{id}/mounts/{mount_id}": {
+      "put": {
+        "summary": "Change a mount; only this mount reconnects",
+        "tags": [
+          "Mounts"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "mount_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`MOUNT_INVALID` or `AUDIO_FORMAT_UNSUPPORTED`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`MOUNT_IN_USE`, or `MOUNT_DEFAULT_REQUIRED` when the default mount would be disabled"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a mount",
+        "tags": [
+          "Mounts"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "mount_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`MOUNT_DEFAULT_REQUIRED`: the default mount cannot be deleted"
+          }
+        }
+      }
+    },
     "/stations/{id}/queue": {
       "get": {
         "summary": "List the station queue (songs and TTS blocks)",
@@ -3435,6 +4394,73 @@
         }
       }
     },
+    "/admin/icecast": {
+      "get": {
+        "summary": "Get Icecast settings",
+        "tags": [
+          "Icecast"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings and state of the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IcecastStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Change Icecast settings; stations keep playing and reconnect, the managed server restarts only if its own settings changed",
+        "tags": [
+          "Icecast"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateIcecastSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Settings and state of the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IcecastStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings"
+          },
+          "403": {
+            "description": "Not allowed"
+          }
+        }
+      }
+    },
     "/admin/tts/settings": {
       "get": {
         "summary": "Get TTS settings",
@@ -3962,6 +4988,156 @@
           },
           "409": {
             "description": "`TTS_PACKAGE_BUILTIN` or `TTS_PYTHON_BUSY`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/listeners/live": {
+      "get": {
+        "summary": "Current listeners of a station",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenersLive"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission missing"
+          },
+          "404": {
+            "description": "Station not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/listeners/history": {
+      "get": {
+        "summary": "Listener history of a station",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "default": "7d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Averages over time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ListenersHistoryPoint"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission missing"
+          },
+          "404": {
+            "description": "Station not found"
+          }
+        }
+      }
+    },
+    "/listeners/overview": {
+      "get": {
+        "summary": "Listeners of all visible stations together",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "default": "7d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenersOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
           }
         }
       }

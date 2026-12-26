@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
+use chrono::Local;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
 
-use crate::api::StreamersMap;
 use crate::auth::permissions::Access;
 use crate::errors::AppError;
 use crate::listeners::ListenersState;
@@ -46,7 +46,6 @@ pub struct RangeQuery {
 pub async fn station_listeners_live(
     State(db): State<PgPool>,
     State(state): State<Arc<ListenersState>>,
-    State(_streamers): State<StreamersMap>,
     Path(station_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let station_id = crate::stations::handlers::stream::resolve_station_id(&db, &station_id).await?;
@@ -55,6 +54,7 @@ pub async fn station_listeners_live(
         return Ok(Json(json!({
             "station_id": station_id,
             "listeners": live.listeners,
+            "unique": live.unique.unwrap_or(live.listeners),
             "updated_at": live.updated_at,
             "online": live.online,
         })));
@@ -64,6 +64,7 @@ pub async fn station_listeners_live(
     Ok(Json(json!({
         "station_id": station_id,
         "listeners": sample.as_ref().map_or(0, |s| s.listeners),
+        "unique": sample.as_ref().map_or(0, |s| s.unique_listeners.unwrap_or(s.listeners)),
         "updated_at": sample.map_or(serde_json::Value::Null, |s| serde_json::to_value(s.recorded_at).unwrap_or_default()),
         "online": false,
     })))
@@ -93,26 +94,28 @@ pub async fn listeners_overview(
     stations.retain(|station| access.sees(station.id));
     let live_map = state.live_all().await;
 
+    let totals = models::totals(&db, &stations.iter().map(|s| s.id).collect::<Vec<_>>(), days).await?;
+
     let mut total_now = 0i32;
+    let mut unique_now = 0i32;
     let station_rows = stations
         .into_iter()
         .map(|s| {
             let live = live_map.get(&s.id);
             let listeners = live.map_or(0, |l| l.listeners);
+            let unique = live.map_or(0, |l| l.unique.unwrap_or(l.listeners));
             total_now += listeners;
+            unique_now += unique;
             json!({
                 "station_id": s.id,
                 "name": s.name,
                 "listeners": listeners,
+                "unique": unique,
                 "updated_at": live.map_or(serde_json::Value::Null, |l| serde_json::to_value(l.updated_at).unwrap_or_default()),
                 "online": live.is_some_and(|l| l.online),
             })
         })
         .collect::<Vec<_>>();
-
-    let by_hour = models::by_hour(&db, days).await?;
-    let by_weekday = models::by_weekday(&db, days).await?;
-    let series = models::aggregate_history(&db, days, bucket).await?;
 
     Ok(Json(json!({
         "range": query.range.map_or("7d", |r| match r {
@@ -121,9 +124,10 @@ pub async fn listeners_overview(
             Range::D30 => "30d",
         }),
         "total_now": total_now,
+        "unique_now": unique_now,
         "stations": station_rows,
-        "by_hour": by_hour,
-        "by_weekday": by_weekday,
-        "series": series,
+        "by_hour": models::by_hour(&totals, &Local),
+        "by_weekday": models::by_weekday(&totals, &Local),
+        "series": models::series(&totals, bucket),
     })))
 }

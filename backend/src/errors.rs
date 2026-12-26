@@ -149,8 +149,9 @@ impl AppError {
     pub(crate) fn from_pipeline(error: &crate::streamer::pipeline::PipelineError, message: String) -> Self {
         use crate::streamer::pipeline::PipelineError as PE;
         let code = match error {
+            PE::LiveOnAir => return Self::conflict("A DJ is on air".to_string()).with_code("LIVE_ON_AIR"),
             PE::MissingElement(_) | PE::Initialization(_) => "STREAM_INIT_FAILED",
-            PE::InvalidTarget(_) | PE::InvalidTransitionMode(_) => "STREAM_CONFIG_FAILED",
+            PE::InvalidTransitionMode(_) => "STREAM_CONFIG_FAILED",
             PE::StalePlan => "STREAM_STALE_PLAN",
             PE::Pipeline(_) => "STREAM_PLAYBACK_FAILED",
         };
@@ -417,7 +418,6 @@ mod tests {
         let cases = [
             (PipelineError::MissingElement("x"), "STREAM_INIT_FAILED"),
             (PipelineError::Initialization("x".into()), "STREAM_INIT_FAILED"),
-            (PipelineError::InvalidTarget("x".into()), "STREAM_CONFIG_FAILED"),
             (PipelineError::InvalidTransitionMode("x".into()), "STREAM_CONFIG_FAILED"),
             (PipelineError::StalePlan, "STREAM_STALE_PLAN"),
             (PipelineError::Pipeline("x".into()), "STREAM_PLAYBACK_FAILED"),
@@ -436,5 +436,12 @@ mod tests {
                 other => panic!("expected Stream, got {other:?}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn commands_refused_during_a_live_show_are_a_conflict() {
+        use crate::streamer::pipeline::PipelineError;
+        let (status, body) = response_body(AppError::from_pipeline(&PipelineError::LiveOnAir, "Stream skip failed".to_string())).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("LIVE_ON_AIR")));
     }
 }

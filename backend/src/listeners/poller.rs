@@ -1,305 +1,284 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::Utc;
-use quick_xml::events::Event;
-use quick_xml::Reader;
-use reqwest::Client;
+use chrono::{TimeDelta, Utc};
+use futures::StreamExt;
+use reqwest::{Client, RequestBuilder};
 use sqlx::PgPool;
+use uuid::Uuid;
 
+use super::models::{insert_samples, Sample};
+use super::sessions::SessionTracker;
+use super::xml::{self, SourceStats};
 use crate::errors::AppError;
-use crate::icecast::models::{get_settings, IcecastMode};
-use crate::listeners::{
-    ListenerUpdate, ListenersState, HISTORY_SAMPLE_INTERVAL, LIVE_POLL_INTERVAL, RETENTION_DAYS, STATS_REQUEST_TIMEOUT,
-};
-use crate::stations::repository::find_all_stations;
+use crate::icecast::models::{get_settings, IcecastMode, IcecastSettings};
+use crate::listeners::{ListenerUpdate, ListenersState, MountCount, HISTORY_SAMPLE_INTERVAL, LIVE_POLL_INTERVAL, STATS_REQUEST_TIMEOUT};
+use crate::mounts::models::Mount;
+use crate::mounts::repository::find_enabled;
+use crate::stations::repository::find_all_station_ids;
 use crate::util::url_encode;
 
-/// A single `<source>` entry from Icecast's admin stats XML.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SourceStats {
-    mount: String,
-    listeners: i32,
-    bytes_read: u64,
+const STATS_PATH: &str = "/admin/stats.xml";
+/// How often the clients of one mount are read. Every listener is part of the
+/// answer, so this is far more expensive than the stats.
+const CLIENTS_INTERVAL: TimeDelta = TimeDelta::seconds(10);
+/// How many mounts are asked for their clients at once.
+const CLIENTS_REQUESTS: usize = 4;
+
+/// Address and credentials of the Icecast admin interface.
+struct AdminApi {
+    base: String,
+    user: String,
+    password: String,
 }
 
-/// Parses `/admin/stats.xml` into per-mount listener counts.
-fn parse_stats_xml(xml: &str) -> Result<Vec<SourceStats>, String> {
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-    let mut sources = Vec::new();
-    let mut current: Option<SourceStats> = None;
-    let mut depth = 0usize;
-    let mut complete = false;
-
-    loop {
-        match reader.read_event_into(&mut buf).map_err(|error| error.to_string())? {
-            Event::Start(ref e) => {
-                if depth == 0 && (complete || e.name().as_ref() != b"icestats") {
-                    return Err("Expected Icecast stats XML".into());
-                }
-                if depth == 1 && e.name().as_ref() == b"source" {
-                    let mut mount = None;
-                    for attribute in e.attributes() {
-                        let attribute = attribute.map_err(|error| error.to_string())?;
-                        if attribute.key.as_ref() == b"mount" {
-                            mount = Some(attribute.unescape_value().map_err(|error| error.to_string())?.into_owned());
-                        }
-                    }
-                    current = Some(SourceStats {
-                        mount: mount.filter(|mount| !mount.is_empty()).ok_or("Missing source mount")?,
-                        listeners: 0,
-                        bytes_read: 0,
-                    });
-                }
-                if depth == 2 {
-                    if let Some(source) = current.as_mut() {
-                        match e.name().as_ref() {
-                            b"listeners" => {
-                                source.listeners = reader
-                                    .read_text(e.name())
-                                    .map_err(|error| error.to_string())?
-                                    .trim()
-                                    .parse()
-                                    .map_err(|_| "Invalid listener count")?;
-                                continue;
-                            }
-                            b"total_bytes_read" => {
-                                source.bytes_read = reader
-                                    .read_text(e.name())
-                                    .map_err(|error| error.to_string())?
-                                    .trim()
-                                    .parse()
-                                    .map_err(|_| "Invalid source byte count")?;
-                                continue;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                depth += 1;
+impl AdminApi {
+    fn new(settings: &IcecastSettings) -> Option<Self> {
+        let (base, password) = match settings.mode {
+            IcecastMode::Managed => (format!("http://127.0.0.1:{}", settings.port), &settings.admin_password),
+            IcecastMode::External => {
+                let url = settings.external_url.as_deref()?.trim_end_matches('/');
+                let base = if url.contains("://") {
+                    url.to_owned()
+                } else {
+                    format!("http://{url}")
+                };
+                (base, settings.external_admin_pw.as_ref().unwrap_or(&settings.admin_password))
             }
-            Event::End(ref e) => {
-                depth = depth.checked_sub(1).ok_or("Unexpected closing tag")?;
-                if depth == 1 && e.name().as_ref() == b"source" {
-                    sources.push(current.take().ok_or("Unexpected source end")?);
-                }
-                if depth == 0 {
-                    complete = true;
-                }
-            }
-            Event::Empty(ref e) if depth == 1 && e.name().as_ref() == b"source" => {
-                return Err("Incomplete Icecast source stats".into());
-            }
-            Event::Empty(ref e) if depth == 0 => {
-                if complete || e.name().as_ref() != b"icestats" {
-                    return Err("Expected Icecast stats XML".into());
-                }
-                complete = true;
-            }
-            Event::Text(ref text) if depth == 0 && !text.iter().all(u8::is_ascii_whitespace) => {
-                return Err("Unexpected content outside Icecast stats".into())
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
+        };
+        Some(Self {
+            base,
+            user: settings.admin_user.clone(),
+            password: password.clone(),
+        })
     }
 
-    if !complete || depth != 0 {
-        return Err("Incomplete Icecast stats XML".into());
-    }
-    Ok(sources)
-}
-
-/// Verify source presence and received audio without opening a listener
-/// connection (which would inflate listener counts). Never interpret an
-/// unavailable, unauthorized or malformed stats response as a stopped source.
-pub(crate) async fn verify_output(db: &PgPool, mount: &str) -> Result<(bool, bool), AppError> {
-    let settings = get_settings(db).await?;
-    let (url, user, password) =
-        stats_endpoint(&settings).ok_or_else(|| AppError::icecast("Icecast admin endpoint is not configured".into()))?;
-    let failure = || AppError::icecast("Could not verify the station output in Icecast".into()).with_code("STREAM_OUTPUT_UNVERIFIED");
-    let response = Client::new()
-        .get(url)
-        .basic_auth(user, Some(password))
-        .timeout(std::time::Duration::from_secs(2))
-        .send()
-        .await
-        .map_err(|_| failure())?;
-    let body = response
-        .error_for_status()
-        .map_err(|_| failure())?
-        .text()
-        .await
-        .map_err(|_| failure())?;
-    let sources = parse_stats_xml(&body).map_err(|error| {
-        tracing::warn!(%error, "Invalid Icecast stats while verifying station output");
-        failure()
-    })?;
-    let mount = mount.trim_start_matches('/');
-    let encoded = url_encode(mount);
-    let source = sources.iter().find(|source| {
-        let candidate = source.mount.trim_start_matches('/');
-        candidate == mount || candidate == encoded
-    });
-    Ok((source.is_some(), source.is_some_and(|source| source.bytes_read > 0)))
-}
-
-fn listener_count_for_mount(by_mount: &HashMap<String, i32>, mount: &str) -> i32 {
-    let mount = mount.trim_start_matches('/');
-    let encoded = url_encode(mount);
-    by_mount.get(mount).or_else(|| by_mount.get(&encoded)).copied().unwrap_or(0)
-}
-
-/// Builds the admin stats URL and credentials from Icecast settings.
-fn stats_endpoint(settings: &crate::icecast::models::IcecastSettings) -> Option<(String, String, String)> {
-    match settings.mode {
-        IcecastMode::Managed => Some((
-            format!("http://127.0.0.1:{}/admin/stats.xml", settings.port),
-            settings.admin_user.clone(),
-            settings.admin_password.clone(),
-        )),
-        IcecastMode::External => {
-            let base = settings.external_url.as_deref()?.trim_end_matches('/');
-            let password = settings
-                .external_admin_pw
-                .clone()
-                .unwrap_or_else(|| settings.admin_password.clone());
-            Some((format!("{base}/admin/stats.xml"), settings.admin_user.clone(), password))
-        }
+    fn get(&self, client: &Client, path: &str) -> RequestBuilder {
+        client
+            .get(format!("{}{path}", self.base))
+            .basic_auth(&self.user, Some(&self.password))
     }
 }
 
-/// Fetches live listener counts for every station and optionally persists a
-/// historical sample.
-async fn poll_once(db: &PgPool, state: &Arc<ListenersState>, client: &Client, persist_sample: bool) -> Result<(), AppError> {
-    let settings = get_settings(db).await?;
-    let Some((url, user, password)) = stats_endpoint(&settings) else {
-        return Ok(());
-    };
-
-    let response = client
-        .get(&url)
-        .basic_auth(user, Some(password))
-        .timeout(STATS_REQUEST_TIMEOUT)
-        .send()
-        .await;
-
-    let body = match response {
-        Ok(resp) if resp.status().is_success() => resp.text().await.unwrap_or_default(),
-        Ok(resp) => {
-            tracing::warn!("Icecast stats returned {}; skipping poll", resp.status());
-            return Ok(());
-        }
-        Err(e) => {
-            tracing::warn!("Icecast stats fetch failed: {e}; marking stations offline");
-            mark_offline(db, state, persist_sample).await;
-            return Ok(());
-        }
-    };
-
-    let sources = parse_stats_xml(&body).map_err(|error| AppError::icecast(format!("Invalid Icecast stats: {error}")))?;
-    let by_mount: HashMap<String, i32> = sources
-        .iter()
-        .map(|s| (s.mount.trim_start_matches('/').to_string(), s.listeners))
-        .collect();
-
-    let stations = find_all_stations(db).await?;
-    warn_on_mount_collisions(&stations);
-    let now = Utc::now();
-    let mut samples = persist_sample.then(|| Vec::with_capacity(stations.len()));
-
-    for station in stations {
-        let listeners = listener_count_for_mount(&by_mount, &station.mount());
-        if let Some(samples) = samples.as_mut() {
-            samples.push((station.id, listeners));
-        }
-        state
-            .publish(ListenerUpdate {
-                station_id: station.id,
-                listeners,
-                updated_at: now,
-                online: true,
-            })
-            .await;
-    }
-
-    if let Some(samples) = samples {
-        crate::listeners::models::insert_samples(db, &samples, now).await?;
-        crate::listeners::models::prune_older_than(db, RETENTION_DAYS).await?;
-    }
-
-    Ok(())
+/// The source feeding `path`. Icecast lists decoded paths, but one that was
+/// connected with a doubly encoded path keeps the escapes.
+fn find_source<'a>(sources: &'a [SourceStats], path: &str) -> Option<&'a SourceStats> {
+    let path = path.trim_start_matches('/');
+    let encoded = url_encode(path);
+    sources.iter().find(|source| {
+        let mount = source.mount.trim_start_matches('/');
+        mount == path || mount == encoded
+    })
 }
 
-/// Two stations sharing one Icecast mount read the same `<source>` count,
-/// so N real connections show up as 2N in totals and history. Station
-/// create/update rejects such collisions (409); this warns about ones that
-/// predate the check so an admin can fix them instead of silently doubling.
-fn warn_on_mount_collisions(stations: &[crate::stations::models::Station]) {
-    use std::collections::HashMap;
-    let mut seen: HashMap<String, &str> = HashMap::new();
-    for station in stations {
-        let mount = station.mount().trim_start_matches('/').to_string();
-        if let Some(first) = seen.insert(mount.clone(), station.name.as_str()) {
-            tracing::warn!(
-                mount = %mount,
-                stations = ?[first, station.name.as_str()],
-                "Stations share one Icecast mount; listener counts are duplicated for both"
+enum StatsError {
+    Unreachable(reqwest::Error),
+    /// Something answered, but not with stats: wrong password, a proxy.
+    Unusable(String),
+}
+
+struct Poller {
+    db: PgPool,
+    state: Arc<ListenersState>,
+    client: Client,
+    sessions: SessionTracker,
+}
+
+impl Poller {
+    async fn stats(&self, admin: &AdminApi) -> Result<Vec<SourceStats>, StatsError> {
+        let response = admin
+            .get(&self.client, STATS_PATH)
+            .timeout(STATS_REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(StatsError::Unreachable)?;
+        if !response.status().is_success() {
+            return Err(StatsError::Unusable(format!("status {}", response.status())));
+        }
+        let body = response.text().await.map_err(|error| StatsError::Unusable(error.to_string()))?;
+        xml::parse_stats(&body).map_err(StatsError::Unusable)
+    }
+
+    /// Publishes the current counts of every station and optionally stores
+    /// them as a sample.
+    async fn poll(&mut self, persist_sample: bool) -> Result<(), AppError> {
+        let settings = get_settings(&self.db).await?;
+        let Some(admin) = AdminApi::new(&settings) else {
+            return self.sessions.unanswered(Utc::now()).await;
+        };
+        match self.stats(&admin).await {
+            Ok(sources) => self.record(&admin, &sources, persist_sample).await,
+            Err(StatsError::Unreachable(error)) => {
+                tracing::warn!("Icecast stats fetch failed: {error}; marking stations offline");
+                self.mark_offline(persist_sample).await?;
+                self.sessions.unanswered(Utc::now()).await
+            }
+            Err(StatsError::Unusable(reason)) => {
+                tracing::warn!("Icecast stats are unusable ({reason}); skipping poll");
+                self.sessions.unanswered(Utc::now()).await
+            }
+        }
+    }
+
+    async fn record(&mut self, admin: &AdminApi, sources: &[SourceStats], persist_sample: bool) -> Result<(), AppError> {
+        let mounts = find_enabled(&self.db).await?;
+        let stations = find_all_station_ids(&self.db).await?;
+        let on_air: Vec<(&Mount, &SourceStats)> = mounts
+            .iter()
+            .filter_map(|mount| Some((mount, find_source(sources, &mount.path)?)))
+            .collect();
+        self.track(admin, &on_air).await?;
+
+        let now = Utc::now();
+        let mut counts = HashMap::with_capacity(on_air.len());
+        let mut by_station: HashMap<Uuid, (i32, Vec<Uuid>)> = HashMap::new();
+        for (mount, source) in &on_air {
+            let unique = self.unique(source.listeners, [&mount.id]);
+            counts.insert(
+                mount.id,
+                MountCount {
+                    listeners: source.listeners,
+                    unique,
+                },
             );
+            let (listeners, connected) = by_station.entry(mount.station_id).or_default();
+            *listeners += source.listeners;
+            if source.listeners > 0 {
+                connected.push(mount.id);
+            }
         }
-    }
-}
+        self.state.set_mounts(counts).await;
 
-/// Marks every station offline (used when Icecast is unreachable). Live
-/// state flips immediately, but zero samples are persisted only on the
-/// history cadence (`persist_sample`) so outage rows keep the same 30s
-/// spacing as live rows — denser zeros would overweight the outage in
-/// bucket averages. Zeros (instead of gaps) keep averages honest.
-async fn mark_offline(db: &PgPool, state: &Arc<ListenersState>, persist_sample: bool) {
-    let stations = match find_all_stations(db).await {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::warn!("Failed to list stations while marking offline: {e}");
-            return;
+        let mut samples = Vec::with_capacity(stations.len());
+        for (station_id,) in stations {
+            let (listeners, connected) = by_station.remove(&station_id).unwrap_or_default();
+            let unique = self.unique(listeners, &connected);
+            samples.push(Sample {
+                station_id,
+                listeners,
+                unique,
+            });
+            self.state
+                .publish(ListenerUpdate {
+                    station_id,
+                    listeners,
+                    unique,
+                    updated_at: now,
+                    online: true,
+                })
+                .await;
         }
-    };
-    let now = Utc::now();
-    let mut samples = persist_sample.then(|| Vec::with_capacity(stations.len()));
-    for station in stations {
-        if let Some(samples) = samples.as_mut() {
-            samples.push((station.id, 0));
+        if persist_sample {
+            insert_samples(&self.db, &samples, now).await?;
         }
-        state
-            .publish(ListenerUpdate {
-                station_id: station.id,
-                listeners: 0,
-                updated_at: now,
-                online: false,
+        Ok(())
+    }
+
+    /// The clients are read less often than the counts, so somebody who just
+    /// left may still be among them.
+    fn unique<'a>(&self, listeners: i32, mounts: impl IntoIterator<Item = &'a Uuid>) -> Option<i32> {
+        if listeners == 0 {
+            return Some(0);
+        }
+        self.sessions.unique(mounts).map(|unique| unique.min(listeners))
+    }
+
+    /// Follows who is connected to the mounts that have listeners.
+    async fn track(&mut self, admin: &AdminApi, on_air: &[(&Mount, &SourceStats)]) -> Result<(), AppError> {
+        let now = Utc::now();
+        let connected: Vec<&(&Mount, &SourceStats)> = on_air.iter().filter(|(_, source)| source.listeners > 0).collect();
+        self.sessions
+            .answered(&connected.iter().map(|(mount, _)| mount.id).collect(), now)
+            .await?;
+
+        let due = connected
+            .into_iter()
+            .filter(|(mount, _)| self.sessions.is_due(mount.id, CLIENTS_INTERVAL, now))
+            .map(|(mount, source)| {
+                let request = admin
+                    .get(&self.client, &format!("/admin/listclients?mount={}", url_encode(&source.mount)))
+                    .timeout(STATS_REQUEST_TIMEOUT);
+                (mount.station_id, mount.id, request)
             })
-            .await;
-    }
-    if let Some(samples) = samples {
-        if let Err(e) = crate::listeners::models::insert_samples(db, &samples, now).await {
-            tracing::warn!("Failed to persist offline listener samples: {e}");
+            .collect::<Vec<_>>();
+        let mut answers = futures::stream::iter(due)
+            .map(|(station, mount, request)| async move { (station, mount, clients(request).await) })
+            .buffer_unordered(CLIENTS_REQUESTS);
+        while let Some((station, mount, answer)) = answers.next().await {
+            match answer {
+                Ok(clients) => self.sessions.update(station, mount, clients, Utc::now()).await?,
+                Err(reason) => {
+                    tracing::warn!(%mount, "Icecast did not list the clients of a mount: {reason}");
+                    self.sessions.listing_failed(mount, Utc::now());
+                }
+            }
         }
+        Ok(())
+    }
+
+    /// Icecast is unreachable. Live state flips immediately, but zero samples
+    /// are stored only on the history cadence, so outage rows keep the same
+    /// 30 s spacing as live rows — denser zeros would overweight the outage in
+    /// averages. Zeros (instead of gaps) keep averages honest.
+    async fn mark_offline(&self, persist_sample: bool) -> Result<(), AppError> {
+        let stations = find_all_station_ids(&self.db).await?;
+        let now = Utc::now();
+        self.state.set_mounts(HashMap::new()).await;
+        let mut samples = Vec::with_capacity(stations.len());
+        for (station_id,) in stations {
+            samples.push(Sample {
+                station_id,
+                listeners: 0,
+                unique: Some(0),
+            });
+            self.state
+                .publish(ListenerUpdate {
+                    station_id,
+                    listeners: 0,
+                    unique: Some(0),
+                    updated_at: now,
+                    online: false,
+                })
+                .await;
+        }
+        if persist_sample {
+            insert_samples(&self.db, &samples, now).await?;
+        }
+        Ok(())
     }
 }
 
-pub async fn run(db: PgPool, state: Arc<ListenersState>) {
-    let client = Client::new();
+async fn clients(request: RequestBuilder) -> Result<Vec<xml::Client>, String> {
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("status {}", response.status()));
+    }
+    xml::parse_clients(&response.text().await.map_err(|error| error.to_string())?)
+}
+
+pub(super) async fn run(db: PgPool, state: Arc<ListenersState>, secret: String) {
+    let mut poller = Poller {
+        sessions: SessionTracker::new(db.clone(), &secret),
+        db,
+        state,
+        client: Client::new(),
+    };
+    // Needs the last sample of the previous run, so it precedes the first one
+    // of this run.
+    if let Err(error) = poller.sessions.close_abandoned().await {
+        tracing::error!("Listener sessions of the previous run stay open: {error}");
+    }
+
     let mut interval = tokio::time::interval(LIVE_POLL_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut last_sample_at = None;
-
     loop {
         interval.tick().await;
         let persist_sample = last_sample_at.is_none_or(|last: tokio::time::Instant| last.elapsed() >= HISTORY_SAMPLE_INTERVAL);
         if persist_sample {
             last_sample_at = Some(tokio::time::Instant::now());
         }
-        if let Err(e) = poll_once(&db, &state, &client, persist_sample).await {
+        if let Err(e) = poller.poll(persist_sample).await {
             tracing::error!("Listener poll failed: {e}");
         }
     }
@@ -308,92 +287,202 @@ pub async fn run(db: PgPool, state: Arc<ListenersState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
-    #[test]
-    fn parses_multi_source_stats() {
-        let xml = r#"<?xml version="1.0"?>
-<icestats>
-  <source mount="/rock.mp3">
-    <listeners>3</listeners>
-  </source>
-  <source mount="/jazz.mp3">
-    <listeners>0</listeners>
-  </source>
-  <listeners>3</listeners>
-</icestats>"#;
-        let sources = parse_stats_xml(xml).unwrap();
-        assert_eq!(sources.len(), 2);
-        assert_eq!(
-            sources[0],
-            SourceStats {
-                mount: "/rock.mp3".into(),
-                listeners: 3,
-                bytes_read: 0,
+    use axum::extract::{Query, State};
+    use axum::http::StatusCode;
+    use axum::routing::get;
+
+    use crate::test_db::run_with_test_db;
+
+    #[derive(Default)]
+    struct Fake {
+        /// Listener addresses by mount path, `None` for a refused listing.
+        mounts: HashMap<String, (i32, Option<Vec<&'static str>>)>,
+        listings: Vec<String>,
+    }
+    type Shared = Arc<Mutex<Fake>>;
+
+    async fn icecast(fake: Shared) -> i32 {
+        let router = axum::Router::new()
+            .route(
+                STATS_PATH,
+                get(async |State(fake): State<Shared>| {
+                    let sources: String = fake
+                        .lock()
+                        .unwrap()
+                        .mounts
+                        .iter()
+                        .map(|(path, (count, _))| format!("<source mount=\"{path}\"><listeners>{count}</listeners></source>"))
+                        .collect();
+                    format!("<icestats>{sources}</icestats>")
+                }),
+            )
+            .route(
+                "/admin/listclients",
+                get(async |State(fake): State<Shared>, Query(query): Query<HashMap<String, String>>| {
+                    let mut fake = fake.lock().unwrap();
+                    let path = query["mount"].clone();
+                    fake.listings.push(path.clone());
+                    let clients = fake.mounts[&path].1.as_ref().ok_or(StatusCode::FORBIDDEN)?;
+                    let listeners: String = clients
+                        .iter()
+                        .enumerate()
+                        .map(|(id, ip)| format!("<listener><ID>{id}</ID><IP>{ip}</IP><Connected>1</Connected></listener>"))
+                        .collect();
+                    Ok::<_, StatusCode>(format!("<icestats><source mount=\"x\">{listeners}</source></icestats>"))
+                }),
+            )
+            .with_state(fake);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        port.into()
+    }
+
+    async fn mount(db: &PgPool, station: Uuid, path: &str, enabled: bool) -> Uuid {
+        sqlx::query_scalar("INSERT INTO station_mounts (station_id, path, enabled) VALUES ($1, $2, $3) RETURNING id")
+            .bind(station)
+            .bind(path)
+            .bind(enabled)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_station_is_the_sum_of_its_enabled_mounts() {
+        run_with_test_db(async |db| {
+            let user: Uuid = sqlx::query_scalar("INSERT INTO users (username, password_hash) VALUES ('poller', 'x') RETURNING id")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            let mut stations = Vec::new();
+            for name in ["Radio", "Silent"] {
+                let id: Uuid = sqlx::query_scalar("INSERT INTO stations (name, created_by) VALUES ($1, $2) RETURNING id")
+                    .bind(name)
+                    .bind(user)
+                    .fetch_one(&db.pool)
+                    .await
+                    .unwrap();
+                stations.push(id);
             }
-        );
-        assert_eq!(
-            sources[1],
-            SourceStats {
-                mount: "/jazz.mp3".into(),
-                listeners: 0,
-                bytes_read: 0,
-            }
-        );
+            let (radio, silent) = (stations[0], stations[1]);
+            let high = mount(&db.pool, radio, "/Moja Stacja.mp3", true).await;
+            let low = mount(&db.pool, radio, "/low.mp3", true).await;
+            mount(&db.pool, radio, "/off.mp3", false).await;
+            let absent = mount(&db.pool, silent, "/silent.mp3", true).await;
+
+            let fake = Shared::default();
+            fake.lock().unwrap().mounts = HashMap::from([
+                ("/Moja Stacja.mp3".into(), (2, Some(vec!["192.0.2.1", "192.0.2.2"]))),
+                ("/low.mp3".into(), (1, Some(vec!["192.0.2.1"]))),
+                ("/off.mp3".into(), (9, Some(vec!["192.0.2.9"]))),
+                ("/stranger.mp3".into(), (9, Some(vec!["192.0.2.9"]))),
+            ]);
+            let port = icecast(fake.clone()).await;
+            sqlx::query("UPDATE icecast_settings SET port = $1")
+                .bind(port)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            let state = ListenersState::new();
+            let mut poller = Poller {
+                db: db.pool.clone(),
+                state: state.clone(),
+                client: Client::new(),
+                sessions: SessionTracker::new(db.pool.clone(), "secret"),
+            };
+
+            poller.poll(true).await.unwrap();
+            let live = state.live(radio).await.unwrap();
+            assert_eq!((live.listeners, live.unique, live.online), (3, Some(2), true));
+            assert_eq!(state.live(silent).await.unwrap().listeners, 0);
+            assert_eq!(state.mount_listeners(high).await, Some(2));
+            assert_eq!(state.mount_listeners(low).await, Some(1));
+            assert_eq!(state.mount_listeners(absent).await, None);
+            let sample: (i32, Option<i32>) = sqlx::query_as("SELECT listeners, unique_listeners FROM listener_stats WHERE station_id = $1")
+                .bind(radio)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            assert_eq!(sample, (3, Some(2)));
+
+            // The next polls read the counts only.
+            fake.lock().unwrap().mounts.get_mut("/Moja Stacja.mp3").unwrap().0 = 0;
+            poller.poll(false).await.unwrap();
+            let live = state.live(radio).await.unwrap();
+            assert_eq!((live.listeners, live.unique), (1, Some(1)));
+            let mut listings = fake.lock().unwrap().listings.clone();
+            listings.sort();
+            assert_eq!(listings, ["/Moja Stacja.mp3", "/low.mp3"]);
+            let open: Vec<Option<Uuid>> = sqlx::query_scalar("SELECT mount_id FROM listener_sessions WHERE disconnected_at IS NULL")
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+            assert_eq!(open, [Some(low)]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_unlisted_mount_leaves_the_number_of_people_open() {
+        run_with_test_db(async |db| {
+            let user: Uuid = sqlx::query_scalar("INSERT INTO users (username, password_hash) VALUES ('poller', 'x') RETURNING id")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            let station: Uuid = sqlx::query_scalar("INSERT INTO stations (name, created_by) VALUES ('Radio', $1) RETURNING id")
+                .bind(user)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            let id = mount(&db.pool, station, "/a.mp3", true).await;
+            let fake = Shared::default();
+            fake.lock().unwrap().mounts = HashMap::from([("/a.mp3".into(), (4, None))]);
+            let port = icecast(fake).await;
+            sqlx::query("UPDATE icecast_settings SET port = $1")
+                .bind(port)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            let state = ListenersState::new();
+            let mut poller = Poller {
+                db: db.pool.clone(),
+                state: state.clone(),
+                client: Client::new(),
+                sessions: SessionTracker::new(db.pool.clone(), "secret"),
+            };
+            poller.poll(true).await.unwrap();
+            let live = state.live(station).await.unwrap();
+            assert_eq!((live.listeners, live.unique), (4, None));
+
+            // Nothing listens there any more.
+            sqlx::query("UPDATE icecast_settings SET port = 1").execute(&db.pool).await.unwrap();
+            poller.poll(true).await.unwrap();
+            let live = state.live(station).await.unwrap();
+            assert_eq!((live.listeners, live.unique, live.online), (0, Some(0), false));
+            assert_eq!(state.mount_listeners(id).await, None);
+            let samples: Vec<(i32, Option<i32>)> =
+                sqlx::query_as("SELECT listeners, unique_listeners FROM listener_stats ORDER BY recorded_at")
+                    .fetch_all(&db.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(samples, [(4, None), (0, Some(0))]);
+        })
+        .await;
     }
 
     #[test]
-    fn handles_source_without_listeners() {
-        let xml = r#"<icestats><source mount="/silent.mp3"></source></icestats>"#;
-        let sources = parse_stats_xml(xml).unwrap();
-        assert_eq!(sources.len(), 1);
-        assert_eq!(
-            sources[0],
-            SourceStats {
-                mount: "/silent.mp3".into(),
-                listeners: 0,
-                bytes_read: 0,
-            }
-        );
-    }
-
-    #[test]
-    fn handles_invalid_xml_gracefully() {
-        for xml in [
-            "<not-closed",
-            "",
-            "<html>Unauthorized</html>",
-            "<icestats><source mount=\"/a\"></source>",
-            "<icestats></icestats><icestats/>",
-        ] {
-            assert!(parse_stats_xml(xml).is_err(), "must not confirm a stopped stream from {xml}");
+    fn finds_a_mount_with_or_without_leading_slash_and_escapes() {
+        let source = |mount: &str| SourceStats {
+            mount: mount.into(),
+            listeners: 5,
+        };
+        let sources = [source("/main.mp3"), source("/Moja%20Stacja.mp3")];
+        for path in ["main.mp3", "/main.mp3", "/Moja Stacja.mp3"] {
+            assert!(find_source(&sources, path).is_some(), "{path}");
         }
-        assert_eq!(parse_stats_xml("<icestats/>"), Ok(vec![]));
-    }
-
-    #[test]
-    fn source_presence_is_not_proof_that_audio_has_arrived() {
-        let sources = parse_stats_xml(
-            r#"<icestats>
-            <source mount="/starting.mp3"><total_bytes_read>0</total_bytes_read></source>
-            <source mount="/live.mp3"><total_bytes_read>16384</total_bytes_read></source>
-        </icestats>"#,
-        )
-        .unwrap();
-        assert_eq!(sources[0].bytes_read, 0);
-        assert_eq!(sources[1].bytes_read, 16384);
-        assert!(parse_stats_xml("<icestats><source/></icestats>").is_err());
-    }
-
-    #[test]
-    fn matches_station_mount_with_or_without_leading_slash() {
-        let xml = r#"<icestats><source mount="/main.mp3"><listeners>5</listeners></source></icestats>"#;
-        let sources = parse_stats_xml(xml).unwrap();
-        let by_mount: HashMap<String, i32> = sources
-            .iter()
-            .map(|s| (s.mount.trim_start_matches('/').to_string(), s.listeners))
-            .collect();
-
-        assert_eq!(listener_count_for_mount(&by_mount, "main.mp3"), 5);
-        assert_eq!(listener_count_for_mount(&by_mount, "/main.mp3"), 5);
+        assert!(find_source(&sources, "/other.mp3").is_none());
     }
 }

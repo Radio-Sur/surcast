@@ -109,6 +109,10 @@ impl QueueManager {
             .replace(songs, retain_missing_current);
     }
 
+    pub(crate) fn reselect_current(&self) {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).reselect_current();
+    }
+
     pub async fn finish_current(&self) {
         let Some((previous_current_queue_item_id, cursor)) = ({
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());

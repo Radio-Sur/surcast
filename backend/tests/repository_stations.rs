@@ -50,7 +50,7 @@ async fn test_insert_and_find_station(db: PgPool) {
             name: "Test Station".into(),
             description: "A station".into(),
             slug: "test-station".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -83,7 +83,7 @@ async fn test_new_station_persists_enabled_auto_dj_defaults(db: PgPool) {
             name: "AutoDJ Station".into(),
             description: "".into(),
             slug: "autodj-station".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -118,7 +118,7 @@ async fn test_find_all_stations(db: PgPool) {
             name: "Alpha".into(),
             description: "".into(),
             slug: "alpha".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -137,7 +137,7 @@ async fn test_find_all_stations(db: PgPool) {
             name: "Beta".into(),
             description: "".into(),
             slug: "beta".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -165,7 +165,7 @@ async fn test_update_station(db: PgPool) {
             name: "Original".into(),
             description: "Original desc".into(),
             slug: "original".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -184,7 +184,6 @@ async fn test_update_station(db: PgPool) {
             name: "Updated".into(),
             description: "Updated desc".into(),
             slug: "updated".into(),
-            stream_url: Some("https://example.com/stream".into()),
             prebuffer_bytes: 10,
             played_limit: 10,
             default_fade_ms: 3000,
@@ -202,7 +201,6 @@ async fn test_update_station(db: PgPool) {
 
     assert_eq!(station.name, "Updated");
     assert_eq!(station.slug, "updated");
-    assert_eq!(station.stream_url, Some("https://example.com/stream".into()));
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -217,7 +215,7 @@ async fn test_delete_station(db: PgPool) {
             name: "Delete Me".into(),
             description: "".into(),
             slug: "delete-me".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -247,7 +245,7 @@ async fn test_verify_station_exists(db: PgPool) {
             name: "Exists".into(),
             description: "".into(),
             slug: "exists".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -276,7 +274,7 @@ async fn test_list_station_songs_empty(db: PgPool) {
             name: "Empty Library".into(),
             description: "".into(),
             slug: "empty-library".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -307,7 +305,7 @@ async fn test_insert_and_delete_station_song(db: PgPool) {
             name: "Song Station".into(),
             description: "".into(),
             slug: "song-station".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -352,7 +350,7 @@ async fn test_resolve_station_id_from_slug(db: PgPool) {
             name: "Slug Station".into(),
             description: "".into(),
             slug: "my-custom-slug".into(),
-            stream_url: None,
+            mount: format!("/{}", Uuid::new_v4()),
             prebuffer_bytes: 0,
             played_limit: 5,
             default_fade_ms: 2000,
@@ -373,4 +371,82 @@ async fn test_resolve_station_id_from_slug(db: PgPool) {
         .await
         .expect_err("should error");
     assert!(matches!(err, surcast_backend::errors::AppError::NotFound { .. }));
+}
+
+/// Upgrades a database of version 0002, the last one with one mount per
+/// station.
+#[sqlx::test(migrations = false)]
+async fn stations_keep_their_address_when_mounts_are_introduced(db: PgPool) {
+    use sqlx::migrate::Migrator;
+
+    let old = Migrator {
+        migrations: sqlx::migrate!("./migrations")
+            .iter()
+            .filter(|migration| migration.version <= 2)
+            .cloned()
+            .collect(),
+        ..Migrator::DEFAULT
+    };
+    old.run(&db).await.unwrap();
+    let user: Uuid = sqlx::query_scalar("INSERT INTO users (username, password_hash, role) VALUES ('admin', 'x', 'admin') RETURNING id")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let stations = [
+        ("Custom", Some("custom"), Some("ignored"), "/custom"),
+        ("With extension", None, Some("rock.mp3"), "/rock.mp3"),
+        ("Without extension", None, Some("pop"), "/pop.mp3"),
+        ("Jazz FM", None, None, "/Jazz FM.mp3"),
+        ("Empty values", Some(""), Some(""), "/Empty values.mp3"),
+        ("Slashes", Some("//live//hq.mp3/"), None, "/live/hq.mp3"),
+        ("First", None, Some("shared"), "/shared.mp3"),
+        ("Second", Some("/shared.mp3"), None, "/shared-3.mp3"),
+        ("Third", Some("shared.mp3"), None, "/shared-4.mp3"),
+        // Newer than those that need a suffix, but the address is its own.
+        ("Owner of a suffix", Some("shared-2.mp3"), None, "/shared-2.mp3"),
+    ];
+    for (age, (name, output_mount, stream_url, _)) in stations.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO stations (name, output_mount, stream_url, created_by, created_at)
+             VALUES ($1, $2, $3, $4, '2026-01-01'::timestamptz + $5 * interval '1 day')",
+        )
+        .bind(name)
+        .bind(output_mount)
+        .bind(stream_url)
+        .bind(user)
+        .bind(age as i32)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    let nameless: Uuid = sqlx::query_scalar("INSERT INTO stations (name, output_mount, created_by) VALUES ('Slash', '/', $1) RETURNING id")
+        .bind(user)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    // Sandboxes of demo accounts look at the stations through such views.
+    sqlx::raw_sql("CREATE SCHEMA demo_old; CREATE VIEW demo_old.stations AS SELECT * FROM public.stations")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    surcast_backend::db::run_migrations(&db).await;
+
+    for (name, _, _, expected) in stations {
+        let paths: Vec<String> =
+            sqlx::query_scalar("SELECT m.path FROM station_mounts m JOIN stations s ON s.id = m.station_id WHERE s.name = $1")
+                .bind(name)
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(paths, [expected], "{name}");
+    }
+    let station = repository::find_station_by_id(&db, nameless).await.unwrap().unwrap();
+    assert_eq!(station.default_mount, Some(format!("/{nameless}.mp3")));
+    let same_stream: bool =
+        sqlx::query_scalar("SELECT bool_and(is_default AND enabled AND format = 'mp3' AND bitrate_kbps = 128) FROM station_mounts")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(same_stream);
 }

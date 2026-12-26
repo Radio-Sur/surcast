@@ -3,28 +3,29 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use super::driver::{PipelineDriver, PipelineOperation, PipelineOperationResult};
 use super::pipeline::{
-    IcecastTarget, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
-    PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
+    PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext, PlaybackPipelineFactory,
+    ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
 };
-use super::{QueueManager, SongInfo, StatusEvent};
+use super::{QueueManager, SharedLive, SongInfo, StatusEvent};
+use crate::broadcast::mixer::PcmSource;
+use crate::live::LiveStatus;
 use crate::stations::repository;
 
 pub(crate) struct StationController {
     queue: Arc<QueueManager>,
-    db: PgPool,
     station_id: uuid::Uuid,
     playback: StationPlaybackConfig,
     driver: PipelineDriver,
-    target: IcecastTarget,
     state: PipelineState,
     status_tx: broadcast::Sender<StatusEvent>,
     queue_tx: broadcast::Sender<String>,
+    live: SharedLive,
     generation: u64,
-    output_epoch: u64,
+    pipeline_epoch: u64,
     /// The exact branch the physical pipeline stages (the PairPlan's next),
     /// with its full song metadata: a handover commits this branch even when
     /// a reload removed it from the queue, so the controller needs the song
@@ -36,6 +37,10 @@ pub(crate) struct StationController {
     /// (AutoDJ / schedule fill), as opposed to a manual stop. Only this
     /// state may auto-resume playback once the queue fills again.
     idle: bool,
+    /// Set while a DJ is on air: whether playback continues once they leave.
+    /// The state is `Stopped` with nothing in flight all the time, and the
+    /// runtime refuses play, pause and skip.
+    held: Option<bool>,
     /// Monotonic id of the single in-flight automatic idle resume, if any.
     /// Guards the idle ticker against queueing several resume replaces and
     /// lets a stale completion (a superseding user decision arrived first)
@@ -88,36 +93,6 @@ pub(crate) struct StationController {
     /// condition is re-resolved (`retry_deferred_terminal`), bounded so a
     /// persistently failing pipeline cannot hot-loop the executor.
     deferred_terminal: Option<DeferredTerminal>,
-    /// Token of the currently active reconnect retry chain. Retry timers
-    /// carry the token of the chain that scheduled them and only act while
-    /// their token still matches — a newer reconnect attempt, a stop, or a
-    /// shutdown invalidates older timers without touching generation /
-    /// output_epoch.
-    active_reconnect_retry: Option<u64>,
-    reconnect_retry_seq: u64,
-    /// The (generation, output_epoch) the active automatic reconnect chain
-    /// belongs to. A duplicate `SinkDisconnected` for the same output while
-    /// a chain is active is ignored: it must not mint a second chain (which
-    /// would reset the exponential backoff and enqueue redundant
-    /// reconnects).
-    active_reconnect_output: Option<(u64, u64)>,
-    /// Shared reconnect chain state, readable by the pipeline executor: a
-    /// queued reconnect operation checks the token right before touching the
-    /// pipeline and skips itself when its chain was superseded (or
-    /// invalidated by a stop) after being enqueued. The `completed` flag is
-    /// set by the executor the moment a reconnect succeeds — before the
-    /// `ReconnectFinished` command reaches the runtime — so a disconnect
-    /// landing in that window is treated as a fresh event, never coalesced
-    /// into the finished chain.
-    reconnect_token_shared: std::sync::Arc<ReconnectShared>,
-    /// (generation, output_epoch) of an output we KNOW is disconnected: set
-    /// on every `SinkDisconnected` for the current output, independent of
-    /// the station state, and kept until a reconnect for exactly that output
-    /// succeeds (or the output identity changes / a manual stop). It is
-    /// factual state, not a pending command — Pause invalidates the retry
-    /// chain but preserves this marker, so the next Play can always recover
-    /// a broken output without needing a second disconnect event.
-    known_disconnected_output: Option<(u64, u64)>,
     /// The staged branches known to have failed decoding under the current
     /// playback identity `(generation, current)`. Staged-next selection
     /// skips all tracks in this collection across reloads and follow-up
@@ -127,48 +102,6 @@ pub(crate) struct StationController {
     decode_exclusions: Option<DecodeExclusions>,
 }
 
-/// Shared reconnect chain state between the controller and the pipeline
-/// executor.
-#[derive(Default)]
-pub(crate) struct ReconnectShared {
-    token: std::sync::atomic::AtomicU64,
-    completed_token: std::sync::atomic::AtomicU64,
-}
-
-impl ReconnectShared {
-    /// Marks `token` as the active chain and clears the completion marker.
-    pub(crate) fn set_token(&self, token: u64) {
-        self.token.store(token, std::sync::atomic::Ordering::Release);
-        self.completed_token.store(0, std::sync::atomic::Ordering::Release);
-    }
-
-    /// Records that `token`'s reconnect finished (success or one-shot
-    /// failure). A pure store: the identity travels in the value, so an old
-    /// in-flight operation finishing late can never mark a NEWER chain as
-    /// completed — `completed_token` simply holds the old token.
-    pub(crate) fn mark_completed(&self, token: u64) {
-        self.completed_token.store(token, std::sync::atomic::Ordering::Release);
-    }
-
-    /// Whether the CURRENT chain is finished: the executor completed exactly
-    /// this chain's reconnect.
-    pub(crate) fn is_current_completed(&self) -> bool {
-        let current = self.token.load(std::sync::atomic::Ordering::Acquire);
-        current != 0 && self.completed_token.load(std::sync::atomic::Ordering::Acquire) == current
-    }
-
-    /// Clears both the token and the completion marker (stop/shutdown/chain
-    /// end).
-    pub(crate) fn invalidate(&self) {
-        self.token.store(0, std::sync::atomic::Ordering::Release);
-        self.completed_token.store(0, std::sync::atomic::Ordering::Release);
-    }
-
-    /// The active chain token as observed by the executor.
-    pub(crate) fn token(&self) -> u64 {
-        self.token.load(std::sync::atomic::Ordering::Acquire)
-    }
-}
 /// A pipeline operation plus the correlation its preparation declared: the
 /// skip attempt id (produced by the skip preparation itself, so a completion
 /// is bound to exactly the attempt that created the operation — never
@@ -340,16 +273,23 @@ struct PendingRealign {
     decode_retries_left: u8,
 }
 
+/// What the pipeline hands over next to the controller itself.
+pub(crate) struct Playout {
+    pub events: mpsc::UnboundedReceiver<PipelineEvent>,
+    pub program: Box<dyn PcmSource>,
+    pub metadata: watch::Receiver<Option<TrackMetadata>>,
+}
+
 impl StationController {
     pub(crate) async fn new(
         queue: Arc<QueueManager>,
         db: PgPool,
-        mount: &str,
         prebuffer_bytes: i32,
         factory: Arc<dyn PlaybackPipelineFactory>,
         status_tx: broadcast::Sender<StatusEvent>,
         queue_tx: broadcast::Sender<String>,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<PipelineEvent>), PipelineError> {
+        live: SharedLive,
+    ) -> Result<(Self, Playout), PipelineError> {
         let station_id = queue.station_id();
         let settings = repository::find_playback_settings(&db, station_id)
             .await
@@ -363,26 +303,22 @@ impl StationController {
             )?,
             None => StationPlaybackConfig::from_persisted("off", 0, 0, prebuffer_bytes)?,
         };
-        let (endpoint, password) = crate::icecast::models::get_connection_config(&db)
-            .await
-            .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-        let target = IcecastTarget::parse(&endpoint, password, mount, mount.trim_matches('/').to_owned())?;
-        let instance = factory.create(playback.pipeline_config(target.clone())).await?;
+        let instance = factory.create(playback.pipeline_config()).await?;
         Ok((
             Self {
                 queue,
-                db,
                 station_id,
                 playback,
                 driver: PipelineDriver::spawn(instance.pipeline),
-                target,
                 state: PipelineState::Stopped,
                 status_tx,
                 queue_tx,
+                live,
                 generation: 0,
-                output_epoch: 0,
+                pipeline_epoch: 0,
                 planned_next: None,
                 idle: false,
+                held: None,
                 pending_resume: None,
                 resume_attempt_seq: 0,
                 pending_play: None,
@@ -395,14 +331,13 @@ impl StationController {
                 pending_realign: None,
                 realign_seq: 0,
                 deferred_terminal: None,
-                active_reconnect_retry: None,
-                reconnect_retry_seq: 0,
-                active_reconnect_output: None,
-                reconnect_token_shared: std::sync::Arc::default(),
-                known_disconnected_output: None,
                 decode_exclusions: None,
             },
-            instance.events,
+            Playout {
+                events: instance.events,
+                program: instance.program,
+                metadata: instance.metadata,
+            },
         ))
     }
 }
@@ -421,18 +356,18 @@ pub(crate) fn test_controller(pipeline: Arc<dyn super::pipeline::PlaybackPipelin
     ));
     StationController {
         queue,
-        db: testsupport::unavailable_db(),
         station_id,
         playback: testsupport::playback_config(),
         driver: PipelineDriver::spawn(pipeline),
-        target: testsupport::target(),
         state: PipelineState::Stopped,
         status_tx,
         queue_tx,
+        live: SharedLive::default(),
         generation: 0,
-        output_epoch: 0,
+        pipeline_epoch: 0,
         planned_next: None,
         idle: false,
+        held: None,
         pending_resume: None,
         resume_attempt_seq: 0,
         pending_play: None,
@@ -445,11 +380,6 @@ pub(crate) fn test_controller(pipeline: Arc<dyn super::pipeline::PlaybackPipelin
         pending_realign: None,
         realign_seq: 0,
         deferred_terminal: None,
-        active_reconnect_retry: None,
-        reconnect_retry_seq: 0,
-        active_reconnect_output: None,
-        reconnect_token_shared: std::sync::Arc::default(),
-        known_disconnected_output: None,
         decode_exclusions: None,
     }
 }
@@ -610,7 +540,7 @@ impl StationController {
                 }
             }
             PipelineEvent::FatalPipeline { pipeline_epoch, message } => {
-                let is_current_epoch = pipeline_epoch == self.output_epoch;
+                let is_current_epoch = pipeline_epoch == self.pipeline_epoch;
                 let is_pending_start = self.pending_play.is_some() || self.pending_resume.is_some();
                 if is_current_epoch && (self.state != PipelineState::Stopped || is_pending_start) {
                     tracing::error!(
@@ -620,6 +550,7 @@ impl StationController {
                         "fatal GStreamer pipeline failure; stopping station"
                     );
                     let operation = self.stop();
+                    let _ = self.status_tx.send(self.state_event(false, 0));
                     return Some(Ok(PreparedOperation {
                         operation,
                         attempt_id: None,
@@ -630,27 +561,12 @@ impl StationController {
                     tracing::debug!(
                         station_id = %self.station_id,
                         pipeline_epoch,
-                        current_epoch = self.output_epoch,
+                        current_epoch = self.pipeline_epoch,
                         state = ?self.state,
                         %message,
                         "stale fatal pipeline event ignored"
                     );
                 }
-            }
-            PipelineEvent::SinkDisconnected {
-                generation,
-                output_epoch,
-                message,
-            } => {
-                tracing::error!(station_id = %self.station_id, generation, output_epoch, %message, "GStreamer output disconnected");
-                return self.reconnect_for_output(generation, output_epoch).await.map(|result| {
-                    result.map(|operation| PreparedOperation {
-                        operation,
-                        attempt_id: None,
-                        realign_id: None,
-                        play_attempt_id: None,
-                    })
-                });
             }
             #[cfg(test)]
             PipelineEvent::TestBarrier(_) => return None,
@@ -754,29 +670,12 @@ impl StationController {
         self.decode_exclusions = None;
         self.pending_realign = None;
         if matches!(mode, ReplaceMode::InitialReplaceFromStopped) {
-            self.output_epoch = self.output_epoch.wrapping_add(1).max(1);
-        }
-        // A new output identity makes the reconnect chain of the OLD output
-        // stale immediately: the shared token flips to 0, so a reconnect
-        // that was already queued for the old identity is dropped by the
-        // executor's pre-pipeline token guard (a stale reconnect must never
-        // touch the new pipeline), a retry timer of the old chain is
-        // rejected by `reconnect_if_current`, and a late ReconnectFinished
-        // cannot influence any chain of the new output. Every identity
-        // change (skip, play from Stopped, idle resume) funnels through
-        // here; `stop_after_current` invalidates on its own path. The
-        // known-disconnected marker is handled right below — the chain
-        // invalidation never touches it.
-        self.invalidate_reconnect_chain();
-        // A new output identity: a known-disconnected marker for an older
-        // output must never trigger a reconnect of the new one.
-        if self.known_disconnected_output != Some((self.generation, self.output_epoch)) {
-            self.known_disconnected_output = None;
+            self.pipeline_epoch = self.pipeline_epoch.wrapping_add(1).max(1);
         }
         PipelineOperation::Replace(Box::new(PairPlan {
             mode,
             generation: self.generation,
-            output_epoch: self.output_epoch,
+            pipeline_epoch: self.pipeline_epoch,
             current: current_track,
             next,
         }))
@@ -867,10 +766,7 @@ impl StationController {
         // A manual pause is a newer playback decision: it ends the auto-idle
         // state (no future idle tick may start playback), invalidates any
         // in-flight automatic resume, and a stale completion must not flip
-        // the station back to Playing. It also ends the reconnect retry
-        // chain: retries are only eligible while Playing (Model B), so a
-        // paused station must not keep an active token that can never fire —
-        // a later Play plus a fresh disconnect starts a new chain.
+        // the station back to Playing.
         self.idle = false;
         self.pending_resume = None;
         self.pending_play = None;
@@ -881,15 +777,12 @@ impl StationController {
             pending.resolving_play_attempt = None;
             pending.is_play_resume = false;
         }
-        self.invalidate_reconnect_chain();
         self.state = PipelineState::Paused;
         PipelineOperation::SetPlaying(false)
     }
 
     pub(crate) fn stop(&mut self) -> PipelineOperation {
-        // A manual stop is both a newer playback decision (invalidate any
-        // in-flight automatic resume) and the end of any reconnect retry
-        // chain (a fired timer must never wake a stopped station).
+        // A stop is a newer playback decision than anything in flight.
         self.idle = false;
         self.pending_resume = None;
         self.pending_play = None;
@@ -900,9 +793,6 @@ impl StationController {
             pending.resolving_play_attempt = None;
             pending.is_play_resume = false;
         }
-        self.invalidate_reconnect_chain();
-        // A stop clears known_disconnected_output so later playback does not attempt to restore an output that was broken before the stop.
-        self.known_disconnected_output = None;
         self.decode_exclusions = None;
         self.deferred_terminal = None;
         self.pending_realign = None;
@@ -923,6 +813,11 @@ impl StationController {
         self.state
     }
 
+    #[cfg(test)]
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Periodic auto-resume hook for a station that stopped because its
     /// queue drained (idle), never after a manual stop. Asks AutoDJ /
     /// schedule fill for new content and, once the queue holds a current
@@ -939,7 +834,7 @@ impl StationController {
     /// returned attempt id correlates the completion with this exact
     /// attempt; a newer user decision (play/pause/stop) invalidates it.
     pub(crate) async fn resume_from_idle(&mut self) -> Option<(PipelineOperation, u64)> {
-        if !self.idle || self.pending_resume.is_some() {
+        if !self.idle || self.pending_resume.is_some() || self.pending_skip.is_some() {
             return None;
         }
         self.pending_play = None;
@@ -979,259 +874,65 @@ impl StationController {
         }
     }
 
-    /// Starts a new reconnect retry chain and returns its token. Every
-    /// reconnect attempt (event-driven or manual) supersedes whatever chain
-    /// was active before: older retry timers carry a different token and are
-    /// ignored when they fire, and queued reconnect operations observe the
-    /// new token through the shared atomic.
-    pub(crate) fn begin_reconnect_chain(&mut self) -> u64 {
-        self.reconnect_retry_seq = self.reconnect_retry_seq.wrapping_add(1).max(1);
-        let token = self.reconnect_retry_seq;
-        self.active_reconnect_retry = Some(token);
-        self.reconnect_token_shared.set_token(token);
-        token
-    }
-
-    /// Whether a retry timer with `token` still belongs to the active
-    /// reconnect retry chain.
-    pub(crate) fn reconnect_retry_is_current(&self, token: u64) -> bool {
-        self.active_reconnect_retry == Some(token)
-    }
-
-    /// Shared reconnect chain state, handed to queued reconnect operations
-    /// so they can skip themselves when their chain was superseded before
-    /// the pipeline ran.
-    pub(crate) fn reconnect_token_shared(&self) -> std::sync::Arc<ReconnectShared> {
-        self.reconnect_token_shared.clone()
-    }
-
-    /// Ends the reconnect chain lifecycle after a reconnect that actually
-    /// SUCCEEDED: the bookkeeping is cleared AND the known-disconnected
-    /// marker is removed — but ONLY when this chain is still the one
-    /// responsible for the currently known-disconnected output.
-    ///
-    /// The token guard is the whole point: the executor marks a chain
-    /// completed before `ReconnectFinished` reaches the runtime, so a newer
-    /// disconnect of the SAME output (same generation/output_epoch) can
-    /// start a fresh chain Y in that window. A delayed success of the older
-    /// chain X must neither end Y nor clear the marker that disconnect #2
-    /// set — the success of X describes a connection state BEFORE the
-    /// second drop. `generation`/`output_epoch` alone cannot distinguish
-    /// the two: both disconnects concern the exact same output identity,
-    /// only the chain token / event order differ.
-    ///
-    /// Marker removal is therefore tied to the OUTPUT the chain was bound
-    /// to (`active_reconnect_output`), captured before the bookkeeping is
-    /// cleared — never to the bare current identity.
-    pub(crate) fn on_reconnect_succeeded(&mut self, token: u64) {
-        if self.active_reconnect_retry != Some(token) {
-            return;
-        }
-
-        let connected_output = self.active_reconnect_output;
-
-        self.active_reconnect_retry = None;
-        self.active_reconnect_output = None;
-        self.reconnect_token_shared.invalidate();
-
-        if self.known_disconnected_output == connected_output {
-            self.known_disconnected_output = None;
-        }
-    }
-
-    /// Ends the reconnect chain lifecycle: called when the chain finished —
-    /// automatic reconnect success, manual one-shot success/failure
-    /// (`ReconnectFinished`), or a retry that became ineligible (paused /
-    /// stopped / stale output). A later disconnect for the same output is a
-    /// fresh event and must start a new chain instead of being coalesced
-    /// into the finished one. The token guard keeps an older chain's
-    /// cleanup from ending a newer chain.
-    pub(crate) fn end_reconnect_chain(&mut self, token: u64) {
-        if self.active_reconnect_retry == Some(token) {
-            self.active_reconnect_retry = None;
-            self.active_reconnect_output = None;
-            self.reconnect_token_shared.invalidate();
-        }
-    }
-
-    /// Invalidates the reconnect retry chain entirely (stop, shutdown): no
-    /// timer may fire a reconnect for a stopped station and no queued
-    /// reconnect operation may touch the pipeline afterwards.
-    fn invalidate_reconnect_chain(&mut self) {
-        self.active_reconnect_retry = None;
-        self.active_reconnect_output = None;
-        self.reconnect_token_shared.invalidate();
-    }
-
-    /// Token of the chain that the most recent `reconnect()` started; the
-    /// runtime attaches it to the reconnect pipeline action so its retry
-    /// timers can be correlated and invalidated.
-    pub(crate) fn current_reconnect_token(&self) -> u64 {
-        self.active_reconnect_retry.unwrap_or(0)
-    }
-
-    /// Binds the active reconnect chain to the current output so duplicate
-    /// disconnects during a manual attempt are coalesced exactly like during
-    /// an automatic one. Called by the runtime after a manual reconnect
-    /// built its target.
-    pub(crate) fn bind_reconnect_to_output(&mut self, generation: u64, output_epoch: u64) {
-        if self.active_reconnect_retry.is_some() {
-            self.active_reconnect_output = Some((generation, output_epoch));
-        }
-    }
-
-    /// Starts a reconnect chain for the current output when it is known to
-    /// be disconnected — called by the runtime right after the resume
-    /// `SetPlaying(true)` was queued, because the pipeline does not restore
-    /// the connection on its own. The disconnected marker is factual state
-    /// and is NOT consumed here: it stays until a reconnect for exactly this
-    /// output succeeds (or the output is replaced / a manual stop clears
-    /// it), so an interrupted recovery (e.g. another Pause) can always be
-    /// retried by the next Play. Returns no operation when the output is not
-    /// known-disconnected or an active chain already covers it.
-    pub(crate) async fn resume_reconnect_for_break(&mut self) -> Option<Result<PipelineOperation, PipelineError>> {
-        if self.known_disconnected_output != Some((self.generation, self.output_epoch)) {
-            return None;
-        }
-        if self.active_reconnect_retry.is_some()
-            && self.active_reconnect_output == Some((self.generation, self.output_epoch))
-            && !self.reconnect_token_shared.is_current_completed()
-        {
-            return None;
-        }
-        self.begin_reconnect_chain();
-        self.active_reconnect_output = Some((self.generation, self.output_epoch));
-        Some(self.build_reconnect_target().await)
-    }
-
-    /// Whether the CURRENT output is known to be disconnected and awaiting
-    /// recovery.
-    pub(crate) fn is_output_known_disconnected(&self) -> bool {
-        self.known_disconnected_output == Some((self.generation, self.output_epoch))
-    }
-
-    pub(crate) fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    pub(crate) fn output_epoch(&self) -> u64 {
-        self.output_epoch
-    }
-
-    pub(crate) async fn reconnect(&mut self) -> Result<PipelineOperation, PipelineError> {
-        // One-shot manual reconnect. The target is built FIRST, without
-        // touching the chain state: a failed refresh leaves the automatic
-        // chain (its queued operation and its timers) completely untouched.
-        // Superseding only happens once the target exists — cancellation
-        // observed by the executor is one-way and cannot be rolled back.
-        let operation = self.build_reconnect_target().await?;
-        self.begin_reconnect_chain();
-        Ok(operation)
-    }
-
-    /// Event-driven reconnect for a dropped output. A duplicate disconnect
-    /// for an output that already has an active automatic chain is ignored:
-    /// the existing chain keeps running (same token, same attempt counter,
-    /// same backoff) instead of minting a second chain. A disconnect that
-    /// arrives AFTER the executor marked the chain completed (reconnect
-    /// succeeded, `ReconnectFinished` not processed yet) is a fresh event.
-    pub(crate) async fn reconnect_for_output(
-        &mut self,
-        generation: u64,
-        output_epoch: u64,
-    ) -> Option<Result<PipelineOperation, PipelineError>> {
-        // "Current output identity" is independent of the playback state:
-        // output_is_current() additionally requires Playing, which would
-        // wrongly discard a disconnect received while paused.
-        if generation != self.generation || output_epoch != self.output_epoch {
-            return None;
-        }
-        // The current output is (still) disconnected — factual state,
-        // recorded before any per-state decision below.
-        self.known_disconnected_output = Some((generation, output_epoch));
-        if self.state != PipelineState::Playing {
-            // Not Playing: no reconnect now; the marker survives for the next Play.
-            return None;
-        }
-        let chain_active = self.active_reconnect_retry.is_some() && self.active_reconnect_output == Some((generation, output_epoch));
-        if chain_active && !self.reconnect_token_shared.is_current_completed() {
-            tracing::debug!(station_id = %self.station_id, generation, output_epoch, "ignoring duplicate output disconnect; reconnect chain already active");
-            return None;
-        }
-        self.begin_reconnect_chain();
-        self.active_reconnect_output = Some((generation, output_epoch));
-        Some(self.build_reconnect_target().await)
-    }
-
-    /// Builds a reconnect operation for the CURRENT chain without touching
-    /// the chain token: a retry attempt must never supersede its own chain.
-    async fn build_reconnect_target(&mut self) -> Result<PipelineOperation, PipelineError> {
-        let (endpoint, password) = crate::icecast::models::get_connection_config(&self.db)
-            .await
-            .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-        self.target = IcecastTarget::parse(&endpoint, password, &self.target.mount, self.target.stream_name.clone())?;
-        Ok(PipelineOperation::Reconnect(self.target.clone()))
-    }
-    fn output_is_current(&self, generation: u64, output_epoch: u64) -> bool {
-        generation == self.generation && output_epoch == self.output_epoch && self.state == PipelineState::Playing
-    }
-
-    /// Prepares the next attempt of an EXISTING reconnect retry chain. The
-    /// token stays the same across all attempts of the chain; only a
-    /// superseding reconnect mints a new one. A target-refresh error
-    /// surfaces as `Err` and is retryable by the runtime — it never
-    /// invalidates the chain.
-    pub(crate) async fn reconnect_if_current(
-        &mut self,
-        generation: u64,
-        output_epoch: u64,
-        token: u64,
-    ) -> Result<Option<PipelineOperation>, PipelineError> {
-        if !self.reconnect_retry_is_current(token) || !self.output_is_current(generation, output_epoch) {
-            // Stale chain (superseded or invalidated by a stop) or stale
-            // output: the retry is dropped without touching the pipeline.
-            return Ok(None);
-        }
-        self.build_reconnect_target().await.map(Some)
-    }
-
     async fn stop_after_current(&mut self) -> PipelineOperation {
         self.queue.finish_current().await;
+        let operation = self.stop();
         self.generation += 1;
-        self.pending_resume = None;
-        self.pending_play = None;
-        self.last_failed_play = None;
-        self.resolved_play_success = None;
-        self.pending_play_resolved_by_skip = None;
-        if let Some(pending) = self.pending_skip.as_mut() {
-            pending.resolving_play_attempt = None;
-        }
         // not a manual stop, so the runtime may auto-resume later.
         self.idle = true;
-        // The station is not broadcasting anymore: a reconnect retry timer
-        // must not fire a reconnect for a stopped output.
-        self.invalidate_reconnect_chain();
-        self.state = PipelineState::Stopped;
         // No StatusEvent is pushed anywhere else on this path; without this
         // the panel live feed keeps the last playing state forever and shows
         // an exhausted station as still broadcasting.
-        let _ = self.status_tx.send(StatusEvent::State {
-            playing: false,
-            queue_item_id: self.queue.current_song_info().map(|song| song.queue_item_id),
-            song_index: self.queue.current_song_index(),
-            total: self.queue.song_count(),
-            elapsed: 0,
-            title: String::new(),
-            artist: String::new(),
-            duration: 0,
-        });
-        PipelineOperation::Stop
+        let _ = self.status_tx.send(self.state_event(false, 0));
+        operation
+    }
+
+    pub(crate) fn held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// A DJ takes over. Whatever was heard, or was about to be skipped,
+    /// counts as finished; an item whose start is still in flight was not
+    /// heard and plays after the show. Every completion that is still
+    /// outstanding finds its attempt gone.
+    ///
+    /// The returned stop must run after all operations submitted before.
+    pub(crate) async fn hold(&mut self) -> PipelineOperation {
+        if self.held.is_some() {
+            return PipelineOperation::Stop;
+        }
+        let pending_skip = self.pending_skip.take();
+        let resume = self.state == PipelineState::Playing
+            || self.idle
+            || self.pending_play.is_some()
+            || self.pending_resume.is_some()
+            || pending_skip.as_ref().is_some_and(|pending| pending.is_play_resume);
+        self.held = Some(resume);
+        if self.state != PipelineState::Stopped || pending_skip.is_some() {
+            self.queue.finish_current().await;
+        }
+        let operation = self.stop();
+        self.generation += 1;
+        self.queue.refill().await;
+        // Also moves the queue on to the item that plays after the show.
+        self.queue.reload_from_db().await;
+        let _ = self.status_tx.send(self.state_event(false, 0));
+        let _ = self.push_queue_update().await;
+        if let Some(response) = pending_skip.and_then(|pending| pending.response) {
+            let _ = response.send(Ok(()));
+        }
+        operation
+    }
+
+    /// The DJ left. Continues like an idle station whose queue filled up, so
+    /// a failed start is retried and an empty queue is waited for. `None`
+    /// when there is nothing to start now.
+    pub(crate) async fn release(&mut self) -> Option<(PipelineOperation, u64)> {
+        self.idle = self.held.take()?;
+        self.resume_from_idle().await
     }
 
     pub(crate) async fn skip(&mut self) -> Result<PreparedOperation, PipelineError> {
-        // A manual skip is a newer playback decision: a stale automatic
-        // resume completion must not overwrite it later.
-        self.pending_resume = None;
         // Skips are single-flight: while one replacement is in flight the
         // next skip is refused rather than prepared against pre-commit state
         // — its plan would be stale the moment the first replace adopts the
@@ -1339,7 +1040,7 @@ impl StationController {
                     expected_current: Self::key_of(&current),
                 },
                 generation: self.generation + 1,
-                output_epoch: self.output_epoch,
+                pipeline_epoch: self.pipeline_epoch,
                 current: next_track,
                 next: next_staged,
             })),
@@ -1552,10 +1253,6 @@ impl StationController {
                     self.resolved_play_success = None;
                     self.pending_play_resolved_by_skip = None;
                 }
-                self.invalidate_reconnect_chain();
-                if self.known_disconnected_output != Some((self.generation, self.output_epoch)) {
-                    self.known_disconnected_output = None;
-                }
 
                 let desired_successor = if !is_stopped && pending.failed_staged_next.is_some() {
                     self.effective_successor()
@@ -1664,20 +1361,34 @@ impl StationController {
                         _ => SkipFollowup::None,
                     }
                 } else {
+                    // An automatic start failed because its song cannot be
+                    // decoded. The next attempt has to take another one.
+                    if self.idle && self.current_ended() {
+                        self.queue.finish_current().await;
+                    }
                     SkipFollowup::None
                 };
                 (true, followup)
             }
         }
     }
+
+    /// Whether a terminal event is still waiting to move on from the current
+    /// item.
+    fn current_ended(&self) -> bool {
+        self.deferred_terminal.as_ref().is_some_and(|deferred| {
+            deferred.generation == self.generation
+                && self.queue.current_song_info().map(|song| song.queue_item_id) == Some(deferred.track.queue_item_id)
+        })
+    }
+
     async fn retry_deferred_terminal(&mut self) -> Result<Option<PreparedOperation>, PipelineError> {
         let Some(deferred) = self.deferred_terminal.as_ref() else {
             return Ok(None);
         };
         let generation = deferred.generation;
         let track = deferred.track.clone();
-        let current = self.queue.current_song_info().map(|song| song.queue_item_id);
-        if generation != self.generation || current != Some(track.queue_item_id) {
+        if !self.current_ended() {
             // Truly stale: the logical identity physically changed
             self.deferred_terminal = None;
             return Ok(None);
@@ -1978,6 +1689,10 @@ impl StationController {
         let retain_missing_current =
             !was_stopped || self.pending_play.is_some() || self.pending_resume.is_some() || self.pending_skip.is_some();
         self.queue.reload_songs(songs, retain_missing_current);
+        if self.held() {
+            // Nothing has started, so an edit may also change what plays first.
+            self.queue.reselect_current();
+        }
         if was_stopped {
             // Reload is observation/synchronization, not a Play command.
             // The explicit start path reloads and then calls play(); doing
@@ -2092,6 +1807,42 @@ impl StationController {
         self.queue.trim_played_items().await;
     }
 
+    fn live_status(&self) -> Option<LiveStatus> {
+        self.live.read().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    /// While a DJ is on air they are the status, and the queue row is the one
+    /// that plays after the show.
+    fn state_event(&self, playing: bool, elapsed: u64) -> StatusEvent {
+        let total = self.queue.song_count();
+        let song = self.queue.current_song_info();
+        let song_index = self.queue.current_song_index();
+        if let Some(live) = self.live_status() {
+            return StatusEvent::State {
+                playing: true,
+                queue_item_id: None,
+                song_index: if song.is_some() { song_index } else { total },
+                total,
+                elapsed: (chrono::Utc::now() - live.started_at).num_seconds().max(0) as u64,
+                title: live.title.clone(),
+                artist: live.streamer_name.clone(),
+                duration: 0,
+                live: Some(live),
+            };
+        }
+        StatusEvent::State {
+            playing,
+            queue_item_id: song.as_ref().map(|song| song.queue_item_id),
+            song_index,
+            total,
+            elapsed,
+            title: song.as_ref().map_or_else(String::new, |song| song.title.clone()),
+            artist: song.as_ref().map_or_else(String::new, |song| song.artist.clone()),
+            duration: song.map_or(0, |song| song.duration),
+            live: None,
+        }
+    }
+
     fn publish_song_change(&self) {
         let idx = self.queue.current_song_index();
         if let Some(song) = self.queue.current_song_info() {
@@ -2103,6 +1854,7 @@ impl StationController {
                 title: song.title,
                 artist: song.artist,
                 duration: song.duration,
+                live: self.live_status(),
             });
         }
     }
@@ -2119,18 +1871,7 @@ impl StationController {
                 ));
             }
         };
-        let idx = self.queue.current_song_index();
-        let song = self.queue.current_song_info();
-        Ok(StatusEvent::State {
-            playing: state == PipelineState::Playing,
-            queue_item_id: song.as_ref().map(|song| song.queue_item_id),
-            song_index: idx,
-            total: self.queue.song_count(),
-            elapsed: elapsed.as_secs(),
-            title: song.as_ref().map_or_else(String::new, |song| song.title.clone()),
-            artist: song.as_ref().map_or_else(String::new, |song| song.artist.clone()),
-            duration: song.map_or(0, |song| song.duration),
-        })
+        Ok(self.state_event(state == PipelineState::Playing, elapsed.as_secs()))
     }
 }
 

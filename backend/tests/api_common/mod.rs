@@ -13,6 +13,7 @@ pub fn test_config() -> Config {
     let music_base = tempfile::tempdir().expect("test music dir");
     let music_dir = music_base.path().join("music").to_string_lossy().to_string();
     let tts_dir = music_base.path().join("tts").to_string_lossy().to_string();
+    let recordings_dir = music_base.path().join("recordings").to_string_lossy().to_string();
     std::mem::forget(music_base);
     Config {
         database_url: String::new(),
@@ -25,6 +26,8 @@ pub fn test_config() -> Config {
         tts_dir,
         lastfm_api_key: None,
         icecast_public_url: String::new(),
+        recordings_dir,
+        live_port: 0,
     }
 }
 

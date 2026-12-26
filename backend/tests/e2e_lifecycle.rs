@@ -197,7 +197,7 @@ async fn verified_status_confirms_audio_and_terminal_stop_without_losing_queue()
 
 #[tokio::test]
 #[serial]
-async fn verified_status_never_treats_icecast_failure_or_idle_as_confirmed_output() {
+async fn verified_status_never_treats_an_idle_station_as_broadcasting() {
     run_http_streamer_test(async |app| {
         let station = app.create_station("Unverified output", "unverified-output").await?;
         app.disable_auto_fill(&station).await?;
@@ -213,17 +213,7 @@ async fn verified_status_never_treats_icecast_failure_or_idle_as_confirmed_outpu
         assert_eq!(status["playing"], false);
         assert_eq!(status["broadcasting"], false);
         app.stop(&station).await?;
-        sqlx::query("UPDATE icecast_settings SET admin_password = 'invalid'")
-            .execute(&app.db)
-            .await?;
-        let response = app
-            .session()
-            .get(&format!("/api/stations/{}/stream/status?verify_output=true", station.id))
-            .await;
-        assert_eq!(response.status_code().as_u16(), 500);
-        assert_eq!(response.json::<serde_json::Value>()["code"], "STREAM_OUTPUT_UNVERIFIED");
-        // Normal status is still available without Icecast admin access.
-        assert!(!app.status(&station).await?.playing);
+        wait_verified_output(app, &station, false).await?;
         app.assert_lifecycle_state(&station, false, 0).await?;
         Ok(())
     })

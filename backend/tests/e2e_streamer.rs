@@ -173,7 +173,7 @@ async fn managed_icecast_serves_gstreamer_encoded_mp3() {
         app.restart(&station).await?;
         app.wait_title_playing(&station, "first tone").await?;
         let station_uuid = station.id;
-        surcast_backend::listeners::spawn_poller(app.db.clone(), app.session().listeners.clone());
+        surcast_backend::listeners::spawn_poller(app.db.clone(), app.session().listeners.clone(), "e2e secret".into());
         app.wait_until(
             Duration::from_secs(5),
             Duration::from_millis(25),
@@ -533,6 +533,7 @@ async fn repro_ws_feed_reports_stopped_after_queue_exhaustion() {
             .publish(ListenerUpdate {
                 station_id: station.id,
                 listeners: 1,
+                unique: Some(1),
                 updated_at: chrono::Utc::now(),
                 online: true,
             })
@@ -1338,7 +1339,7 @@ async fn repro_cold_restart_icecast_comes_back_with_the_backend() {
         // Boot: a fresh backend process starts a brand-new IcecastManager —
         // exactly the main.rs boot path (zombie/port cleanup, config, spawn).
         let icecast = IcecastManager::new(app.icecast_dir_path.clone());
-        icecast.start(app.port.into(), "surcast", "admin", "surcast").await.unwrap();
+        icecast.start(&icecast_server(app.port)).await.unwrap();
         app.replace_icecast(icecast);
 
         // Press Start again: must broadcast on the restarted icecast.
@@ -1521,7 +1522,7 @@ async fn play_recovers_when_icecast_returns_during_initial_start() {
         // A source connection failure can arrive synchronously (500) or
         // asynchronously after Playing (200 + reconnect). Either way keep
         // the same runtime: a later Play must recover, never double-start.
-        app.icecast.start(app.port.into(), "surcast", "admin", "surcast").await?;
+        app.icecast.start(&icecast_server(app.port)).await?;
         app.play(&station).await?;
         app.wait_title_playing(&station, "tone A").await?;
         app.assert_station_serves_audio(&station).await?;

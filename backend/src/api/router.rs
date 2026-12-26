@@ -1,4 +1,4 @@
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::header;
 use axum::http::{StatusCode, Uri};
 use axum::middleware;
@@ -17,10 +17,12 @@ use crate::api_keys;
 use crate::auth;
 use crate::auth::throttle::LoginThrottle;
 use crate::config::Config;
+use crate::errors::AppError;
 use crate::icecast;
 use crate::icecast::IcecastManager;
 use crate::listeners;
 use crate::listeners::ListenersState;
+use crate::mounts;
 use crate::playlists;
 use crate::scheduling;
 use crate::songs;
@@ -233,6 +235,15 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             delete(stations::handlers::remove_song_from_queue),
         )
         .route("/api/stations/{id}/playlist", get(stations::handlers::get_station_playlist_m3u))
+        .route(
+            "/api/stations/{id}/mounts",
+            get(mounts::handlers::list_mounts).post(mounts::handlers::create_mount),
+        )
+        .route("/api/stations/{id}/mounts/formats", get(mounts::handlers::list_formats))
+        .route(
+            "/api/stations/{id}/mounts/{mount_id}",
+            put(mounts::handlers::update_mount).delete(mounts::handlers::delete_mount),
+        )
         .route("/api/stations/{id}/stream/status", get(stations::handlers::stream_status))
         .route("/api/stations/{id}/stream/skip", post(stations::handlers::stream_skip))
         .route("/api/stations/{id}/stream/play", post(stations::handlers::stream_play))
@@ -396,8 +407,9 @@ async fn health_check() -> axum::Json<serde_json::Value> {
     axum::Json(serde_json::json!({ "status": "ok" }))
 }
 
-async fn config_info(axum::extract::State(config): axum::extract::State<Config>) -> axum::Json<serde_json::Value> {
-    axum::Json(serde_json::json!({ "icecast_public_url": config.icecast_public_url }))
+async fn config_info(State(db): State<PgPool>, State(config): State<Config>) -> Result<axum::Json<serde_json::Value>, AppError> {
+    let icecast_public_url = icecast::models::public_url(&db, &config).await?;
+    Ok(axum::Json(serde_json::json!({ "icecast_public_url": icecast_public_url })))
 }
 
 async fn docs_page() -> Html<&'static str> {

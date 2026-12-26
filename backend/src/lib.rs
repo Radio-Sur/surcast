@@ -1,17 +1,22 @@
 pub mod api;
 pub mod api_keys;
 pub mod auth;
+pub mod broadcast;
 pub mod config;
 pub mod db;
 pub mod demo;
 pub mod errors;
 pub mod icecast;
 pub mod listeners;
+pub mod live;
 pub mod metadata;
+pub mod mounts;
 pub mod playlists;
 pub mod scheduling;
+pub mod settings;
 pub mod songs;
 pub mod stations;
+pub mod stats;
 pub mod streamer;
 /// Test-database provisioner shared by lib unit tests and the integration
 /// suite. Compiled only when a test target builds (`cfg(test)` or the
