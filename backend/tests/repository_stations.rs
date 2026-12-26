@@ -330,7 +330,7 @@ async fn test_insert_and_delete_station_song(db: PgPool) {
         .expect("list failed");
     assert_eq!(songs.len(), 1);
 
-    repository::delete_station_song(&db, station_id, song_id)
+    repository::delete_station_song(&mut conn, station_id, song_id)
         .await
         .expect("delete station song failed");
 

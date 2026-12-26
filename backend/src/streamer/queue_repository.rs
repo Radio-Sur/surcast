@@ -2,7 +2,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{queue_state::QueueCursor, SongInfo};
-use crate::stations::repository;
+use crate::errors::AppError;
+use crate::stations::{queue_repo, repository};
 
 pub struct QueueRepository {
     db: PgPool,
@@ -19,29 +20,8 @@ impl QueueRepository {
         self.station_id
     }
 
-    pub(crate) async fn load(&self) -> Result<Vec<SongInfo>, crate::errors::AppError> {
-        let rows = repository::find_station_song_info(&self.db, self.station_id).await?;
-        let songs = rows
-            .into_iter()
-            .map(
-                |(file_path, title, artist, duration, queue_item_id, song_id, position, cue_in, cue_out, cross_start_next, analyzed)| {
-                    SongInfo {
-                        file_path: crate::songs::handlers::resolve_audio_path(&self.music_dir, &file_path),
-                        title,
-                        artist,
-                        duration,
-                        queue_item_id,
-                        song_id,
-                        position,
-                        cue_in,
-                        cue_out,
-                        cross_start_next,
-                        analyzed,
-                    }
-                },
-            )
-            .collect::<Vec<_>>();
-        Ok(songs)
+    pub(crate) async fn load(&self) -> Result<Vec<SongInfo>, AppError> {
+        repository::find_station_song_info(&self.db, self.station_id, &self.music_dir).await
     }
 
     pub(crate) async fn persist_cursor_if_current(
@@ -223,8 +203,8 @@ impl QueueRepository {
         // Queue positions are mutable: insert, reorder, and playlist removal
         // can all renumber them while a live track is playing. Only durable
         // cursor identities establish that a row has been played.
-        let played_items: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT id, origin_playlist_id
+        let played_items: Vec<PlayedItem> = sqlx::query_as(
+            "SELECT id, origin_playlist_id, playlist_first, song_id IS NULL AS is_tts
                  FROM station_queue
                  WHERE station_id = $1 AND id = ANY($2)
                  ORDER BY position",
@@ -233,41 +213,18 @@ impl QueueRepository {
         .bind(&consumed_queue_item_ids)
         .fetch_all(&mut *connection)
         .await?;
-        if played_items.is_empty() {
-            return Ok(());
-        }
 
-        let mut visible = 0i32;
-        let mut index = 0;
-        while index < played_items.len() {
-            visible += 1;
-            if let Some(playlist_id) = played_items[index].1 {
-                index += 1;
-                while index < played_items.len() && played_items[index].1 == Some(playlist_id) {
-                    index += 1;
-                }
-            } else {
-                index += 1;
-            }
-        }
-        if visible <= played_limit {
+        let starts = visible_item_starts(&played_items);
+        let Some(&kept_from) = starts
+            .len()
+            .checked_sub(played_limit as usize)
+            .and_then(|excess| starts.get(excess))
+        else {
             return Ok(());
-        }
-
-        let mut removed = 0i32;
-        let mut delete_ids = Vec::new();
-        let mut index = 0;
-        while index < played_items.len() && removed < visible - played_limit {
-            let item = &played_items[index];
-            delete_ids.push(item.0);
-            index += 1;
-            removed += 1;
-            if let Some(playlist_id) = item.1 {
-                while index < played_items.len() && played_items[index].1 == Some(playlist_id) {
-                    delete_ids.push(played_items[index].0);
-                    index += 1;
-                }
-            }
+        };
+        let delete_ids: Vec<Uuid> = played_items[..kept_from].iter().map(|item| item.id).collect();
+        if delete_ids.is_empty() {
+            return Ok(());
         }
 
         // Errors propagate: a failed DELETE (or the cursor UPDATE below)
@@ -314,177 +271,94 @@ impl QueueRepository {
     }
 
     pub(crate) async fn trim_played_items(&self) {
-        let row: Option<(i32, Vec<Uuid>)> = sqlx::query_as("SELECT played_limit, consumed_queue_item_ids FROM stations WHERE id = $1")
-            .bind(self.station_id)
-            .fetch_optional(&self.db)
-            .await
-            .ok()
-            .flatten();
-        let Some((played_limit, consumed_queue_item_ids)) = row else {
-            return;
-        };
-        if played_limit <= 0 || consumed_queue_item_ids.is_empty() {
-            return;
-        }
-
-        // Queue positions are mutable: insert, reorder, and playlist removal
-        // can all renumber them while a live track is playing. Only durable
-        // cursor identities establish that a row has been played.
-        let played_items: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT id, origin_playlist_id
-                 FROM station_queue
-                 WHERE station_id = $1 AND id = ANY($2)
-                 ORDER BY position",
-        )
-        .bind(self.station_id)
-        .bind(&consumed_queue_item_ids)
-        .fetch_all(&self.db)
-        .await
-        .unwrap_or_default();
-        if played_items.is_empty() {
-            return;
-        }
-
-        let mut visible = 0i32;
-        let mut index = 0;
-        while index < played_items.len() {
-            visible += 1;
-            if let Some(playlist_id) = played_items[index].1 {
-                index += 1;
-                while index < played_items.len() && played_items[index].1 == Some(playlist_id) {
-                    index += 1;
-                }
-            } else {
-                index += 1;
-            }
-        }
-        if visible <= played_limit {
-            return;
-        }
-
-        let mut removed = 0i32;
-        let mut delete_ids = Vec::new();
-        let mut index = 0;
-        while index < played_items.len() && removed < visible - played_limit {
-            let item = &played_items[index];
-            delete_ids.push(item.0);
-            index += 1;
-            removed += 1;
-            if let Some(playlist_id) = item.1 {
-                while index < played_items.len() && played_items[index].1 == Some(playlist_id) {
-                    delete_ids.push(played_items[index].0);
-                    index += 1;
-                }
-            }
-        }
-
-        let deleted_ids: Vec<Uuid> =
-            match sqlx::query_scalar("DELETE FROM station_queue WHERE station_id = $1 AND id = ANY($2) RETURNING id")
-                .bind(self.station_id)
-                .bind(&delete_ids)
-                .fetch_all(&self.db)
+        let trimmed: Result<(), sqlx::Error> = async {
+            let mut transaction = self.db.begin().await?;
+            crate::scheduling::service::auto_fill::lock_station_queue(&mut transaction, self.station_id)
                 .await
-            {
-                Ok(ids) => ids,
-                Err(error) => {
-                    tracing::warn!(station_id = %self.station_id, %error, "failed to clean up queue items");
-                    return;
-                }
-            };
-        if deleted_ids.is_empty() {
-            return;
+                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+            self.trim_played_items_on(&mut transaction).await?;
+            transaction.commit().await
         }
-        if let Err(error) = sqlx::query(
-            "UPDATE stations
-             SET consumed_queue_item_ids = ARRAY(
-                 SELECT queue_item_id
-                 FROM unnest(consumed_queue_item_ids) AS queue_item_id
-                 WHERE NOT (queue_item_id = ANY($1))
-             )
-             WHERE id = $2",
-        )
-        .bind(&deleted_ids)
-        .bind(self.station_id)
-        .execute(&self.db)
-        .await
-        {
-            tracing::warn!(station_id = %self.station_id, %error, "failed to discard trimmed queue identities");
+        .await;
+        if let Err(error) = trimmed {
+            tracing::warn!(station_id = %self.station_id, %error, "failed to clean up queue items");
         }
     }
 
-    pub(crate) async fn queue_json(&self) -> Result<String, sqlx::Error> {
-        let items: Vec<serde_json::Value> = sqlx::query_as::<
-            _,
-            (
-                Uuid,
-                Uuid,
-                Uuid,
-                i32,
-                String,
-                String,
-                String,
-                i32,
-                String,
-                bool,
-                Option<Uuid>,
-                Option<String>,
-                bool,
-            ),
-        >(
-            r#"SELECT sq.id, sq.station_id, sq.song_id, sq.position,
-                      s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover,
-                      sq.origin_playlist_id, p.name as playlist_name, sq.is_auto_dj
-               FROM station_queue sq
-               JOIN songs s ON s.id = sq.song_id
-               LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
-               WHERE sq.station_id = $1
-               ORDER BY sq.position"#,
-        )
-        .bind(self.station_id)
-        .fetch_all(&self.db)
-        .await?
-        .into_iter()
-        .map(
-            |(
-                id,
-                station_id,
-                song_id,
-                position,
-                title,
-                artist,
-                album,
-                duration,
-                mime_type,
-                has_cover,
-                origin_playlist_id,
-                playlist_name,
-                is_auto_dj,
-            )| {
-                serde_json::json!({
-                    "id": id,
-                    "station_id": station_id,
-                    "song_id": song_id,
-                    "position": position,
-                    "title": title,
-                    "artist": artist,
-                    "album": album,
-                    "duration": duration,
-                    "has_cover": has_cover,
-                    "mime_type": mime_type,
-                    "origin_playlist_id": origin_playlist_id,
-                    "playlist_name": playlist_name,
-                    "is_auto_dj": is_auto_dj,
-                })
-            },
-        )
-        .collect();
-        Ok(serde_json::Value::Array(items).to_string())
+    pub(crate) async fn queue_json(&self) -> Result<String, AppError> {
+        let items = queue_repo::find_queue_items(&self.db, self.station_id, None).await?;
+        serde_json::to_string(&items).map_err(|error| AppError::internal(error.to_string()))
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct PlayedItem {
+    id: Uuid,
+    origin_playlist_id: Option<Uuid>,
+    playlist_first: bool,
+    is_tts: bool,
+}
+
+/// Start indices of the items the panel shows: a playlist run collapses into
+/// one, everything else stands alone. A chart queued twice is two runs, and
+/// a block between the songs of a run belongs to it whatever its origin is.
+fn visible_item_starts(rows: &[PlayedItem]) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut run: Option<Uuid> = None;
+    let mut run_has_song = false;
+    for (index, row) in rows.iter().enumerate() {
+        let continues = run.is_some()
+            && if row.is_tts && row.origin_playlist_id != run {
+                let next_song = rows[index + 1..].iter().find(|next| !next.is_tts);
+                next_song.is_some_and(|next| next.origin_playlist_id == run && !next.playlist_first)
+            } else {
+                // Blocks introducing the run precede its first song.
+                row.origin_playlist_id == run && !(row.playlist_first && run_has_song)
+            };
+        if !continues {
+            starts.push(index);
+            run = row.origin_playlist_id;
+            run_has_song = false;
+        }
+        run_has_song |= !row.is_tts;
+    }
+    starts
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn played(origin: Option<Uuid>, playlist_first: bool, is_tts: bool) -> PlayedItem {
+        PlayedItem {
+            id: Uuid::new_v4(),
+            origin_playlist_id: origin,
+            playlist_first,
+            is_tts,
+        }
+    }
+
+    #[test]
+    fn chart_passes_and_their_blocks_are_separate_visible_items() {
+        let chart = Some(Uuid::new_v4());
+        let rows = [
+            played(chart, false, true),
+            played(chart, true, false),
+            played(None, false, true),
+            played(chart, false, false),
+            played(chart, true, false),
+            played(chart, false, false),
+            played(None, false, false),
+        ];
+        assert_eq!(visible_item_starts(&rows), vec![0, 4, 6]);
+    }
+
+    #[test]
+    fn block_after_a_playlist_run_does_not_join_it() {
+        let playlist = Some(Uuid::new_v4());
+        let rows = [played(playlist, true, false), played(None, false, true), played(None, false, false)];
+        assert_eq!(visible_item_starts(&rows), vec![0, 1, 2]);
+    }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn queue_snapshot_preserves_rows_and_boolean_covers(db: PgPool) {

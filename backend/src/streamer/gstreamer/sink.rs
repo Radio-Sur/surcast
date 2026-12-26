@@ -108,7 +108,12 @@ async fn send_metadata(client: &reqwest::Client, target: &IcecastTarget, metadat
     let mut url = reqwest::Url::parse("http://localhost/admin/metadata").expect("static metadata URL is valid");
     url.set_host(Some(&target.host)).expect("validated Icecast host remains valid");
     url.set_port(Some(target.port)).expect("HTTP URLs accept a port");
-    let song = format!("{} - {}", metadata.artist, metadata.title);
+    // TTS blocks have no artist.
+    let song = if metadata.artist.is_empty() {
+        metadata.title.clone()
+    } else {
+        format!("{} - {}", metadata.artist, metadata.title)
+    };
     // GET with query parameters, not POST: Icecast 2.4 rejects POST on
     // /admin/metadata with `400 unknown request` (2.5 accepts both), and
     // libshout itself falls back to GET for servers that do not advertise

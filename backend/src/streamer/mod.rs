@@ -22,9 +22,11 @@ use self::queue_manager::QueueManager;
 use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
 
-#[derive(Clone, Serialize, Debug)]
+/// One row of the station queue: a song or a TTS block.
+#[derive(Clone, Serialize, Debug, sqlx::FromRow)]
 pub struct SongInfo {
     pub queue_item_id: Uuid,
+    /// The queue item id for TTS blocks, which have no song.
     pub song_id: Uuid,
     pub title: String,
     pub artist: String,
@@ -35,6 +37,11 @@ pub struct SongInfo {
     pub cue_out: f64,
     pub cross_start_next: f64,
     pub analyzed: bool,
+    pub is_tts: bool,
+    /// False while a TTS block has no audio. Such rows stay in the queue
+    /// state (clients address the current item by index), but playback
+    /// passes over them.
+    pub playable: bool,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -43,6 +50,9 @@ pub enum StatusEvent {
     #[serde(rename = "state")]
     State {
         playing: bool,
+        /// The current queue row. `song_index` shifts whenever rows before it
+        /// are removed, and queue updates are sent separately.
+        queue_item_id: Option<Uuid>,
         song_index: usize,
         total: usize,
         elapsed: u64,
@@ -52,6 +62,7 @@ pub enum StatusEvent {
     },
     #[serde(rename = "song_change")]
     SongChange {
+        queue_item_id: Option<Uuid>,
         song_index: usize,
         total: usize,
         elapsed: u64,
@@ -87,26 +98,21 @@ impl StationStreamer {
         .fetch_optional(&db)
         .await
         .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
-        let (current_queue_item_id, consumed_queue_item_ids, legacy_position) = match cursor_row {
-            Some((current, consumed, legacy, 1)) => (current, consumed, legacy),
-            Some((_, _, legacy, _)) => {
-                let current_index = songs.iter().position(|song| song.position >= legacy.max(0)).unwrap_or(songs.len());
-                let current = songs.get(current_index).map(|song| song.queue_item_id);
-                let consumed = songs.iter().take(current_index).map(|song| song.queue_item_id).collect();
-                (current, consumed, legacy.max(0))
-            }
-            None => (None, Vec::new(), 0),
+        let cursor = match cursor_row {
+            Some((current_queue_item_id, consumed_queue_item_ids, legacy_position, 1)) => QueueCursor {
+                current_queue_item_id,
+                consumed_queue_item_ids,
+                legacy_position,
+            },
+            Some((_, _, legacy_position, _)) => QueueCursor::from_position(&songs, legacy_position),
+            None => QueueCursor::default(),
         };
         let queue = Arc::new(QueueManager::new_with_cursor(
             db.clone(),
             station_id,
             music_dir.into(),
             songs,
-            QueueCursor {
-                current_queue_item_id,
-                consumed_queue_item_ids,
-                legacy_position,
-            },
+            cursor,
         ));
         let (controller, events) = StationController::new(
             queue.clone(),
@@ -160,6 +166,7 @@ impl StationStreamer {
         match self.status().await? {
             StatusEvent::State {
                 playing,
+                queue_item_id,
                 song_index,
                 total,
                 elapsed,
@@ -167,7 +174,7 @@ impl StationStreamer {
                 artist,
                 duration,
             } => Ok(serde_json::json!({
-                "playing": playing, "song_index": song_index, "total": total, "elapsed": elapsed,
+                "playing": playing, "queue_item_id": queue_item_id, "song_index": song_index, "total": total, "elapsed": elapsed,
                 "title": title, "artist": artist, "duration": duration,
             })),
             StatusEvent::SongChange { .. } => unreachable!(),

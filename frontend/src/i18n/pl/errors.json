@@ -65,7 +65,17 @@
     "MOUNT_IN_USE": "Ten mountpoint jest już używany przez inną stację.",
     "PATH_INVALID": "Ta ścieżka pliku lub folderu jest niedozwolona.",
     "INVALID_ARCHIVE": "Archiwum ZIP jest nieprawidłowe lub nie można go odczytać.",
-    "AUDIO_REQUIRED": "Wybierz co najmniej jeden obsługiwany plik audio."
+    "AUDIO_REQUIRED": "Wybierz co najmniej jeden obsługiwany plik audio.",
+    "TTS_TEMPLATE_INVALID": "Szablon TTS zawiera błąd",
+    "TTS_RULE_INVALID": "Reguła TTS ma nieprawidłowe ustawienia",
+    "TTS_SETTINGS_INVALID": "Nieprawidłowe ustawienia TTS",
+    "TTS_PACKAGE_INVALID": "Nieprawidłowa nazwa biblioteki Python",
+    "TTS_PACKAGE_BUILTIN": "Tej biblioteki nie można usunąć, bo korzysta z niej Surcast",
+    "TTS_PYTHON_BUSY": "Trwa instalacja bibliotek Python, spróbuj za chwilę",
+    "TTS_TEMPLATE_IN_USE": "Szablon jest używany przez reguły TTS",
+    "TTS_PREGENERATE_CONFLICT": "Tego szablonu nie da się wygenerować z wyprzedzeniem",
+    "TTS_VOICES_UNAVAILABLE": "Nie udało się pobrać listy głosów",
+    "CHART_ORDER_LOCKED": "Lista przebojów zawsze gra w swojej kolejności"
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",

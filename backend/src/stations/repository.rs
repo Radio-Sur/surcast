@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
 use crate::stations::models::*;
+use crate::streamer::SongInfo;
 
 pub async fn find_all_stations(db: &PgPool) -> Result<Vec<Station>, AppError> {
     sqlx::query_as::<_, Station>("SELECT * FROM stations ORDER BY created_at DESC")
@@ -238,11 +239,11 @@ pub async fn insert_station_song(conn: &mut PgConnection, station_id: Uuid, song
     Ok(())
 }
 
-pub async fn delete_station_song(db: &PgPool, station_id: Uuid, song_id: Uuid) -> Result<(), AppError> {
+pub async fn delete_station_song(conn: &mut PgConnection, station_id: Uuid, song_id: Uuid) -> Result<(), AppError> {
     sqlx::query("DELETE FROM station_songs WHERE station_id = $1 AND song_id = $2")
         .bind(station_id)
         .bind(song_id)
-        .execute(db)
+        .execute(conn)
         .await
         .db_error("failed to remove from station library")?;
     Ok(())
@@ -268,23 +269,38 @@ pub async fn verify_station_exists(db: &PgPool, station_id: Uuid) -> Result<(), 
         .ok_or_else(|| AppError::not_found("Station not found".into()))
 }
 
-pub async fn find_station_song_info(
-    db: &PgPool,
-    station_id: Uuid,
-) -> Result<Vec<(String, String, String, i32, Uuid, Uuid, i32, f64, f64, f64, bool)>, AppError> {
-    sqlx::query_as::<_, (String, String, String, i32, Uuid, Uuid, i32, f64, f64, f64, bool)>(
-        r#"SELECT s.file_path, s.title, s.artist, s.duration, sq.id, s.id, sq.position,
-                  s.cue_in, s.cue_out, s.cross_start_next,
-                  (s.analyzed_at IS NOT NULL)::bool AS analyzed
+/// Every queue row in play order, including TTS blocks without audio: clients
+/// address the current item by its index in this list. A block is cued to its
+/// whole clip, with the overlap window at the very end.
+pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &str) -> Result<Vec<SongInfo>, AppError> {
+    let mut items = sqlx::query_as::<_, SongInfo>(
+        r#"SELECT sq.id AS queue_item_id, COALESCE(sq.song_id, sq.id) AS song_id, sq.position,
+                  COALESCE(s.title, t.name, '') AS title,
+                  COALESCE(s.artist, '') AS artist,
+                  COALESCE(s.duration, CEIL(c.duration_ms / 1000.0)::int, 0) AS duration,
+                  COALESCE(s.file_path, c.file_path, '') AS file_path,
+                  COALESCE(s.cue_in, 0) AS cue_in,
+                  COALESCE(s.cue_out, c.duration_ms / 1000.0::float8, 0) AS cue_out,
+                  COALESCE(s.cross_start_next, GREATEST(c.duration_ms / 1000.0::float8 - 0.25, 0), 0) AS cross_start_next,
+                  (sq.song_id IS NULL OR s.analyzed_at IS NOT NULL) AS analyzed,
+                  sq.song_id IS NULL AS is_tts,
+                  (sq.song_id IS NOT NULL OR COALESCE(b.status = 'ready' AND c.id IS NOT NULL, false)) AS playable
            FROM station_queue sq
-           JOIN songs s ON s.id = sq.song_id
+           LEFT JOIN songs s ON s.id = sq.song_id
+           LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
+           LEFT JOIN tts_templates t ON t.id = b.template_id
+           LEFT JOIN tts_clips c ON c.id = b.clip_id
            WHERE sq.station_id = $1
            ORDER BY sq.position"#,
     )
     .bind(station_id)
     .fetch_all(db)
     .await
-    .db_error("failed to load station songs")
+    .db_error("failed to load station songs")?;
+    for item in &mut items {
+        item.file_path = crate::songs::handlers::resolve_audio_path(music_dir, &item.file_path);
+    }
+    Ok(items)
 }
 
 pub async fn resolve_station_id_from_slug(db: &PgPool, slug: &str) -> Result<Uuid, AppError> {

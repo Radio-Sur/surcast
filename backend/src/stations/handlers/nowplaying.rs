@@ -194,9 +194,12 @@ async fn station_nowplaying(
     let song = if is_active {
         // Runtime metadata is authoritative for live title/artist; the
         // repository adds album and playlist details by current queue item.
-        let details = match current_song {
-            Some(song) => queue_repo::find_current_song_metadata(&state.db, station.id, song.queue_item_id, song.song_id).await?,
-            None => None,
+        // A TTS block has none of those.
+        let details = match &current_song {
+            Some(song) if !song.is_tts => {
+                queue_repo::find_current_song_metadata(&state.db, station.id, song.queue_item_id, song.song_id).await?
+            }
+            _ => None,
         };
         let song_id = details.as_ref().map(|song| song.id);
         let art = details
@@ -206,12 +209,12 @@ async fn station_nowplaying(
         let album = details.as_ref().map_or_else(String::new, |song| song.album.clone());
         let playlist = details.as_ref().and_then(|song| song.playlist_name.clone()).unwrap_or_default();
         let title = if title.is_empty() {
-            details.as_ref().map_or_else(String::new, |song| song.title.clone())
+            current_song.as_ref().map_or_else(String::new, |song| song.title.clone())
         } else {
             title
         };
         let artist = if artist.is_empty() {
-            details.as_ref().map_or_else(String::new, |song| song.artist.clone())
+            current_song.as_ref().map_or_else(String::new, |song| song.artist.clone())
         } else {
             artist
         };
@@ -224,7 +227,7 @@ async fn station_nowplaying(
         let duration = if duration > 0 {
             duration
         } else {
-            details.as_ref().map_or(0, |song| song.duration)
+            current_song.as_ref().map_or(0, |song| song.duration)
         };
         Some(json!({
             "sh_id": song_id,
@@ -359,6 +362,7 @@ mod tests {
                 station,
                 Some(StatusEvent::State {
                     playing: true,
+                    queue_item_id: Some(queue_item_id),
                     song_index: 0,
                     total: 1,
                     elapsed: 17,
@@ -378,6 +382,8 @@ mod tests {
                     cue_out: 0.0,
                     cross_start_next: 0.0,
                     analyzed: false,
+                    is_tts: false,
+                    playable: true,
                 }),
             )
             .await
@@ -389,6 +395,47 @@ mod tests {
             assert_eq!(payload["now_playing"]["song"]["album"], "Album");
             assert_eq!(payload["now_playing"]["elapsed"], 17);
             assert_eq!(payload["now_playing"]["remaining"], 224);
+
+            let block_id = Uuid::new_v4();
+            let station = repository::find_station_by_id(&db.pool, station_id).await.unwrap().unwrap();
+            let payload = station_nowplaying(
+                &state,
+                station,
+                Some(StatusEvent::State {
+                    playing: true,
+                    queue_item_id: Some(block_id),
+                    song_index: 1,
+                    total: 2,
+                    elapsed: 2,
+                    title: "Station ident".into(),
+                    artist: String::new(),
+                    duration: 5,
+                }),
+                Some(SongInfo {
+                    queue_item_id: block_id,
+                    song_id: block_id,
+                    title: "Station ident".into(),
+                    artist: String::new(),
+                    duration: 5,
+                    file_path: "/tmp/music.tts/clips/ident.mp3".into(),
+                    position: 1,
+                    cue_in: 0.0,
+                    cue_out: 4.2,
+                    cross_start_next: 3.95,
+                    analyzed: true,
+                    is_tts: true,
+                    playable: true,
+                }),
+            )
+            .await
+            .unwrap();
+            let block = &payload["now_playing"];
+            assert_eq!(block["song"]["title"], "Station ident");
+            assert_eq!(block["song"]["text"], "Station ident");
+            assert!(block["song"]["id"].is_null());
+            assert!(block["song"]["art"].is_null());
+            assert_eq!(block["elapsed"], 2);
+            assert_eq!(block["remaining"], 3);
         })
         .await;
     }

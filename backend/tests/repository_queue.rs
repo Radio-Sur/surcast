@@ -64,140 +64,40 @@ async fn make_song(db: &PgPool, user_id: Uuid) -> Uuid {
     id
 }
 
+async fn queue_song(db: &PgPool, station_id: Uuid, song_id: Uuid, position: i32, origin_playlist_id: Option<Uuid>) -> Uuid {
+    sqlx::query_scalar("INSERT INTO station_queue (station_id, song_id, position, origin_playlist_id) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(station_id)
+        .bind(song_id)
+        .bind(position)
+        .bind(origin_playlist_id)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+async fn make_playlist(db: &PgPool, user_id: Uuid, slug: &str, mode: PlaylistMode) -> Uuid {
+    let id = Uuid::new_v4();
+    playlists_repo::insert_playlist(db, id, slug, "", slug, user_id, mode)
+        .await
+        .unwrap();
+    id
+}
+
 #[sqlx::test(migrations = "./migrations")]
-async fn test_insert_queue_item_and_find_all(db: PgPool) {
+async fn test_find_queue_items(db: PgPool) {
     let user_id = make_user(&db).await;
     let station_id = make_station(&db, user_id).await;
     let song_id = make_song(&db, user_id).await;
 
-    queue_repo::insert_queue_item(&db, station_id, song_id, 0, None)
-        .await
-        .expect("insert queue item failed");
+    queue_song(&db, station_id, song_id, 0, None).await;
 
-    let items = queue_repo::find_queue_items_all(&db, station_id)
+    let items = queue_repo::find_queue_items(&db, station_id, None)
         .await
         .expect("find queue items failed");
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].2, song_id);
-    assert_eq!(items[0].3, 0);
+    assert_eq!(items[0].song_id, Some(song_id));
+    assert_eq!(items[0].position, 0);
 }
-#[ignore]
-#[sqlx::test(migrations = "./migrations")]
-async fn test_queue_next_position(db: PgPool) {
-    let user_id = make_user(&db).await;
-    let station_id = make_station(&db, user_id).await;
-    let song_id = make_song(&db, user_id).await;
-
-    let pos = queue_repo::queue_next_position(&db, station_id)
-        .await
-        .expect("next position failed");
-    assert_eq!(pos, 0);
-
-    queue_repo::insert_queue_item(&db, station_id, song_id, pos, None).await.unwrap();
-
-    let pos = queue_repo::queue_next_position(&db, station_id)
-        .await
-        .expect("next position failed");
-    assert_eq!(pos, 1);
-}
-#[ignore]
-#[sqlx::test(migrations = "./migrations")]
-async fn test_reorder_queue(db: PgPool) {
-    let user_id = make_user(&db).await;
-    let station_id = make_station(&db, user_id).await;
-    let song1 = make_song(&db, user_id).await;
-    let song2 = make_song(&db, user_id).await;
-
-    queue_repo::insert_queue_item(&db, station_id, song1, 0, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, song2, 1, None).await.unwrap();
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    assert_eq!(items.len(), 2);
-    assert_eq!(items[0].3, 0);
-    assert_eq!(items[1].3, 1);
-
-    queue_repo::set_queue_position(&db, items[1].0, 0).await.unwrap();
-    queue_repo::set_queue_position(&db, items[0].0, 1).await.unwrap();
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    let positions: Vec<i32> = items.iter().map(|i| i.3).collect();
-    assert_eq!(positions, vec![0, 1]);
-}
-#[ignore]
-#[sqlx::test(migrations = "./migrations")]
-async fn test_delete_queue_by_id(db: PgPool) {
-    let user_id = make_user(&db).await;
-    let station_id = make_station(&db, user_id).await;
-    let song_id = make_song(&db, user_id).await;
-
-    queue_repo::insert_queue_item(&db, station_id, song_id, 0, None).await.unwrap();
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    assert_eq!(items.len(), 1);
-
-    queue_repo::delete_queue_by_id(&db, items[0].0, station_id)
-        .await
-        .expect("delete failed");
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    assert!(items.is_empty());
-}
-
-#[sqlx::test(migrations = "./migrations")]
-async fn test_shift_queue_positions_from(db: PgPool) {
-    let user_id = make_user(&db).await;
-    let station_id = make_station(&db, user_id).await;
-    let song1 = make_song(&db, user_id).await;
-    let song2 = make_song(&db, user_id).await;
-
-    queue_repo::insert_queue_item(&db, station_id, song1, 0, None).await.unwrap();
-
-    queue_repo::shift_queue_positions_from(&db, station_id, 0)
-        .await
-        .expect("shift failed");
-
-    queue_repo::insert_queue_item(&db, station_id, song2, 0, None).await.unwrap();
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    assert_eq!(items.len(), 2);
-    let positions: Vec<i32> = items.iter().map(|i| i.3).collect();
-    assert!(positions.contains(&0));
-    assert!(positions.contains(&1));
-}
-
-#[sqlx::test(migrations = "./migrations")]
-async fn test_delete_queue_by_playlist(db: PgPool) {
-    let user_id = make_user(&db).await;
-    let station_id = make_station(&db, user_id).await;
-    let song_id = make_song(&db, user_id).await;
-    let playlist_id = Uuid::new_v4();
-    playlists_repo::insert_playlist(
-        &db,
-        playlist_id,
-        "Test Playlist",
-        "desc",
-        "test-playlist",
-        user_id,
-        PlaylistMode::Standard,
-    )
-    .await
-    .unwrap();
-
-    queue_repo::insert_queue_item(&db, station_id, song_id, 0, Some(playlist_id))
-        .await
-        .unwrap();
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    assert_eq!(items.len(), 1);
-
-    queue_repo::delete_queue_by_playlist(&db, station_id, playlist_id)
-        .await
-        .expect("delete by playlist failed");
-
-    let items = queue_repo::find_queue_items_all(&db, station_id).await.expect("find failed");
-    assert!(items.is_empty());
-}
-
 #[sqlx::test(migrations = "./migrations")]
 async fn test_trim_consumed_queue_items_removes_played_rows(db: PgPool) {
     let user_id = make_user(&db).await;
@@ -206,9 +106,9 @@ async fn test_trim_consumed_queue_items_removes_played_rows(db: PgPool) {
     let current_song = make_song(&db, user_id).await;
 
     // stale played rows at positions 0 and 1, current track at position 2
-    queue_repo::insert_queue_item(&db, station_id, stale_song, 0, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, stale_song, 1, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, current_song, 2, None).await.unwrap();
+    queue_song(&db, station_id, stale_song, 0, None).await;
+    queue_song(&db, station_id, stale_song, 1, None).await;
+    queue_song(&db, station_id, current_song, 2, None).await;
 
     let stale_ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 AND position < 2 ORDER BY position")
         .bind(station_id)
@@ -259,10 +159,10 @@ async fn test_trim_consumed_queue_items_ignores_stale_position_cutoff(db: PgPool
     // upcoming at 1..) while stations.current_song_index was left at its old
     // value (10). The old positional clause `position < current_song_index`
     // then deleted every current/upcoming row on the next enqueue.
-    queue_repo::insert_queue_item(&db, station_id, played_song, 0, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, current_song, 1, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, upcoming_a, 2, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, upcoming_b, 3, None).await.unwrap();
+    queue_song(&db, station_id, played_song, 0, None).await;
+    queue_song(&db, station_id, current_song, 1, None).await;
+    queue_song(&db, station_id, upcoming_a, 2, None).await;
+    queue_song(&db, station_id, upcoming_b, 3, None).await;
 
     let played_id: Uuid = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 AND position = 0")
         .bind(station_id)
@@ -308,9 +208,9 @@ async fn test_renumber_syncs_current_song_index(db: PgPool) {
     let song_b = make_song(&db, user_id).await;
     let song_c = make_song(&db, user_id).await;
 
-    queue_repo::insert_queue_item(&db, station_id, song_a, 5, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, song_b, 6, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, song_c, 7, None).await.unwrap();
+    queue_song(&db, station_id, song_a, 5, None).await;
+    queue_song(&db, station_id, song_b, 6, None).await;
+    queue_song(&db, station_id, song_c, 7, None).await;
 
     let current_id: Uuid = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 AND position = 6")
         .bind(station_id)
@@ -330,16 +230,17 @@ async fn test_renumber_syncs_current_song_index(db: PgPool) {
     .unwrap();
 
     // reorder: renumber densely, B (current) moves to index 0
-    let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM station_queue WHERE station_id = $1 ORDER BY id = $2 DESC, id")
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 ORDER BY id = $2 DESC, id")
         .bind(station_id)
         .bind(current_id)
         .fetch_all(&db)
         .await
         .unwrap();
-    for (i, (id,)) in ids.iter().enumerate() {
-        queue_repo::set_queue_position(&db, *id, i as i32).await.unwrap();
-    }
-    queue_repo::sync_current_song_index_after_renumber(&db, station_id).await.unwrap();
+    let mut conn = db.acquire().await.unwrap();
+    queue_repo::reorder_queue_items(&mut conn, station_id, &ids).await.unwrap();
+    queue_repo::sync_current_song_index_after_renumber(&mut conn, station_id)
+        .await
+        .unwrap();
 
     let indexed: i32 = sqlx::query_scalar("SELECT current_song_index FROM stations WHERE id = $1")
         .bind(station_id)
@@ -356,9 +257,10 @@ async fn test_renumber_syncs_current_song_index(db: PgPool) {
 
     // insert-at-position before the current shifts it up by one; the index
     // must follow (the handler calls the same sync after the shift)
-    queue_repo::shift_queue_positions_from(&db, station_id, 0).await.unwrap();
-    queue_repo::insert_queue_item_at(&db, station_id, song_a, 0).await.unwrap();
-    queue_repo::sync_current_song_index_after_renumber(&db, station_id).await.unwrap();
+    queue_repo::insert_queue_item_at(&mut conn, station_id, song_a, 0).await.unwrap();
+    queue_repo::sync_current_song_index_after_renumber(&mut conn, station_id)
+        .await
+        .unwrap();
 
     let indexed: i32 = sqlx::query_scalar("SELECT current_song_index FROM stations WHERE id = $1")
         .bind(station_id)
@@ -381,8 +283,8 @@ async fn test_trim_consumed_queue_items_keeps_unplayed_rows(db: PgPool) {
     let song = make_song(&db, user_id).await;
 
     // nothing consumed: nothing may be deleted
-    queue_repo::insert_queue_item(&db, station_id, song, 0, None).await.unwrap();
-    queue_repo::insert_queue_item(&db, station_id, song, 1, None).await.unwrap();
+    queue_song(&db, station_id, song, 0, None).await;
+    queue_song(&db, station_id, song, 1, None).await;
 
     queue_repo::trim_consumed_queue_items(&db, station_id).await.unwrap();
 
@@ -392,4 +294,155 @@ async fn test_trim_consumed_queue_items_keeps_unplayed_rows(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(remaining, 2);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn queued_playlist_marks_its_first_and_last_song(db: PgPool) {
+    let user_id = make_user(&db).await;
+    let station_id = make_station(&db, user_id).await;
+    let playlist_id = make_playlist(&db, user_id, "run", PlaylistMode::Standard).await;
+    let songs = [
+        make_song(&db, user_id).await,
+        make_song(&db, user_id).await,
+        make_song(&db, user_id).await,
+    ];
+
+    queue_repo::insert_queue_items_batch(&db, station_id, &songs[..1], None)
+        .await
+        .unwrap();
+    queue_repo::insert_queue_items_batch(&db, station_id, &songs, Some(playlist_id))
+        .await
+        .unwrap();
+    // A single song is both edges of its run.
+    queue_repo::insert_queue_items_batch(&db, station_id, &songs[2..], Some(playlist_id))
+        .await
+        .unwrap();
+
+    let rows: Vec<(Uuid, i32, bool, bool)> = sqlx::query_as(
+        "SELECT song_id, position, playlist_first, playlist_last FROM station_queue WHERE station_id = $1 ORDER BY position",
+    )
+    .bind(station_id)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (songs[0], 0, false, false),
+            (songs[0], 1, true, false),
+            (songs[1], 2, false, false),
+            (songs[2], 3, false, true),
+            (songs[2], 4, true, true),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn only_a_chart_playlist_overrides_the_requested_order(db: PgPool) {
+    let user_id = make_user(&db).await;
+    let first = make_song(&db, user_id).await;
+    let second = make_song(&db, user_id).await;
+    let outside = make_song(&db, user_id).await;
+    let requested = [outside, second, first];
+    for (slug, mode, expected) in [
+        ("chart", PlaylistMode::Chart, [first, second, outside]),
+        ("standard", PlaylistMode::Standard, requested),
+    ] {
+        let playlist_id = make_playlist(&db, user_id, slug, mode).await;
+        for (position, song_id) in [first, second].into_iter().enumerate() {
+            sqlx::query("INSERT INTO playlist_songs (playlist_id, song_id, position) VALUES ($1, $2, $3)")
+                .bind(playlist_id)
+                .bind(song_id)
+                .bind(position as i32)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let ordered = queue_repo::order_for_playlist(&db, playlist_id, &requested).await.unwrap();
+        assert_eq!(ordered, expected, "{slug}");
+    }
+}
+
+/// Queues a song, a pending block and a ready block with a 4.2 s clip.
+async fn queue_with_blocks(db: &PgPool) -> (Uuid, [Uuid; 3]) {
+    let user_id = make_user(db).await;
+    let station_id = make_station(db, user_id).await;
+    let song_id = make_song(db, user_id).await;
+    let song_item = queue_song(db, station_id, song_id, 0, None).await;
+    let template_id: Uuid =
+        sqlx::query_scalar("INSERT INTO tts_templates (name, kind, content) VALUES ('Station ident', 'handlebars', 'Hello') RETURNING id")
+            .fetch_one(db)
+            .await
+            .unwrap();
+    let clip_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO tts_clips (cache_key, provider, text, file_path, duration_ms)
+         VALUES ('key', 'edge', 'Hello', '/srv/music.tts/clips/hello.mp3', 4200) RETURNING id",
+    )
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let mut blocks = [Uuid::nil(); 2];
+    for (index, (status, clip_id)) in [("pending", None), ("ready", Some(clip_id))].into_iter().enumerate() {
+        let item_id: Uuid = sqlx::query_scalar("INSERT INTO station_queue (station_id, position) VALUES ($1, $2) RETURNING id")
+            .bind(station_id)
+            .bind(index as i32 + 1)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO tts_blocks (queue_item_id, template_id, status, clip_id, text) VALUES ($1, $2, $3, $4, $5)")
+            .bind(item_id)
+            .bind(template_id)
+            .bind(status)
+            .bind(clip_id)
+            .bind(clip_id.map(|_| "Hello"))
+            .execute(db)
+            .await
+            .unwrap();
+        blocks[index] = item_id;
+    }
+    (station_id, [song_item, blocks[0], blocks[1]])
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn queue_json_describes_songs_and_blocks(db: PgPool) {
+    let (station_id, [song, pending, ready]) = queue_with_blocks(&db).await;
+
+    let items = serde_json::to_value(queue_repo::find_queue_items(&db, station_id, None).await.unwrap()).unwrap();
+
+    assert_eq!(items[0]["id"], song.to_string());
+    assert_eq!(items[0]["kind"], "song");
+    assert!(items[0]["tts"].is_null());
+    assert_eq!(items[1]["id"], pending.to_string());
+    assert_eq!(items[1]["kind"], "tts");
+    assert!(items[1]["song_id"].is_null());
+    assert_eq!(items[1]["title"], "Station ident");
+    assert_eq!(items[1]["duration"], 0);
+    assert_eq!(items[1]["tts"]["status"], "pending");
+    assert!(items[1]["tts"]["provider"].is_null());
+    assert_eq!(items[2]["id"], ready.to_string());
+    assert_eq!(items[2]["duration"], 5, "clip length is rounded up");
+    assert_eq!(items[2]["artist"], "");
+    assert_eq!(items[2]["has_cover"], false);
+    assert_eq!(items[2]["tts"]["status"], "ready");
+    assert_eq!(items[2]["tts"]["provider"], "edge");
+    assert_eq!(items[2]["tts"]["text"], "Hello");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn playback_loads_every_row_and_plays_only_ready_blocks(db: PgPool) {
+    let (station_id, [song, pending, ready]) = queue_with_blocks(&db).await;
+
+    let items = stations_repo::find_station_song_info(&db, station_id, "/srv/music").await.unwrap();
+
+    let rows: Vec<_> = items.iter().map(|item| (item.queue_item_id, item.is_tts, item.playable)).collect();
+    assert_eq!(rows, vec![(song, false, true), (pending, true, false), (ready, true, true)]);
+    let block = &items[2];
+    assert_eq!(block.song_id, ready);
+    assert_eq!((block.title.as_str(), block.artist.as_str()), ("Station ident", ""));
+    assert_eq!(block.file_path, "/srv/music.tts/clips/hello.mp3");
+    assert_eq!(block.duration, 5);
+    assert_eq!(block.cue_in, 0.0);
+    assert_eq!(block.cue_out, 4.2);
+    assert!((block.cross_start_next - 3.95).abs() < 1e-9);
+    assert!(block.analyzed);
 }

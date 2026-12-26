@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use uuid::Uuid;
 
+use crate::tts::models::{BlockStatus, Placement, ProviderKind};
 pub use crate::util::slugify;
 
 #[derive(Debug, sqlx::FromRow, Serialize)]
@@ -129,11 +131,21 @@ pub struct StationSongResponse {
     pub mime_type: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum QueueItemKind {
+    Song,
+    Tts,
+}
+
+/// The queue row as every client sees it (REST and WebSocket).
+#[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct QueueItemResponse {
     pub id: Uuid,
     pub station_id: Uuid,
-    pub song_id: Uuid,
+    pub kind: QueueItemKind,
+    pub song_id: Option<Uuid>,
     pub position: i32,
     pub title: String,
     pub artist: String,
@@ -144,6 +156,20 @@ pub struct QueueItemResponse {
     pub origin_playlist_id: Option<Uuid>,
     pub playlist_name: Option<String>,
     pub is_auto_dj: bool,
+    /// `None` for songs.
+    pub tts: Option<Json<QueueBlockResponse>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct QueueBlockResponse {
+    pub template_id: Uuid,
+    pub rule_id: Option<Uuid>,
+    pub anchor_item_id: Option<Uuid>,
+    pub placement: Placement,
+    pub status: BlockStatus,
+    pub text: Option<String>,
+    pub provider: Option<ProviderKind>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

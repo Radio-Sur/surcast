@@ -9,6 +9,7 @@ use super::{
     queue_state::{QueueAnchor, QueueCursor, QueueState},
     SongInfo,
 };
+use crate::errors::AppError;
 
 pub(crate) struct QueueManager {
     repository: QueueRepository,
@@ -131,7 +132,7 @@ impl QueueManager {
         self.repository.trim_played_items().await;
     }
 
-    pub async fn queue_json(&self) -> Result<String, sqlx::Error> {
+    pub async fn queue_json(&self) -> Result<String, AppError> {
         self.repository.queue_json().await
     }
 
@@ -284,6 +285,8 @@ mod tests {
             cue_out: 0.0,
             cross_start_next: 0.0,
             analyzed: false,
+            is_tts: false,
+            playable: true,
         }
     }
 

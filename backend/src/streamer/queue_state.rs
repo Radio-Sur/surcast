@@ -9,11 +9,28 @@ pub(crate) struct QueueAnchor {
     pub consumed_queue_item_ids: HashSet<Uuid>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueueCursor {
     pub current_queue_item_id: Option<Uuid>,
     pub consumed_queue_item_ids: Vec<Uuid>,
     pub legacy_position: i32,
+}
+
+impl QueueCursor {
+    /// Converts a format-0 cursor, which stored only a queue position.
+    pub(crate) fn from_position(items: &[SongInfo], legacy_position: i32) -> Self {
+        let legacy_position = legacy_position.max(0);
+        let start = items
+            .iter()
+            .position(|item| item.position >= legacy_position)
+            .unwrap_or(items.len());
+        let current = items[start..].iter().position(|item| item.playable).map(|offset| start + offset);
+        Self {
+            current_queue_item_id: current.map(|index| items[index].queue_item_id),
+            consumed_queue_item_ids: items[..current.unwrap_or(start)].iter().map(|item| item.queue_item_id).collect(),
+            legacy_position,
+        }
+    }
 }
 
 pub(crate) struct QueueState {
@@ -40,7 +57,7 @@ impl QueueState {
     pub(crate) fn from_cursor(items: Vec<SongInfo>, cursor: QueueCursor) -> Self {
         let current = cursor
             .current_queue_item_id
-            .and_then(|id| items.iter().find(|song| song.queue_item_id == id).cloned());
+            .and_then(|id| items.iter().find(|song| song.queue_item_id == id && song.playable).cloned());
         Self {
             items,
             current,
@@ -52,15 +69,21 @@ impl QueueState {
     pub(crate) fn replace(&mut self, items: Vec<SongInfo>, retain_missing_current: bool) {
         let existing = self.current.take();
         self.current = existing.and_then(|current| {
-            items
-                .iter()
-                .find(|song| song.queue_item_id == current.queue_item_id)
-                .cloned()
-                .or_else(|| retain_missing_current.then_some(current))
+            let row = items.iter().find(|song| song.queue_item_id == current.queue_item_id);
+            match row {
+                // The pipeline plays the clip it was started with, even when
+                // the block is rendered again or loses its audio meanwhile.
+                Some(row) if retain_missing_current && current.is_tts => Some(SongInfo {
+                    position: row.position,
+                    ..current
+                }),
+                Some(row) => row.playable.then(|| row.clone()),
+                None => retain_missing_current.then_some(current),
+            }
         });
         self.items = items;
         if self.current.is_none() {
-            self.current = self.first_unconsumed();
+            self.current = self.peek_next_song();
         }
         let present: HashSet<_> = self.items.iter().map(|song| song.queue_item_id).collect();
         self.consumed.retain(|id| present.contains(id));
@@ -69,7 +92,7 @@ impl QueueState {
     pub(crate) fn current_song_index(&self) -> usize {
         self.current
             .as_ref()
-            .and_then(|current| self.items.iter().position(|song| song.queue_item_id == current.queue_item_id))
+            .and_then(|current| self.index_of(current.queue_item_id))
             .unwrap_or(0)
     }
 
@@ -98,21 +121,16 @@ impl QueueState {
             .or_else(|| self.current.as_ref().filter(|song| song.queue_item_id == queue_item_id).cloned())
     }
 
+    /// The first item that is still to be played, besides the current one.
     pub(crate) fn peek_next_song(&self) -> Option<SongInfo> {
-        self.first_unconsumed_excluding(self.current.as_ref().map(|song| song.queue_item_id))
+        self.first_unconsumed(0, self.passed_rows())
     }
 
     pub(crate) fn successor_after(&self, key: &super::pipeline::TrackKey) -> Option<SongInfo> {
-        let start = self
-            .items
-            .iter()
-            .position(|song| song.queue_item_id == key.queue_item_id)
-            .map_or(0, |index| index + 1);
-        let current = self.current.as_ref().map(|song| song.queue_item_id);
-        self.items[start..]
-            .iter()
-            .find(|song| !self.consumed.contains(&song.queue_item_id) && Some(song.queue_item_id) != current)
-            .cloned()
+        match self.index_of(key.queue_item_id) {
+            Some(index) => self.first_unconsumed(index + 1, index + 1),
+            None => self.peek_next_song(),
+        }
     }
 
     pub(crate) fn anchor_after_current(&self) -> QueueAnchor {
@@ -146,15 +164,35 @@ impl QueueState {
         }
     }
 
-    fn first_unconsumed(&self) -> Option<SongInfo> {
-        self.first_unconsumed_excluding(None)
+    fn index_of(&self, queue_item_id: Uuid) -> Option<usize> {
+        self.items.iter().position(|item| item.queue_item_id == queue_item_id)
     }
 
-    fn first_unconsumed_excluding(&self, excluded: Option<Uuid>) -> Option<SongInfo> {
+    /// How many leading rows playback has reached. Without a current row in
+    /// the queue the last consumed one marks the place.
+    fn passed_rows(&self) -> usize {
+        self.current
+            .as_ref()
+            .and_then(|current| self.index_of(current.queue_item_id))
+            .or_else(|| self.items.iter().rposition(|item| self.consumed.contains(&item.queue_item_id)))
+            .map_or(0, |index| index + 1)
+    }
+
+    /// Searches from row `start`; TTS blocks count only from row
+    /// `blocks_from`, because an earlier one has missed its slot.
+    fn first_unconsumed(&self, start: usize, blocks_from: usize) -> Option<SongInfo> {
+        let current = self.current.as_ref().map(|song| song.queue_item_id);
         self.items
             .iter()
-            .find(|song| !self.consumed.contains(&song.queue_item_id) && Some(song.queue_item_id) != excluded)
-            .cloned()
+            .enumerate()
+            .skip(start)
+            .find(|(index, item)| {
+                item.playable
+                    && (!item.is_tts || *index >= blocks_from)
+                    && !self.consumed.contains(&item.queue_item_id)
+                    && Some(item.queue_item_id) != current
+            })
+            .map(|(_, item)| item.clone())
     }
 }
 
@@ -175,7 +213,123 @@ mod tests {
             cue_out: 0.0,
             cross_start_next: 0.0,
             analyzed: false,
+            is_tts: false,
+            playable: true,
         }
+    }
+
+    fn block(position: i32, playable: bool) -> SongInfo {
+        SongInfo {
+            is_tts: true,
+            playable,
+            ..song(Uuid::new_v4(), position)
+        }
+    }
+
+    fn key(item: &SongInfo) -> crate::streamer::pipeline::TrackKey {
+        crate::streamer::pipeline::TrackKey {
+            queue_item_id: item.queue_item_id,
+            song_id: item.song_id,
+        }
+    }
+
+    fn next_id(state: &QueueState) -> Option<Uuid> {
+        state.peek_next_song().map(|item| item.queue_item_id)
+    }
+
+    #[test]
+    fn unready_block_is_passed_over_until_a_reload_brings_its_audio() {
+        let a = song(Uuid::new_v4(), 0);
+        let pending = block(1, false);
+        let b = song(Uuid::new_v4(), 2);
+        let mut state = QueueState::new(vec![a.clone(), pending.clone(), b.clone()], 0);
+
+        assert_eq!(next_id(&state), Some(b.queue_item_id));
+        assert_eq!(state.successor_after(&key(&a)).unwrap().queue_item_id, b.queue_item_id);
+        assert_eq!(state.song_count(), 3);
+
+        let ready = SongInfo {
+            playable: true,
+            ..pending.clone()
+        };
+        state.replace(vec![a.clone(), ready, b], true);
+        assert_eq!(next_id(&state), Some(pending.queue_item_id));
+        assert_eq!(state.successor_after(&key(&a)).unwrap().queue_item_id, pending.queue_item_id);
+    }
+
+    #[test]
+    fn block_before_the_current_item_is_never_chosen() {
+        let a = song(Uuid::new_v4(), 0);
+        let late = block(1, true);
+        let b = song(Uuid::new_v4(), 2);
+        let c = song(Uuid::new_v4(), 3);
+        let items = vec![a.clone(), late.clone(), b.clone(), c.clone()];
+        let cursor = QueueCursor {
+            current_queue_item_id: Some(b.queue_item_id),
+            consumed_queue_item_ids: vec![a.queue_item_id],
+            legacy_position: 2,
+        };
+        let mut state = QueueState::from_cursor(items.clone(), cursor);
+        assert_eq!(state.current_song_index(), 2, "clients index into the full queue");
+        assert_eq!(next_id(&state), Some(c.queue_item_id));
+
+        // Nor does it play once the queue ran dry behind it.
+        state.finish_current();
+        state.replace(vec![a, late, b], true);
+        assert!(state.current_song_info().is_none());
+    }
+
+    #[test]
+    fn current_block_keeps_its_audio_when_its_row_changes() {
+        let playing = SongInfo {
+            file_path: "/tts/old.mp3".into(),
+            ..block(0, true)
+        };
+        let b = song(Uuid::new_v4(), 1);
+        let mut state = QueueState::new(vec![playing.clone(), b.clone()], 0);
+        let rerendering = SongInfo {
+            file_path: String::new(),
+            position: 4,
+            playable: false,
+            ..playing.clone()
+        };
+
+        state.replace(vec![rerendering.clone(), b.clone()], true);
+        let current = state.current_song_info().unwrap();
+        assert_eq!((current.file_path.as_str(), current.position), ("/tts/old.mp3", 4));
+
+        // A stopped station holds no audio, so it starts from the next item.
+        state.replace(vec![rerendering, b.clone()], false);
+        assert_eq!(state.current_song_info().unwrap().queue_item_id, b.queue_item_id);
+    }
+
+    #[test]
+    fn restored_cursor_never_starts_on_a_block_without_audio() {
+        let a = song(Uuid::new_v4(), 0);
+        let pending = block(1, false);
+        let b = song(Uuid::new_v4(), 2);
+        let items = [a.clone(), pending.clone(), b.clone()];
+
+        let cursor = QueueCursor::from_position(&items, 1);
+        assert_eq!(cursor.current_queue_item_id, Some(b.queue_item_id));
+        assert_eq!(cursor.consumed_queue_item_ids, vec![a.queue_item_id, pending.queue_item_id]);
+
+        // With nothing playable left the block may still become ready.
+        let cursor = QueueCursor::from_position(&items[..2], 1);
+        assert_eq!(cursor.current_queue_item_id, None);
+        assert_eq!(cursor.consumed_queue_item_ids, vec![a.queue_item_id]);
+
+        let mut state = QueueState::from_cursor(
+            items.to_vec(),
+            QueueCursor {
+                current_queue_item_id: Some(pending.queue_item_id),
+                consumed_queue_item_ids: vec![a.queue_item_id],
+                legacy_position: 1,
+            },
+        );
+        assert!(state.current_song_info().is_none());
+        state.replace(items.to_vec(), true);
+        assert_eq!(state.current_song_info().unwrap().queue_item_id, b.queue_item_id);
     }
 
     #[test]

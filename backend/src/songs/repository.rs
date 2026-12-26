@@ -2,7 +2,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::service::auto_fill::lock_station_queue;
 use crate::songs::models::*;
+use crate::stations::queue_repo;
 
 pub async fn find_all_songs(db: &PgPool) -> Result<Vec<Song>, AppError> {
     sqlx::query_as::<_, Song>("SELECT * FROM songs ORDER BY created_at DESC")
@@ -147,71 +149,48 @@ pub async fn delete_song(db: &PgPool, id: Uuid) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Atomically deletes one song everywhere: queue rows, station-library rows
-/// and the `songs` row itself, and returns the DISTINCT station IDs whose
-/// queue rows were actually deleted.
-///
-/// TOCTOU-safe in two ways:
-/// - the affected stations come from `DELETE ... RETURNING station_id`
-///   inside the SAME statement that removes the rows — never from a
-///   pre-delete SELECT that could be stale;
-/// - the parent `songs` row is locked (`FOR UPDATE`) BEFORE the queue
-///   delete: a concurrent enqueue's foreign-key check blocks on that lock,
-///   so no queue row for this song can appear between the queue delete and
-///   the final `songs` delete. Without the lock, `ON DELETE CASCADE` would
-///   remove such a late row outside the returned affected set.
+/// Single-song form of [`delete_songs_globally`].
 pub async fn delete_song_globally(db: &PgPool, song_id: Uuid) -> Result<Vec<Uuid>, AppError> {
-    let mut tx = db.begin().await.db_error("failed to begin song delete transaction")?;
-    sqlx::query("SELECT id FROM songs WHERE id = $1 FOR UPDATE")
-        .bind(song_id)
-        .execute(&mut *tx)
-        .await
-        .db_error("failed to lock song row")?;
-    let affected: Vec<Uuid> = sqlx::query_scalar(
-        "WITH deleted AS (
-             DELETE FROM station_queue WHERE song_id = $1 RETURNING station_id
-         )
-         SELECT DISTINCT station_id FROM deleted",
-    )
-    .bind(song_id)
-    .fetch_all(&mut *tx)
-    .await
-    .db_error("failed to clear song from station queues")?;
-    sqlx::query("DELETE FROM station_songs WHERE song_id = $1")
-        .bind(song_id)
-        .execute(&mut *tx)
-        .await
-        .db_error("failed to unassign song from stations")?;
-    sqlx::query("DELETE FROM songs WHERE id = $1")
-        .bind(song_id)
-        .execute(&mut *tx)
-        .await
-        .db_error("failed to delete song")?;
-    tx.commit().await.db_error("failed to commit song delete")?;
-    Ok(affected)
+    delete_songs_globally(db, &[song_id]).await
 }
 
-/// Batch equivalent of [`delete_song_globally`]: deletes every listed song
-/// and returns the DISTINCT station IDs whose queue rows were actually
-/// deleted. The parent rows are locked in a stable order (`ORDER BY id`),
-/// so two concurrent batch deletes can never deadlock on each other.
+/// Atomically deletes songs everywhere: queue rows, station-library rows and
+/// the `songs` rows themselves, and returns the DISTINCT station IDs that had
+/// one of them queued.
+///
+/// The affected stations are read inside the deleting transaction, after two
+/// kinds of locks:
+/// - the queue lock of every station, because which ones hold the songs is
+///   only certain once they are locked. It is taken BEFORE the song rows: an
+///   enqueue holds its station's lock while its foreign-key check waits for
+///   the song, so the opposite order would deadlock. The stable order keeps
+///   two concurrent deletes from blocking each other;
+/// - the parent `songs` rows (`FOR UPDATE`): a concurrent enqueue's
+///   foreign-key check blocks on them, so no queue row can appear before the
+///   final delete and vanish through `ON DELETE CASCADE` unnoticed.
 pub async fn delete_songs_globally(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin batch song delete transaction")?;
+    let stations: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM stations ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await
+        .db_error("failed to list stations for song delete")?;
+    for station_id in stations {
+        lock_station_queue(&mut tx, station_id).await?;
+    }
     sqlx::query("SELECT id FROM songs WHERE id = ANY($1) ORDER BY id FOR UPDATE")
         .bind(ids)
         .execute(&mut *tx)
         .await
         .db_error("failed to lock song rows")?;
-    let affected: Vec<Uuid> = sqlx::query_scalar(
-        "WITH deleted AS (
-             DELETE FROM station_queue WHERE song_id = ANY($1) RETURNING station_id
-         )
-         SELECT DISTINCT station_id FROM deleted",
-    )
-    .bind(ids)
-    .fetch_all(&mut *tx)
-    .await
-    .db_error("failed to clear songs from station queues")?;
+    let queued: Vec<(Uuid, Vec<Uuid>)> =
+        sqlx::query_as("SELECT station_id, array_agg(id) FROM station_queue WHERE song_id = ANY($1) GROUP BY station_id")
+            .bind(ids)
+            .fetch_all(&mut *tx)
+            .await
+            .db_error("failed to find queued songs")?;
+    for (station_id, item_ids) in &queued {
+        queue_repo::remove_queue_items(&mut tx, *station_id, item_ids).await?;
+    }
     sqlx::query("DELETE FROM station_songs WHERE song_id = ANY($1)")
         .bind(ids)
         .execute(&mut *tx)
@@ -223,7 +202,7 @@ pub async fn delete_songs_globally(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid
         .await
         .db_error("failed to batch delete songs")?;
     tx.commit().await.db_error("failed to commit batch song delete")?;
-    Ok(affected)
+    Ok(queued.into_iter().map(|(station_id, _)| station_id).collect())
 }
 
 pub async fn find_station_ids_for_song(db: &PgPool, song_id: Uuid) -> Result<Vec<(Uuid,)>, AppError> {
@@ -390,26 +369,6 @@ pub async fn count_songs_by_selectors(
     .await
     .db_error("failed to count songs by selectors")?;
     Ok(result.0)
-}
-
-pub async fn delete_song_from_station_queue(db: &PgPool, song_id: Uuid, station_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM station_queue WHERE song_id = $1 AND station_id = $2")
-        .bind(song_id)
-        .bind(station_id)
-        .execute(db)
-        .await
-        .db_error("failed to remove from station queue")?;
-    Ok(())
-}
-
-pub async fn delete_song_from_station_songs(db: &PgPool, song_id: Uuid, station_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM station_songs WHERE song_id = $1 AND station_id = $2")
-        .bind(song_id)
-        .bind(station_id)
-        .execute(db)
-        .await
-        .db_error("failed to remove from station library")?;
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

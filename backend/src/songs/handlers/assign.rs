@@ -12,6 +12,7 @@ use crate::errors::AppError;
 use crate::songs::models::*;
 use crate::songs::repository;
 use crate::stations::handlers::{sync_streamer_songs, StationLifecycleLocks};
+use crate::stations::queue_repo;
 use std::sync::Arc;
 
 pub(super) async fn assign_song_to_stations(db: &PgPool, song_id: Uuid, station_ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
@@ -45,8 +46,7 @@ pub async fn remove_song_station(
     State(lifecycle): State<Arc<StationLifecycleLocks>>,
     Path((song_id, station_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    repository::delete_song_from_station_queue(&db, song_id, station_id).await?;
-    repository::delete_song_from_station_songs(&db, song_id, station_id).await?;
+    queue_repo::remove_song_from_station(&db, station_id, song_id).await?;
 
     // Same removal semantics as `remove_station_song` (station library
     // removal): reload a live runtime's queue and notify no-runtime

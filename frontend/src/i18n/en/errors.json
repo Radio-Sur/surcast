@@ -65,7 +65,17 @@
     "MOUNT_IN_USE": "This mountpoint is already used by another station.",
     "PATH_INVALID": "This file or folder path is not allowed.",
     "INVALID_ARCHIVE": "The ZIP archive is invalid or cannot be read.",
-    "AUDIO_REQUIRED": "Select at least one supported audio file."
+    "AUDIO_REQUIRED": "Select at least one supported audio file.",
+    "TTS_TEMPLATE_INVALID": "The TTS template contains an error",
+    "TTS_RULE_INVALID": "The TTS rule has invalid settings",
+    "TTS_SETTINGS_INVALID": "Invalid TTS settings",
+    "TTS_PACKAGE_INVALID": "Invalid Python library name",
+    "TTS_PACKAGE_BUILTIN": "This library cannot be removed because Surcast uses it",
+    "TTS_PYTHON_BUSY": "Python libraries are being installed, try again in a moment",
+    "TTS_TEMPLATE_IN_USE": "The template is used by TTS rules",
+    "TTS_PREGENERATE_CONFLICT": "This template cannot be generated in advance",
+    "TTS_VOICES_UNAVAILABLE": "Could not load the list of voices",
+    "CHART_ORDER_LOCKED": "A chart playlist always plays in its own order"
   },
   "boundary_title": "Something went wrong",
   "items_failed": "Could not delete {{count}} item(s).",

@@ -407,3 +407,100 @@ async fn upload_station_song(server: &TestServer, token: &str, station_id: Uuid,
     assert!(assign.status_code().as_u16() < 300, "assign failed: {}", assign.text());
     song_id
 }
+
+/// Uploads three songs, queues them as one run of a playlist in `mode` and
+/// returns their queue item ids in play order.
+async fn queue_playlist(server: &TestServer, pool: &PgPool, token: &str, station_id: Uuid, mode: &str) -> Vec<String> {
+    let playlist: serde_json::Value = server
+        .post("/api/playlists")
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .json(&json!({"name": format!("Playlist {mode}")}))
+        .await
+        .json();
+    let playlist_id: Uuid = playlist["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE playlists SET mode = $1 WHERE id = $2")
+        .bind(mode)
+        .bind(playlist_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut song_ids = Vec::new();
+    for title in ["One", "Two", "Three"] {
+        song_ids.push(upload_station_song(server, token, station_id, &format!("{title} {mode}")).await);
+    }
+    let added = server
+        .post(&format!("/api/stations/{station_id}/queue"))
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .json(&json!({"song_ids": song_ids, "playlist_id": playlist_id}))
+        .await;
+    assert_eq!(added.status_code(), 201, "add failed: {}", added.text());
+    added
+        .json::<Vec<serde_json::Value>>()
+        .iter()
+        .map(|item| item["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn reorder_cannot_shuffle_a_queued_chart(pool: PgPool) {
+    let (server, token, station_id, _) = setup_with_station_and_song(pool.clone()).await;
+    let chart = queue_playlist(&server, &pool, &token, station_id, "chart").await;
+    let standard = queue_playlist(&server, &pool, &token, station_id, "standard").await;
+    let reorder = async |ids: Vec<&String>| {
+        server
+            .put(&format!("/api/stations/{station_id}/queue/reorder"))
+            .add_header("Authorization", &format!("Bearer {token}"))
+            .json(&json!({"queue_item_ids": ids}))
+            .await
+    };
+
+    let swapped = reorder(vec![&chart[1], &chart[0], &chart[2], &standard[0], &standard[1], &standard[2]]).await;
+    assert_eq!(swapped.status_code(), 409);
+    assert_eq!(swapped.json::<serde_json::Value>()["code"], "CHART_ORDER_LOCKED");
+    let first: Uuid = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 ORDER BY position LIMIT 1")
+        .bind(station_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(first.to_string(), chart[0], "a rejected reorder must change nothing");
+
+    // Songs of a normal playlist move freely, also in between the chart's.
+    let mixed = vec![&standard[2], &chart[0], &standard[0], &chart[1], &chart[2], &standard[1]];
+    let accepted = reorder(mixed.clone()).await;
+    assert_eq!(accepted.status_code(), 200, "{}", accepted.text());
+    let order: Vec<String> = accepted
+        .json::<Vec<serde_json::Value>>()
+        .iter()
+        .map(|item| item["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(order.iter().collect::<Vec<_>>(), mixed);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn removing_through_another_station_keeps_the_item(pool: PgPool) {
+    let (server, token, station_id, song_id) = setup_with_station_and_song(pool.clone()).await;
+    let added = server
+        .post(&format!("/api/stations/{station_id}/queue"))
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .json(&json!({"song_ids": [song_id]}))
+        .await;
+    let item_id = added.json::<Vec<serde_json::Value>>()[0]["id"].as_str().unwrap().to_owned();
+    let other: serde_json::Value = server
+        .post("/api/stations")
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .json(&json!({"name": "Other Station"}))
+        .await
+        .json();
+
+    server
+        .delete(&format!("/api/stations/{}/queue/{item_id}", other["id"].as_str().unwrap()))
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .await;
+
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM station_queue WHERE station_id = $1")
+        .bind(station_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 1);
+}

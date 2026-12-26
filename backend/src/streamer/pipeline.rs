@@ -27,6 +27,7 @@ pub(crate) struct PipelineTrack {
     pub cue_out: Duration,
     pub cross_start_next: Duration,
     pub analyzed: bool,
+    pub is_tts: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,6 +319,10 @@ pub(crate) struct PipelineInstance {
     pub events: mpsc::UnboundedReceiver<PipelineEvent>,
 }
 
+/// Longest overlap next to a TTS block: speech must not be buried in a
+/// crossfade.
+const SPEECH_OVERLAP: Duration = Duration::from_millis(250);
+
 pub(crate) struct TransitionPlanner;
 
 impl TransitionPlanner {
@@ -330,11 +335,17 @@ impl TransitionPlanner {
             return TransitionPlan::Cut;
         }
 
+        let (autocue_cap, requested_fade) = if current.is_tts || next.is_tts {
+            (config.autocue_cap.min(SPEECH_OVERLAP), Duration::ZERO)
+        } else {
+            (config.autocue_cap, config.requested_fade)
+        };
+
         if config.mode == TransitionMode::AutoCue && current.analyzed && next.analyzed {
             let tail = current.cue_out.checked_sub(current.cross_start_next);
             if current.cross_start_next >= current.cue_in {
                 if let Some(tail) = tail {
-                    let duration = tail.min(config.autocue_cap);
+                    let duration = tail.min(autocue_cap);
                     if duration >= Duration::from_millis(200) {
                         return TransitionPlan::AutoCueCrossfade {
                             current_start: current.cue_in,
@@ -342,19 +353,17 @@ impl TransitionPlanner {
                             current_end: current.cue_out,
                             next_start: next.cue_in,
                             duration,
-                            fallback_fade: config.requested_fade,
+                            fallback_fade: requested_fade,
                         };
                     }
                 }
             }
         }
 
-        if config.requested_fade.is_zero() {
+        if requested_fade.is_zero() {
             TransitionPlan::Cut
         } else {
-            TransitionPlan::NaiveCrossfade {
-                requested_fade: config.requested_fade,
-            }
+            TransitionPlan::NaiveCrossfade { requested_fade }
         }
     }
 }
@@ -442,7 +451,16 @@ mod tests {
             cue_out: Duration::from_secs(cue_out),
             cross_start_next: Duration::from_secs(cross_start_next),
             analyzed,
+            is_tts: false,
         }
+    }
+
+    /// A ready TTS block of `seconds` length, as the queue loads it.
+    fn speech(seconds: u64) -> PipelineTrack {
+        let mut track = track(true, 0, seconds, 0);
+        track.cross_start_next = track.cue_out - Duration::from_millis(250);
+        track.is_tts = true;
+        track
     }
 
     fn config(mode: TransitionMode, requested_fade: Duration, autocue_cap: Duration) -> TransitionConfig {
@@ -619,6 +637,62 @@ mod tests {
             TransitionPlan::NaiveCrossfade {
                 requested_fade: Duration::from_secs(2)
             }
+        );
+    }
+
+    #[test]
+    fn speech_is_never_buried_in_a_crossfade() {
+        let song = track(true, 1, 18, 14);
+        let block = speech(6);
+        let fade = Duration::from_secs(2);
+        let cap = Duration::from_secs(5);
+        for (current, next) in [(&song, &block), (&block, &song)] {
+            for mode in [TransitionMode::Off, TransitionMode::Crossfade] {
+                assert_eq!(
+                    TransitionPlanner::plan(config(mode, fade, cap), current, Some(next)),
+                    TransitionPlan::Cut
+                );
+            }
+        }
+
+        let resolve = |current, next| {
+            let plan = TransitionPlanner::plan(config(TransitionMode::AutoCue, fade, cap), current, Some(next));
+            resolve_transition(plan, Some(Duration::from_secs(20)), Some(Duration::from_secs(20)), true, true)
+        };
+        let overlap = Duration::from_millis(250);
+        assert_eq!(
+            resolve(&song, &block),
+            TransitionPlan::AutoCueCrossfade {
+                current_start: Duration::from_secs(1),
+                fade_start: Duration::from_secs(18) - overlap,
+                current_end: Duration::from_secs(18),
+                next_start: Duration::ZERO,
+                duration: overlap,
+                fallback_fade: Duration::ZERO,
+            }
+        );
+        assert_eq!(
+            resolve(&block, &song),
+            TransitionPlan::AutoCueCrossfade {
+                current_start: Duration::ZERO,
+                fade_start: Duration::from_secs(6) - overlap,
+                current_end: Duration::from_secs(6),
+                next_start: Duration::from_secs(1),
+                duration: overlap,
+                fallback_fade: Duration::ZERO,
+            }
+        );
+    }
+
+    #[test]
+    fn autocue_next_to_speech_cuts_without_analysis() {
+        assert_eq!(
+            TransitionPlanner::plan(
+                config(TransitionMode::AutoCue, Duration::from_secs(2), Duration::from_secs(5)),
+                &track(false, 0, 0, 0),
+                Some(&speech(6))
+            ),
+            TransitionPlan::Cut
         );
     }
 

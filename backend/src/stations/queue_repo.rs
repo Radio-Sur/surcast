@@ -1,15 +1,16 @@
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::service::auto_fill::lock_station_queue;
+use crate::stations::models::QueueItemResponse;
+use crate::stations::repository;
+use crate::tts;
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct CurrentSongMetadata {
     pub id: Uuid,
-    pub title: String,
-    pub artist: String,
     pub album: String,
-    pub duration: i32,
     pub has_cover: bool,
     pub playlist_name: Option<String>,
 }
@@ -21,7 +22,7 @@ pub async fn find_current_song_metadata(
     song_id: Uuid,
 ) -> Result<Option<CurrentSongMetadata>, AppError> {
     sqlx::query_as::<_, CurrentSongMetadata>(
-        "SELECT s.id, s.title, s.artist, s.album, s.duration, s.has_cover, p.name AS playlist_name FROM songs s \
+        "SELECT s.id, s.album, s.has_cover, p.name AS playlist_name FROM songs s \
          LEFT JOIN station_queue q ON q.song_id=s.id AND q.id=$1 AND q.station_id=$2 \
          LEFT JOIN playlists p ON p.id=q.origin_playlist_id WHERE s.id=$3 LIMIT 1",
     )
@@ -33,54 +34,120 @@ pub async fn find_current_song_metadata(
     .db_error("failed to read current song metadata")
 }
 
-pub async fn delete_station_queue_by_song(db: &PgPool, station_id: Uuid, song_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM station_queue WHERE station_id = $1 AND song_id = $2")
+/// Opens a transaction that owns the station's queue until it commits, so the
+/// change cannot interleave with an AutoDJ fill or the TTS worker.
+pub async fn begin_queue_change(db: &PgPool, station_id: Uuid) -> Result<Transaction<'static, Postgres>, AppError> {
+    let mut tx = db.begin().await.db_error("failed to begin queue change")?;
+    lock_station_queue(&mut tx, station_id).await?;
+    Ok(tx)
+}
+
+/// Must follow every change that moves, inserts or deletes queue rows, inside
+/// the same transaction: puts TTS blocks back next to their songs and the
+/// station cursor back on the current row's position.
+pub async fn settle_queue(conn: &mut PgConnection, station_id: Uuid) -> Result<(), AppError> {
+    tts::queue::normalize(&mut *conn, station_id).await?;
+    sync_current_song_index_after_renumber(conn, station_id).await
+}
+
+pub async fn queue_item_exists(conn: &mut PgConnection, station_id: Uuid, item_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM station_queue WHERE id = $1 AND station_id = $2)")
+        .bind(item_id)
+        .bind(station_id)
+        .fetch_one(conn)
+        .await
+        .db_error("failed to check queue item")
+}
+
+/// Removes queue rows together with the TTS blocks glued to them. Expects
+/// `lock_station_queue`; the caller syncs the streamer after the commit.
+pub async fn remove_queue_items(conn: &mut PgConnection, station_id: Uuid, item_ids: &[Uuid]) -> Result<(), AppError> {
+    if item_ids.is_empty() {
+        return Ok(());
+    }
+    tts::queue::before_items_removed(&mut *conn, station_id, item_ids).await?;
+    sqlx::query("DELETE FROM station_queue WHERE station_id = $1 AND id = ANY($2)")
+        .bind(station_id)
+        .bind(item_ids)
+        .execute(&mut *conn)
+        .await
+        .db_error("failed to remove queue items")?;
+    settle_queue(conn, station_id).await
+}
+
+/// Takes a song out of the station's library and queue.
+pub async fn remove_song_from_station(db: &PgPool, station_id: Uuid, song_id: Uuid) -> Result<(), AppError> {
+    let mut tx = begin_queue_change(db, station_id).await?;
+    let item_ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 AND song_id = $2")
         .bind(station_id)
         .bind(song_id)
-        .execute(db)
+        .fetch_all(&mut *tx)
         .await
-        .db_error("failed to clear station queue")?;
-    Ok(())
+        .db_error("failed to find queued song")?;
+    remove_queue_items(&mut tx, station_id, &item_ids).await?;
+    repository::delete_station_song(&mut tx, station_id, song_id).await?;
+    tx.commit().await.db_error("failed to remove song from station")
 }
 
-pub async fn queue_next_position(db: &PgPool, station_id: Uuid) -> Result<i32, AppError> {
-    let max_pos: (Option<i32>,) = sqlx::query_as("SELECT MAX(position) FROM station_queue WHERE station_id = $1")
-        .bind(station_id)
-        .fetch_one(db)
-        .await
-        .db_error("failed to get next queue position")?;
-    Ok(max_pos.0.unwrap_or(-1) + 1)
-}
-
-pub async fn insert_queue_item(
-    db: &PgPool,
-    station_id: Uuid,
-    song_id: Uuid,
-    position: i32,
-    origin_playlist_id: Option<Uuid>,
-) -> Result<(), AppError> {
-    sqlx::query("INSERT INTO station_queue (station_id, song_id, position, origin_playlist_id) VALUES ($1, $2, $3, $4)")
-        .bind(station_id)
-        .bind(song_id)
-        .bind(position)
-        .bind(origin_playlist_id)
-        .execute(db)
-        .await
-        .db_error("failed to insert queue items")?;
-    Ok(())
-}
-
+/// Appends songs in the given order. With a playlist they form one run of it.
 pub async fn insert_queue_items_batch(
     db: &PgPool,
     station_id: Uuid,
     song_ids: &[Uuid],
-    start_position: i32,
     origin_playlist_id: Option<Uuid>,
 ) -> Result<(), AppError> {
-    for (i, &song_id) in song_ids.iter().enumerate() {
-        insert_queue_item(db, station_id, song_id, start_position + i as i32, origin_playlist_id).await?;
-    }
-    Ok(())
+    let mut tx = begin_queue_change(db, station_id).await?;
+    sqlx::query(
+        "INSERT INTO station_queue (station_id, song_id, position, origin_playlist_id, playlist_first, playlist_last)
+         SELECT $1, item.song_id, tail.position + item.ord::int, $3,
+                $3 IS NOT NULL AND item.ord = 1,
+                $3 IS NOT NULL AND item.ord = cardinality($2)
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS item(song_id, ord)
+         CROSS JOIN (SELECT COALESCE(MAX(position), -1) AS position FROM station_queue WHERE station_id = $1) AS tail",
+    )
+    .bind(station_id)
+    .bind(song_ids)
+    .bind(origin_playlist_id)
+    .execute(&mut *tx)
+    .await
+    .db_error("failed to insert queue items")?;
+    tx.commit().await.db_error("failed to insert queue items")
+}
+
+/// The songs in the order they have to be queued: a chart playlist dictates
+/// its own, any other keeps the requested one.
+pub async fn order_for_playlist(db: &PgPool, playlist_id: Uuid, song_ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT item.song_id
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS item(song_id, ord)
+         LEFT JOIN playlists p ON p.id = $1 AND p.mode = 'chart'
+         LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id AND ps.song_id = item.song_id
+         ORDER BY ps.position NULLS LAST, item.ord",
+    )
+    .bind(playlist_id)
+    .bind(song_ids)
+    .fetch_all(db)
+    .await
+    .db_error("failed to order playlist songs")
+}
+
+/// The not yet played songs of chart playlists as (playlist, queue item)
+/// pairs in play order. Their relative order must survive a reorder.
+pub async fn chart_sequences(conn: &mut PgConnection, station_id: Uuid) -> Result<Vec<(Uuid, Uuid)>, AppError> {
+    sqlx::query_as(
+        "SELECT p.id, sq.id
+         FROM station_queue sq
+         JOIN stations st ON st.id = sq.station_id
+         JOIN playlists p ON p.id = sq.origin_playlist_id AND p.mode = 'chart'
+         WHERE sq.station_id = $1
+           AND sq.song_id IS NOT NULL
+           AND sq.id <> ALL(st.consumed_queue_item_ids)
+         ORDER BY p.id, sq.position",
+    )
+    .bind(station_id)
+    .fetch_all(conn)
+    .await
+    .db_error("failed to read chart order")
 }
 
 /// Remove rows that have already been played, so the queue table holds only the
@@ -116,7 +183,7 @@ pub async fn trim_consumed_queue_items(db: &PgPool, station_id: Uuid) -> Result<
 /// format-0 load, the played-window trim and AutoDJ demand counting — rely on
 /// the index matching the current row's position; left stale after a renumber
 /// they would treat upcoming rows as played and delete/over-count them.
-pub async fn sync_current_song_index_after_renumber(db: &PgPool, station_id: Uuid) -> Result<(), AppError> {
+pub async fn sync_current_song_index_after_renumber(conn: &mut PgConnection, station_id: Uuid) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE stations st
          SET current_song_index = sq.position
@@ -126,177 +193,103 @@ pub async fn sync_current_song_index_after_renumber(db: &PgPool, station_id: Uui
            AND sq.id = st.current_queue_item_id",
     )
     .bind(station_id)
-    .execute(db)
+    .execute(conn)
     .await
     .db_error("failed to sync current song index after renumber")?;
     Ok(())
 }
 
-pub async fn find_queue_items_all(
-    db: &PgPool,
-    station_id: Uuid,
-) -> Result<
-    Vec<(
-        Uuid,
-        Uuid,
-        Uuid,
-        i32,
-        String,
-        String,
-        String,
-        i32,
-        String,
-        bool,
-        Option<Uuid>,
-        Option<String>,
-        bool,
-    )>,
-    AppError,
-> {
-    sqlx::query_as::<
-        _,
-        (
-            Uuid,
-            Uuid,
-            Uuid,
-            i32,
-            String,
-            String,
-            String,
-            i32,
-            String,
-            bool,
-            Option<Uuid>,
-            Option<String>,
-            bool,
-        ),
-    >(
+/// The queue as clients see it, optionally only the rows of some songs.
+pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[Uuid]>) -> Result<Vec<QueueItemResponse>, AppError> {
+    sqlx::query_as(
         r#"SELECT sq.id, sq.station_id, sq.song_id, sq.position,
-                  s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover,
-                  sq.origin_playlist_id, p.name as playlist_name, sq.is_auto_dj
+                  CASE WHEN sq.song_id IS NULL THEN 'tts' ELSE 'song' END AS kind,
+                  COALESCE(s.title, t.name, '') AS title,
+                  COALESCE(s.artist, '') AS artist,
+                  COALESCE(s.album, '') AS album,
+                  COALESCE(s.duration, CEIL(c.duration_ms / 1000.0)::int, 0) AS duration,
+                  COALESCE(s.mime_type, 'audio/mpeg') AS mime_type,
+                  COALESCE(s.has_cover, false) AS has_cover,
+                  sq.origin_playlist_id, p.name AS playlist_name, sq.is_auto_dj,
+                  CASE WHEN b.queue_item_id IS NOT NULL THEN jsonb_build_object(
+                      'template_id', b.template_id,
+                      'rule_id', b.rule_id,
+                      'anchor_item_id', b.anchor_item_id,
+                      'placement', b.placement,
+                      'status', b.status,
+                      'text', b.text,
+                      'provider', c.provider,
+                      'error', b.error
+                  ) END AS tts
            FROM station_queue sq
-           JOIN songs s ON s.id = sq.song_id
+           LEFT JOIN songs s ON s.id = sq.song_id
+           LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
+           LEFT JOIN tts_templates t ON t.id = b.template_id
+           LEFT JOIN tts_clips c ON c.id = b.clip_id
            LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
-           WHERE sq.station_id = $1
-           ORDER BY sq.position"#,
-    )
-    .bind(station_id)
-    .fetch_all(db)
-    .await
-    .db_error("failed to fetch queue items")
-}
-
-pub async fn find_queue_items_by_song_ids(
-    db: &PgPool,
-    station_id: Uuid,
-    song_ids: &[Uuid],
-) -> Result<
-    Vec<(
-        Uuid,
-        Uuid,
-        Uuid,
-        i32,
-        String,
-        String,
-        String,
-        i32,
-        String,
-        bool,
-        Option<Uuid>,
-        Option<String>,
-        bool,
-    )>,
-    AppError,
-> {
-    sqlx::query_as::<
-        _,
-        (
-            Uuid,
-            Uuid,
-            Uuid,
-            i32,
-            String,
-            String,
-            String,
-            i32,
-            String,
-            bool,
-            Option<Uuid>,
-            Option<String>,
-            bool,
-        ),
-    >(
-        r#"SELECT sq.id, sq.station_id, sq.song_id, sq.position,
-                  s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover,
-                  sq.origin_playlist_id, p.name as playlist_name, sq.is_auto_dj
-           FROM station_queue sq
-           JOIN songs s ON s.id = sq.song_id
-           LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
-           WHERE sq.station_id = $1 AND sq.song_id = ANY($2)
+           WHERE sq.station_id = $1 AND ($2::uuid[] IS NULL OR sq.song_id = ANY($2))
            ORDER BY sq.position"#,
     )
     .bind(station_id)
     .bind(song_ids)
     .fetch_all(db)
     .await
-    .db_error("failed to fetch queue items with filter")
+    .db_error("failed to fetch queue items")
 }
 
-pub async fn delete_queue_by_id(db: &PgPool, item_id: Uuid, station_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM station_queue WHERE id = $1 AND station_id = $2")
-        .bind(item_id)
-        .bind(station_id)
-        .execute(db)
-        .await
-        .db_error("failed to check song in library for insert")?;
+/// Moves the listed rows to the front of the position space in that order.
+pub async fn reorder_queue_items(conn: &mut PgConnection, station_id: Uuid, item_ids: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE station_queue sq SET position = item.ord::int - 1
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS item(id, ord)
+         WHERE sq.id = item.id AND sq.station_id = $1",
+    )
+    .bind(station_id)
+    .bind(item_ids)
+    .execute(conn)
+    .await
+    .db_error("failed to reorder queue items")?;
     Ok(())
 }
 
-pub async fn set_queue_position(db: &PgPool, item_id: Uuid, position: i32) -> Result<(), AppError> {
-    sqlx::query("UPDATE station_queue SET position = $1 WHERE id = $2")
-        .bind(position)
-        .bind(item_id)
-        .execute(db)
-        .await
-        .db_error("failed to shift queue positions")?;
-    Ok(())
-}
-
-pub async fn shift_queue_positions_from(db: &PgPool, station_id: Uuid, from_position: i32) -> Result<(), AppError> {
+/// Inserts a song at `position`, moving that row and the following ones back.
+pub async fn insert_queue_item_at(conn: &mut PgConnection, station_id: Uuid, song_id: Uuid, position: i32) -> Result<(), AppError> {
     sqlx::query("UPDATE station_queue SET position = position + 1 WHERE station_id = $1 AND position >= $2")
         .bind(station_id)
-        .bind(from_position)
-        .execute(db)
+        .bind(position)
+        .execute(&mut *conn)
         .await
-        .db_error("failed to remove playlist songs from queue")?;
-    Ok(())
-}
-
-pub async fn insert_queue_item_at(db: &PgPool, station_id: Uuid, song_id: Uuid, position: i32) -> Result<(), AppError> {
+        .db_error("failed to shift queue positions")?;
     sqlx::query("INSERT INTO station_queue (station_id, song_id, position) VALUES ($1, $2, $3)")
         .bind(station_id)
         .bind(song_id)
         .bind(position)
-        .execute(db)
+        .execute(conn)
         .await
-        .db_error("failed to re-index queue positions")?;
+        .db_error("failed to insert queue item")?;
     Ok(())
 }
 
-pub async fn delete_queue_by_playlist(db: &PgPool, station_id: Uuid, playlist_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM station_queue WHERE station_id = $1 AND origin_playlist_id = $2")
+pub async fn find_playlist_queue_ids(conn: &mut PgConnection, station_id: Uuid, playlist_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 AND origin_playlist_id = $2")
         .bind(station_id)
         .bind(playlist_id)
-        .execute(db)
+        .fetch_all(conn)
         .await
-        .db_error("failed to update queue position")?;
-    Ok(())
+        .db_error("failed to find queued playlist songs")
 }
 
-pub async fn list_ordered_queue_ids(db: &PgPool, station_id: Uuid) -> Result<Vec<(Uuid,)>, AppError> {
-    sqlx::query_as("SELECT id FROM station_queue WHERE station_id = $1 ORDER BY position")
-        .bind(station_id)
-        .fetch_all(db)
-        .await
-        .db_error("failed to reorder queue items")
+/// Closes the gaps removed rows left in the positions.
+pub async fn renumber_queue(conn: &mut PgConnection, station_id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE station_queue sq SET position = numbered.position
+         FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY position)::int - 1 AS position
+               FROM station_queue WHERE station_id = $1) AS numbered
+         WHERE sq.id = numbered.id",
+    )
+    .bind(station_id)
+    .execute(conn)
+    .await
+    .db_error("failed to renumber queue")?;
+    Ok(())
 }

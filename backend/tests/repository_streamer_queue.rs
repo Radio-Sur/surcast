@@ -377,3 +377,57 @@ async fn commit_cursor_and_refill_propagates_a_persistent_trim_error_without_par
         .unwrap();
     assert_eq!(total, 3);
 }
+
+/// A chart queued twice is trimmed pass by pass, together with the blocks
+/// spoken during the pass.
+#[sqlx::test(migrations = "./migrations")]
+async fn trim_removes_a_repeated_chart_one_pass_at_a_time(db: PgPool) {
+    let user_id = make_user(&db).await;
+    let station_id = make_station(&db, user_id).await;
+    let chart: Uuid = sqlx::query_scalar("INSERT INTO playlists (name, mode, created_by) VALUES ('Chart', 'chart', $1) RETURNING id")
+        .bind(user_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let songs = [make_song(&db, user_id, 0).await, make_song(&db, user_id, 1).await];
+    let mut played = Vec::new();
+    for (position, song) in [Some(songs[0]), None, Some(songs[1]), Some(songs[0]), Some(songs[1])]
+        .into_iter()
+        .enumerate()
+    {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO station_queue (station_id, song_id, position, origin_playlist_id, playlist_first)
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        )
+        .bind(station_id)
+        .bind(song)
+        .bind(position as i32)
+        .bind(song.map(|_| chart))
+        .bind(matches!(position, 0 | 3))
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        played.push(id);
+    }
+    let current = queue_song(&db, station_id, songs[0]).await;
+
+    QueueRepository::new(db.clone(), station_id, "".into())
+        .commit_cursor_and_refill(
+            None,
+            &QueueCursor {
+                current_queue_item_id: Some(current),
+                consumed_queue_item_ids: played.clone(),
+                legacy_position: 5,
+            },
+        )
+        .await
+        .unwrap();
+
+    let mut left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1 ORDER BY position")
+        .bind(station_id)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    left.truncate(3);
+    assert_eq!(left, vec![played[3], played[4], current], "played_limit 1 keeps the last pass");
+}

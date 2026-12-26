@@ -3586,6 +3586,7 @@ mod tests {
                     cue_out: Duration::ZERO,
                     cross_start_next: Duration::ZERO,
                     analyzed: false,
+                    is_tts: false,
                 },
                 None,
                 TransitionPlan::Cut,
@@ -3892,6 +3893,7 @@ mod tests {
                 cue_out: Duration::ZERO,
                 cross_start_next: Duration::ZERO,
                 analyzed: false,
+                is_tts: false,
             },
             next: None,
         };

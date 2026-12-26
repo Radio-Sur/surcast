@@ -1992,6 +1992,23 @@ async fn reload_realigns_staged_next_to_reordered_head() {
     .await;
 }
 
+/// A block that gets its audio while the song after it is already staged
+/// takes the staged slot through the ordinary realign.
+#[tokio::test]
+async fn reload_stages_a_block_that_became_ready() {
+    let mut songs = queued_songs(&["A", "Block", "B"]);
+    songs[1].is_tts = true;
+    songs[1].playable = false;
+    let mut harness = Harness::playing(songs.clone()).await;
+    harness.assert_staged_next("B");
+
+    songs[1].playable = true;
+    let prepared = harness.reload(songs, true).await.unwrap().expect("the block must be staged");
+    let realign_id = harness.assert_rolling_replace_next(&prepared, &harness.track_key(2), Some(&harness.track_key(1)));
+    assert!(harness.commit_realign(realign_id, &Ok(())).is_none());
+    harness.assert_staged_next("Block");
+}
+
 #[tokio::test]
 async fn reload_without_align_keeps_the_staged_next() {
     run_reload_case(ReloadCase {

@@ -20,4 +20,5 @@ pub mod streamer;
 /// CREATE/DROP/sweep support.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_db;
+pub mod tts;
 pub mod util;

@@ -113,8 +113,7 @@ pub async fn remove_station_song(
     Path((station_id, song_id)): Path<(String, Uuid)>,
 ) -> Result<StatusCode, AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
-    queue_repo::delete_station_queue_by_song(&db, station_id, song_id).await?;
-    repository::delete_station_song(&db, station_id, song_id).await?;
+    queue_repo::remove_song_from_station(&db, station_id, song_id).await?;
 
     sync_streamer_songs(&db, &streamers, &lifecycle, &config.music_dir, station_id, true).await?;
 

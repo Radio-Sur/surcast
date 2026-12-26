@@ -187,10 +187,9 @@ pub async fn delete_song(
         .await?
         .ok_or_else(|| AppError::not_found("Song not found".into()))?;
 
-    // The affected stations come from the rows the destructive operation
-    // actually removed (DELETE ... RETURNING) — never from a pre-delete
-    // snapshot. The song row is locked inside the same transaction, so a
-    // concurrent enqueue cannot slip a queue row past the returned set.
+    // The affected stations come from the deleting transaction itself, never
+    // from a snapshot taken before it: it locks the song row, so a concurrent
+    // enqueue cannot slip a queue row past the returned set.
     let affected = repository::delete_song_globally(&db, id).await?;
 
     let cleanup = unlink_song_files(&db, &config, &song).await;

@@ -44,6 +44,8 @@ pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
         cue_out: 0.0,
         cross_start_next: 0.0,
         analyzed: false,
+        is_tts: false,
+        playable: true,
     }
 }
 
@@ -77,6 +79,7 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
         cue_out: Duration::ZERO,
         cross_start_next: Duration::ZERO,
         analyzed: false,
+        is_tts: false,
     }
 }
 

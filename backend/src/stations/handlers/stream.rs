@@ -366,23 +366,7 @@ pub(crate) async fn sync_streamer_songs(
         return Ok(());
     }
 
-    let rows = repository::find_station_song_info(db, station_id).await?;
-    let songs = rows
-        .into_iter()
-        .map(|r| SongInfo {
-            file_path: crate::songs::handlers::resolve_audio_path(music_dir, &r.0),
-            title: r.1,
-            artist: r.2,
-            duration: r.3,
-            queue_item_id: r.4,
-            song_id: r.5,
-            position: r.6,
-            cue_in: r.7,
-            cue_out: r.8,
-            cross_start_next: r.9,
-            analyzed: r.10,
-        })
-        .collect();
+    let songs = repository::find_station_song_info(db, station_id, music_dir).await?;
 
     let streamer = {
         let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
@@ -478,23 +462,7 @@ pub(crate) async fn get_or_create_streamer_for_station(
         .await?
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
 
-    let rows = repository::find_station_song_info(db, station_id).await?;
-    let songs: Vec<SongInfo> = rows
-        .into_iter()
-        .map(|r| SongInfo {
-            file_path: crate::songs::handlers::resolve_audio_path(music_dir, &r.0),
-            title: r.1,
-            artist: r.2,
-            duration: r.3,
-            queue_item_id: r.4,
-            song_id: r.5,
-            position: r.6,
-            cue_in: r.7,
-            cue_out: r.8,
-            cross_start_next: r.9,
-            analyzed: r.10,
-        })
-        .collect();
+    let songs = repository::find_station_song_info(db, station_id, music_dir).await?;
 
     if songs.is_empty() {
         tracing::info!("Station queue is empty, creating idle streamer for {station_id}");
@@ -1134,7 +1102,7 @@ pub async fn stream_status(
         })?
     } else {
         serde_json::json!({
-            "playing": false, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "duration": 0,
+            "playing": false, "queue_item_id": null, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "duration": 0,
         })
     };
     if query.verify_output {

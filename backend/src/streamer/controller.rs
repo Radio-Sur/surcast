@@ -732,6 +732,7 @@ impl StationController {
             cue_out: Duration::from_secs_f64(song.cue_out.max(0.0)),
             cross_start_next: Duration::from_secs_f64(song.cross_start_next.max(0.0)),
             analyzed: song.analyzed,
+            is_tts: song.is_tts,
         }
     }
 
@@ -1216,6 +1217,7 @@ impl StationController {
         // an exhausted station as still broadcasting.
         let _ = self.status_tx.send(StatusEvent::State {
             playing: false,
+            queue_item_id: self.queue.current_song_info().map(|song| song.queue_item_id),
             song_index: self.queue.current_song_index(),
             total: self.queue.song_count(),
             elapsed: 0,
@@ -2094,6 +2096,7 @@ impl StationController {
         let idx = self.queue.current_song_index();
         if let Some(song) = self.queue.current_song_info() {
             let _ = self.status_tx.send(StatusEvent::SongChange {
+                queue_item_id: Some(song.queue_item_id),
                 song_index: idx,
                 total: self.queue.song_count(),
                 elapsed: 0,
@@ -2120,6 +2123,7 @@ impl StationController {
         let song = self.queue.current_song_info();
         Ok(StatusEvent::State {
             playing: state == PipelineState::Playing,
+            queue_item_id: song.as_ref().map(|song| song.queue_item_id),
             song_index: idx,
             total: self.queue.song_count(),
             elapsed: elapsed.as_secs(),

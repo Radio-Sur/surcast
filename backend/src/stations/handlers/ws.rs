@@ -806,6 +806,7 @@ async fn no_runtime_snapshot(
                 station_id,
                 data: StatusEvent::State {
                     playing: false,
+                    queue_item_id: None,
                     song_index: 0,
                     total: 0,
                     elapsed: 0,
@@ -1069,6 +1070,7 @@ mod tests {
         // nothing else could have ended the loop.
         let _ = status_tx.send(StatusEvent::State {
             playing: false,
+            queue_item_id: None,
             song_index: 0,
             total: 0,
             elapsed: 0,
