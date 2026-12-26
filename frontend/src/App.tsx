@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { AppLayout } from "@/components/layout/app-layout";
 import { AdminIcecastPage } from "@/pages/admin/icecast";
+import { AdminTtsPage } from "@/pages/admin/tts";
 import { ApiKeysPage } from "@/pages/api-keys";
 import { DashboardPage } from "@/pages/dashboard";
 import { FilesPage } from "@/pages/files";
@@ -60,6 +61,7 @@ function App() {
                         <Route path="/api-keys" element={<ApiKeysPage />} />
                         <Route path="/users" element={<UsersPage />} />
                         <Route path="/admin/icecast" element={<AdminIcecastPage />} />
+                        <Route path="/admin/tts" element={<AdminTtsPage />} />
                       </Route>
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>

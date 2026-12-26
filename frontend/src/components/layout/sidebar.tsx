@@ -4,6 +4,7 @@ import LibraryMusic from "@mui/icons-material/LibraryMusic";
 import People from "@mui/icons-material/People";
 import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
 import Radio from "@mui/icons-material/Radio";
+import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import Settings from "@mui/icons-material/Settings";
 import VpnKey from "@mui/icons-material/VpnKey";
 import Box from "@mui/material/Box";
@@ -43,6 +44,10 @@ export function Sidebar({ mobileOpen = false, onClose }: { mobileOpen?: boolean;
     { to: "/users", icon: People, label: t("users") },
   ];
   const isAdmin = user?.role === "admin";
+  const adminItems = [
+    ...(isAdmin || isDemo ? [{ to: "/admin/icecast", icon: Settings, label: t("icecast") }] : []),
+    ...(isAdmin ? [{ to: "/admin/tts", icon: RecordVoiceOver, label: t("tts") }] : []),
+  ];
 
   const go = (to: string) => {
     navigate(to);
@@ -111,7 +116,7 @@ export function Sidebar({ mobileOpen = false, onClose }: { mobileOpen?: boolean;
             </ListItemButton>
           );
         })}
-        {(isAdmin || isDemo) && (
+        {adminItems.length > 0 && (
           <>
             <Typography
               variant="caption"
@@ -127,16 +132,23 @@ export function Sidebar({ mobileOpen = false, onClose }: { mobileOpen?: boolean;
             >
               {t("admin")}
             </Typography>
-            <ListItemButton
-              onClick={() => go("/admin/icecast")}
-              selected={location.pathname.startsWith("/admin/icecast")}
-              sx={{ borderRadius: 3, mb: 0.5, py: 1.25 }}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <Settings fontSize="small" />
-              </ListItemIcon>
-              <ListItemText primary={t("icecast")} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 500 } } }} />
-            </ListItemButton>
+            {adminItems.map(({ to, icon: Icon, label }) => {
+              const active = location.pathname.startsWith(to);
+              return (
+                <ListItemButton
+                  key={to}
+                  onClick={() => go(to)}
+                  selected={active}
+                  aria-current={active ? "page" : undefined}
+                  sx={{ borderRadius: 3, mb: 0.5, py: 1.25 }}
+                >
+                  <ListItemIcon sx={{ minWidth: 40 }}>
+                    <Icon fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText primary={label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 500 } } }} />
+                </ListItemButton>
+              );
+            })}
           </>
         )}
       </List>
