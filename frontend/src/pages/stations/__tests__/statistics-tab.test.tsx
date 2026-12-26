@@ -143,6 +143,10 @@ describe("statistics tab: played", () => {
 
     fireEvent.change(screen.getByRole("textbox", { name: "Title, artist or album" }), { target: { value: "R&B +1" } });
     await waitFor(() => expect(lastQuery()).toEqual({ page: "1", per_page: "50", kind: "tts", q: "R&B +1" }));
+
+    await user.click(screen.getByRole("combobox", { name: /Type/ }));
+    await user.click(await screen.findByRole("option", { name: "Jingle" }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ kind: "jingle", q: "R&B +1" }));
   }, 30_000);
 
   it("includes the whole last day of the date range", async () => {

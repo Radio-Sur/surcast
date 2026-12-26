@@ -1,3 +1,4 @@
+import Layers from "@mui/icons-material/Layers";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import LinearProgress from "@mui/material/LinearProgress";
@@ -6,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import type { LiveListeners, PlaylistGroup, QueueItem, StreamStatus } from "@/types";
 import { isPlaylistGroup } from "@/types";
 import { fmt } from "./";
+import { useOverlayPlace } from "./block-row";
 import { LiveListenersBadge } from "./live-listeners-badge";
 import { NowPlayingPlaylistGroup } from "./now-playing-playlist-group";
 import { NowPlayingSong } from "./now-playing-song";
@@ -19,6 +21,7 @@ export function NowPlaying({
   isSkipping,
   listeners,
   playing,
+  overlays = [],
 }: {
   item: QueueItem | PlaylistGroup;
   streamStatus: StreamStatus | null;
@@ -32,8 +35,11 @@ export function NowPlaying({
    * known status still says playing (e.g. pause acknowledged locally
    * before the backend status catches up). Defaults to the status flag. */
   playing?: boolean;
+  /** Speech and jingles that lie over the current item. */
+  overlays?: QueueItem[];
 }) {
   const { t } = useTranslation();
+  const describePlace = useOverlayPlace();
   const isPlaying = playing ?? streamStatus?.playing ?? false;
 
   return (
@@ -73,6 +79,22 @@ export function NowPlaying({
           />
         ) : (
           <NowPlayingSong song={item} connected={connected} onSkip={onSkip} isSkipping={isSkipping} />
+        )}
+        {overlays.length > 0 && (
+          <Box
+            component="ul"
+            aria-label={t("tts-rules:over_current")}
+            sx={{ listStyle: "none", m: 0, mt: 1.5, p: 0, display: "flex", flexDirection: "column", gap: 0.5 }}
+          >
+            {overlays.map((overlay) => (
+              <Box component="li" key={overlay.id} sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+                <Layers sx={{ fontSize: 16, opacity: 0.7 }} />
+                <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>
+                  {overlay.title} · {describePlace(overlay)}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
         )}
       </Box>
 

@@ -18,8 +18,8 @@ import Typography from "@mui/material/Typography";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlaylistGroup, QueueItem } from "@/types";
-import type { TtsPlacement } from "@/types/tts";
 import { countSongs, fmt, GripDots } from "./";
+import type { InsertHandler } from "./insert-items";
 import { PlaylistGroupSongs } from "./playlist-group-songs";
 
 const _playlistOpenCache = new Map<string, boolean>();
@@ -35,7 +35,7 @@ export function PlaylistGroupCard({
   onDeleteSong,
   dragHandleProps,
   onReorderInGroup,
-  onInsertTts,
+  onInsert,
   onRemovePlaylist,
   onMoveToTop,
   playlistNumber,
@@ -54,7 +54,7 @@ export function PlaylistGroupCard({
   onDeleteSong?: (itemId: string) => void;
   dragHandleProps?: Record<string, unknown>;
   onReorderInGroup?: (items: QueueItem[]) => void;
-  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
+  onInsert?: InsertHandler;
   onRemovePlaylist?: () => void;
   onMoveToTop?: () => void;
   playlistNumber?: number;
@@ -271,7 +271,7 @@ export function PlaylistGroupCard({
         onToggleSelectSong={onToggleSelectSong}
         onDeleteSong={onDeleteSong}
         onReorderInGroup={onReorderInGroup}
-        onInsertTts={onInsertTts}
+        onInsert={onInsert}
         onReAddSong={onReAddSong}
       />
     </Box>

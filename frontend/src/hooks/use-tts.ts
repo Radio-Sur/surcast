@@ -1,11 +1,11 @@
 import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ttsService } from "@/lib/services/tts";
 import type {
+  InsertTtsRequest,
   SaveTtsRule,
   SaveTtsSettings,
   SaveTtsTemplate,
   TtsConflictRequest,
-  TtsPlacement,
   TtsPreviewRequest,
   TtsProvider,
 } from "@/types/tts";
@@ -205,8 +205,7 @@ export function useInsertTtsBlock(stationId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { template_id: string; queue_item_id?: string | null; placement?: TtsPlacement }) =>
-      ttsService.insertBlock(stationId, data),
+    mutationFn: (data: InsertTtsRequest) => ttsService.insertBlock(stationId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["station-queue", stationId] });
     },

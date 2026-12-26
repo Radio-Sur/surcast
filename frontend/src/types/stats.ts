@@ -11,7 +11,7 @@ export interface StorageUsage {
   recordings: { files: number; bytes: number };
 }
 
-export type HistoryKind = "song" | "tts" | "live";
+export type HistoryKind = "song" | "tts" | "jingle" | "live";
 
 export interface HistoryEntry {
   id: number;

@@ -1,12 +1,14 @@
-import { within } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useReorderQueue } from "@/hooks/use-station-queue";
 import { fakeQueueItem } from "@/mocks/data";
+import { fakeJingle, seedJingleSet } from "@/mocks/handlers/jingles";
 import { server } from "@/mocks/server";
 import { QueueSection } from "@/pages/stations/queue-section";
 import { render, screen, setupAuth, waitFor } from "@/test/test-utils";
+import { fakeJingleBlock } from "./fake-jingle-block";
 import { fakeTtsBlock } from "./fake-tts-block";
 
 beforeEach(() => {
@@ -145,7 +147,7 @@ describe("QueueSection", () => {
     await waitFor(() => expect(screen.getByText(/add from library/i)).toBeInTheDocument(), { timeout: 5000 });
   });
 
-  const renderQueue = (queueSections: React.ComponentProps<typeof QueueSection>["queueSections"]) => {
+  const renderQueue = (queueSections: React.ComponentProps<typeof QueueSection>["queueSections"], readOnly = false) => {
     function Queue() {
       const reorderQueue = useReorderQueue("s1");
       return (
@@ -162,6 +164,7 @@ describe("QueueSection", () => {
           handleRemoveFromQueue={vi.fn()}
           handleReAddToQueue={vi.fn()}
           setQueueAddOpen={vi.fn()}
+          readOnly={readOnly}
         />
       );
     }
@@ -230,5 +233,161 @@ describe("QueueSection", () => {
     expect(await screen.findByText("A chart playlist always plays in its own order")).toBeInTheDocument();
     expect(submitted).toEqual({ queue_item_ids: ["b", "a"] });
     expect(songTitles()).toEqual(["Song A", "Song B"]);
+  });
+
+  const captureJingles = () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/stations/s1/jingles/queue", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ id: "new" }, { status: 201 });
+      }),
+    );
+    return bodies;
+  };
+  const choose = async (user: ReturnType<typeof userEvent.setup>, field: RegExp, option: string) => {
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(await dialog.findByRole("combobox", { name: field }));
+    await user.click(await screen.findByRole("option", { name: option }));
+  };
+
+  it("adds the next jingle of a set to the end, or a certain one over a chosen item", async () => {
+    const bodies = captureJingles();
+    const jingles = [fakeJingle({ id: "j1", name: "Morning" }), fakeJingle({ id: "j2", name: "Old", enabled: false })];
+    seedJingleSet({ id: "set-1", station_id: "s1", name: "Idents", jingles });
+    seedJingleSet({ station_id: "s1", name: "Empty set" });
+    const user = renderQueue({ played: [], nowPlaying: null, upcoming: [baseQueueItem] });
+
+    await user.click(screen.getByRole("button", { name: "Add jingle" }));
+    await choose(user, /Jingle set/, "Idents");
+    expect(screen.getByText("It will play at the end of the queue.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(bodies).toEqual([{ set_id: "set-1" }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await user.click(screen.getByTestId("MoreVertIcon"));
+    await user.click(await screen.findByRole("menuitem", { name: "Insert jingle after" }));
+    await choose(user, /Jingle set/, "Idents");
+    await choose(user, /^Jingle( \*)?$/, "Old (switched off)");
+    await user.click(screen.getByRole("button", { name: "Over the current audio" }));
+    const offset = screen.getByRole("spinbutton", { name: "Seconds before the end" });
+    await user.clear(offset);
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    await user.type(offset, "2.5");
+    fireEvent.change(screen.getByRole("slider"), { target: { value: -20 } });
+    expect(screen.getByText("It ends 2.5 s before the end.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(bodies[1]).toEqual({
+        jingle_id: "j2",
+        queue_item_id: "q1",
+        placement: "after",
+        mode: "overlay",
+        overlay_offset_ms: 2500,
+        duck_db: -20,
+        overlay_target: "song",
+      }),
+    );
+  });
+
+  it("plays TTS over the current audio at once and explains a refusal", async () => {
+    const bodies: unknown[] = [];
+    let code = "STREAM_NOT_PLAYING";
+    server.use(
+      http.get("/api/stations/s1/tts/templates", () =>
+        HttpResponse.json([{ id: "t1", name: "Weather", kind: "handlebars" }]),
+      ),
+      http.post("/api/stations/s1/tts/blocks", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ code }, { status: 409 });
+      }),
+    );
+    const user = renderQueue({ played: [], nowPlaying: null, upcoming: [baseQueueItem] });
+    await user.click(screen.getByRole("button", { name: "Add TTS" }));
+    await choose(user, /Template/, "Weather");
+    await user.click(screen.getByRole("button", { name: "Over the current audio" }));
+    await user.click(screen.getByRole("button", { name: "Play now" }));
+    expect(await screen.findByText(/Nothing is playing now/)).toBeInTheDocument();
+    expect(bodies[0]).toMatchObject({ template_id: "t1", mode: "overlay", duck_db: -12 });
+    expect(bodies[0]).not.toHaveProperty("queue_item_id");
+
+    code = "LIVE_ON_AIR";
+    await user.click(screen.getByRole("button", { name: "Play now" }));
+    expect(await screen.findByText(/nothing is played over a live show/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is playing now/)).not.toBeInTheDocument();
+    // The advice given can be followed in the same dialog.
+    await user.click(screen.getByRole("button", { name: "As its own item" }));
+    expect(screen.queryByText(/nothing is played over a live show/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+  });
+
+  it("shows jingles as turns of their own and overlays as a part of what they lie over", async () => {
+    const user = renderQueue({
+      played: [],
+      nowPlaying: null,
+      upcoming: [
+        fakeTtsBlock({ id: "o", title: "Weather" }, { mode: "overlay", anchor_item_id: "a" }),
+        fakeQueueItem({ id: "a", title: "Song A" }),
+        fakeJingleBlock({ id: "j", title: "Ident" }),
+        fakeQueueItem({ id: "b", title: "Song B" }),
+      ],
+    });
+    expect(screen.getByText("UPCOMING (2)")).toBeInTheDocument();
+    expect(screen.getByText("Jingle · Idents")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Ident" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move Weather" })).not.toBeInTheDocument();
+    const overlay = screen.getByText("Weather").closest("[data-overlay]") as HTMLElement;
+    expect(overlay).toHaveTextContent("Over the beginning, 1 s after the start");
+    expect(screen.getByText("Song A").compareDocumentPosition(overlay)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByText("Ident").compareDocumentPosition(overlay)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+
+    await user.click(within(overlay).getByRole("button", { name: "Actions" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /^Insert/ })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    // Speech can lie over a jingle, or stand beside it.
+    const jingle = screen.getByText("Ident").closest("[style]") as HTMLElement;
+    await user.click(within(jingle).getByRole("button", { name: "Actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Insert TTS before" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Generate again" })).not.toBeInTheDocument();
+  });
+
+  it("carries overlays along when their song moves", async () => {
+    let submitted: unknown;
+    server.use(
+      http.put("/api/stations/s1/queue/reorder", async ({ request }) => {
+        submitted = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = renderQueue({
+      played: [],
+      nowPlaying: null,
+      upcoming: [
+        fakeQueueItem({ id: "a", title: "Song A" }),
+        fakeTtsBlock({ id: "o" }, { mode: "overlay", anchor_item_id: "b" }),
+        fakeQueueItem({ id: "b", title: "Song B" }),
+      ],
+    });
+    const songB = screen.getByText("Song B").closest("[style]") as HTMLElement;
+    await user.click(within(songB).getAllByTestId("MoreVertIcon")[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "Move to top" }));
+    await waitFor(() => expect(submitted).toEqual({ queue_item_ids: ["o", "b", "a"] }));
+  });
+
+  it("puts overlays of the current song to it, not among the played ones", () => {
+    const overlay = fakeJingleBlock({ id: "o", title: "Whoosh" }, { mode: "overlay", anchor_item_id: "q1" });
+    renderQueue({ played: [overlay], nowPlaying: baseQueueItem, upcoming: [] });
+    expect(screen.getAllByText(/Whoosh/)).toHaveLength(1);
+    expect(screen.getByRole("list", { name: "Over the current item" })).toHaveTextContent("Whoosh");
+  });
+
+  it("offers nothing to add without the right to change the queue", () => {
+    renderQueue({ played: [], nowPlaying: null, upcoming: [fakeJingleBlock({ title: "Ident" })] }, true);
+    expect(screen.getByText("Ident")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add (jingle|TTS)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Actions" })).not.toBeInTheDocument();
   });
 });

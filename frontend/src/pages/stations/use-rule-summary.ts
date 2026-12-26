@@ -1,55 +1,73 @@
 import { useTranslation } from "react-i18next";
 import type { Playlist } from "@/types";
-import type { TtsRule } from "@/types/tts";
-import { HOURLY } from "./tts-rule-form";
+import type { RuleSettings } from "@/types/blocks";
+import { HOURLY } from "./rule-form";
 
 export const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 /** `06:00:00` → `6:00` */
 const shortTime = (time: string) => time.slice(0, 5).replace(/^0/, "");
 
-/** Returns a function describing a rule in one sentence. */
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** Returns a function describing when and where a rule plays, in one sentence. */
 export function useRuleSummary(playlists: Playlist[]) {
-  const { t, i18n } = useTranslation();
+  const { t, i18n } = useTranslation(["tts-rules", "schedule"]);
   const list = new Intl.ListFormat(i18n.language, { type: "conjunction" });
 
-  const describeTrigger = (rule: TtsRule) => {
-    const { trigger, placement } = rule;
-    const playlist = playlists.find((p) => p.id === rule.playlist_id)?.name ?? "…";
-    if (trigger === "schedule") {
-      const times = new Set(rule.times.map((time) => time.slice(0, 5)));
-      if (times.size === HOURLY.length && HOURLY.every((time) => times.has(time))) {
-        return t("tts-rules:summary_hourly");
-      }
-      return t("tts-rules:summary_schedule", { times: list.format(rule.times.map(shortTime)) });
+  const describeClock = ({ trigger, times, every_minutes, mode }: RuleSettings) => {
+    const ending = t(`summary_clock_${mode}`);
+    if (trigger === "interval") {
+      const every =
+        every_minutes % 60 === 0
+          ? t("summary_every_hours", { count: every_minutes / 60 })
+          : t("summary_every_minutes", { count: every_minutes });
+      return `${every}, ${ending}`;
     }
-    if (trigger !== "song") return t(`tts-rules:summary_${trigger}_${placement}`, { playlist });
+    const shown = new Set(times.map((time) => time.slice(0, 5)));
+    const hourly = shown.size === HOURLY.length && HOURLY.every((time) => shown.has(time));
+    const at = hourly ? t("summary_hourly") : t("summary_schedule", { times: list.format(times.map(shortTime)) });
+    return `${at}, ${ending}`;
+  };
 
-    const songs =
-      rule.every_n > 1
-        ? t(`tts-rules:summary_song_${placement}_nth`, { count: rule.every_n, ordinal: true })
-        : t(`tts-rules:summary_song_${placement}`);
-    return rule.playlist_id ? `${songs} ${t("tts-rules:summary_from_playlist", { playlist })}` : songs;
+  const describeTrigger = (rule: RuleSettings) => {
+    const { trigger, placement } = rule;
+    if (trigger === "schedule" || trigger === "interval") return describeClock(rule);
+    const overBlock = rule.mode === "overlay" && rule.overlay_target === "block";
+    const kind = rule.mode === "overlay" && !overBlock ? "summary_over" : "summary";
+
+    const playlist = playlists.find((p) => p.id === rule.playlist_id)?.name ?? "…";
+    let place: string;
+    if (trigger !== "song") {
+      place = t(`${kind}_${trigger}_${placement}`, { playlist });
+    } else {
+      place =
+        rule.every_n > 1
+          ? t(`${kind}_song_${placement}_nth`, { count: rule.every_n, ordinal: true })
+          : t(`${kind}_song_${placement}`);
+      if (rule.playlist_id) place += ` ${t("summary_from_playlist", { playlist })}`;
+    }
+    return overBlock ? t("summary_over_block", { place: lowerFirst(place) }) : place;
   };
 
   const describeDays = (days: number[]) => {
     if (days.length === 0 || days.length === 7) return "";
     const weekend = days.filter((day) => day >= 5).length;
-    if (weekend === 0 && days.length === 5) return t("tts-rules:summary_weekdays");
-    if (weekend === 2 && days.length === 2) return t("tts-rules:summary_weekend");
+    if (weekend === 0 && days.length === 5) return t("summary_weekdays");
+    if (weekend === 2 && days.length === 2) return t("summary_weekend");
     const names = [...days].sort((a, b) => a - b).map((day) => t(`schedule:day_${DAY_KEYS[day]}`));
-    return t("tts-rules:summary_days", { days: names.join(", ") });
+    return t("summary_days", { days: names.join(", ") });
   };
 
-  return (rule: TtsRule) => {
+  return (rule: RuleSettings) => {
     const conditions = (["title", "artist", "album"] as const)
       .filter((field) => rule[`match_${field}`])
-      .map((field) => t(`tts-rules:summary_match_${field}`, { value: rule[`match_${field}`] }));
+      .map((field) => t(`summary_match_${field}`, { value: rule[`match_${field}`] }));
     const window =
       rule.window_start && rule.window_end ? `${shortTime(rule.window_start)}-${shortTime(rule.window_end)}` : "";
     return [
       describeTrigger(rule),
-      conditions.length > 0 && t("tts-rules:summary_match", { conditions: list.format(conditions) }),
+      conditions.length > 0 && t("summary_match", { conditions: list.format(conditions) }),
       [describeDays(rule.days), window].filter(Boolean).join(" "),
     ]
       .filter(Boolean)

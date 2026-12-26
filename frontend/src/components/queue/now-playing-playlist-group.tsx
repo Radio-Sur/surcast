@@ -7,7 +7,7 @@ import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import type { PlaylistGroup, QueueItem } from "@/types";
 import { countSongs, fmt } from "./";
-import { SpokenText } from "./now-playing-song";
+import { NowPlayingDetails } from "./now-playing-song";
 import { QueueCover } from "./queue-cover";
 
 export function NowPlayingPlaylistGroup({
@@ -65,38 +65,30 @@ export function NowPlayingPlaylistGroup({
               justifyContent: "space-between",
             }}
           >
-            {currentItem.kind === "tts" && (
+            {currentItem.kind !== "song" && (
               <Box sx={{ mr: 1.5 }}>
                 <QueueCover item={currentItem} />
               </Box>
             )}
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="caption" sx={{ opacity: 0.6, fontSize: 11 }}>
-                {currentItem.kind === "tts" ? t("tts-rules:speaking_now") : t("stations:queue_current_track")}
+                {currentItem.kind === "tts"
+                  ? t("tts-rules:speaking_now")
+                  : currentItem.kind === "jingle"
+                    ? t("jingles:playing_now")
+                    : t("stations:queue_current_track")}
               </Typography>
               <Typography variant="body1" noWrap title={currentItem.title} sx={{ fontWeight: 600, mt: 0.25 }}>
                 {currentItem.title}
               </Typography>
-              {currentItem.kind === "tts" ? (
-                <SpokenText text={currentItem.tts?.text} />
-              ) : (
-                <>
-                  <Typography
-                    variant="body2"
-                    noWrap
-                    title={`${currentItem.artist} · ${currentItem.album}`}
-                    sx={{ opacity: 0.8 }}
-                  >
-                    {currentItem.artist || t("common:unknown_artist")}
-                    {currentItem.album ? ` · ${currentItem.album}` : ""}
-                  </Typography>
-                  <Typography variant="caption" sx={{ opacity: 0.6, mt: 0.5, mb: 0.25, display: "block" }}>
-                    {t("stations:queue_song_of", {
-                      current: countSongs(group.songs.slice(0, (group.current_song_index ?? 0) + 1)),
-                      total: countSongs(group.songs),
-                    })}
-                  </Typography>
-                </>
+              <NowPlayingDetails item={currentItem} />
+              {currentItem.kind === "song" && (
+                <Typography variant="caption" sx={{ opacity: 0.6, mt: 0.5, mb: 0.25, display: "block" }}>
+                  {t("stations:queue_song_of", {
+                    current: countSongs(group.songs.slice(0, (group.current_song_index ?? 0) + 1)),
+                    total: countSongs(group.songs),
+                  })}
+                </Typography>
               )}
             </Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, ml: 1, flexShrink: 0 }}>

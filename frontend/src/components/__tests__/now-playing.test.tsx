@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NowPlaying } from "@/components/queue/now-playing";
 import { render, screen } from "@/test/test-utils";
 import type { PlaylistGroup, QueueItem, StreamStatus } from "@/types";
+import { fakeJingleBlock } from "./fake-jingle-block";
 import { fakeTtsBlock } from "./fake-tts-block";
 
 const mockSong: QueueItem = {
@@ -90,6 +91,26 @@ describe("NowPlaying", () => {
     expect(screen.getByText("You are listening to Test FM")).toBeInTheDocument();
     expect(screen.queryByText(/Song \d of/)).not.toBeInTheDocument();
     expect(screen.queryByText(/unknown artist/i)).not.toBeInTheDocument();
+  });
+
+  it("names a jingle with its set and what lies over the current item", () => {
+    const jingle = fakeJingleBlock({ title: "You are tuned in" });
+    const overlay = fakeTtsBlock(
+      { title: "Weather" },
+      { mode: "overlay", anchor_item_id: "q", overlay_offset_ms: 1500 },
+    );
+    const { rerender } = render(<NowPlaying item={jingle} {...defaultProps} overlays={[overlay]} />);
+    expect(screen.getByText("You are tuned in")).toBeInTheDocument();
+    expect(screen.getByText("Jingle · Idents")).toBeInTheDocument();
+    expect(screen.queryByText(/unknown artist/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Over the current item" })).toHaveTextContent(
+      "Weather · Over the beginning, 1.5 s after the start",
+    );
+
+    const songs = [mockPlaylistGroup.songs[0], jingle];
+    rerender(<NowPlaying item={{ ...mockPlaylistGroup, songs, current_song_index: 1 }} {...defaultProps} />);
+    expect(screen.getByText("JINGLE")).toBeInTheDocument();
+    expect(screen.queryByText(/Song \d of/)).not.toBeInTheDocument();
   });
 
   it("shows progress bar when streamStatus is provided", () => {

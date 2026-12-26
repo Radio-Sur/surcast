@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   countSongs,
+  displayOrder,
   durationBetween,
   fmt,
   fmtHms,
   groupId,
   groupItems,
   isGroupId,
+  isPinned,
+  playingTime,
   playlistIdFromGroupId,
+  queueUnits,
   reorderInGroup,
   rowNumbers,
   splitQueue,
 } from "@/components/queue/queue-utils";
 import { fakeQueueItem, fakeStreamStatus } from "@/mocks/data";
 import type { PlaylistGroup } from "@/types";
+import { fakeJingleBlock } from "./fake-jingle-block";
 import { fakeTtsBlock } from "./fake-tts-block";
 
 describe("fmt", () => {
@@ -176,5 +181,58 @@ describe("TTS blocks", () => {
       fakeQueueItem({ id: "c" }),
     ];
     expect(reorderInGroup(items, "c", "b")?.map((s) => s.id)).toEqual(["a-after", "c-before", "c", "b"]);
+  });
+});
+
+describe("overlays", () => {
+  const ids = (items: { id: string }[]) => items.map((item) => item.id);
+  const over = (id: string, anchor: string | null, jingle: Parameters<typeof fakeJingleBlock>[1] = {}) =>
+    fakeJingleBlock({ id }, { mode: "overlay", anchor_item_id: anchor, ...jingle });
+
+  it("take no time and no number in the queue", () => {
+    const items = [
+      fakeQueueItem({ id: "a", duration: 100 }),
+      over("o", "a"),
+      fakeJingleBlock({ id: "j", duration: 5 }),
+    ];
+    expect(playingTime(items)).toBe(105);
+    expect(rowNumbers(items)).toEqual([1, null, null]);
+  });
+
+  it("are shown below the row they lie over, wherever they are in the queue", () => {
+    const items = [
+      over("over-start", "a"),
+      fakeQueueItem({ id: "a" }),
+      over("over-end", "a", { placement: "after" }),
+      fakeQueueItem({ id: "b" }),
+    ];
+    expect(ids(displayOrder(items))).toEqual(["a", "over-start", "over-end", "b"]);
+  });
+
+  it("find the block beside their song, or fall back to the song", () => {
+    const target = { rule_id: "r", overlay_target: "block" as const };
+    const items = [
+      over("speech", "a", target),
+      fakeJingleBlock({ id: "bed" }, { rule_id: "r2", anchor_item_id: "a" }),
+      fakeQueueItem({ id: "a" }),
+      over("alone", "a", { ...target, placement: "after" }),
+      fakeQueueItem({ id: "b" }),
+    ];
+    expect(ids(displayOrder([items[1], items[0], ...items.slice(2)]))).toEqual(["bed", "speech", "a", "alone", "b"]);
+  });
+
+  it("move with a block that is glued to a song itself, but not without their row", () => {
+    const items = [
+      over("on-air", "current"),
+      over("now", null),
+      fakeQueueItem({ id: "a" }),
+      fakeJingleBlock({ id: "bed" }, { rule_id: "r", anchor_item_id: "b" }),
+      over("speech", "bed", { placement: "after" }),
+      fakeQueueItem({ id: "b" }),
+    ];
+    const units = queueUnits(items);
+    expect(units.filter(isPinned).map((unit) => unit.item.id)).toEqual(["on-air", "now"]);
+    expect(ids(units[units.length - 1].before)).toEqual(["bed", "speech"]);
+    expect(ids(reorderInGroup(items, "b", "a") ?? [])).toEqual(["on-air", "now", "bed", "speech", "b", "a"]);
   });
 });

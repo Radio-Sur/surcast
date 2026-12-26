@@ -12,11 +12,11 @@ import Box from "@mui/material/Box";
 import Collapse from "@mui/material/Collapse";
 import { useCallback, useMemo } from "react";
 import type { PlaylistGroup, QueueItem } from "@/types";
-import type { TtsPlacement } from "@/types/tts";
+import { BlockRow, SortableBlockRow } from "./block-row";
+import type { InsertHandler } from "./insert-items";
 import { NestedSongRow } from "./nested-song-row";
-import { isPinned, queueUnits, reorderInGroup, rowNumbers } from "./queue-utils";
+import { displayOrder, isPinned, queueUnits, reorderInGroup, rowNumbers, rowsAround } from "./queue-utils";
 import { SimpleSongRow } from "./simple-song-row";
-import { SortableTtsBlockRow, TtsBlockRow } from "./tts-block-row";
 
 export function PlaylistGroupSongs({
   group,
@@ -26,7 +26,7 @@ export function PlaylistGroupSongs({
   onToggleSelectSong,
   onDeleteSong,
   onReorderInGroup,
-  onInsertTts,
+  onInsert,
   onReAddSong,
 }: {
   group: PlaylistGroup;
@@ -36,7 +36,7 @@ export function PlaylistGroupSongs({
   onToggleSelectSong?: (id: string) => void;
   onDeleteSong?: (itemId: string) => void;
   onReorderInGroup?: (items: QueueItem[]) => void;
-  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
+  onInsert?: InsertHandler;
   onReAddSong?: (itemId: string) => void;
 }) {
   const nestedSensors = useSensors(
@@ -58,7 +58,9 @@ export function PlaylistGroupSongs({
     [group.songs, onReorderInGroup],
   );
 
-  const gluedRow = (block: QueueItem) => <TtsBlockRow key={block.id} block={block} glued onDelete={onDeleteSong} />;
+  const gluedRow = (block: QueueItem) => (
+    <BlockRow key={block.id} block={block} glued onDelete={onDeleteSong} onInsert={onInsert} />
+  );
 
   if (onReorderInGroup) {
     const numbers = rowNumbers(units.map((unit) => unit.item));
@@ -69,14 +71,29 @@ export function PlaylistGroupSongs({
             <Box sx={{ borderTop: 1, borderColor: "divider", bgcolor: "action.hover" }}>
               {units.map((unit, idx) => {
                 const { item } = unit;
-                if (isPinned(unit)) return gluedRow(item);
+                if (isPinned(unit)) {
+                  return (
+                    <BlockRow key={item.id} block={item} glued onAir onDelete={onDeleteSong} onInsert={onInsert} />
+                  );
+                }
+                const around = rowsAround(unit);
+                const rows = { before: around.before.map(gluedRow), after: around.after.map(gluedRow) };
                 const number = numbers[idx];
                 const selection = {
                   selected: selectedSongIds?.has(item.id),
                   onToggleSelect: onToggleSelectSong ? () => onToggleSelectSong(item.id) : undefined,
                 };
                 if (number === null) {
-                  return <SortableTtsBlockRow key={item.id} block={item} onDelete={onDeleteSong} {...selection} />;
+                  return (
+                    <SortableBlockRow
+                      key={item.id}
+                      block={item}
+                      onDelete={onDeleteSong}
+                      onInsert={onInsert}
+                      {...rows}
+                      {...selection}
+                    />
+                  );
                 }
                 return (
                   <NestedSongRow
@@ -84,9 +101,8 @@ export function PlaylistGroupSongs({
                     song={item}
                     index={number - 1}
                     onDelete={onDeleteSong}
-                    onInsertTts={onInsertTts}
-                    before={unit.before.map(gluedRow)}
-                    after={unit.after.map(gluedRow)}
+                    onInsert={onInsert}
+                    {...rows}
                     {...selection}
                   />
                 );
@@ -98,14 +114,15 @@ export function PlaylistGroupSongs({
     );
   }
 
-  const numbers = rowNumbers(group.songs);
+  const songs = displayOrder(group.songs);
+  const numbers = rowNumbers(songs);
   return (
     <Collapse in={open}>
       <Box sx={{ borderTop: 1, borderColor: "divider", bgcolor: "action.hover" }}>
-        {group.songs.map((song, idx) => {
+        {songs.map((song, idx) => {
           const number = numbers[idx];
           if (number === null) {
-            return <TtsBlockRow key={song.id} block={song} onDelete={!dimmed ? onDeleteSong : undefined} />;
+            return <BlockRow key={song.id} block={song} onDelete={!dimmed ? onDeleteSong : undefined} />;
           }
           return (
             <SimpleSongRow

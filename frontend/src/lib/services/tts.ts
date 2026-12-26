@@ -1,6 +1,7 @@
 import { httpClient } from "@/lib/api";
 import type { HttpClient } from "@/lib/http-client";
 import type {
+  InsertTtsRequest,
   PythonAssist,
   PythonAssistRequest,
   PythonStatus,
@@ -9,7 +10,6 @@ import type {
   SaveTtsTemplate,
   TtsConflictRequest,
   TtsConflicts,
-  TtsPlacement,
   TtsPreview,
   TtsPreviewRequest,
   TtsProvider,
@@ -46,10 +46,8 @@ export function createTtsService(client: HttpClient) {
       client.put<TtsRule>(`/stations/${stationId}/tts/rules/${ruleId}`, data),
     deleteRule: (stationId: string, ruleId: string) => client.delete(`/stations/${stationId}/tts/rules/${ruleId}`),
     templateOptions: (stationId: string) => client.get<TtsTemplateOption[]>(`/stations/${stationId}/tts/templates`),
-    insertBlock: (
-      stationId: string,
-      data: { template_id: string; queue_item_id?: string | null; placement?: TtsPlacement },
-    ) => client.post<{ id: string }>(`/stations/${stationId}/tts/blocks`, data),
+    insertBlock: (stationId: string, data: InsertTtsRequest) =>
+      client.post<{ id: string }>(`/stations/${stationId}/tts/blocks`, data),
     regenerateBlock: (stationId: string, itemId: string) =>
       client.post<void>(`/stations/${stationId}/tts/blocks/${itemId}/regenerate`),
   };

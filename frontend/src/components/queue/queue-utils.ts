@@ -1,5 +1,6 @@
 import { arrayMove } from "@dnd-kit/sortable";
 import { isPlaylistGroup, type PlaylistGroup, type QueueItem, type StreamStatus } from "@/types";
+import type { QueueBlock } from "@/types/blocks";
 
 const PLAYLIST_PREFIX = "playlist:";
 const DURATION_UNKNOWN = "--:--";
@@ -30,6 +31,54 @@ export function durationBetween(start: string, end: string) {
   return `${h}:${m.toString().padStart(2, "0")}:00`;
 }
 
+/** The speech or jingle of a row; `null` for songs. */
+export function blockOf(item: QueueItem): QueueBlock | null {
+  return item.tts ?? item.jingle;
+}
+
+/** Overlays lie over another row and take no turn of their own. */
+export function isOverlay(item: QueueItem) {
+  return blockOf(item)?.mode === "overlay";
+}
+
+/** How long the items play one after another, in seconds. */
+export function playingTime(items: QueueItem[]) {
+  return items.reduce((sum, item) => (isOverlay(item) ? sum : sum + item.duration), 0);
+}
+
+/**
+ * The row an overlay lies over, following its anchor; `null` when it is not
+ * among the items. Mirrors how the backend finds a block beside a song.
+ */
+export function rowBelow(overlay: QueueItem, items: QueueItem[]): QueueItem | null {
+  const block = blockOf(overlay);
+  const index = items.findIndex((item) => item.id === block?.anchor_item_id);
+  if (!block || index === -1) return null;
+  const anchor = items[index];
+  if (isOverlay(anchor)) return rowBelow(anchor, items);
+  if (block.overlay_target === "block" && anchor.kind === "song") {
+    const step = block.placement === "before" ? -1 : 1;
+    for (let i = index + step; items[i] && items[i].kind !== "song"; i += step) {
+      if (!isOverlay(items[i])) return items[i];
+    }
+  }
+  return anchor;
+}
+
+/** The items as they are shown: every overlay directly below the row it lies over. */
+export function displayOrder(items: QueueItem[]): QueueItem[] {
+  const overlays = new Map<string, QueueItem[]>();
+  const placed = new Set<string>();
+  for (const item of items) {
+    const below = isOverlay(item) ? rowBelow(item, items) : null;
+    if (!below) continue;
+    placed.add(item.id);
+    overlays.set(below.id, [...(overlays.get(below.id) ?? []), item]);
+  }
+  if (placed.size === 0) return items;
+  return items.flatMap((item) => (placed.has(item.id) ? [] : [item, ...(overlays.get(item.id) ?? [])]));
+}
+
 /**
  * Splits the queue around the current row. Queue and status arrive in separate
  * messages, so `song_index` may still count rows that are gone.
@@ -52,12 +101,11 @@ export function computeGroupEndsAt(
   const remainingCurrent = Math.max(0, nowPlaying.duration - elapsed);
 
   const firstSongIdx = upcoming.findIndex((s) => s.origin_playlist_id === group.playlist_id);
-  const precedingUpcomingDuration =
-    firstSongIdx >= 0 ? upcoming.slice(0, firstSongIdx).reduce((sum, s) => sum + s.duration, 0) : 0;
+  const precedingUpcomingDuration = firstSongIdx >= 0 ? playingTime(upcoming.slice(0, firstSongIdx)) : 0;
 
   const isNowPlayingGroup = group.playlist_id === nowPlaying.origin_playlist_id && group.current_song_index != null;
   const startIdx = isNowPlayingGroup ? group.current_song_index! + 1 : 0;
-  const groupRemainingDuration = group.songs.slice(startIdx).reduce((sum, s) => sum + s.duration, 0);
+  const groupRemainingDuration = playingTime(group.songs.slice(startIdx));
 
   const totalDuration = remainingCurrent + precedingUpcomingDuration + groupRemainingDuration;
 
@@ -90,7 +138,7 @@ export function groupItems(items: QueueItem[]): (QueueItem | PlaylistGroup)[] {
         playlist_id: item.origin_playlist_id,
         playlist_name: item.playlist_name || "Unknown playlist",
         songs: groupSongs,
-        total_duration: groupSongs.reduce((sum, s) => sum + s.duration, 0),
+        total_duration: playingTime(groupSongs),
         current_song_index: 0,
       });
     } else {
@@ -101,27 +149,33 @@ export function groupItems(items: QueueItem[]): (QueueItem | PlaylistGroup)[] {
   return groups;
 }
 
-/** TTS blocks sit between songs but are not counted as songs. */
+/** Speech and jingles sit between songs but are not counted as songs. */
 export function countSongs(items: QueueItem[]) {
   return items.reduce((count, item) => (item.kind === "song" ? count + 1 : count), 0);
 }
 
-/** Row numbers of a grouped queue; TTS blocks get `null`. */
+/** Row numbers of a grouped queue; speech and jingles get `null`. */
 export function rowNumbers(rows: (QueueItem | PlaylistGroup)[]): (number | null)[] {
   let last = 0;
   return rows.map((row) => {
-    if (!isPlaylistGroup(row) && row.kind === "tts") return null;
+    if (!isPlaylistGroup(row) && row.kind !== "song") return null;
     last++;
     return last;
   });
 }
 
-/** The song an automatic block is glued to; `null` for songs and manual blocks. */
+/** The row a block of a rule or an overlay is glued to; `null` for songs and blocks added by hand. */
 export function gluedTo(item: QueueItem): string | null {
-  return item.tts?.rule_id ? item.tts.anchor_item_id : null;
+  const block = blockOf(item);
+  return block && (block.rule_id || block.mode === "overlay") ? block.anchor_item_id : null;
 }
 
-/** A song or a manual block, moved together with the blocks glued to it. */
+/** Whether a row cannot be moved by itself. An overlay without an anchor belongs to what is on air. */
+export function isAttached(item: QueueItem) {
+  return gluedTo(item) !== null || isOverlay(item);
+}
+
+/** A song or a block added by hand, moved together with the blocks glued to it. */
 export interface QueueUnit {
   item: QueueItem;
   before: QueueItem[];
@@ -129,32 +183,46 @@ export interface QueueUnit {
 }
 
 /**
- * Splits items into units. A glued block whose song is not among them (it is
- * on air already) forms a unit of its own, which must stay where it is.
+ * Splits items into units. An attached block whose row is not among them (it
+ * is on air already) forms a unit of its own, which must stay where it is.
  */
 export function queueUnits(items: QueueItem[]): QueueUnit[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
   const units = new Map<string, QueueUnit>();
   for (const item of items) {
-    if (!gluedTo(item)) units.set(item.id, { item, before: [], after: [] });
+    if (!isAttached(item)) units.set(item.id, { item, before: [], after: [] });
   }
   const result: QueueUnit[] = [];
   for (const item of items) {
-    const anchor = gluedTo(item);
-    const unit = units.get(anchor ?? item.id);
+    let root = item;
+    let side = null;
+    // An overlay may lie over a block that is glued to a song itself.
+    for (let next = byId.get(gluedTo(root) ?? ""); next; next = byId.get(gluedTo(root) ?? "")) {
+      side = blockOf(root)?.placement;
+      root = next;
+    }
+    const unit = units.get(root.id);
     if (!unit) result.push({ item, before: [], after: [] });
-    else if (!anchor) result.push(unit);
-    else if (item.tts?.placement === "before") unit.before.push(item);
+    else if (root === item) result.push(unit);
+    else if (side === "before") unit.before.push(item);
     else unit.after.push(item);
   }
   return result;
 }
 
 export function isPinned(unit: QueueUnit) {
-  return gluedTo(unit.item) !== null;
+  return isAttached(unit.item);
 }
 
 export function unitItems(unit: QueueUnit): QueueItem[] {
   return [...unit.before, unit.item, ...unit.after];
+}
+
+/** The rows to show above and below the item of a unit. */
+export function rowsAround(unit: QueueUnit) {
+  const rows = displayOrder(unitItems(unit));
+  const index = rows.indexOf(unit.item);
+  return { before: rows.slice(0, index), after: rows.slice(index + 1) };
 }
 
 /** Item order after one row of a playlist group was dropped onto another. */

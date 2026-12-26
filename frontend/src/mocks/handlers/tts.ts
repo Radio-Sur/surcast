@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import { INSERTED } from "@/mocks/data";
 import type {
   PythonAssist,
   PythonStatus,
@@ -93,10 +94,12 @@ export function seedTtsRule(overrides?: Partial<TtsRule>): TtsRule {
     match_artist: "",
     match_album: "",
     every_n: 1,
+    every_minutes: 60,
     days: [],
     times: [],
     window_start: null,
     window_end: null,
+    ...INSERTED,
     pregenerate: "none",
     pregenerate_songs: 5,
     created_at: CREATED_AT,
@@ -191,7 +194,7 @@ export const ttsHandlers = [
     const conflicts: string[] = [];
     if (template.kind === "python") conflicts.push("python");
     else conflicts.push(...LIVE_TAGS.filter((tag) => new RegExp(`\\{\\{[^}]*\\b${tag}\\b`).test(template.content)));
-    if (body.trigger === "schedule") conflicts.push("schedule");
+    if (body.trigger === "schedule" || body.trigger === "interval") conflicts.push("schedule");
     if (body.pregenerate === "playlist" && !body.playlist_id) conflicts.push("playlist");
     return HttpResponse.json({ conflicts });
   }),

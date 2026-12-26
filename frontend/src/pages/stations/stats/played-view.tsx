@@ -32,7 +32,7 @@ import type { HistoryEntry, HistoryKind } from "@/types/stats";
 import { dayStart } from "./format";
 import { ListenerChange } from "./listener-change";
 
-const KINDS: HistoryKind[] = ["song", "tts", "live"];
+const KINDS: HistoryKind[] = ["song", "tts", "jingle", "live"];
 const NO_FILTERS: Filters = { kind: "", q: "", from: "", to: "" };
 
 interface Filters {

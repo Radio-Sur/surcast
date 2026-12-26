@@ -20,23 +20,25 @@ import { useTranslation } from "react-i18next";
 import {
   computeGroupEndsAt,
   countSongs,
+  displayOrder,
   fmt,
-  gluedTo,
   groupId,
   groupItems,
+  isAttached,
   isPinned,
   QUEUE_END,
   queueUnits,
   rowNumbers,
+  rowsAround,
 } from "@/components/queue";
+import { BlockRow, SortableBlockRow } from "@/components/queue/block-row";
 import { DraggablePlaylistGroup } from "@/components/queue/draggable-playlist-group";
+import type { InsertHandler } from "@/components/queue/insert-items";
 import { PlaylistGroupCard } from "@/components/queue/playlist-group-card";
 import { QueueCover } from "@/components/queue/queue-cover";
 import { QueueEndSentinel } from "@/components/queue/queue-end-sentinel";
 import { QueueRow } from "@/components/queue/queue-row";
-import { SortableTtsBlockRow, TtsBlockRow } from "@/components/queue/tts-block-row";
 import { isPlaylistGroup, type PlaylistGroup, type QueueItem } from "@/types";
-import type { TtsPlacement } from "@/types/tts";
 import { getDropTargetIndex, moveInQueue, UPCOMING_KEY } from "./queue-section-utils";
 
 export function UpcomingQueue({
@@ -46,7 +48,7 @@ export function UpcomingQueue({
   reordering,
   readOnly = false,
   onReorder,
-  onInsertTts,
+  onInsert,
   removePlaylistFromQueue,
   handleRemoveFromQueue,
   handleMoveToTop,
@@ -58,7 +60,7 @@ export function UpcomingQueue({
   reordering: boolean;
   readOnly?: boolean;
   onReorder: (upcoming: QueueItem[]) => void;
-  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
+  onInsert?: InsertHandler;
   removePlaylistFromQueue: {
     isPending: boolean;
     mutate: (playlistId: string, options?: { onError?: (err: unknown) => void }) => void;
@@ -74,7 +76,7 @@ export function UpcomingQueue({
 
   const upcoming = queueSections.upcoming;
   const fixed = reordering || readOnly;
-  const upcomingGroups = useMemo(() => groupItems(upcoming), [upcoming]);
+  const upcomingGroups = useMemo(() => groupItems(displayOrder(upcoming)), [upcoming]);
   const numbers = useMemo(() => rowNumbers(upcomingGroups), [upcomingGroups]);
   const units = useMemo(
     () =>
@@ -91,7 +93,7 @@ export function UpcomingQueue({
     const ids = new Set<string>();
     for (const g of upcomingGroups) {
       if (isPlaylistGroup(g)) ids.add(groupId(g.playlist_id));
-      else if (!gluedTo(g)) ids.add(g.id);
+      else if (!isAttached(g)) ids.add(g.id);
     }
     return [...ids, QUEUE_END];
   }, [upcomingGroups]);
@@ -123,7 +125,7 @@ export function UpcomingQueue({
   };
 
   const renderGlued = (block: QueueItem) => (
-    <TtsBlockRow key={block.id} block={block} glued onDelete={handleRemoveFromQueue} />
+    <BlockRow key={block.id} block={block} glued onDelete={handleRemoveFromQueue} onInsert={onInsert} />
   );
 
   const renderItem = (g: PlaylistGroup | QueueItem, gi: number) => {
@@ -169,7 +171,7 @@ export function UpcomingQueue({
           onToggleSelectSong={handleToggleSelect}
           onDeleteSong={handleRemoveFromQueue}
           onReorderInGroup={(items) => handleReorderInGroup(g, items)}
-          onInsertTts={onInsertTts}
+          onInsert={onInsert}
           onRemovePlaylist={() =>
             removePlaylistFromQueue.mutate(g.playlist_id, {
               onError: (err) => {
@@ -185,7 +187,14 @@ export function UpcomingQueue({
     const number = numbers[gi];
     if (fixed) {
       if (number === null) {
-        return <TtsBlockRow key={g.id} block={g} onDelete={readOnly ? undefined : handleRemoveFromQueue} />;
+        return (
+          <BlockRow
+            key={g.id}
+            block={g}
+            onAir={units.has(g.id) && isAttached(g)}
+            onDelete={readOnly ? undefined : handleRemoveFromQueue}
+          />
+        );
       }
       return (
         <Box key={g.id} sx={{ display: "flex", alignItems: "center", gap: 1, p: "6px 10px", borderRadius: 2 }}>
@@ -234,15 +243,21 @@ export function UpcomingQueue({
     const unit = units.get(g.id);
     // Rendered inside the row of the song it is glued to.
     if (!unit) return null;
-    if (isPinned(unit)) return renderGlued(g);
+    if (isPinned(unit)) {
+      return <BlockRow key={g.id} block={g} glued onAir onDelete={handleRemoveFromQueue} onInsert={onInsert} />;
+    }
+    const around = rowsAround(unit);
+    const rows = { before: around.before.map(renderGlued), after: around.after.map(renderGlued) };
     if (number === null) {
       return (
-        <SortableTtsBlockRow
+        <SortableBlockRow
           key={g.id}
           block={g}
           selected={selectedIds.has(g.id)}
           onToggleSelect={() => handleToggleSelect(g.id)}
           onDelete={handleRemoveFromQueue}
+          onInsert={onInsert}
+          {...rows}
         />
       );
     }
@@ -255,9 +270,8 @@ export function UpcomingQueue({
         onToggleSelect={() => handleToggleSelect(g.id)}
         onDelete={() => handleRemoveFromQueue(g.id)}
         onMoveToTop={() => handleMoveToTop(g.id)}
-        onInsertTts={onInsertTts}
-        before={unit.before.map(renderGlued)}
-        after={unit.after.map(renderGlued)}
+        onInsert={onInsert}
+        {...rows}
       />
     );
   };

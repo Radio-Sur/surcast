@@ -1,26 +1,28 @@
+import Campaign from "@mui/icons-material/Campaign";
 import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import Box from "@mui/material/Box";
 import { SongCover } from "@/components/song-cover";
 import type { QueueItem } from "@/types";
 
-/** Cover of a queued song; TTS blocks have none and show a speech icon. */
+/** Cover of a queued song; speech and jingles have none and show an icon. */
 export function QueueCover({ item }: { item: QueueItem }) {
   if (item.song_id === null) {
+    const jingle = item.kind === "jingle";
     return (
       <Box
         sx={{
           width: 32,
           height: 32,
           borderRadius: 0.75,
-          bgcolor: "info.main",
-          color: "info.contrastText",
+          bgcolor: jingle ? "secondary.main" : "info.main",
+          color: jingle ? "secondary.contrastText" : "info.contrastText",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
         }}
       >
-        <RecordVoiceOver fontSize="small" />
+        {jingle ? <Campaign fontSize="small" /> : <RecordVoiceOver fontSize="small" />}
       </Box>
     );
   }

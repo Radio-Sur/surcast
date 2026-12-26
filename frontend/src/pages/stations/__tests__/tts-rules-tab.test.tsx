@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
-import { fakePlaylist } from "@/mocks/data";
+import { fakePlaylist, INSERTED } from "@/mocks/data";
 import { server } from "@/mocks/server";
 import { TtsRulesTab } from "@/pages/stations/tts-rules-tab";
 import { render, screen, setupAuth, userEvent, waitFor, within } from "@/test/test-utils";
@@ -21,10 +21,12 @@ const rule: TtsRule = {
   match_artist: "",
   match_album: "",
   every_n: 3,
+  every_minutes: 60,
   days: [0, 1, 2, 3, 4],
   times: [],
   window_start: "06:00:00",
   window_end: "10:00:00",
+  ...INSERTED,
   pregenerate: "none",
   pregenerate_songs: 5,
   created_at: "2026-01-01T00:00:00Z",
@@ -131,5 +133,56 @@ describe("TtsRulesTab", () => {
     await choose(user, /Generate the audio/, "Several songs earlier");
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains why a rule that repeats every so many minutes cannot be generated in advance", async () => {
+    server.use(http.post("/api/admin/tts/conflicts", () => HttpResponse.json({ conflicts: ["schedule"] })));
+    render(<TtsRulesTab stationId="s1" playlists={playlists} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    await choose(user, /Template/, "Announcement");
+    await choose(user, /When/, "Every so many minutes");
+    const minutes = screen.getByRole("spinbutton", { name: "How often, in minutes" });
+    await user.clear(minutes);
+    await user.type(minutes, "1441");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.clear(minutes);
+    await user.type(minutes, "20");
+    await choose(user, /Generate the audio/, "Several songs earlier");
+    expect(within(await screen.findByRole("alert")).getByText(/works every so many minutes/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await choose(user, /Generate the audio/, "Right before it airs");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(saved).toMatchObject({ trigger: "interval", every_minutes: 20, every_n: 1, playlist_id: null, times: [] }),
+    );
+  });
+
+  it("lays TTS over a jingle and says so in the list", async () => {
+    render(<TtsRulesTab stationId="s1" playlists={playlists} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit rule: Announcement" }));
+    await user.click(screen.getByRole("button", { name: "Over the current audio" }));
+    await choose(user, /Over what/, "The jingle or TTS next to the song");
+    const offset = screen.getByRole("spinbutton", { name: "Seconds after the beginning" });
+    await user.clear(offset);
+    await user.type(offset, "0.5");
+    server.use(http.get("/api/stations/s1/tts/rules", () => HttpResponse.json([saved])));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "Over the jingle or TTS before every 3rd song from the playlist Hits, on weekdays 6:00-10:00",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/music 12 dB quieter$/)).toBeInTheDocument();
+    expect(saved).toMatchObject({
+      mode: "overlay",
+      overlay_offset_ms: 500,
+      duck_db: -12,
+      overlay_target: "block",
+      placement: "before",
+      window_start: "06:00:00",
+    });
   });
 });

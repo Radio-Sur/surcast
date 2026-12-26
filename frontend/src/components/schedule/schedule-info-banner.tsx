@@ -1,6 +1,6 @@
 import { Box, Skeleton, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { durationBetween } from "@/components/queue";
+import { durationBetween, playingTime } from "@/components/queue";
 import { timeToMinutes } from "@/components/schedule/schedule-utils";
 import type { QueueItem, ScheduleEntry } from "@/types";
 
@@ -70,7 +70,7 @@ export function ScheduleInfoBanner({
   const nextSchedule = upcomingSchedules[0];
   const todaySchedules = schedules.filter((s) => s.day_of_week === dayIndex);
 
-  const upcomingTotalSeconds = upcoming.reduce((sum, s) => sum + s.duration, 0);
+  const upcomingTotalSeconds = playingTime(upcoming);
   const remainingCurrent = nowPlaying ? Math.max(0, nowPlaying.duration - elapsed) : 0;
   const queueEndDate = new Date(Date.now() + (remainingCurrent + upcomingTotalSeconds) * 1000);
   const queueEndHour = queueEndDate.getHours().toString().padStart(2, "0");

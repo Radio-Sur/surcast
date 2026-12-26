@@ -2,7 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import Box from "@mui/material/Box";
 import type { PlaylistGroup, QueueItem } from "@/types";
-import type { TtsPlacement } from "@/types/tts";
+import type { InsertHandler } from "./insert-items";
 import { PlaylistGroupCard } from "./playlist-group-card";
 
 export function DraggablePlaylistGroup({
@@ -14,7 +14,7 @@ export function DraggablePlaylistGroup({
   onToggleSelectSong,
   onDeleteSong,
   onReorderInGroup,
-  onInsertTts,
+  onInsert,
   onRemovePlaylist,
   onMoveToTop,
   playlistNumber,
@@ -29,7 +29,7 @@ export function DraggablePlaylistGroup({
   onToggleSelectSong?: (id: string) => void;
   onDeleteSong?: (songId: string) => void;
   onReorderInGroup?: (items: QueueItem[]) => void;
-  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
+  onInsert?: InsertHandler;
   onRemovePlaylist?: () => void;
   onMoveToTop?: () => void;
   playlistNumber?: number;
@@ -56,7 +56,7 @@ export function DraggablePlaylistGroup({
         onToggleSelectSong={onToggleSelectSong}
         onDeleteSong={onDeleteSong}
         onReorderInGroup={onReorderInGroup}
-        onInsertTts={onInsertTts}
+        onInsert={onInsert}
         onRemovePlaylist={onRemovePlaylist}
         onMoveToTop={onMoveToTop}
         playlistNumber={playlistNumber}

@@ -13,9 +13,18 @@ import type {
   StreamStatus,
 } from "@/types";
 import type { ApiKey } from "@/types/api-keys";
+import type { PlaySettings } from "@/types/blocks";
 import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
 import type { Mount } from "@/types/mounts";
 import type { Webhook, WebhookDelivery } from "@/types/webhooks";
+
+/** How a block plays unless something else is chosen. */
+export const INSERTED: PlaySettings = {
+  mode: "insert",
+  overlay_offset_ms: 1000,
+  duck_db: -12,
+  overlay_target: "song",
+};
 
 let nextId = 1;
 export function resetIds() {

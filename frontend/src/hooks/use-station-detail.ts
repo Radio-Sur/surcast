@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { splitQueue } from "@/components/queue";
+import { playingTime, splitQueue } from "@/components/queue";
 import { useElapsedTimer } from "@/hooks/use-elapsed-timer";
 import { useDisconnectLive } from "@/hooks/use-live";
 import { useMountUrl } from "@/hooks/use-mounts";
@@ -100,7 +100,7 @@ export function useStationDetail(id: string | undefined) {
   const queueEndEstimate = useMemo(() => {
     // Nobody knows when the show will end.
     if (live) return null;
-    const upcomingTotal = queueSections.upcoming.reduce((sum: number, s: { duration: number }) => sum + s.duration, 0);
+    const upcomingTotal = playingTime(queueSections.upcoming);
     const currentRemaining = queueSections.nowPlaying ? queueSections.nowPlaying.duration : 0;
     const totalSec = upcomingTotal + currentRemaining;
     if (totalSec <= 0) return null;

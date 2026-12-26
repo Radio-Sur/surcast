@@ -13,9 +13,8 @@ import type { QueueItem } from "@/types";
 export const UPCOMING_KEY = UPCOMING_KEY_PREFIX;
 
 /**
- * Upcoming items after moving a song, a manual TTS block or a playlist group.
- * Glued blocks travel with their song, and blocks glued to the song on air
- * stay first. `findTarget` receives the remaining rows without glued blocks
+ * Upcoming items after moving a song, a block added by hand or a playlist group.
+ * Attached blocks travel with their row, and those of the row on air stay first. `findTarget` receives the remaining rows without glued blocks
  * and returns the index to insert at, or -1 to give up.
  */
 export function moveInQueue(

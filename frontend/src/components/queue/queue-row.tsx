@@ -18,9 +18,8 @@ import type React from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { QueueItem } from "@/types";
-import type { TtsPlacement } from "@/types/tts";
 import { fmt, GripDots } from "./";
-import { insertTtsItems } from "./insert-tts-items";
+import { type InsertHandler, insertItems } from "./insert-items";
 import { QueueCover } from "./queue-cover";
 
 export function QueueRow({
@@ -30,7 +29,7 @@ export function QueueRow({
   onToggleSelect,
   onDelete,
   onMoveToTop,
-  onInsertTts,
+  onInsert,
   renderActions,
   before,
   after,
@@ -41,7 +40,7 @@ export function QueueRow({
   onToggleSelect?: () => void;
   onDelete: () => void;
   onMoveToTop: () => void;
-  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
+  onInsert?: InsertHandler;
   renderActions?: (closeMenu: () => void) => React.ReactNode;
   /** Rows glued to this one; they are dragged along. */
   before?: React.ReactNode;
@@ -142,10 +141,10 @@ export function QueueRow({
         </IconButton>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
           {renderActions?.(() => setMenuAnchor(null))}
-          {onInsertTts &&
-            insertTtsItems(t, (placement) => {
+          {onInsert &&
+            insertItems(t, (kind, placement) => {
               setMenuAnchor(null);
-              onInsertTts(song, placement);
+              onInsert(song, kind, placement);
             })}
           <MenuItem
             onClick={() => {

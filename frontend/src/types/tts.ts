@@ -1,7 +1,7 @@
+import type { BlockPosition, QueueBlock, RuleSettings } from "./blocks";
+
 export type TtsTemplateKind = "handlebars" | "python";
 export type TtsProvider = "elevenlabs" | "edge" | "gtts";
-export type TtsTrigger = "song" | "playlist_start" | "playlist_end" | "schedule";
-export type TtsPlacement = "before" | "after";
 export type TtsPregenerate = "none" | "songs_ahead" | "playlist";
 export type TtsBlockStatus = "pending" | "rendering" | "ready" | "failed";
 export type TtsVoices = Partial<Record<TtsProvider, string>>;
@@ -22,25 +22,10 @@ export type SaveTtsTemplate = Pick<TtsTemplate, "name" | "kind" | "content" | "l
 
 export type TtsTemplateOption = Pick<TtsTemplate, "id" | "name" | "kind">;
 
-export interface TtsRule {
+export interface TtsRule extends RuleSettings {
   id: string;
   station_id: string;
   template_id: string;
-  name: string;
-  enabled: boolean;
-  trigger: TtsTrigger;
-  placement: TtsPlacement;
-  playlist_id: string | null;
-  match_title: string;
-  match_artist: string;
-  match_album: string;
-  every_n: number;
-  /** 0 = Monday ... 6 = Sunday; empty = every day. */
-  days: number[];
-  /** `HH:MM:SS` */
-  times: string[];
-  window_start: string | null;
-  window_end: string | null;
   pregenerate: TtsPregenerate;
   pregenerate_songs: number;
   created_at: string;
@@ -48,6 +33,8 @@ export interface TtsRule {
 }
 
 export type SaveTtsRule = Omit<TtsRule, "id" | "station_id" | "created_at" | "updated_at">;
+
+export type InsertTtsRequest = BlockPosition & { template_id: string };
 
 export interface TtsProviderSettings {
   provider: TtsProvider;
@@ -126,11 +113,8 @@ export interface PythonStatus {
 }
 
 /** TTS part of a queue item (`kind: "tts"`). */
-export interface QueueTts {
+export interface QueueTts extends QueueBlock {
   template_id: string;
-  rule_id: string | null;
-  anchor_item_id: string | null;
-  placement: TtsPlacement;
   status: TtsBlockStatus;
   text: string | null;
   provider: TtsProvider | null;

@@ -1,4 +1,5 @@
 import Add from "@mui/icons-material/Add";
+import Campaign from "@mui/icons-material/Campaign";
 import Delete from "@mui/icons-material/Delete";
 import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
 import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
@@ -15,7 +16,7 @@ import Typography from "@mui/material/Typography";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorDetails } from "@/components/error-details";
-import { isGroupId, playlistIdFromGroupId } from "@/components/queue";
+import { isGroupId, isOverlay, playingTime, playlistIdFromGroupId, rowBelow } from "@/components/queue";
 import { NowPlaying } from "@/components/queue/now-playing";
 import { NowPlayingLive } from "@/components/queue/now-playing-live";
 import { ScheduleInfoBanner } from "@/components/schedule/schedule-info-banner";
@@ -26,9 +27,9 @@ import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { LiveListeners, PlaylistGroup, QueueItem, StreamStatus } from "@/types";
+import { InsertDialog, type InsertTarget } from "./insert-dialog";
 import { PlayedQueue } from "./played-queue";
 import { moveInQueue } from "./queue-section-utils";
-import { TtsInsertDialog, type TtsInsertTarget } from "./tts-insert-dialog";
 import { UpcomingQueue } from "./upcoming-queue";
 
 interface QueueSectionProps {
@@ -90,7 +91,7 @@ function useNowPlayingGroup(queueSections: {
       playlist_id: np.origin_playlist_id,
       playlist_name: np.playlist_name || "Playlist",
       songs: groupSongs,
-      total_duration: groupSongs.reduce((sum, s) => sum + s.duration, 0),
+      total_duration: playingTime(groupSongs),
       current_song_index: playingIdx >= 0 ? playingIdx : undefined,
     };
   }, [queueSections]);
@@ -125,9 +126,9 @@ export function QueueSection(props: QueueSectionProps) {
     error: schedulesLoadError,
   } = useSchedules(stationId);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // Demo accounts may not generate speech.
-  const canInsertTts = useAuth().user?.role !== "demo" && !readOnly;
-  const [ttsTarget, setTtsTarget] = useState<TtsInsertTarget | null>(null);
+  // Demo accounts may neither generate speech nor use jingles.
+  const canInsert = useAuth().user?.role !== "demo" && !readOnly;
+  const [insertTarget, setInsertTarget] = useState<InsertTarget | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const removeItem = useRemoveFromQueue(stationId);
   const removeGroup = useRemovePlaylistFromQueue(stationId);
@@ -165,6 +166,13 @@ export function QueueSection(props: QueueSectionProps) {
 
   const nowPlayingGroup = useNowPlayingGroup(queueSections);
 
+  const overlaysOnAir = useMemo(() => {
+    const { played, nowPlaying, upcoming } = queueSections;
+    if (!nowPlaying) return [];
+    const all = [...played, nowPlaying, ...upcoming];
+    return all.filter((item) => isOverlay(item) && rowBelow(item, all) === nowPlaying);
+  }, [queueSections]);
+
   const handleReorder = (upcoming: QueueItem[]) => {
     const { played, nowPlaying } = queueSections;
     const full = [...played, ...(nowPlaying ? [nowPlaying] : []), ...upcoming];
@@ -196,15 +204,25 @@ export function QueueSection(props: QueueSectionProps) {
         >
           <Typography variant="h6">{t("stations:queue_title")}</Typography>
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-            {canInsertTts && (
-              <Button
-                size="small"
-                startIcon={<RecordVoiceOver />}
-                variant="outlined"
-                onClick={() => setTtsTarget({ song: null, placement: "after" })}
-              >
-                {t("tts-rules:insert")}
-              </Button>
+            {canInsert && (
+              <>
+                <Button
+                  size="small"
+                  startIcon={<RecordVoiceOver />}
+                  variant="outlined"
+                  onClick={() => setInsertTarget({ kind: "tts", item: null, placement: "after" })}
+                >
+                  {t("tts-rules:insert")}
+                </Button>
+                <Button
+                  size="small"
+                  startIcon={<Campaign />}
+                  variant="outlined"
+                  onClick={() => setInsertTarget({ kind: "jingle", item: null, placement: "after" })}
+                >
+                  {t("jingles:insert")}
+                </Button>
+              </>
             )}
             {!readOnly && (
               <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setQueueAddOpen(true)}>
@@ -253,6 +271,7 @@ export function QueueSection(props: QueueSectionProps) {
                 connected={connected}
                 elapsed={elapsed}
                 listeners={listeners}
+                overlays={overlaysOnAir}
                 onSkip={
                   readOnly
                     ? undefined
@@ -269,7 +288,8 @@ export function QueueSection(props: QueueSectionProps) {
 
             <PlayedQueue
               stationId={stationId}
-              played={queueSections.played}
+              // Those over the beginning of the current item come before it in the queue.
+              played={queueSections.played.filter((item) => !overlaysOnAir.includes(item))}
               onReAddToQueue={readOnly ? undefined : handleReAddToQueue}
             />
 
@@ -280,7 +300,7 @@ export function QueueSection(props: QueueSectionProps) {
               reordering={reorderQueue.isPending}
               readOnly={readOnly}
               onReorder={handleReorder}
-              onInsertTts={canInsertTts ? (song, placement) => setTtsTarget({ song, placement }) : undefined}
+              onInsert={canInsert ? (item, kind, placement) => setInsertTarget({ item, kind, placement }) : undefined}
               removePlaylistFromQueue={removePlaylistFromQueue}
               handleRemoveFromQueue={handleRemoveFromQueue}
               handleMoveToTop={handleMoveToTop}
@@ -331,7 +351,9 @@ export function QueueSection(props: QueueSectionProps) {
             <Typography variant="body2">{t("stations:queue_empty_hint")}</Typography>
           </Box>
         )}
-        {ttsTarget && <TtsInsertDialog stationId={stationId} target={ttsTarget} onClose={() => setTtsTarget(null)} />}
+        {insertTarget && (
+          <InsertDialog stationId={stationId} target={insertTarget} onClose={() => setInsertTarget(null)} />
+        )}
       </CardContent>
     </Card>
   );

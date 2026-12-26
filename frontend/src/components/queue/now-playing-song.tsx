@@ -7,7 +7,22 @@ import { useTranslation } from "react-i18next";
 import type { QueueItem } from "@/types";
 import { QueueCover } from "./queue-cover";
 
-export function SpokenText({ text }: { text?: string | null }) {
+/** What is said about the current item below its title. */
+export function NowPlayingDetails({ item }: { item: QueueItem }) {
+  const { t } = useTranslation();
+  if (item.kind === "tts") return <SpokenText text={item.tts?.text} />;
+  const details =
+    item.kind === "jingle"
+      ? t("jingles:queue_details", { set: item.jingle?.set_name })
+      : [item.artist || t("common:unknown_artist"), item.album].filter(Boolean).join(" · ");
+  return (
+    <Typography variant="body2" noWrap title={details} sx={{ opacity: 0.8 }}>
+      {details}
+    </Typography>
+  );
+}
+
+function SpokenText({ text }: { text?: string | null }) {
   if (!text) return null;
   return (
     <Typography
@@ -37,8 +52,6 @@ export function NowPlayingSong({
   onSkip?: () => void;
   isSkipping?: boolean;
 }) {
-  const { t } = useTranslation();
-
   return (
     <Box sx={{ mt: 1.5, minWidth: 0 }}>
       <Box
@@ -48,7 +61,7 @@ export function NowPlayingSong({
           justifyContent: "space-between",
         }}
       >
-        {song.kind === "tts" && (
+        {song.kind !== "song" && (
           <Box sx={{ mr: 1.5 }}>
             <QueueCover item={song} />
           </Box>
@@ -57,14 +70,7 @@ export function NowPlayingSong({
           <Typography variant="body1" noWrap title={song.title} sx={{ fontWeight: 600 }}>
             {song.title}
           </Typography>
-          {song.kind === "tts" ? (
-            <SpokenText text={song.tts?.text} />
-          ) : (
-            <Typography variant="body2" noWrap title={`${song.artist} · ${song.album}`} sx={{ opacity: 0.8 }}>
-              {song.artist || t("common:unknown_artist")}
-              {song.album ? ` · ${song.album}` : ""}
-            </Typography>
-          )}
+          <NowPlayingDetails item={song} />
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, ml: 1, flexShrink: 0 }}>
           <Box

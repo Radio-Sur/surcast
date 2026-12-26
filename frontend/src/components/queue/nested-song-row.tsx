@@ -17,9 +17,8 @@ import Typography from "@mui/material/Typography";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { QueueItem } from "@/types";
-import type { TtsPlacement } from "@/types/tts";
 import { fmt, GripDots } from "./";
-import { insertTtsItems } from "./insert-tts-items";
+import { type InsertHandler, insertItems } from "./insert-items";
 import { QueueCover } from "./queue-cover";
 
 export function NestedSongRow({
@@ -28,7 +27,7 @@ export function NestedSongRow({
   selected,
   onToggleSelect,
   onDelete,
-  onInsertTts,
+  onInsert,
   before,
   after,
 }: {
@@ -37,7 +36,7 @@ export function NestedSongRow({
   selected?: boolean;
   onToggleSelect?: () => void;
   onDelete?: (songId: string) => void;
-  onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
+  onInsert?: InsertHandler;
   /** Rows glued to this one; they are dragged along. */
   before?: ReactNode;
   after?: ReactNode;
@@ -142,10 +141,10 @@ export function NestedSongRow({
               <MoreVert fontSize="small" />
             </IconButton>
             <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
-              {onInsertTts &&
-                insertTtsItems(t, (placement) => {
+              {onInsert &&
+                insertItems(t, (kind, placement) => {
                   setMenuAnchor(null);
-                  onInsertTts(song, placement);
+                  onInsert(song, kind, placement);
                 })}
               <MenuItem
                 onClick={(e) => {

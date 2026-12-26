@@ -1,4 +1,4 @@
-import { fakeQueueItem } from "@/mocks/data";
+import { fakeQueueItem, INSERTED } from "@/mocks/data";
 import type { QueueItem } from "@/types";
 import type { QueueTts } from "@/types/tts";
 
@@ -11,6 +11,7 @@ export function fakeTtsBlock(overrides: Partial<QueueItem> = {}, tts: Partial<Qu
     album: "",
     duration: 10,
     tts: {
+      ...INSERTED,
       template_id: "t1",
       rule_id: null,
       anchor_item_id: null,

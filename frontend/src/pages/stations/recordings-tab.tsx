@@ -29,7 +29,7 @@ import { recordingUrl } from "@/lib/services/live";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Broadcast } from "@/types/live";
-import { RecordingPlayer } from "./recording-player";
+import { AudioPlayer } from "./audio-player";
 import { TabCard } from "./tab-card";
 
 const PER_PAGE = 20;
@@ -116,7 +116,7 @@ export function RecordingsTab({ stationId }: { stationId: string }) {
         </Box>
         {playing && (
           <Box sx={{ mt: 1 }}>
-            <RecordingPlayer stationId={stationId} broadcastId={id} token={token} />
+            <AudioPlayer url={recordingUrl(stationId, id, token)} failedMessage={t("live:playback_failed")} />
           </Box>
         )}
       </Box>

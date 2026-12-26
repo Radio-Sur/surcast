@@ -4,6 +4,7 @@ import AutoMode from "@mui/icons-material/AutoMode";
 import CheckCircleOutlined from "@mui/icons-material/CheckCircleOutlined";
 import Delete from "@mui/icons-material/Delete";
 import ErrorOutlined from "@mui/icons-material/ErrorOutlined";
+import Layers from "@mui/icons-material/Layers";
 import Refresh from "@mui/icons-material/Refresh";
 import Schedule from "@mui/icons-material/Schedule";
 import Box from "@mui/material/Box";
@@ -22,10 +23,11 @@ import { useRegenerateTtsBlock } from "@/hooks/use-tts";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { QueueItem } from "@/types";
-import type { TtsBlockStatus, TtsProvider } from "@/types/tts";
+import type { QueueTts, TtsBlockStatus, TtsProvider } from "@/types/tts";
 import { fmt, GripDots } from "./";
+import { type InsertHandler, insertActions } from "./insert-items";
 import { QueueCover } from "./queue-cover";
-import { gluedTo } from "./queue-utils";
+import { blockOf, isOverlay } from "./queue-utils";
 
 const PROVIDER_NAMES: Record<TtsProvider, string> = { elevenlabs: "ElevenLabs", edge: "Edge TTS", gtts: "gTTS" };
 
@@ -36,37 +38,41 @@ const STATUS_ICONS: Record<TtsBlockStatus, ReactNode> = {
   failed: <ErrorOutlined sx={{ fontSize: 14 }} />,
 };
 
-interface TtsBlockRowProps {
-  block: QueueItem;
-  dimmed?: boolean;
-  selected?: boolean;
-  onToggleSelect?: () => void;
-  /** Without it the row is read-only. */
-  onDelete?: (itemId: string) => void;
+/** Hangs an overlay on the row above with a bent line. */
+const OVERLAY_SX = {
+  ml: { xs: 3, sm: 6 },
+  position: "relative",
+  borderRadius: 1.5,
+  mb: 0.5,
+  "&::before": {
+    content: '""',
+    position: "absolute",
+    left: { xs: -14, sm: -20 },
+    top: -4,
+    width: { xs: 12, sm: 18 },
+    height: "calc(50% + 4px)",
+    borderLeft: 2,
+    borderBottom: 2,
+    borderColor: "text.disabled",
+    borderBottomLeftRadius: 6,
+  },
+} as const;
+
+/** Returns a function telling what part of the row underneath an overlay covers. */
+export function useOverlayPlace() {
+  const { t, i18n } = useTranslation("tts-rules");
+  const number = new Intl.NumberFormat(i18n.language);
+  return (overlay: QueueItem) => {
+    const block = blockOf(overlay);
+    if (!block?.anchor_item_id) return t("row_over_air");
+    return t(`row_over_${block.placement}`, { seconds: number.format(block.overlay_offset_ms / 1000) });
+  };
 }
 
-export function TtsBlockRow({
-  block,
-  dimmed,
-  selected,
-  onToggleSelect,
-  onDelete,
-  glued,
-  dragHandleProps,
-}: TtsBlockRowProps & {
-  /** Part of a draggable song: keeps its columns aligned with the song's. */
-  glued?: boolean;
-  dragHandleProps?: Record<string, unknown>;
-}) {
+/** Text and state of speech; a click shows the whole text. */
+function SpeechDetails({ tts }: { tts: QueueTts }) {
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const { showError } = useSnackbar();
-  const regenerate = useRegenerateTtsBlock(block.station_id);
   const [expanded, setExpanded] = useState(false);
-
-  const tts = block.tts;
-  if (!tts) return null;
-
   const failed = tts.status === "failed";
   const status = [
     t(`tts-rules:status_${tts.status}`),
@@ -77,7 +83,84 @@ export function TtsBlockRow({
     .join(" · ");
 
   return (
+    <ButtonBase
+      disabled={!tts.text && !tts.error}
+      aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}
+      sx={{ display: "block", width: "100%", textAlign: "left", borderRadius: 0.5 }}
+    >
+      {tts.text && (
+        <Typography
+          variant="caption"
+          noWrap={!expanded}
+          sx={{ display: "block", ...(expanded && { whiteSpace: "pre-wrap", wordBreak: "break-word" }) }}
+        >
+          {tts.text}
+        </Typography>
+      )}
+      <Typography
+        variant="caption"
+        color={failed ? "error" : "text.secondary"}
+        sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}
+      >
+        {STATUS_ICONS[tts.status]}
+        <Box
+          component="span"
+          sx={
+            expanded
+              ? { minWidth: 0, wordBreak: "break-word" }
+              : { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+          }
+        >
+          {status}
+        </Box>
+      </Typography>
+    </ButtonBase>
+  );
+}
+
+interface BlockRowProps {
+  block: QueueItem;
+  dimmed?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
+  /** Without it the row is read-only. */
+  onDelete?: (itemId: string) => void;
+  onInsert?: InsertHandler;
+}
+
+/** Speech or a jingle in the queue. An overlay is drawn as a part of the row above it. */
+export function BlockRow({
+  block,
+  dimmed,
+  selected,
+  onToggleSelect,
+  onDelete,
+  onInsert,
+  glued,
+  onAir,
+  dragHandleProps,
+}: BlockRowProps & {
+  /** Part of a draggable song: keeps its columns aligned with the song's. */
+  glued?: boolean;
+  /** What it belongs to is on air and not among the rows around it. */
+  onAir?: boolean;
+  dragHandleProps?: Record<string, unknown>;
+}) {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const { showError } = useSnackbar();
+  const regenerate = useRegenerateTtsBlock(block.station_id);
+  const describePlace = useOverlayPlace();
+
+  const { tts, jingle } = block;
+  const overlay = isOverlay(block);
+  const color = jingle ? "secondary" : "info";
+  const automatic = blockOf(block)?.rule_id && blockOf(block)?.anchor_item_id;
+
+  return (
     <Box
+      data-overlay={overlay || undefined}
       sx={{
         display: "flex",
         alignItems: "center",
@@ -86,9 +169,9 @@ export function TtsBlockRow({
         py: { xs: 1, sm: 0.75 },
         minWidth: 0,
         opacity: dimmed ? 0.5 : 1,
-        bgcolor: (theme) => alpha(theme.palette.info.main, 0.08),
-        boxShadow: (theme) => `inset 3px 0 0 ${theme.palette.info.main}`,
-        "&:hover": { bgcolor: (theme) => alpha(theme.palette.info.main, 0.16) },
+        bgcolor: (theme) => alpha(theme.palette[color].main, 0.08),
+        ...(overlay ? OVERLAY_SX : { boxShadow: (theme) => `inset 3px 0 0 ${theme.palette[color].main}` }),
+        "&:hover": { bgcolor: (theme) => alpha(theme.palette[color].main, 0.16) },
         "& > .MuiIconButton-root": {
           p: "5px",
           flexShrink: 0,
@@ -106,7 +189,7 @@ export function TtsBlockRow({
           slotProps={{ input: { "aria-label": block.title } }}
         />
       )}
-      {glued && <Box sx={{ width: { xs: 60, sm: 78 }, flexShrink: 0 }} />}
+      {glued && !overlay && <Box sx={{ width: { xs: 60, sm: 78 }, flexShrink: 0 }} />}
       {dragHandleProps && (
         <Box
           {...dragHandleProps}
@@ -127,12 +210,12 @@ export function TtsBlockRow({
           <GripDots />
         </Box>
       )}
-      <Box sx={{ display: { xs: "none", sm: "block" }, minWidth: 24 }} />
+      {!overlay && <Box sx={{ display: { xs: "none", sm: "block" }, minWidth: 24 }} />}
       <Box
         sx={{
           flex: 1,
           minWidth: 0,
-          ml: { xs: 0, sm: 3 },
+          ml: { xs: 0, sm: overlay ? 0 : 3 },
           display: "flex",
           alignItems: "center",
           gap: { xs: 0.75, sm: 1.5 },
@@ -144,53 +227,32 @@ export function TtsBlockRow({
             <Typography variant="body2" noWrap title={block.title} sx={{ fontWeight: 500 }}>
               {block.title}
             </Typography>
-            {gluedTo(block) && (
+            {automatic && (
               <Tooltip title={t("tts-rules:auto_hint")}>
                 <Chip
                   icon={<AutoMode />}
                   label={t("tts-rules:auto")}
                   size="small"
                   variant="outlined"
-                  color="info"
+                  color={color}
                   tabIndex={0}
                   sx={{ height: 18, fontSize: 11, flexShrink: 0, "& .MuiChip-icon": { fontSize: 13 } }}
                 />
               </Tooltip>
             )}
           </Box>
-          <ButtonBase
-            disabled={!tts.text && !tts.error}
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-            sx={{ display: "block", width: "100%", textAlign: "left", borderRadius: 0.5 }}
-          >
-            {tts.text && (
-              <Typography
-                variant="caption"
-                noWrap={!expanded}
-                sx={{ display: "block", ...(expanded && { whiteSpace: "pre-wrap", wordBreak: "break-word" }) }}
-              >
-                {tts.text}
-              </Typography>
-            )}
-            <Typography
-              variant="caption"
-              color={failed ? "error" : "text.secondary"}
-              sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}
-            >
-              {STATUS_ICONS[tts.status]}
-              <Box
-                component="span"
-                sx={
-                  expanded
-                    ? { minWidth: 0, wordBreak: "break-word" }
-                    : { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
-                }
-              >
-                {status}
-              </Box>
+          {overlay && (
+            <Typography variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+              <Layers sx={{ fontSize: 14 }} />
+              {onAir ? t("tts-rules:row_over_air") : describePlace(block)}
             </Typography>
-          </ButtonBase>
+          )}
+          {tts && <SpeechDetails tts={tts} />}
+          {jingle && (
+            <Typography variant="caption" component="div" noWrap color="text.secondary">
+              {t("jingles:queue_details", { set: jingle.set_name })}
+            </Typography>
+          )}
         </Box>
       </Box>
       {block.duration > 0 && (
@@ -201,8 +263,10 @@ export function TtsBlockRow({
       {onDelete && (
         <RowActionsMenu
           actions={[
+            // Nothing can be put beside an overlay, which has no turn.
+            ...(onInsert && !overlay ? insertActions(t, (kind, placement) => onInsert(block, kind, placement)) : []),
             // Demo accounts may not generate speech.
-            ...(user?.role === "demo"
+            ...(!tts || user?.role === "demo"
               ? []
               : [
                   {
@@ -229,7 +293,15 @@ export function TtsBlockRow({
 }
 
 /** A block inserted by hand: drags like a song. */
-export function SortableTtsBlockRow(props: TtsBlockRowProps) {
+export function SortableBlockRow({
+  before,
+  after,
+  ...props
+}: BlockRowProps & {
+  /** Rows glued to this one; they are dragged along. */
+  before?: ReactNode;
+  after?: ReactNode;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.block.id });
 
   return (
@@ -243,7 +315,9 @@ export function SortableTtsBlockRow(props: TtsBlockRowProps) {
         position: "relative",
       }}
     >
-      <TtsBlockRow {...props} dragHandleProps={{ ...attributes, ...listeners }} />
+      {before}
+      <BlockRow {...props} dragHandleProps={{ ...attributes, ...listeners }} />
+      {after}
     </Box>
   );
 }

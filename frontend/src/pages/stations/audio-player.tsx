@@ -3,25 +3,15 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { recordingUrl } from "@/lib/services/live";
 
 /**
- * Plays a recording. The address carries an access token that expires long
- * before a show ends, so a failed request is repeated with the current token
- * from the place it stopped. The address must not change before that: a new
- * one starts the playback over.
+ * Plays a file of the server. Its address carries an access token that expires
+ * long before a recorded show ends, so a failed request is repeated with the
+ * current token from the place it stopped. The address must not change before
+ * that: a new one starts the playback over.
  */
-export function RecordingPlayer({
-  stationId,
-  broadcastId,
-  token,
-}: {
-  stationId: string;
-  broadcastId: string;
-  token: string | null;
-}) {
+export function AudioPlayer({ url: current, failedMessage }: { url: string; failedMessage: string }) {
   const { t } = useTranslation();
-  const current = recordingUrl(stationId, broadcastId, token);
   const [src, setSrc] = useState(current);
   const [failed, setFailed] = useState(false);
   const position = useRef(0);
@@ -41,7 +31,7 @@ export function RecordingPlayer({
           </Button>
         }
       >
-        {t("live:playback_failed")}
+        {failedMessage}
       </Alert>
     );
   }
