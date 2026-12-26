@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,9 +18,14 @@ pub(super) struct Branch {
     pub(super) volume: gst::Element,
     pub(super) timing_pad: gst::Pad,
     pub(super) gate: Option<gst::PadProbeId>,
+    /// The place in the file, in nanoseconds, up to which audio has passed
+    /// `volume`. The mixer takes it some buffers later.
+    decoded: Arc<AtomicU64>,
     /// Set once decoding failed: nothing more comes out of it.
     pub(super) failed: bool,
     media_start: Mutex<Duration>,
+    /// Where it stops before the end of the file.
+    media_end: Mutex<Option<Duration>>,
     duration: Mutex<Option<Duration>>,
     pub(super) mixer_pad: Option<gst::Pad>,
 }
@@ -44,7 +49,9 @@ impl Branch {
             timing_pad,
             gate: None,
             failed: false,
+            decoded: Arc::default(),
             media_start: Mutex::new(Duration::ZERO),
+            media_end: Mutex::new(None),
             duration: Mutex::new(None),
             mixer_pad: None,
         }
@@ -66,6 +73,8 @@ pub(super) struct RetiringBranch {
 
 pub(super) struct BranchRegistry {
     pub(super) live: Vec<Branch>,
+    /// Songs that were replaced and fade out before the live ones start.
+    pub(super) leaving: Vec<Branch>,
     pub(super) preparing: Vec<PreparingBranch>,
     pub(super) retiring: Vec<RetiringBranch>,
     next_retirement_id: u64,
@@ -75,6 +84,7 @@ impl BranchRegistry {
     pub(super) fn new() -> Self {
         Self {
             live: Vec::new(),
+            leaving: Vec::new(),
             preparing: Vec::new(),
             retiring: Vec::new(),
             next_retirement_id: 1,
@@ -306,6 +316,16 @@ fn attach_inner(
     let timing_pad = timing
         .static_pad("src")
         .ok_or_else(|| PipelineError::Pipeline("timing element has no source pad".into()))?;
+    let decoded = Arc::new(AtomicU64::new(0));
+    timing_pad.add_probe(gst::PadProbeType::BUFFER, {
+        let decoded = decoded.clone();
+        move |_, info| {
+            if let Some(end) = info.buffer().and_then(|buffer| Some(buffer.pts()? + buffer.duration()?)) {
+                decoded.store(end.nseconds(), Ordering::Release);
+            }
+            gst::PadProbeReturn::Ok
+        }
+    });
     let elements = vec![source.clone(), queue, convert, resample, capsfilter, volume.clone(), timing.clone()];
     Ok(Branch {
         generation,
@@ -316,7 +336,9 @@ fn attach_inner(
         timing_pad,
         gate: None,
         failed: false,
+        decoded,
         media_start: Mutex::new(Duration::ZERO),
+        media_end: Mutex::new(None),
         duration: Mutex::new(None),
         mixer_pad: None,
     })
@@ -384,6 +406,7 @@ pub(super) fn seek(branch: &Branch, start: Duration, end: Option<Duration>) -> R
     }
     seek_to(branch, start, end)?;
     *branch.media_start.lock().unwrap_or_else(|error| error.into_inner()) = start;
+    *branch.media_end.lock().unwrap_or_else(|error| error.into_inner()) = end;
     Ok(())
 }
 
@@ -417,6 +440,53 @@ pub(super) fn set_gain(branch: &Branch, gain: f64) {
     if let Some(mixer_pad) = branch.mixer_pad.as_ref() {
         mixer_pad.set_property("volume", gain);
     }
+}
+
+/// The place in the file that is mixed at `mixed`.
+fn media_position(branch: &Branch, mixed: Duration) -> Duration {
+    media_start(branch) + mixed.saturating_sub(offset(branch))
+}
+
+/// How much of the song on air is left after `mixed`. Zero for one that has
+/// not started, or that cannot go on.
+pub(super) fn remaining(branch: &Branch, mixed: Duration) -> Duration {
+    let ended = |pad: &gst::Pad| pad.sticky_event::<gst::event::Eos>(0).is_some();
+    if branch.failed || !started(branch, mixed) || branch.mixer_pad.as_ref().is_none_or(ended) {
+        return Duration::ZERO;
+    }
+    let media_end = *branch.media_end.lock().unwrap_or_else(|error| error.into_inner());
+    let end = [media_end, duration(branch)].into_iter().flatten().min().unwrap_or_default();
+    end.saturating_sub(media_position(branch, mixed))
+}
+
+/// Fades the branch out from its present volume, and ends it then. The mixer
+/// waits for every pad that has not ended.
+pub(super) fn fade_out(branch: &Branch, mixed: Duration, length: Duration) -> Result<(), PipelineError> {
+    let end = media_position(branch, mixed) + length;
+    // What was decoded already keeps its volume. A fade that ignores it would
+    // begin with a step.
+    let start = media_position(branch, mixed)
+        .max(Duration::from_nanos(branch.decoded.load(Ordering::Acquire)))
+        .min(end);
+    // It may be in a crossfade already.
+    let volume = branch
+        .volume
+        .value("volume", gst::ClockTime::from_nseconds(start.as_nanos() as u64))
+        .and_then(|value| value.get::<f64>().ok())
+        .unwrap_or_else(|| branch.volume.property("volume"));
+    super::transition::fade(&branch.volume, (start, volume), (end, 0.0))?;
+    *branch.media_end.lock().unwrap_or_else(|error| error.into_inner()) = Some(end);
+    let end = gst::ClockTime::from_nseconds(end.as_nanos() as u64);
+    branch.timing_pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+        if info.buffer().and_then(|buffer| buffer.pts()).is_none_or(|pts| pts < end) {
+            return gst::PadProbeReturn::Ok;
+        }
+        pad.push_event(gst::event::Eos::new());
+        // Stops the decoder, which would go on for the rest of the file.
+        info.flow_res = Err(gst::FlowError::Eos);
+        gst::PadProbeReturn::Handled
+    });
+    Ok(())
 }
 
 /// Whether any of the branch is in the audio mixed up to `mixed`.

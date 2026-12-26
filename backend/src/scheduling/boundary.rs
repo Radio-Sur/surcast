@@ -333,7 +333,7 @@ impl Watcher {
             let rendering: Option<bool> = sqlx::query_scalar(
                 "SELECT BOOL_OR(b.status IN ('pending', 'rendering'))
                  FROM station_queue sq JOIN tts_blocks b ON b.queue_item_id = sq.id
-                 WHERE sq.station_id = $1 AND sq.id <> ALL($2)
+                 WHERE sq.station_id = $1 AND b.mode = 'insert' AND sq.id <> ALL($2)
                    AND sq.position < (SELECT MIN(position) FROM station_queue
                                       WHERE station_id = $1 AND song_id IS NOT NULL AND id <> ALL($2))",
             )
@@ -361,7 +361,7 @@ impl Watcher {
         let mut attempt = 1;
         // The item may have ended by itself meanwhile, or a DJ connected.
         while self.is_outdated(&item_on_air(streamer).await?, started).await? {
-            match streamer.skip().await {
+            match streamer.skip_with_fade().await {
                 Ok(_) => break,
                 Err(error) if attempt == CUT_ATTEMPTS => {
                     return Err(AppError::from_pipeline(&error, "Cutting to a schedule slot failed".to_string()));

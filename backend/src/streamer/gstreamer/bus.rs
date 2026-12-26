@@ -42,7 +42,7 @@ pub(super) fn handle_error_message(
     pending_epoch: &Mutex<Option<u64>>,
     events: &mpsc::UnboundedSender<PipelineEvent>,
 ) -> bool {
-    let (branch_info, is_retiring) = {
+    let (branch_info, is_retiring, leaving) = {
         let mut reg = registry.lock().unwrap_or_else(|error| error.into_inner());
         let mut branch_info = find_branch_for_element(src, &reg.live);
         if let Some((_, key)) = &branch_info {
@@ -67,8 +67,20 @@ pub(super) fn handle_error_message(
                 .iter()
                 .any(|b| b.elements.iter().any(|elem| is_element_or_child(src, elem)))
         });
-        (branch_info, is_retiring)
+        let leaving = find_branch_for_element(src, &reg.leaving)
+            .and_then(|(_, key)| reg.leaving.iter().find(|branch| branch.key == key))
+            .and_then(|branch| Some((branch.source.clone(), branch.mixer_pad.clone()?)));
+        (branch_info, is_retiring, leaving)
     };
+    if let Some((source, mixer_pad)) = leaving {
+        // The mixer would wait for the rest of it for ever. Not from this
+        // thread: the pad takes the event only when it has room.
+        tracing::debug!(error = %error_message, "a song failed while it faded out");
+        source.call_async(move |_| {
+            mixer_pad.send_event(gst::event::Eos::new());
+        });
+        return true;
+    }
     if let Some((generation, track)) = branch_info {
         let _ = events.send(PipelineEvent::DecodeFailed {
             generation,

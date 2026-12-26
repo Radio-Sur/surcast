@@ -30,6 +30,8 @@ pub(crate) enum StationCommand {
     Stop(oneshot::Sender<Result<(), PipelineError>>),
     Shutdown(oneshot::Sender<Result<(), PipelineError>>),
     Skip(oneshot::Sender<Result<(), PipelineError>>),
+    /// Skips after fading the song on air out.
+    SkipWithFade(oneshot::Sender<Result<(), PipelineError>>),
     /// A DJ took over: see [`StationRuntime::hold`].
     Hold(oneshot::Sender<Result<(), PipelineError>>),
     /// The DJ left: see [`StationRuntime::release`].
@@ -452,6 +454,10 @@ impl StationRuntime {
         self.request(StationCommand::Skip).await
     }
 
+    pub(crate) async fn skip_with_fade(&self) -> Result<(), PipelineError> {
+        self.request(StationCommand::SkipWithFade).await
+    }
+
     pub(crate) async fn reload(&self, songs: Vec<SongInfo>, align_next: bool) -> Result<(), PipelineError> {
         let (response, receiver) = oneshot::channel();
         self.commands
@@ -521,7 +527,7 @@ impl StationCommand {
         #[cfg(test)] play_result_gate: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::streamer::testsupport::Gate>>>>,
     ) -> bool {
         match self {
-            Self::Play(response) | Self::Pause(response) | Self::Skip(response) if controller.held() => {
+            Self::Play(response) | Self::Pause(response) | Self::Skip(response) | Self::SkipWithFade(response) if controller.held() => {
                 send(response, Err(PipelineError::LiveOnAir));
             }
             Self::Hold(response) => {
@@ -589,25 +595,14 @@ impl StationCommand {
                 .submit(urgent);
                 return false;
             }
-            Self::Skip(response) => match controller.skip().await {
-                Ok(prepared) => match prepared.attempt_id {
-                    Some(attempt_id) => {
-                        // The logical commit is deferred until the pipeline
-                        // replacement succeeded: submit with a completion and
-                        // let the loop commit when the outcome arrives. The
-                        // manual caller is answered from the SkipResult arm —
-                        // never before the commit (or abandon) ran. The attempt
-                        // id lets the controller route the outcome back to
-                        // exactly this skip preparation.
-                        controller.attach_skip_response(attempt_id, response);
-                        submit_skip_operation(prepared.operation, attempt_id, operations, &completions);
-                    }
-                    None => {
-                        ExecutorTask::Operation(PendingPipelineAction::operation(prepared.operation, Some(response))).submit(operations);
-                    }
-                },
-                Err(error) => send(response, Err(error)),
-            },
+            Self::Skip(response) => {
+                let skip = controller.skip().await;
+                submit_requested_skip(controller, skip, response, operations, &completions);
+            }
+            Self::SkipWithFade(response) => {
+                let skip = controller.skip_with_fade().await;
+                submit_requested_skip(controller, skip, response, operations, &completions);
+            }
             Self::Reload {
                 songs,
                 align_next,
@@ -814,6 +809,35 @@ fn submit_resume_operation(
         lane,
         commands,
     );
+}
+
+/// Submits a skip somebody asked for, and answers them.
+fn submit_requested_skip(
+    controller: &mut StationController,
+    skip: Result<super::controller::PreparedOperation, PipelineError>,
+    response: oneshot::Sender<Result<(), PipelineError>>,
+    operations: &mpsc::UnboundedSender<ExecutorTask>,
+    completions: &mpsc::Sender<StationCommand>,
+) {
+    match skip {
+        Ok(prepared) => match prepared.attempt_id {
+            Some(attempt_id) => {
+                // The logical commit is deferred until the pipeline
+                // replacement succeeded: submit with a completion and
+                // let the loop commit when the outcome arrives. The
+                // caller is answered from the SkipResult arm, never
+                // before the commit (or abandon) ran. The attempt id
+                // lets the controller route the outcome back to exactly
+                // this skip preparation.
+                controller.attach_skip_response(attempt_id, response);
+                submit_skip_operation(prepared.operation, attempt_id, operations, completions);
+            }
+            None => {
+                ExecutorTask::Operation(PendingPipelineAction::operation(prepared.operation, Some(response))).submit(operations);
+            }
+        },
+        Err(error) => send(response, Err(error)),
+    }
 }
 
 /// Submits the replacement of skip attempt `attempt_id` (as returned by

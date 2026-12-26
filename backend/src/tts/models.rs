@@ -112,6 +112,8 @@ pub struct TtsClip {
     /// Absolute path below `TtsService::clips_dir()`.
     pub file_path: String,
     pub duration_ms: i32,
+    /// LUFS; `None` until measured.
+    pub loudness: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

@@ -264,6 +264,7 @@ async fn find_or_create_clip(
 
     let key = cache_key(kind, model, voice, request.language, text);
     if let Some(clip) = cached_clip(db, &key).await? {
+        measure_cached(service, db, &clip).await;
         return Ok(clip);
     }
 
@@ -320,6 +321,28 @@ async fn cached_clip(db: &PgPool, key: &str) -> Result<Option<TtsClip>, String> 
         Some(clip) if tokio::fs::try_exists(&clip.file_path).await.unwrap_or(false) => Ok(Some(clip)),
         _ => Ok(None),
     }
+}
+
+/// Clips from older versions have no loudness. Without one the clip is
+/// played as it is, so a failure is no reason to do without it.
+async fn measure_cached(service: &TtsService, db: &PgPool, clip: &TtsClip) {
+    let failed = || service.unmeasurable.lock().unwrap_or_else(|error| error.into_inner());
+    if clip.loudness.is_some() || failed().contains(&clip.id) {
+        return;
+    }
+    let measured = analyze_audio(&clip.file_path).await;
+    if measured.loudness.is_none() {
+        failed().insert(clip.id);
+        return;
+    }
+    // An error is in the log, and the next use tries again.
+    let _ = sqlx::query("UPDATE tts_clips SET loudness = $1, true_peak_db = $2 WHERE id = $3")
+        .bind(measured.loudness)
+        .bind(measured.true_peak_db)
+        .bind(clip.id)
+        .execute(db)
+        .await
+        .db_error("Failed to store the loudness of a TTS clip");
 }
 
 struct TempFile(PathBuf);
@@ -709,6 +732,21 @@ mod tests {
                 .unwrap();
             assert!((-26.0..-14.0).contains(&loudness), "{loudness} LUFS");
             assert!((-21.0..-14.0).contains(&true_peak_db), "{true_peak_db} dBTP");
+
+            // As stored by a version that did not measure.
+            let forget = || sqlx::query("UPDATE tts_clips SET loudness = NULL, true_peak_db = NULL").execute(&db.pool);
+            let stored = || sqlx::query_scalar::<_, Option<f32>>("SELECT loudness FROM tts_clips").fetch_one(&db.pool);
+            forget().await.unwrap();
+            synthesize(&service, &db.pool, &request).await.unwrap();
+            assert_eq!(stored().await.unwrap(), Some(loudness));
+            // A file that cannot be measured is still used, but tried once.
+            forget().await.unwrap();
+            let audio = std::fs::read(&clip.file_path).unwrap();
+            std::fs::write(&clip.file_path, "damaged").unwrap();
+            assert_eq!(synthesize(&service, &db.pool, &request).await.unwrap().0.id, clip.id);
+            std::fs::write(&clip.file_path, audio).unwrap();
+            synthesize(&service, &db.pool, &request).await.unwrap();
+            assert_eq!(stored().await.unwrap(), None);
 
             let calls = stub.calls.load(Ordering::SeqCst);
             let (cached, _) = synthesize(&service, &db.pool, &request).await.unwrap();

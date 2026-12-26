@@ -1786,6 +1786,24 @@ async fn a_new_loudness_target_reaches_the_staged_song_without_a_new_plan() {
 }
 
 #[tokio::test]
+async fn only_a_skip_with_a_fade_fades_the_song_on_air_out() {
+    let mut harness = Harness::playing_queue(&["A", "B", "C"]).await;
+    harness
+        .controller
+        .update_config(StationPlaybackConfig::from_persisted("crossfade", 3_000, 0, 0, LoudnessConfig::OFF).unwrap());
+    let fade_out = |prepared: PreparedOperation| match prepared.operation {
+        PipelineOperation::Replace(plan) => plan.fade_out,
+        other => panic!("a skip replaces, not {other:?}"),
+    };
+    let faded = harness.controller.skip_with_fade().await.unwrap();
+    let attempt = faded.attempt_id.unwrap();
+    assert_eq!(fade_out(faded), Duration::from_secs(3));
+    harness.commit_skip(attempt, &Ok(())).await;
+    harness.assert_current_song("B");
+    assert_eq!(fade_out(harness.skip().await.unwrap()), Duration::ZERO);
+}
+
+#[tokio::test]
 async fn a_song_measured_after_it_was_staged_gets_its_gain_once() {
     let mut songs = queued_songs(&["A", "B", "C"]);
     let mut harness = Harness::stopped(songs.clone());

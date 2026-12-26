@@ -265,6 +265,11 @@ impl StationStreamer {
     pub(crate) async fn skip(&self) -> Result<(), PipelineError> {
         self.runtime.skip().await
     }
+    /// Fades the song on air out, over the transition time of the station,
+    /// and starts the next one.
+    pub(crate) async fn skip_with_fade(&self) -> Result<(), PipelineError> {
+        self.runtime.skip_with_fade().await
+    }
     pub(crate) async fn play(&self) -> Result<(), PipelineError> {
         // Precedes the song that is heard then.
         let _ = self.pauses.send(false);

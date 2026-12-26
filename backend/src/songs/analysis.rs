@@ -294,12 +294,11 @@ struct Pending {
 async fn next_queued(db: &PgPool, failed: &Failed) -> Result<Option<Pending>, AppError> {
     let (ids, versions): (Vec<_>, Vec<_>) = failed.iter().copied().unzip();
     sqlx::query_as(&format!(
-        "SELECT s.id, s.file_path, s.updated_at {QUEUED}
-         ORDER BY st.is_started DESC,
-                  (SELECT COUNT(*) FROM station_queue ahead
-                   WHERE ahead.station_id = sq.station_id AND ahead.position < sq.position
-                     AND NOT ahead.id = ANY(st.consumed_queue_item_ids))
-         LIMIT 1"
+        "WITH pending AS (SELECT sq.id AS item_id, s.id, s.file_path, s.updated_at, st.is_started {QUEUED}),
+              places AS (SELECT unplayed.id AS item_id, ROW_NUMBER() OVER (PARTITION BY station_id ORDER BY position) AS place
+                         FROM station_queue unplayed JOIN stations ON stations.id = station_id
+                         WHERE NOT unplayed.id = ANY(consumed_queue_item_ids))
+         SELECT id, file_path, updated_at FROM pending JOIN places USING (item_id) ORDER BY is_started DESC, place LIMIT 1"
     ))
     .bind(ids)
     .bind(versions)
@@ -632,6 +631,35 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(5), ensure_analyzed(db.clone(), broken, busy, String::new()))
                 .await
                 .unwrap();
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_long_queue_is_searched_quickly() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let station = insert_station(db, "long").await;
+            sqlx::query(
+                "WITH added AS (INSERT INTO songs (title, file_path) SELECT n::text, n::text FROM generate_series(1, 5000) n RETURNING id, title)
+                 INSERT INTO station_queue (station_id, song_id, position) SELECT $1, id, title::int FROM added",
+            )
+            .bind(station)
+            .execute(db)
+            .await
+            .unwrap();
+            sqlx::query("UPDATE stations SET consumed_queue_item_ids = ARRAY(SELECT id FROM station_queue WHERE position <= 100)")
+                .execute(db)
+                .await
+                .unwrap();
+            sqlx::query("ANALYZE").execute(db).await.unwrap();
+            let mut fastest = Duration::MAX;
+            for _ in 0..5 {
+                let started = Instant::now();
+                assert_eq!(next_queued(db, &Vec::new()).await.unwrap().unwrap().file_path, "101");
+                fastest = fastest.min(started.elapsed());
+            }
+            assert!(fastest < Duration::from_millis(250), "{fastest:?}");
         })
         .await;
     }

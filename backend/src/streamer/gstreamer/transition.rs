@@ -171,10 +171,12 @@ fn clock_time(duration: Duration) -> gst::ClockTime {
     gst::ClockTime::from_nseconds(duration.as_nanos().min(u64::MAX as u128) as u64)
 }
 
-fn fade(volume: &gst::Element, start: (Duration, f64), end: (Duration, f64)) -> Result<(), PipelineError> {
+pub(super) fn fade(volume: &gst::Element, start: (Duration, f64), end: (Duration, f64)) -> Result<(), PipelineError> {
     let source = gst_controller::InterpolationControlSource::new();
     source.set_mode(gst_controller::InterpolationMode::Linear);
-    source.set(gst::ClockTime::from_nseconds(start.0.as_nanos() as u64), start.1);
+    // `volume` lets a whole buffer pass untouched when it begins at exactly 1,
+    // and the next one would begin with a step.
+    source.set(gst::ClockTime::from_nseconds(start.0.as_nanos() as u64), start.1.min(0.999));
     source.set(gst::ClockTime::from_nseconds(end.0.as_nanos() as u64), end.1);
     let binding = gst_controller::DirectControlBinding::new_absolute(volume, "volume", &source);
     volume

@@ -680,6 +680,7 @@ impl StationController {
             mode,
             generation: self.generation,
             pipeline_epoch: self.pipeline_epoch,
+            fade_out: Duration::ZERO,
             current: current_track,
             next,
         }))
@@ -1045,6 +1046,7 @@ impl StationController {
                 },
                 generation: self.generation + 1,
                 pipeline_epoch: self.pipeline_epoch,
+                fade_out: Duration::ZERO,
                 current: next_track,
                 next: next_staged,
             })),
@@ -1052,6 +1054,15 @@ impl StationController {
             realign_id: None,
             play_attempt_id: None,
         })
+    }
+
+    /// Like [`Self::skip`], but the song on air fades out first.
+    pub(crate) async fn skip_with_fade(&mut self) -> Result<PreparedOperation, PipelineError> {
+        let mut prepared = self.skip().await?;
+        if let PipelineOperation::Replace(plan) = &mut prepared.operation {
+            plan.fade_out = self.playback.transition.fade_out();
+        }
+        Ok(prepared)
     }
 
     /// The attempt id of the skip whose pipeline replacement is currently

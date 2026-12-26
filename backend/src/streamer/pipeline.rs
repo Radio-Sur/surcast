@@ -69,6 +69,26 @@ pub(crate) struct TransitionConfig {
     pub autocue_cap: Duration,
 }
 
+impl TransitionConfig {
+    /// For stations without a transition time of their own.
+    const DEFAULT_FADE_OUT: Duration = Duration::from_secs(2);
+
+    /// How long a song fades out that has to end before its time.
+    pub(crate) fn fade_out(self) -> Duration {
+        let fade = match self.mode {
+            TransitionMode::Off => Duration::ZERO,
+            TransitionMode::Crossfade => self.requested_fade,
+            // An upper limit, not a usual length.
+            TransitionMode::AutoCue => self.autocue_cap.min(Self::DEFAULT_FADE_OUT),
+        };
+        if fade.is_zero() {
+            Self::DEFAULT_FADE_OUT
+        } else {
+            fade
+        }
+    }
+}
+
 pub(crate) struct StationPlaybackConfig {
     pub transition: TransitionConfig,
     pub output: OutputConfig,
@@ -186,6 +206,9 @@ pub(crate) struct PairPlan {
     pub pipeline_epoch: u64,
     pub current: PipelineTrack,
     pub next: Option<PlannedNext>,
+    /// How long the song on air fades out before `current` starts. Zero cuts
+    /// it off. Only for an active replace.
+    pub fade_out: Duration,
 }
 
 #[derive(Clone, Debug)]
@@ -485,6 +508,21 @@ mod tests {
         }
         let disabled = LoudnessConfig { enabled: false, ..config };
         assert_eq!(disabled.gain(Some(-8.0), Some(0.5)), 1.0);
+    }
+
+    #[test]
+    fn fade_out_uses_the_transition_time_of_the_station() {
+        for (mode, requested_ms, cap_ms, expected_ms) in [
+            (TransitionMode::Crossfade, 3_000, 5_000, 3_000),
+            (TransitionMode::Crossfade, 0, 5_000, 2_000),
+            (TransitionMode::Off, 3_000, 5_000, 2_000),
+            (TransitionMode::AutoCue, 0, 5_000, 2_000),
+            (TransitionMode::AutoCue, 0, 1_000, 1_000),
+            (TransitionMode::AutoCue, 0, 0, 2_000),
+        ] {
+            let config = config(mode, Duration::from_millis(requested_ms), Duration::from_millis(cap_ms));
+            assert_eq!(config.fade_out().as_millis(), expected_ms, "{config:?}");
+        }
     }
 
     #[test]

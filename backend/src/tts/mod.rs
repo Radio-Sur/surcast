@@ -12,8 +12,11 @@ pub(crate) mod render;
 pub mod repository;
 pub mod template;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use uuid::Uuid;
 
 use self::python::PythonEnv;
 
@@ -26,6 +29,9 @@ pub struct TtsService {
     pub(crate) assistant: assist::Assistant,
     pub(crate) http: reqwest::Client,
     pub(crate) elevenlabs_url: String,
+    /// Clips whose loudness could not be measured. They get another try after
+    /// a restart.
+    unmeasurable: Mutex<HashSet<Uuid>>,
 }
 
 impl TtsService {
@@ -41,6 +47,7 @@ impl TtsService {
             assistant: assist::Assistant::default(),
             http: reqwest::Client::new(),
             elevenlabs_url: url.trim_end_matches('/').to_owned(),
+            unmeasurable: Mutex::default(),
             dir,
         })
     }

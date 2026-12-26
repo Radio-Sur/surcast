@@ -209,7 +209,8 @@ impl GStreamerPipeline {
     }
     fn retire_all_live(&self) -> (RetiringGuard, Vec<Branch>) {
         let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
-        let branches = std::mem::take(&mut reg.live);
+        let mut branches = std::mem::take(&mut reg.live);
+        branches.append(&mut reg.leaving);
         let retirement_id = reg.alloc_retirement_id();
         for b in &branches {
             reg.retiring.push(branch::RetiringBranch {
@@ -347,7 +348,18 @@ impl GStreamerPipeline {
         }
         // The mixer waits for the candidates, whose gates are closed, so it
         // stays at this position until they are released.
-        let timeline_base = self.mixed.get();
+        let mixed = self.mixed.get();
+        // The mix of two songs at full level could be over full scale, so the
+        // new one waits for the end of the fade.
+        let fade_out = {
+            let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
+            let on_air = reg.live.iter().chain(&reg.leaving);
+            on_air
+                .map(|branch| branch::remaining(branch, mixed).min(plan.fade_out))
+                .max()
+                .unwrap_or_default()
+        };
+        let timeline_base = mixed + fade_out;
 
         let current_duration = branch::duration(&candidates[0]);
         if current_duration.is_none() && candidates.len() > 1 {
@@ -439,10 +451,16 @@ impl GStreamerPipeline {
                 reg.unregister_preparing(&candidate.key);
             }
             let release_actions: Vec<_> = candidates.iter_mut().filter_map(branch::take_paused_release).collect();
-            let branches = std::mem::replace(&mut reg.live, candidates);
+            let mut replaced = std::mem::replace(&mut reg.live, candidates);
+            replaced.append(&mut reg.leaving);
+            let (leaving, obsolete): (Vec<_>, Vec<_>) = replaced.into_iter().partition(|branch| {
+                let length = branch::remaining(branch, mixed).min(fade_out);
+                !length.is_zero() && branch::fade_out(branch, mixed, length).is_ok()
+            });
+            reg.leaving = leaving;
 
             let retirement_id = reg.alloc_retirement_id();
-            for b in &branches {
+            for b in &obsolete {
                 reg.retiring.push(branch::RetiringBranch {
                     retirement_id,
                     elements: b.elements.clone(),
@@ -467,7 +485,7 @@ impl GStreamerPipeline {
                 registry: self.registry.clone(),
                 retirement_id,
             };
-            (guard, branches, release_actions)
+            (guard, obsolete, release_actions)
         };
 
         // First, or the mixer would add the old song to the start of the new.
@@ -933,14 +951,17 @@ impl PlaybackPipeline for GStreamerPipeline {
 
             reg.unregister_preparing(&candidate_key);
             let release_action = branch::take_paused_release(&mut candidate);
-            let obsolete_branch = if let Some(expected) = expected_next.as_ref() {
+            let mut obsolete: Vec<_> = if let Some(expected) = expected_next.as_ref() {
                 reg.live.iter().position(|b| b.key == *expected).map(|pos| reg.live.remove(pos))
             } else {
                 reg.live.iter().position(|b| b.key != plan.current).map(|pos| reg.live.remove(pos))
-            };
+            }
+            .into_iter()
+            .collect();
+            obsolete.extend(reg.leaving.extract_if(.., |branch| branch::remaining(branch, mixed).is_zero()));
 
             let retirement_id = reg.alloc_retirement_id();
-            if let Some(obs) = obsolete_branch.as_ref() {
+            for obs in &obsolete {
                 reg.retiring.push(branch::RetiringBranch {
                     retirement_id,
                     elements: obs.elements.clone(),
@@ -957,16 +978,13 @@ impl PlaybackPipeline for GStreamerPipeline {
                 registry: self.registry.clone(),
                 retirement_id,
             };
-            (guard, obsolete_branch, release_action)
+            (guard, obsolete, release_action)
         };
 
         if let Some(action) = release_action {
             branch::apply_paused_release(action);
         }
-
-        if let Some(branch) = obsolete {
-            self.discard_retired(vec![branch], guard);
-        }
+        self.discard_retired(obsolete, guard);
 
         Ok(())
     }
@@ -1186,6 +1204,7 @@ mod tests {
             let initial_plan = PairPlan {
                 generation: 1,
                 pipeline_epoch: 1,
+                fade_out: Duration::ZERO,
                 current: track_a.clone(),
                 next: None,
                 mode: ReplaceMode::InitialReplaceFromStopped,
@@ -1202,6 +1221,7 @@ mod tests {
             let initial_plan = PairPlan {
                 generation: 1,
                 pipeline_epoch: 1,
+                fade_out: Duration::ZERO,
                 current: track_a.clone(),
                 next: Some(PlannedNext {
                     track: track_b.clone(),
@@ -1363,6 +1383,7 @@ mod tests {
         let replace_plan = PairPlan {
             generation: 2,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             mode: ReplaceMode::ActiveReplace {
                 expected_generation: 1,
                 expected_current: harness.pipeline.active.lock().unwrap().as_ref().unwrap().current.clone(),
@@ -1399,6 +1420,7 @@ mod tests {
         let stale_replace_plan = PairPlan {
             generation: 2,
             pipeline_epoch: 99,
+            fade_out: Duration::ZERO,
             mode: ReplaceMode::ActiveReplace {
                 expected_generation: 99,
                 expected_current: harness.pipeline.active.lock().unwrap().as_ref().unwrap().current.clone(),
@@ -1800,6 +1822,7 @@ mod tests {
         let active_replace_plan = PairPlan {
             generation: 2,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_b.clone(),
             next: None,
             mode: ReplaceMode::ActiveReplace {
@@ -1878,6 +1901,7 @@ mod tests {
         let active_replace_plan = PairPlan {
             generation: 2,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_b.clone(),
             next: Some(PlannedNext {
                 track: track_c.clone(),
@@ -1939,6 +1963,7 @@ mod tests {
         let active_replace_plan = PairPlan {
             generation: 2,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_b.clone(),
             next: None,
             mode: ReplaceMode::ActiveReplace {
@@ -2040,6 +2065,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: None,
             mode: ReplaceMode::InitialReplaceFromStopped,
@@ -2093,6 +2119,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2193,6 +2220,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2222,6 +2250,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2264,6 +2293,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2904,6 +2934,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: Some(PlannedNext {
                 track: track_b.clone(),
@@ -2997,6 +3028,7 @@ mod tests {
         let initial_plan = PairPlan {
             generation: 1,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: track_a.clone(),
             next: None,
             mode: ReplaceMode::InitialReplaceFromStopped,
@@ -3028,6 +3060,7 @@ mod tests {
         let stale_epoch_plan = PairPlan {
             generation: 2,
             pipeline_epoch: 2,
+            fade_out: Duration::ZERO,
             current: track_b,
             next: None,
             mode: ReplaceMode::ActiveReplace {
@@ -3200,6 +3233,7 @@ mod tests {
             mode: ReplaceMode::InitialReplaceFromStopped,
             generation,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current,
             next: next.map(|track| PlannedNext { track, transition }),
         }
@@ -3260,15 +3294,19 @@ mod tests {
 
         /// Until the buffers are full and the song stands still.
         async fn settle(&self) -> Duration {
-            let mut last = self.elapsed().await;
-            loop {
-                tokio::time::sleep(Duration::from_millis(200)).await;
-                let now = self.elapsed().await;
-                if now == last && !now.is_zero() {
-                    return now;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let mut last = Duration::ZERO;
+                loop {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    let now = self.inner.pipeline.mixed.get();
+                    if now == last && !now.is_zero() {
+                        return self.elapsed().await;
+                    }
+                    last = now;
                 }
-                last = now;
-            }
+            })
+            .await
+            .expect("the buffers do not fill up")
         }
     }
 
@@ -3503,6 +3541,7 @@ mod tests {
                 },
                 generation: 2,
                 pipeline_epoch: 1,
+                fade_out: Duration::ZERO,
                 current: third,
                 next: None,
             })
@@ -3539,6 +3578,7 @@ mod tests {
                 },
                 generation: 2,
                 pipeline_epoch: 1,
+                fade_out: Duration::ZERO,
                 current: other_jingle,
                 next: None,
             })
@@ -3570,6 +3610,7 @@ mod tests {
                 },
                 generation: 2,
                 pipeline_epoch: 1,
+                fade_out: Duration::ZERO,
                 current: second,
                 next: None,
             })
@@ -3607,6 +3648,7 @@ mod tests {
             },
             generation: 2,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current,
             next,
         }
@@ -3662,6 +3704,171 @@ mod tests {
                 (heard..heard + Duration::from_millis(350)).contains(&ahead),
                 "{case}: {ahead:?}, heard {heard:?}"
             );
+            pipeline.stop().await.unwrap();
+        }
+    }
+
+    /// Reads `seconds` of audio in which the old song at 8000 fades out over
+    /// `fade_ms` and the staircase follows.
+    async fn assert_faded_skip(harness: &mut ReadHarness, new: PipelineTrack, plan: PairPlan, fade_ms: usize, context: &str) {
+        let level = |sample: i16| i32::from(sample);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(plan).await.unwrap();
+        assert_eq!(pipeline.active.lock().unwrap().as_ref().unwrap().current, new.key);
+        let audio = harness.read(samples_in_ms(7_000)).await;
+        // The old song is negative.
+        let start = audio.iter().position(|sample| *sample > 500).unwrap();
+        let (old, new) = audio.split_at(start);
+        assert_staircase(new, 0, context);
+
+        let full = old.iter().position(|sample| level(*sample) > -7_980).unwrap();
+        let faded_ms = (old.len() - full) / samples_in_ms(1);
+        // Up to 150 ms were decoded already, at full volume.
+        assert!(
+            (fade_ms.saturating_sub(150)..=fade_ms + 15).contains(&faded_ms),
+            "{context}: faded over {faded_ms} ms"
+        );
+        let step = old.windows(3).map(|samples| level(samples[2]) - level(samples[0])).max().unwrap();
+        assert!(step <= 100, "{context}: a step of {step}");
+        assert!(
+            old.windows(3).all(|samples| level(samples[2]) - level(samples[0]) >= -3),
+            "{context}: the old song gets louder"
+        );
+        let silent_ms = old.iter().rev().take_while(|sample| level(**sample) > -40).count() / samples_in_ms(1);
+        assert!(silent_ms <= fade_ms / 100, "{context}: {silent_ms} ms of silence");
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_skip_with_a_fade_keeps_the_start_of_the_new_song() {
+        // Two seconds are left to fade, or only one.
+        for old_ms in [20_000, 4_350] {
+            let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+            let old = harness.inner.track(Duration::from_millis(old_ms), -8_000, 0);
+            let new = staircase(&mut harness.inner, 500, 1);
+            let pipeline = harness.inner.pipeline.clone();
+            pipeline
+                .replace(initial_plan(1, old.clone(), None, TransitionPlan::Cut))
+                .await
+                .unwrap();
+            harness.read(samples_in_ms(1_000)).await;
+            harness.settle().await;
+            let left_ms = old_ms - pipeline.mixed.get().as_millis() as u64;
+            let mut plan = skip_plan(&old, new.clone(), None);
+            plan.fade_out = Duration::from_secs(2);
+            assert_faded_skip(&mut harness, new, plan, left_ms.min(2_000) as usize, &format!("{left_ms} ms left")).await;
+            pipeline.stop().await.unwrap();
+        }
+    }
+
+    /// Both songs of a crossfade are on air. Their sum fades out.
+    #[tokio::test]
+    #[ignore]
+    async fn a_fade_out_can_begin_in_the_middle_of_a_crossfade() {
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let first = harness.inner.track(Duration::from_secs(5), -8_000, 0);
+        let second = harness.inner.track(Duration::from_secs(20), -8_000, 1);
+        let new = staircase(&mut harness.inner, 500, 2);
+        let pipeline = harness.inner.pipeline.clone();
+        let crossfade = TransitionPlan::NaiveCrossfade {
+            requested_fade: Duration::from_secs(3),
+        };
+        pipeline
+            .replace(initial_plan(1, first.clone(), Some(second), crossfade))
+            .await
+            .unwrap();
+        harness.read(samples_in_ms(1_000)).await;
+        harness.settle().await;
+        let mixed = pipeline.mixed.get();
+        assert!((2_100..4_000).contains(&mixed.as_millis()), "{mixed:?}");
+        let mut plan = skip_plan(&first, new.clone(), None);
+        plan.fade_out = Duration::from_secs(1);
+        assert_faded_skip(&mut harness, new, plan, 1_000, "crossfade").await;
+        pipeline.stop().await.unwrap();
+    }
+
+    /// Whoever asks again while the old song still fades must not make it
+    /// longer, or louder.
+    #[tokio::test]
+    #[ignore]
+    async fn a_fade_out_can_be_replaced_while_it_runs() {
+        for fade_again in [true, false] {
+            let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+            let old = harness.inner.track(Duration::from_secs(20), -8_000, 0);
+            let unheard = harness.inner.track(Duration::from_secs(20), 8_000, 1);
+            let new = staircase(&mut harness.inner, 500, 2);
+            let pipeline = harness.inner.pipeline.clone();
+            pipeline
+                .replace(initial_plan(1, old.clone(), None, TransitionPlan::Cut))
+                .await
+                .unwrap();
+            harness.read(samples_in_ms(1_000)).await;
+            harness.settle().await;
+            let faded_from = pipeline.mixed.get();
+            let mut plan = skip_plan(&old, unheard.clone(), None);
+            plan.fade_out = Duration::from_secs(4);
+            pipeline.replace(plan.clone()).await.unwrap();
+            harness.read(samples_in_ms(1_500)).await;
+            harness.settle().await;
+            let mixed = pipeline.mixed.get() - faded_from;
+            assert!((1_000..3_000).contains(&mixed.as_millis()), "{mixed:?}");
+
+            let mut again = skip_plan(&unheard, new, None);
+            again.mode = ReplaceMode::ActiveReplace {
+                expected_generation: 2,
+                expected_current: unheard.key.clone(),
+            };
+            again.generation = 3;
+            if fade_again {
+                again.fade_out = plan.fade_out;
+            }
+            pipeline.replace(again).await.unwrap();
+            let audio = harness.read(samples_in_ms(7_000)).await;
+            let start = audio.iter().position(|sample| *sample > 500).unwrap();
+            assert_staircase(&audio[start..], 0, "again");
+            // Where the new song starts, counted from the start of the fade.
+            let fade_ms = 2_500 + start / samples_in_ms(1) - faded_from.as_millis() as usize;
+            let expected = if fade_again { 4_000 } else { mixed.as_millis() as usize };
+            assert!(fade_ms.abs_diff(expected) <= 20, "faded for {fade_ms} ms, not {expected}");
+            pipeline.stop().await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn the_program_goes_on_after_a_fade_out() {
+        for failing in [false, true] {
+            let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+            let old = harness.inner.track(Duration::from_secs(20), -8_000, 0);
+            let short = harness.inner.track(Duration::from_secs(3), 8_000, 1);
+            let next = staircase(&mut harness.inner, 500, 2);
+            let pipeline = harness.inner.pipeline.clone();
+            pipeline
+                .replace(initial_plan(1, old.clone(), None, TransitionPlan::Cut))
+                .await
+                .unwrap();
+            harness.read(samples_in_ms(1_000)).await;
+            harness.settle().await;
+            let mut plan = skip_plan(&old, short.clone(), None);
+            plan.fade_out = Duration::from_secs(3);
+            pipeline.replace(plan).await.unwrap();
+            let leaving = pipeline.registry.lock().unwrap().leaving[0].source.clone();
+            if failing {
+                harness.inner.post_error(&leaving, "the old song is broken");
+                assert!(harness.inner.try_recv_event().is_none(), "the song is not on air any more");
+            }
+            harness.read(samples_in_ms(3_500)).await;
+            harness.settle().await;
+
+            let mut attach = roll_plan(&short, None, next, 0);
+            attach.generation = 2;
+            pipeline.roll(attach).await.unwrap();
+            assert!(pipeline.registry.lock().unwrap().leaving.is_empty());
+            let audio = harness.read(samples_in_ms(7_000)).await;
+            let loud = audio.iter().position(|sample| *sample > 7_980).unwrap();
+            let next_start = loud + samples_in_ms(3_000);
+            assert!(audio[loud..next_start].iter().all(|sample| (7_990..=8_010).contains(sample)));
+            assert_staircase(&audio[next_start..], 0, "attached");
             pipeline.stop().await.unwrap();
         }
     }
@@ -3981,6 +4188,7 @@ mod tests {
             mode,
             generation,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current,
             next: Some(PlannedNext {
                 track: next,
@@ -4213,6 +4421,7 @@ mod tests {
             mode,
             generation,
             pipeline_epoch: 1,
+            fade_out: Duration::ZERO,
             current: PipelineTrack {
                 key: testsupport::track_key(),
                 metadata: None,
