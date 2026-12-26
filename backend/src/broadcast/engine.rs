@@ -160,9 +160,11 @@ pub(crate) struct ProgramEngine {
 }
 
 impl ProgramEngine {
-    /// `output` receives every block and must not block.
+    /// `process` may change every block before `output` receives it. Neither
+    /// may block.
     pub fn start(
         playout: Box<dyn PcmSource>,
+        process: impl FnMut(&mut [i16; BLOCK_SAMPLES]) + Send + 'static,
         output: impl FnMut(&PcmBlock) + Send + 'static,
     ) -> Result<(Self, mpsc::UnboundedReceiver<EngineEvent>), String> {
         gst::init().map_err(|error| error.to_string())?;
@@ -177,7 +179,7 @@ impl ProgramEngine {
             .name("program".into())
             .spawn({
                 let shared = shared.clone();
-                move || run(&shared, playout, output)
+                move || run(&shared, playout, process, output)
             })
             .map_err(|error| error.to_string())?;
         Ok((Self { shared }, receiver))
@@ -251,7 +253,12 @@ impl ProgramEngine {
     }
 }
 
-fn run(shared: &Shared, mut playout: Box<dyn PcmSource>, mut output: impl FnMut(&PcmBlock)) {
+fn run(
+    shared: &Shared,
+    mut playout: Box<dyn PcmSource>,
+    mut process: impl FnMut(&mut [i16; BLOCK_SAMPLES]),
+    mut output: impl FnMut(&PcmBlock),
+) {
     let mut schedule = Schedule { due: Instant::now() };
     let mut samples = [0; BLOCK_SAMPLES];
     let mut events = Vec::new();
@@ -266,6 +273,7 @@ fn run(shared: &Shared, mut playout: Box<dyn PcmSource>, mut output: impl FnMut(
                 control.report(event);
             }
         }
+        process(&mut samples);
         output(&block(&samples));
         std::thread::sleep(schedule.next(Instant::now()));
     }
@@ -320,9 +328,13 @@ mod tests {
 
     fn start() -> (ProgramEngine, mpsc::UnboundedReceiver<EngineEvent>, blocks::Receiver<PcmBlock>) {
         let (sender, output) = blocks::channel();
-        let (engine, events) = ProgramEngine::start(Box::new(Song), move |block| {
-            let _ = sender.send(block.clone());
-        })
+        let (engine, events) = ProgramEngine::start(
+            Box::new(Song),
+            |_| {},
+            move |block| {
+                let _ = sender.send(block.clone());
+            },
+        )
         .unwrap();
         (engine, events, output)
     }
@@ -384,12 +396,16 @@ mod tests {
         let (sender, output) = blocks::channel();
         let started = Instant::now();
         let mut first = true;
-        let (engine, _events) = ProgramEngine::start(Box::new(Song), move |block| {
-            if std::mem::take(&mut first) {
-                std::thread::sleep(Duration::from_millis(300));
-            }
-            let _ = sender.send((Instant::now(), samples(block)));
-        })
+        let (engine, _events) = ProgramEngine::start(
+            Box::new(Song),
+            |_| {},
+            move |block| {
+                if std::mem::take(&mut first) {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                let _ = sender.send((Instant::now(), samples(block)));
+            },
+        )
         .unwrap();
         std::thread::sleep(Duration::from_millis(800));
         engine.stop();

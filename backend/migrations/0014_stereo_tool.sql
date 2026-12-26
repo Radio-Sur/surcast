@@ -3,6 +3,8 @@
 CREATE TABLE stereo_tool_settings (
     id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     license_key TEXT NOT NULL DEFAULT '',
+    -- What the program said against the licence key when it was checked.
+    key_rejected BOOLEAN NOT NULL DEFAULT false,
     -- As the program reports it; empty while it is not installed.
     version TEXT NOT NULL DEFAULT '',
     installed_at TIMESTAMPTZ

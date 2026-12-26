@@ -85,6 +85,10 @@ export const httpClient: HttpClient = {
   delete: (url: string, data?: unknown) => api.delete(url, data ? { data } : undefined).then(() => undefined),
   postFormData: <T>(url: string, data: FormData) =>
     api.post<T>(url, data, { headers: { "Content-Type": "multipart/form-data" } }).then((r) => r.data),
+  sendFile: <T>(method: "post" | "put", url: string, file: File) =>
+    api
+      .request<T>({ method, url, data: file, headers: { "Content-Type": "application/octet-stream" } })
+      .then((r) => r.data),
 };
 
 export { api };

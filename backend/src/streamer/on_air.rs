@@ -479,7 +479,7 @@ mod tests {
                 state: Arc::default(),
                 live: live.clone(),
             };
-            let (program, _) = ProgramEngine::start(Box::new(Silence), |_| {}).unwrap();
+            let (program, _) = ProgramEngine::start(Box::new(Silence), |_| {}, |_| {}).unwrap();
             program.stop();
             let (engine, events) = mpsc::unbounded_channel();
             let (playout_status, playout_status_rx) = broadcast::channel(4);

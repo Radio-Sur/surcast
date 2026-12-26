@@ -84,6 +84,6 @@ INSERT INTO audit_log (username, method, route, path, status) VALUES ('admin', '
 INSERT INTO backup_runs (id, trigger, state, file_name, finished_at) VALUES
     ('00000000-0000-0000-0000-000000000071', 'schedule', 'completed', 'surcast-old.zip', NOW());
 -- Rows that migrations insert must not come back with their defaults.
-UPDATE web_settings SET public_url = 'https://radio.example.com', private_key_pem = E'-----BEGIN-----\nabc\n';
+UPDATE web_settings SET public_url = 'https://radio.example.com', self_signed_key = E'-----BEGIN-----\nabc\n';
 UPDATE system_settings SET play_history_days = 7;
 DELETE FROM tts_providers WHERE provider = 'gtts';

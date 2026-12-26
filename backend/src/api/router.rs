@@ -124,6 +124,9 @@ pub fn create_router_with(
     demos: Arc<crate::demo::Registry>,
     services: Services,
 ) -> Router {
+    let _ = lifecycle
+        .stereo_tool
+        .set(crate::stereo_tool::Installation::new(&config.stereo_tool_dir));
     let state = AppState {
         auth_db: db.clone(),
         demos,

@@ -29,10 +29,12 @@ use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
 use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
+use crate::broadcast::processing::delayed;
 use crate::events::{watch_queue, Announcer, EventData, SharedOnAir, StationEvents};
 use crate::live::LiveStatus;
 use crate::stations::models::QueueItemKind;
 use crate::stats::history::PlayHistory;
+use crate::stereo_tool::session::{Processing, ProcessingStatus, Settings};
 
 /// The DJ on air. Written by [`on_air`], read wherever a status is
 /// published.
@@ -115,6 +117,7 @@ pub struct StationStreamer {
     queue_tx: broadcast::Sender<String>,
     engine: Arc<ProgramEngine>,
     outputs: Arc<OutputSet>,
+    processing: Processing,
     live: SharedLive,
     announced: SharedAnnounced,
     /// Asks [`OnAir`] to publish the status.
@@ -183,8 +186,9 @@ impl StationStreamer {
         )
         .await?;
         let (title, title_rx) = watch::channel(playout.metadata.borrow().clone());
-        let outputs = OutputSet::new(title_rx, events.clone());
-        let (engine, engine_events) = ProgramEngine::start(playout.program, {
+        let (processing, mut processor) = Processing::new(station_id);
+        let outputs = OutputSet::new(delayed(title_rx, processing.heard()), events.clone());
+        let (engine, engine_events) = ProgramEngine::start(playout.program, move |samples| processor.process(samples), {
             let outputs = outputs.clone();
             move |block| outputs.push(block)
         })
@@ -226,6 +230,7 @@ impl StationStreamer {
             queue_tx,
             engine,
             outputs,
+            processing,
             live,
             announced,
             refresh,
@@ -282,6 +287,7 @@ impl StationStreamer {
         &self,
         playout_stopped: impl Future<Output = Result<(), PipelineError>> + Send + 'static,
     ) -> oneshot::Receiver<Result<(), PipelineError>> {
+        self.processing.stop();
         self.engine.stop();
         let outputs = self.outputs.clone();
         let on_air = self.on_air.lock().unwrap_or_else(|error| error.into_inner()).take();
@@ -409,6 +415,15 @@ impl StationStreamer {
     /// Connects and disconnects mounts so that they match `outputs`.
     pub(crate) fn configure_outputs(&self, outputs: Vec<MountOutput>) {
         self.outputs.configure(outputs);
+    }
+
+    /// Applies to the program at once, without interrupting the mounts.
+    pub(crate) fn configure_processing(&self, settings: Option<Settings>) {
+        self.processing.configure(settings);
+    }
+
+    pub(crate) fn processing_status(&self) -> ProcessingStatus {
+        self.processing.status()
     }
 }
 

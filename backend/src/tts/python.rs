@@ -777,7 +777,7 @@ async fn read_tail(pipe: Option<impl AsyncRead + Unpin>) -> Result<Vec<u8>, RunE
 pub(crate) struct ProcessGroup(Option<libc::pid_t>);
 
 impl ProcessGroup {
-    /// The child must come from [`PythonEnv::command`].
+    /// The child must have been started with `process_group(0)`.
     pub(crate) fn of(child: &tokio::process::Child) -> Self {
         Self(child.id().and_then(|pid| pid.try_into().ok()))
     }

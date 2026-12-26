@@ -2,7 +2,7 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use sqlx::PgPool;
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedMutexGuard};
 use uuid::Uuid;
@@ -16,6 +16,7 @@ use crate::events::{EventBus, EventData, StationEvents};
 use crate::scheduling::service::auto_fill::count_upcoming;
 use crate::stations::models::Station;
 use crate::stations::repository;
+use crate::stereo_tool::Installation;
 use crate::streamer::gstreamer::GStreamerPipelineFactory;
 use crate::streamer::pipeline::{PipelineError, StationPlaybackConfig};
 use crate::streamer::{SongInfo, StationStreamer};
@@ -59,6 +60,9 @@ pub struct StationLifecycleLocks {
     notifications: broadcast::Sender<StationEvent>,
     /// Goes to every runtime started under these locks.
     events: Arc<EventBus>,
+    /// Where stations that start find the sound processing program. Set by
+    /// the router; without it nothing is processed.
+    pub(crate) stereo_tool: OnceLock<Installation>,
 }
 
 /// With events that nobody reads.
@@ -76,6 +80,7 @@ impl StationLifecycleLocks {
             hooks: LifecycleTestHooks::default(),
             notifications,
             events,
+            stereo_tool: OnceLock::new(),
         }
     }
 
@@ -575,6 +580,9 @@ async fn start_station_runtime(
     let station_id = events.station_id;
     lifecycle.hooks.before_runtime_create.wait().await;
     let streamer = get_or_create_streamer_for_station(db, streamers, music_dir, events).await?;
+    if let Some(installation) = lifecycle.stereo_tool.get() {
+        streamer.configure_processing(crate::stereo_tool::settings_for(db, installation, station_id).await?);
+    }
     streamer.play().await.map_err(|error| {
         tracing::error!(station_id = %station_id, %error, "stream playback failed");
         AppError::from_pipeline(&error, "Stream playback failed".to_string())

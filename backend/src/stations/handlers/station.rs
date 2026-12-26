@@ -169,6 +169,9 @@ pub async fn delete_station(
     super::stream::delete_station_lifecycle(&db, &streamers, &lifecycle, id).await?;
     crate::live::recordings::delete_station_recordings(std::path::Path::new(&config.recordings_dir), id).await;
     crate::jingles::delete_station_jingles(std::path::Path::new(&config.jingles_dir), id).await;
+    crate::stereo_tool::Installation::new(&config.stereo_tool_dir)
+        .delete_preset(id)
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }
 

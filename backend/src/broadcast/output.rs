@@ -122,24 +122,24 @@ const TIMING: Timing = Timing {
 };
 
 /// Doubles from `first` to `max`.
-struct Backoff {
+pub(crate) struct Backoff {
     first: Duration,
     max: Duration,
     next: Duration,
 }
 
 impl Backoff {
-    fn new(first: Duration, max: Duration) -> Self {
+    pub fn new(first: Duration, max: Duration) -> Self {
         Self { first, max, next: first }
     }
 
-    fn delay(&mut self) -> Duration {
+    pub fn delay(&mut self) -> Duration {
         let delay = self.next;
         self.next = (delay * 2).min(self.max);
         delay
     }
 
-    fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.next = self.first;
     }
 }

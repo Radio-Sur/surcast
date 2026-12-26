@@ -127,7 +127,11 @@
     "TWO_FACTOR_ALREADY_ENABLED": "Logowanie dwuetapowe jest już włączone.",
     "TWO_FACTOR_NOT_ENABLED": "Logowanie dwuetapowe jest wyłączone.",
     "TWO_FACTOR_NOT_STARTED": "Rozpocznij włączanie logowania dwuetapowego od nowa.",
-    "TWO_FACTOR_OWN_RESET": "Własne logowanie dwuetapowe wyłączysz na stronie Moje konto."
+    "TWO_FACTOR_OWN_RESET": "Własne logowanie dwuetapowe wyłączysz na stronie Moje konto.",
+    "STEREO_TOOL_FILE_INVALID": "To nie jest program dla Linuksa i procesora tego serwera. Wybierz wersję wiersza poleceń Stereo Tool dla Linuksa.",
+    "STEREO_TOOL_CHECK_FAILED": "Przesłany program nie działa na tym serwerze.",
+    "STEREO_TOOL_KEY_INVALID": "Stereo Tool nie przyjmuje tego klucza licencyjnego.",
+    "STEREO_TOOL_PRESET_INVALID": "To nie jest preset Stereo Tool (.sts)."
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",
