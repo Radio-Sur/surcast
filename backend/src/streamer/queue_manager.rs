@@ -132,7 +132,7 @@ impl QueueManager {
         }
     }
 
-    /// An overlay became audible: it will not be played again.
+    /// The engine took an overlay to play it. It is not handed over again.
     pub(crate) async fn consume_overlay(&self, queue_item_id: Uuid) {
         let is_queued = self
             .state

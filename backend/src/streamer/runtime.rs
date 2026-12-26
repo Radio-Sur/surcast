@@ -47,8 +47,8 @@ pub(crate) enum StationCommand {
     },
     PushQueueUpdate(oneshot::Sender<Result<(), PipelineError>>),
     TrimPlayedItems(oneshot::Sender<()>),
-    /// The engine started to play this overlay.
-    OverlayBegun(uuid::Uuid),
+    /// The engine took this overlay to play it.
+    OverlayTaken(uuid::Uuid),
     Status(oneshot::Sender<Result<StatusEvent, PipelineError>>),
     Outlook(oneshot::Sender<Result<Option<Outlook>, PipelineError>>),
     #[cfg(test)]
@@ -272,8 +272,8 @@ impl StationRuntime {
                 tokio::select! {
                     command = receiver.recv() => {
                         let Some(command) = command else { break };
-                        if let StationCommand::OverlayBegun(id) = command {
-                            overlays.begun(id);
+                        if let StationCommand::OverlayTaken(id) = command {
+                            overlays.taken(id);
                         }
                         #[cfg(not(test))]
                         if !command.run(&mut controller, completions.clone(), &operations_regular, &operations_urgent, &mut resume_play_waiters).await {
@@ -501,8 +501,8 @@ impl StationRuntime {
     }
 
     /// Tells the queue that this overlay will not be played again.
-    pub(crate) async fn overlay_begun(&self, queue_item_id: uuid::Uuid) {
-        let _ = self.commands.send(StationCommand::OverlayBegun(queue_item_id)).await;
+    pub(crate) async fn overlay_taken(&self, queue_item_id: uuid::Uuid) {
+        let _ = self.commands.send(StationCommand::OverlayTaken(queue_item_id)).await;
     }
 
     pub(crate) async fn outlook(&self) -> Result<Option<Outlook>, PipelineError> {
@@ -653,7 +653,7 @@ impl StationCommand {
                 controller.trim_played_items().await;
                 let _ = response.send(());
             }
-            Self::OverlayBegun(id) => controller.overlay_begun(id).await,
+            Self::OverlayTaken(id) => controller.overlay_taken(id).await,
             Self::Status(response) => {
                 let _ = response.send(controller.status().await);
             }

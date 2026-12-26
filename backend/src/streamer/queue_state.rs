@@ -164,12 +164,17 @@ impl QueueState {
     /// Adds the overlays that aired since `anchor` was made: they do so at any
     /// time, unlike the items that take turns.
     pub(crate) fn with_aired_overlays(&self, mut anchor: QueueAnchor) -> QueueAnchor {
-        let is_overlay = |id: &&Uuid| self.items.iter().any(|item| item.queue_item_id == **id && item.overlay.is_some());
-        anchor.consumed_queue_item_ids.extend(self.consumed.iter().filter(is_overlay));
+        let overlays = self
+            .items
+            .iter()
+            .filter(|item| item.overlay.is_some())
+            .map(|item| item.queue_item_id);
+        let aired = overlays.filter(|id| self.consumed.contains(id));
+        anchor.consumed_queue_item_ids.extend(aired);
         anchor
     }
 
-    /// An overlay was heard, or is about to be. False for one that is not in
+    /// The engine took an overlay to play it. False for one that is not in
     /// the queue any more.
     pub(crate) fn consume_overlay(&mut self, queue_item_id: Uuid) -> bool {
         self.index_of(queue_item_id).is_some() && self.consumed.insert(queue_item_id)
@@ -179,6 +184,7 @@ impl QueueState {
     /// the item each lies over. Limited to those over the `staged` items and
     /// over whatever plays when they are due (`None`).
     pub(crate) fn overlays(&self, staged: &[Uuid]) -> Vec<(SongInfo, Option<Uuid>)> {
+        let anchors = self.anchors_around(staged);
         let pending = self.items.iter().filter_map(|item| {
             let place = item.overlay.as_deref()?;
             (place.ready && !self.consumed.contains(&item.queue_item_id)).then_some((item, place))
@@ -188,18 +194,38 @@ impl QueueState {
                 if place.airs_at.is_some() {
                     return Some((item.clone(), None));
                 }
-                let below = self.item_below(place)?;
+                let below = self.item_below(place, &anchors)?;
                 staged.contains(&below).then(|| (item.clone(), Some(below)))
             })
             .collect()
     }
 
-    /// The item an anchored overlay lies over.
-    fn item_below(&self, place: &OverlayPlace) -> Option<Uuid> {
+    /// The rows that an overlay over a `staged` item can be anchored to: the
+    /// item itself, and the songs on both sides of a block.
+    fn anchors_around(&self, staged: &[Uuid]) -> Vec<(Uuid, usize)> {
+        let mut anchors = Vec::new();
+        for (index, item) in self.items.iter().enumerate() {
+            if !staged.contains(&item.queue_item_id) {
+                continue;
+            }
+            anchors.push(index);
+            if !item.kind.is_song() {
+                let is_song = |index: &usize| self.items[*index].kind.is_song();
+                anchors.extend((0..index).rev().find(is_song));
+                anchors.extend((index + 1..self.items.len()).find(is_song));
+            }
+        }
+        anchors.into_iter().map(|index| (self.items[index].queue_item_id, index)).collect()
+    }
+
+    /// The item an anchored overlay lies over, if its anchor is one of
+    /// `anchors`.
+    fn item_below(&self, place: &OverlayPlace, anchors: &[(Uuid, usize)]) -> Option<Uuid> {
         let current = self.current.as_ref().map(|current| current.queue_item_id);
-        // A current item that left the queue still plays.
-        let Some(anchor) = self.index_of(place.anchor_item_id?) else {
-            return place.anchor_item_id.filter(|anchor| Some(*anchor) == current);
+        let anchor_id = place.anchor_item_id?;
+        let Some(&(_, anchor)) = anchors.iter().find(|(id, _)| *id == anchor_id) else {
+            // A current item that left the queue still plays.
+            return Some(anchor_id).filter(|id| Some(*id) == current);
         };
         let row = |index: usize| {
             let item = &self.items[index];
@@ -290,6 +316,7 @@ impl QueueState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blocks::models::{Mode, OverlayTarget, Placement, PlaySettings};
     use crate::stations::models::QueueItemKind;
 
     fn song(queue_item_id: Uuid, position: i32) -> SongInfo {
@@ -320,6 +347,89 @@ mod tests {
             playable,
             ..song(Uuid::new_v4(), position)
         }
+    }
+
+    fn overlay(anchor: Uuid, placement: Placement, overlay_target: OverlayTarget) -> SongInfo {
+        SongInfo {
+            overlay: Some(sqlx::types::Json(OverlayPlace {
+                anchor_item_id: Some(anchor),
+                placement,
+                play: PlaySettings {
+                    mode: Mode::Overlay,
+                    overlay_target,
+                    ..PlaySettings::default()
+                },
+                airs_at: None,
+                by_rule: true,
+                ready: true,
+            })),
+            ..block(0, false)
+        }
+    }
+
+    #[test]
+    fn overlays_are_found_beside_the_staged_items() {
+        let [a, b, c] = [0, 1, 2].map(|position| song(Uuid::new_v4(), position));
+        let [intro, skipped, outro] = [(0, true), (0, false), (0, true)].map(|(position, playable)| block(position, playable));
+        let over = |item: &SongInfo, placement, target| overlay(item.queue_item_id, placement, target);
+        let before_a = over(&a, Placement::Before, OverlayTarget::Block);
+        let over_intro = over(&b, Placement::Before, OverlayTarget::Block);
+        let over_b = over(&b, Placement::After, OverlayTarget::Song);
+        let over_outro = over(&b, Placement::After, OverlayTarget::Block);
+        let before_c = over(&c, Placement::Before, OverlayTarget::Song);
+        // `before_a` has no block beside it.
+        let items = [
+            &before_a,
+            &a,
+            &intro,
+            &skipped,
+            &over_intro,
+            &b,
+            &over_b,
+            &outro,
+            &over_outro,
+            &before_c,
+            &c,
+        ];
+        let state = QueueState::new(items.into_iter().cloned().collect(), 1);
+        let below = |staged: [&SongInfo; 2]| -> Vec<(Uuid, Uuid)> {
+            let overlays = state.overlays(&staged.map(|item| item.queue_item_id));
+            overlays
+                .into_iter()
+                .map(|(item, below)| (item.queue_item_id, below.unwrap()))
+                .collect()
+        };
+        let pair = |overlay: &SongInfo, item: &SongInfo| (overlay.queue_item_id, item.queue_item_id);
+        assert_eq!(
+            below([&a, &intro]),
+            [pair(&over_intro, &intro)],
+            "the row of the other one was consumed"
+        );
+        assert_eq!(below([&intro, &b]), [pair(&over_intro, &intro), pair(&over_b, &b)]);
+        assert_eq!(below([&b, &outro]), [pair(&over_b, &b), pair(&over_outro, &outro)]);
+        assert_eq!(below([&outro, &c]), [pair(&over_outro, &outro), pair(&before_c, &c)]);
+    }
+
+    #[test]
+    fn the_overlays_of_a_long_queue_are_found_quickly() {
+        let mut items = Vec::new();
+        for position in 0..20_000 {
+            let song = song(Uuid::new_v4(), position);
+            items.push(overlay(song.queue_item_id, Placement::Before, OverlayTarget::Song));
+            items.push(song);
+        }
+        let staged = [1, 3].map(|index| items[index].queue_item_id);
+        let state = QueueState::new(items, 1);
+        let started = std::time::Instant::now();
+        assert_eq!(state.overlays(&staged).len(), 1);
+        let late = QueueState {
+            consumed: state.items.iter().map(|item| item.queue_item_id).collect(),
+            ..state
+        };
+        let anchor = late.with_aired_overlays(QueueAnchor::default());
+        assert_eq!(anchor.consumed_queue_item_ids.len(), 20_000);
+        let elapsed = started.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
     }
 
     fn key(item: &SongInfo) -> crate::streamer::pipeline::TrackKey {

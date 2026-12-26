@@ -21,6 +21,9 @@ pub(crate) const FADE: usize = samples_in_ms(400) / CHANNELS;
 pub(crate) const RELEASE: usize = samples_in_ms(100) / CHANNELS;
 /// Blocks that must be decoded before a clip starts, unless it is shorter.
 const PREROLL: usize = 5;
+/// How long a clip that fell due during another one may wait for its turn, 2
+/// minutes. As much as `schedule` rules allow.
+const FOLLOW_LIMIT: u64 = 120 * super::SAMPLE_RATE as u64;
 /// Decoded blocks that wait for the mixer, 10 s. Bounds the memory of a clip,
 /// however long it is.
 pub(super) const DECODED_BLOCKS: usize = 500;
@@ -107,6 +110,13 @@ pub(crate) struct Overlay {
     pub clip: Clip,
 }
 
+struct Waiting {
+    overlay: Overlay,
+    /// Set once it fell due during another clip: it follows that one, even if
+    /// what it was meant for is over by then. In frames.
+    expires_in: Option<u64>,
+}
+
 struct Playing {
     overlay: Overlay,
     /// What is left of the fade before the clip.
@@ -120,7 +130,8 @@ struct Playing {
 /// The clips of one station. At most one is heard at a time; another one that
 /// is due follows it.
 pub(super) struct Overlays {
-    waiting: Vec<Overlay>,
+    /// Those that follow the one that is heard come first, in their order.
+    waiting: Vec<Waiting>,
     playing: Option<Playing>,
     /// The last one that began, which must not begin again.
     begun: Option<Uuid>,
@@ -140,15 +151,28 @@ impl Overlays {
     }
 
     pub fn add(&mut self, overlay: Overlay) {
-        if self.begun != Some(overlay.id) {
-            self.waiting.push(overlay);
+        let is_known = self.begun == Some(overlay.id) || self.waiting.iter().any(|waiting| waiting.overlay.id == overlay.id);
+        if !is_known {
+            self.waiting.push(Waiting { overlay, expires_in: None });
         }
     }
 
-    /// Takes back a clip that has not begun.
+    /// Takes back a clip, unless it is heard or will follow the one that is.
     pub fn remove(&mut self, id: Uuid) -> Option<Overlay> {
-        let index = self.waiting.iter().position(|overlay| overlay.id == id)?;
-        Some(self.waiting.remove(index))
+        let is_free = |waiting: &Waiting| waiting.overlay.id == id && waiting.expires_in.is_none();
+        let index = self.waiting.iter().position(is_free)?;
+        Some(self.waiting.remove(index).overlay)
+    }
+
+    /// A DJ is on air. What was to follow the clip that is heard is given up.
+    pub fn yield_to_dj(&mut self, events: &mut Vec<MixerEvent>) {
+        self.cut_off();
+        self.waiting.retain(|waiting| {
+            if waiting.expires_in.is_some() {
+                events.push(MixerEvent::OverlayOver(waiting.overlay.id));
+            }
+            waiting.expires_in.is_none()
+        });
     }
 
     /// Fades out the clip that is heard, and stops turning the program down at
@@ -166,13 +190,19 @@ impl Overlays {
         if self.playing.is_none() && self.waiting.is_empty() {
             return usize::MAX;
         }
+        while let Some(index) = self.waiting.iter().position(|waiting| waiting.expires_in == Some(0)) {
+            events.push(MixerEvent::OverlayOver(self.waiting.remove(index).overlay.id));
+        }
         let is_open = playout.is_open();
         if !is_open && self.playing.as_ref().is_some_and(|playing| playing.release.is_none()) {
             self.cut_off();
         }
         if let Some(playing) = &mut self.playing {
             match playing.unchanged_frames() {
-                Some(frames) => return frames,
+                Some(frames) => {
+                    self.line_up(playout, events);
+                    return frames;
+                }
                 None => {
                     events.push(MixerEvent::OverlayOver(playing.overlay.id));
                     self.playing = None;
@@ -182,7 +212,7 @@ impl Overlays {
         let next = if is_open && may_begin { self.next(playout) } else { None };
         match next {
             Some((0, index, lead)) => {
-                let overlay = self.waiting.remove(index);
+                let Waiting { overlay, .. } = self.waiting.remove(index);
                 events.push(MixerEvent::OverlayBegun(overlay.id));
                 self.begun = Some(overlay.id);
                 self.program.fade_to(overlay.duck);
@@ -193,7 +223,9 @@ impl Overlays {
                     sounds: false,
                 });
                 // A clip that can start has something to play.
-                playing.unchanged_frames().unwrap_or(1)
+                let frames = playing.unchanged_frames().unwrap_or(1);
+                self.line_up(playout, events);
+                frames
             }
             _ => {
                 if self.program.target != 1.0 {
@@ -204,14 +236,44 @@ impl Overlays {
         }
     }
 
+    /// Clips that would have to begin while another one is heard follow it.
+    fn line_up(&mut self, playout: &dyn PcmSource, events: &mut Vec<MixerEvent>) {
+        if self.playing.as_ref().is_none_or(|playing| playing.release.is_some()) {
+            return;
+        }
+        let mut following = self.waiting.iter().take_while(|waiting| waiting.expires_in.is_some()).count();
+        let others = following..self.waiting.len();
+        for index in others {
+            let until = self.frames_until(index, playout).map(|until| u64::try_from(until).unwrap_or(0));
+            let Some(until) = until.filter(|until| *until <= FADE as u64) else {
+                continue;
+            };
+            let mut next = self.waiting.remove(index);
+            next.overlay.cue = Cue::After(until);
+            next.expires_in = Some(FOLLOW_LIMIT);
+            events.push(MixerEvent::OverlayTaken(next.overlay.id));
+            self.waiting.insert(following, next);
+            following += 1;
+        }
+    }
+
     /// The clip that begins first: in how many frames, its index, and how much
     /// of it is the fade before it sounds.
     fn next(&self, playout: &dyn PcmSource) -> Option<(usize, usize, usize)> {
-        let ready = self.waiting.iter().enumerate().filter(|(_, overlay)| overlay.clip.can_start());
+        let ready = self
+            .waiting
+            .iter()
+            .enumerate()
+            .filter(|(_, waiting)| waiting.overlay.clip.can_start());
         ready
-            .filter_map(|(index, overlay)| {
-                let lead = self.program.fade_length(overlay.duck);
+            .filter_map(|(index, waiting)| {
                 let until = usize::try_from(self.frames_until(index, playout)?).unwrap_or(0);
+                // A program that is down already stays there until then.
+                let lead = if self.program.is_at(waiting.overlay.duck) {
+                    until.min(FADE)
+                } else {
+                    FADE
+                };
                 Some((until.saturating_sub(lead), index, lead))
             })
             .min()
@@ -221,7 +283,7 @@ impl Overlays {
     /// when it is too late.
     fn frames_until(&self, index: usize, playout: &dyn PcmSource) -> Option<i64> {
         let is_heard = |place: &Place| place.end.is_none_or(|end| end > 0);
-        match self.waiting[index].cue {
+        match self.waiting[index].overlay.cue {
             Cue::After(frames) => i64::try_from(frames).ok(),
             Cue::Beginning { item, offset, grace } => {
                 let place = playout.place(item).filter(is_heard)?;
@@ -237,6 +299,7 @@ impl Overlays {
                 // Those that follow over the same end need their time, too.
                 let lengths: i64 = self.waiting[index..]
                     .iter()
+                    .map(|waiting| &waiting.overlay)
                     .filter(|overlay| matches!(overlay.cue, Cue::End { item: other, .. } if other == item))
                     .filter(|overlay| overlay.clip.can_start())
                     .map(|overlay| overlay.clip.length())
@@ -250,8 +313,11 @@ impl Overlays {
     /// than the last [`Self::advance`] allowed.
     pub fn mix(&mut self, out: &mut [i16]) {
         let frames = out.len() / CHANNELS;
-        for overlay in &mut self.waiting {
-            if let Cue::After(left) = &mut overlay.cue {
+        for waiting in &mut self.waiting {
+            if let Cue::After(left) = &mut waiting.overlay.cue {
+                *left = left.saturating_sub(frames as u64);
+            }
+            if let Some(left) = &mut waiting.expires_in {
                 *left = left.saturating_sub(frames as u64);
             }
         }
@@ -328,20 +394,16 @@ impl Volume {
     };
 
     fn is_full(&self) -> bool {
-        self.left == 0 && self.target == 1.0
+        self.is_at(1.0)
     }
 
-    fn fade_length(&self, volume: f32) -> usize {
-        if self.left == 0 && self.target == volume {
-            0
-        } else {
-            FADE
-        }
+    fn is_at(&self, volume: f32) -> bool {
+        self.left == 0 && self.target == volume
     }
 
     fn fade_to(&mut self, target: f32) {
         let now = self.now();
-        self.left = self.fade_length(target);
+        self.left = if self.is_at(target) { 0 } else { FADE };
         self.step = (target - now) / FADE as f32;
         self.target = target;
     }
@@ -580,11 +642,89 @@ mod tests {
             studio.events(),
             [
                 MixerEvent::OverlayBegun(first),
+                MixerEvent::OverlayTaken(second),
                 MixerEvent::OverlayOver(first),
                 MixerEvent::OverlayBegun(second),
                 MixerEvent::OverlayOver(second)
             ]
         );
+    }
+
+    #[test]
+    fn a_clip_that_falls_due_during_another_one_follows_it() {
+        let mut studio = Studio::new();
+        // Both end long before the first clip does.
+        let short = studio.item(0, Some(SECOND as i64));
+        let next = studio.item(SECOND as i64, Some(2 * SECOND as i64));
+        let first = studio.overlay(Cue::After(FADE as u64), 0.5, 300, 300);
+        let over_the_end = studio.overlay(Cue::End { item: next, offset: 0 }, 0.5, 400, 20);
+        let grace = Some(0);
+        let over_the_beginning = studio.overlay(
+            Cue::Beginning {
+                item: short,
+                offset: 9_000,
+                grace,
+            },
+            0.5,
+            500,
+            20,
+        );
+        let mut program = studio.render(3 * SECOND);
+        // The queue has moved on meanwhile.
+        for id in [over_the_end, over_the_beginning] {
+            assert!(studio.mixer.remove_overlay(id).is_none());
+        }
+        program.extend(studio.render(5 * SECOND));
+
+        let end = FADE + 300 * BLOCK_FRAMES;
+        assert_eq!(sounding(&program, SONG / 2, 300), FADE..end);
+        assert_eq!(
+            sounding(&program, SONG / 2, 500),
+            end..end + 20 * BLOCK_FRAMES,
+            "in the order they fell due"
+        );
+        assert_eq!(sounding(&program, SONG / 2, 400), end + 20 * BLOCK_FRAMES..end + 40 * BLOCK_FRAMES);
+        assert_eq!(
+            studio.events()[..3],
+            [
+                MixerEvent::OverlayBegun(first),
+                MixerEvent::OverlayTaken(over_the_beginning),
+                MixerEvent::OverlayTaken(over_the_end)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_clip_does_not_follow_another_one_for_ever() {
+        for (blocks, is_heard) in [(5_900, true), (6_100, false)] {
+            let mut studio = Studio::new();
+            let (first, sender) = studio.unfinished_overlay(Cue::After(0), 0.5, 300, PREROLL);
+            let second = studio.overlay(Cue::After(0), 0.5, 400, 10);
+            for _ in PREROLL..blocks {
+                studio.render(BLOCK_FRAMES);
+                sender.try_send([300; BLOCK_SAMPLES]).unwrap();
+            }
+            drop(sender);
+            studio.render(2 * FADE);
+            let events = studio.events();
+            assert_eq!(events[..2], [MixerEvent::OverlayBegun(first), MixerEvent::OverlayTaken(second)]);
+            assert_eq!(
+                events.contains(&MixerEvent::OverlayBegun(second)),
+                is_heard,
+                "after {blocks} blocks"
+            );
+            assert!(events.contains(&MixerEvent::OverlayOver(second)));
+        }
+    }
+
+    #[test]
+    fn a_clip_right_after_another_one_is_still_on_time() {
+        let mut studio = Studio::new();
+        studio.overlay(Cue::After(FADE as u64), 0.5, 300, 20);
+        let start = FADE + 20 * BLOCK_FRAMES + 1_000;
+        studio.overlay(Cue::After(start as u64), 0.5, 400, 20);
+        let program = studio.render(2 * SECOND);
+        assert_eq!(sounding(&program, SONG / 2, 400).start, start);
     }
 
     #[test]
@@ -606,7 +746,8 @@ mod tests {
     fn a_dj_or_a_pause_cuts_a_clip_off_quickly() {
         let mut studio = Studio::new();
         let id = studio.overlay(Cue::After(0), 0.5, 3_000, 200);
-        let waiting = studio.overlay(Cue::After(SECOND as u64), 0.5, 3_000, 200);
+        let waiting = studio.overlay(Cue::After(3 * SECOND as u64), 0.5, 3_000, 200);
+        let following = studio.overlay(Cue::After(0), 0.5, 3_000, 200);
         studio.render(FADE + BLOCK_FRAMES);
         let dj = Uuid::new_v4();
         let transition = LiveTransition {
@@ -624,9 +765,15 @@ mod tests {
         assert!(program[RELEASE..].iter().all(|sample| *sample == 1_000));
         assert_eq!(
             studio.events(),
-            [MixerEvent::OverlayBegun(id), MixerEvent::OnAir(dj), MixerEvent::OverlayOver(id)]
+            [
+                MixerEvent::OverlayBegun(id),
+                MixerEvent::OverlayTaken(following),
+                MixerEvent::OnAir(dj),
+                MixerEvent::OverlayOver(following),
+                MixerEvent::OverlayOver(id)
+            ]
         );
-        studio.render(SECOND);
+        studio.render(3 * SECOND);
         assert_eq!(studio.events(), [], "nothing begins over a DJ");
         assert!(studio.mixer.remove_overlay(waiting).is_some());
 
@@ -637,7 +784,14 @@ mod tests {
         studio.playout.open = false;
         let program = studio.render(SECOND);
         assert!(program[0] > 2_900 && program[RELEASE..].iter().all(|sample| *sample == 0));
-        assert_eq!(studio.events(), [MixerEvent::OverlayBegun(id), MixerEvent::OverlayOver(id)]);
+        assert_eq!(
+            studio.events(),
+            [
+                MixerEvent::OverlayBegun(id),
+                MixerEvent::OverlayTaken(waiting),
+                MixerEvent::OverlayOver(id)
+            ]
+        );
         studio.playout.open = true;
         studio.render(BLOCK_FRAMES);
         assert_eq!(studio.events(), [MixerEvent::OverlayBegun(waiting)]);

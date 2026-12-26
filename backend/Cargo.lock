@@ -3694,6 +3694,7 @@ dependencies = [
  "jsonwebtoken",
  "libc",
  "lofty 0.25.3",
+ "log",
  "matchit",
  "mime_guess",
  "parking_lot",

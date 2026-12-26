@@ -197,6 +197,7 @@ impl Renderer {
         let template_ids: Vec<Uuid> = template_ids.into_iter().collect();
         let templates = load_templates(&mut *conn, &template_ids).await?;
 
+        let rows: HashSet<Uuid> = queue.items.iter().map(|item| item.id).collect();
         // (row, due) of the blocks whose context matters now.
         let mut relevant = Vec::new();
         let mut songs_between = 0;
@@ -212,7 +213,7 @@ impl Renderer {
                 .is_some_and(|template| songs_between <= songs_ahead(block, speech, template, rules));
             // Without its anchor a rendered block can no longer be
             // compared, but it still says the right thing.
-            let detached = block.anchor_item_id.is_some_and(|id| !queue.items.iter().any(|item| item.id == id));
+            let detached = block.anchor_item_id.is_some_and(|id| !rows.contains(&id));
             if speech.is_playable() && !detached || due && !speech.is_playable() {
                 relevant.push((index, due));
             }

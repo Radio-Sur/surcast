@@ -73,4 +73,5 @@ id3 = "1"
 tokio-tungstenite = "0.24"
 hyper = { version = "1", features = ["client"] }
 parking_lot = "0.12"
+log = "0.4"
 jsonschema = { version = "0.33", default-features = false }

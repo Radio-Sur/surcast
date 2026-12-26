@@ -211,7 +211,10 @@ impl Worker {
         if self.held().contains(&station_id) {
             return Ok(());
         }
-        let queue = queue::load(&mut tx, station_id).await?;
+        let mut queue = queue::load(&mut tx, station_id).await?;
+        if let Some((on_air, _)) = playback {
+            queue.resume_at(on_air);
+        }
         let moment = Moment {
             now: Local::now(),
             // At a handover the streamer is ahead of the stored cursor; timing
@@ -442,4 +445,75 @@ async fn save_evaluation(conn: &mut PgConnection, evaluation: &Evaluation, rules
         repository::save_rule_state(&mut *conn, rule).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stations::handlers::stream::tests::recording_streamer;
+    use crate::streamer::testsupport::RecordingPipeline;
+    use crate::test_db::run_with_test_db;
+
+    /// The runtime plays the first song of the queue, but no current item is
+    /// stored: as after a DJ, or after the queue had run out.
+    #[tokio::test]
+    async fn clock_rules_work_during_the_first_song_after_a_gap() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let station_id: Uuid = sqlx::query_scalar(
+                "WITH dj AS (INSERT INTO users (username, password_hash) VALUES ('dj', 'hash') RETURNING id)
+                 INSERT INTO stations (name, is_started, created_by) SELECT 'Radio', true, id FROM dj RETURNING id",
+            )
+            .fetch_one(db)
+            .await
+            .unwrap();
+            sqlx::query(
+                "WITH song AS (INSERT INTO songs (title, duration, file_path) SELECT title, 180, title FROM unnest(ARRAY['a', 'b']) title
+                               RETURNING id, title)
+                 INSERT INTO station_queue (station_id, song_id, position) SELECT $1, id, CASE title WHEN 'a' THEN 0 ELSE 1 END FROM song",
+            )
+            .bind(station_id)
+            .execute(db)
+            .await
+            .unwrap();
+            sqlx::query(
+                "WITH jingles AS (INSERT INTO station_jingle_sets (station_id, name) VALUES ($1, 'Sweepers') RETURNING id),
+                      clip AS (INSERT INTO station_jingles (set_id, name, file_path, duration_ms) SELECT id, 'J', 'j', 4000 FROM jingles)
+                 INSERT INTO station_jingle_rules (station_id, set_id, trigger, placement, every_minutes, last_fired_at, mode)
+                 SELECT $1, id, 'interval', 'before', 1, NOW() - INTERVAL '1 hour', mode FROM jingles, unnest(ARRAY['insert', 'overlay']) mode",
+            )
+            .bind(station_id)
+            .execute(db)
+            .await
+            .unwrap();
+            let (streamer, _events) = recording_streamer(db, station_id, Arc::new(RecordingPipeline::new())).await;
+            streamer.play().await.unwrap();
+            let stored: Option<Uuid> = sqlx::query_scalar("SELECT current_queue_item_id FROM stations")
+                .fetch_one(db)
+                .await
+                .unwrap();
+            assert_eq!(stored, None);
+
+            let tts_dir = tempfile::tempdir().unwrap();
+            let worker = Worker::new(WorkerContext {
+                db: db.clone(),
+                streamers: Arc::new(Mutex::new(HashMap::from([(station_id, streamer.clone())]))),
+                lifecycle: Arc::default(),
+                listeners: ListenersState::new(),
+                music_dir: "/tmp".into(),
+                tts: TtsService::new(tts_dir.path()),
+            });
+            worker.tick_station(station_id).await.unwrap();
+            let queue: Vec<String> = sqlx::query_scalar(
+                "SELECT COALESCE(s.title, b.mode) FROM station_queue sq LEFT JOIN songs s ON s.id = sq.song_id
+                 LEFT JOIN jingle_blocks b ON b.queue_item_id = sq.id ORDER BY sq.position",
+            )
+            .fetch_all(db)
+            .await
+            .unwrap();
+            assert_eq!(queue, ["a", "overlay", "insert", "b"]);
+            streamer.shutdown().await;
+        })
+        .await;
+    }
 }

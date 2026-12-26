@@ -1873,8 +1873,8 @@ impl StationController {
             .collect()
     }
 
-    /// The program is being turned down for this overlay.
-    pub(crate) async fn overlay_begun(&self, queue_item_id: uuid::Uuid) {
+    /// The engine plays this overlay, now or after another one.
+    pub(crate) async fn overlay_taken(&self, queue_item_id: uuid::Uuid) {
         self.queue.consume_overlay(queue_item_id).await;
         // Logged there; the next change of the queue sends it as well.
         let _ = self.push_queue_update().await;

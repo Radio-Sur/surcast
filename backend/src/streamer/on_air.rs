@@ -25,7 +25,7 @@ pub(super) trait Playback: Clone + Send + Sync + 'static {
     async fn hold(&self) -> Result<(), PipelineError>;
     async fn release(&self) -> Result<(), PipelineError>;
     async fn status(&self) -> Result<StatusEvent, PipelineError>;
-    async fn overlay_begun(&self, queue_item_id: Uuid);
+    async fn overlay_taken(&self, queue_item_id: Uuid);
 }
 
 #[async_trait]
@@ -39,8 +39,8 @@ impl Playback for StationRuntime {
     async fn status(&self) -> Result<StatusEvent, PipelineError> {
         StationRuntime::status(self).await
     }
-    async fn overlay_begun(&self, queue_item_id: Uuid) {
-        StationRuntime::overlay_begun(self, queue_item_id).await;
+    async fn overlay_taken(&self, queue_item_id: Uuid) {
+        StationRuntime::overlay_taken(self, queue_item_id).await;
     }
 }
 
@@ -116,8 +116,9 @@ pub(super) struct OnAir<P> {
     pub title: watch::Sender<Option<TrackMetadata>>,
     pub history: mpsc::UnboundedSender<HistoryEntry>,
     pub logged: Logged,
-    /// The overlay that is heard, and since when.
-    pub overlay: Option<(SongInfo, DateTime<Utc>)>,
+    /// The overlays the engine took, and since when each is heard. Their rows
+    /// may leave the queue before they are.
+    pub overlays: Vec<(SongInfo, Option<DateTime<Utc>>)>,
     pub release: Option<JoinHandle<()>>,
 }
 
@@ -133,11 +134,21 @@ impl<P: Playback> OnAir<P> {
                     Some(EngineEvent::PlayoutNeeded) => self.release(),
                     Some(EngineEvent::Title { broadcast_id, title }) => self.set_title(broadcast_id, title).await,
                     Some(EngineEvent::Over(broadcast_id)) => self.hand_back(broadcast_id).await,
+                    Some(EngineEvent::OverlayTaken(id)) => self.take_overlay(id).await,
                     Some(EngineEvent::OverlayBegun(id)) => {
-                        self.overlay = self.queue.song_by_queue_item_id(id).map(|item| (item, Utc::now()));
-                        self.playback.overlay_begun(id).await;
+                        if self.overlay(id).is_none() {
+                            self.take_overlay(id).await;
+                        }
+                        if let Some(index) = self.overlay(id) {
+                            self.overlays[index].1 = Some(Utc::now());
+                        }
                     }
-                    Some(EngineEvent::OverlayOver(_)) => self.log_overlay(),
+                    Some(EngineEvent::OverlayOver(id)) => {
+                        if let Some(index) = self.overlay(id) {
+                            let (item, started_at) = self.overlays.remove(index);
+                            self.log_overlay(item, started_at);
+                        }
+                    }
                     Some(EngineEvent::Stopped) | None => break,
                 },
                 Some(paused) = self.pauses.recv() => self.set_paused(paused),
@@ -160,7 +171,9 @@ impl<P: Playback> OnAir<P> {
             }
         }
         self.set_live(None);
-        self.log_overlay();
+        for (item, started_at) in std::mem::take(&mut self.overlays) {
+            self.log_overlay(item, started_at);
+        }
         self.log(Logged::Nothing, HistoryEntry::End);
     }
 
@@ -356,8 +369,18 @@ impl<P: Playback> OnAir<P> {
         }
     }
 
-    fn log_overlay(&mut self) {
-        if let Some((item, started_at)) = self.overlay.take() {
+    fn overlay(&self, id: Uuid) -> Option<usize> {
+        self.overlays.iter().position(|(item, _)| item.queue_item_id == id)
+    }
+
+    async fn take_overlay(&mut self, id: Uuid) {
+        self.overlays.extend(self.queue.song_by_queue_item_id(id).map(|item| (item, None)));
+        self.playback.overlay_taken(id).await;
+    }
+
+    /// Leaves out one that was not heard.
+    fn log_overlay(&self, item: SongInfo, started_at: Option<DateTime<Utc>>) {
+        if let Some(started_at) = started_at {
             let _ = self.history.send(HistoryEntry::Overlay {
                 item,
                 started_at,
@@ -435,8 +458,8 @@ mod tests {
             let (playing, item) = *self.state.lock().unwrap();
             Ok(state(playing, item, self.live.read().unwrap().clone()))
         }
-        async fn overlay_begun(&self, _: Uuid) {
-            self.calls.lock().unwrap().push("overlay begun");
+        async fn overlay_taken(&self, _: Uuid) {
+            self.calls.lock().unwrap().push("overlay taken");
         }
     }
 
@@ -542,7 +565,7 @@ mod tests {
                     title: title_tx,
                     history: history_tx,
                     logged: Logged::Nothing,
-                    overlay: None,
+                    overlays: Vec::new(),
                     release: None,
                 }
                 .run(),
@@ -630,7 +653,7 @@ mod tests {
         assert!(matches!(station.next_entry().await, HistoryEntry::Item(item) if item.queue_item_id == song));
 
         station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();
-        station.called(&["overlay begun"]).await;
+        station.called(&["overlay taken"]).await;
         assert!(station.history.is_empty());
         station.engine.send(EngineEvent::OverlayOver(overlay)).unwrap();
         let entry = station.next_entry().await;
@@ -641,6 +664,19 @@ mod tests {
         station.settle().await;
         assert!(station.history.is_empty(), "the song goes on");
         assert_eq!(*station.title.borrow(), metadata("Song", "Band"));
+
+        // One that waited for its turn, and one that did not get it.
+        for event in [EngineEvent::OverlayTaken(song), EngineEvent::OverlayTaken(overlay)] {
+            station.engine.send(event).unwrap();
+        }
+        station.called(&["overlay taken"; 3]).await;
+        station.queue.reload_songs(Vec::new(), false);
+        station.engine.send(EngineEvent::OverlayOver(song)).unwrap();
+        station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();
+        station.engine.send(EngineEvent::OverlayOver(overlay)).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Overlay { item, .. } if item.queue_item_id == overlay));
+        assert_eq!(station.calls().len(), 3, "taken once");
+        station.queue.reload_songs(station.songs.clone(), false);
 
         // The station stops in the middle of one.
         station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();

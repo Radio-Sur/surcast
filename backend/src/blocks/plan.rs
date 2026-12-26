@@ -268,6 +268,15 @@ impl Queue {
         self.items.iter().position(|item| Some(item.id) == self.current)
     }
 
+    /// After a DJ or an empty queue the item that plays is not stored as the
+    /// current one before the next handover.
+    pub fn resume_at(&mut self, on_air: Uuid) {
+        let is_waiting = |item: &Item| item.id == on_air && !self.consumed.contains(&item.id);
+        if self.current_index().is_none() && self.items.iter().any(is_waiting) {
+            self.current = Some(on_air);
+        }
+    }
+
     /// Index of the current row, or of the first one still to be played.
     pub fn start(&self) -> usize {
         self.current_index().unwrap_or_else(|| {
@@ -405,6 +414,7 @@ impl Queue {
     pub fn take_passed_blocks(&mut self, now: DateTime<Local>) -> Vec<Item> {
         let current = self.current_index().unwrap_or(0);
         let has_passed = |index: usize| index < current || self.consumed.contains(&self.items[index].id);
+        let anchors = self.overlay_anchors();
         let passed: HashSet<Uuid> = (0..self.items.len())
             .filter(|&index| match self.items[index].block() {
                 None => false,
@@ -412,7 +422,7 @@ impl Queue {
                 Some(block) if !block.play.is_overlay() => index < current,
                 Some(block) => match block.airs_at {
                     Some(airs_at) => airs_at + SCHEDULE_GRACE < now.to_utc(),
-                    None => self.row_below(index).is_none_or(has_passed),
+                    None => self.row_below(index, &anchors).is_none_or(has_passed),
                 },
             })
             .map(|index| self.items[index].id)
@@ -424,11 +434,19 @@ impl Queue {
         passed
     }
 
+    /// The rows by id, for [`Self::row_below`]. Empty without any overlay.
+    fn overlay_anchors(&self) -> HashMap<Uuid, usize> {
+        if self.items.iter().all(|item| item.overlay().is_none()) {
+            return HashMap::new();
+        }
+        self.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect()
+    }
+
     /// Index of the row that the anchored overlay at `index` lies over. `None`
     /// when its anchor is gone.
-    fn row_below(&self, index: usize) -> Option<usize> {
+    fn row_below(&self, index: usize, anchors: &HashMap<Uuid, usize>) -> Option<usize> {
         let overlay = self.items[index].overlay()?;
-        let anchor = self.items.iter().position(|item| Some(item.id) == overlay.anchor_item_id)?;
+        let anchor = *anchors.get(&overlay.anchor_item_id?)?;
         Some(row_below(
             anchor,
             self.items.len(),
@@ -493,13 +511,14 @@ impl Queue {
                 (starts_at, at)
             })
             .collect();
+        let anchors = self.overlay_anchors();
         let air_times = self.items.iter().enumerate().map(|(index, item)| {
             let overlay = item.overlay().filter(|_| !self.consumed.contains(&item.id));
             let starts_at = overlay.and_then(|overlay| {
                 if let Some(airs_at) = overlay.airs_at {
                     return Some(airs_at.with_timezone(&Local));
                 }
-                let (from, until) = turns[self.row_below(index)?];
+                let (from, until) = turns[self.row_below(index, &anchors)?];
                 let offset = TimeDelta::milliseconds(overlay.play.overlay_offset_ms.into());
                 Some(match overlay.placement {
                     Placement::Before => from + offset,
@@ -1465,6 +1484,21 @@ mod tests {
     }
 
     #[test]
+    fn a_long_queue_of_overlays_is_planned_quickly() {
+        let mut queue = queue("");
+        queue.items.extend((0..20_000).map(|position| song("a", position)));
+        queue.current = Some(queue.items[0].id);
+        let mut rules = [overlay(Trigger::Song, Placement::Before), overlay(Trigger::Song, Placement::After)];
+        tick(&mut queue, &mut rules);
+        assert_eq!(queue.items.len(), 60_000);
+        let started = std::time::Instant::now();
+        tick(&mut queue, &mut rules);
+        // Looking through the queue for every anchor takes a hundred times as long.
+        let elapsed = started.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
+    }
+
+    #[test]
     fn an_overlay_follows_its_anchor_and_goes_with_it() {
         let mut queue = queue("abc");
         let mut rules = [overlay(Trigger::Song, Placement::Before), overlay(Trigger::Song, Placement::After)];
@@ -1517,9 +1551,10 @@ mod tests {
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "12a312b");
         let block = queue.items[3].id;
-        assert_eq!(queue.row_below(4), Some(3), "the inserted block, not the overlay between");
-        assert_eq!(queue.row_below(5), Some(6));
-        assert_eq!(queue.row_below(0), Some(2), "there is none beside a");
+        let below = |queue: &Queue, index| queue.row_below(index, &queue.overlay_anchors());
+        assert_eq!(below(&queue, 4), Some(3), "the inserted block, not the overlay between");
+        assert_eq!(below(&queue, 5), Some(6));
+        assert_eq!(below(&queue, 0), Some(2), "there is none beside a");
 
         // The block is over before its song begins.
         queue.consumed.extend(queue.current);
@@ -1543,7 +1578,7 @@ mod tests {
             panic!("an announcement");
         };
         speech.status = BlockStatus::Failed;
-        assert_eq!(queue.row_below(4), Some(6));
+        assert_eq!(below(&queue, 4), Some(6));
     }
 
     #[test]

@@ -64,9 +64,12 @@ pub(crate) enum MixerEvent {
     PlayoutNeeded,
     /// Nothing is left of this DJ. Not sent for a DJ replaced by the next one.
     Over(Uuid),
+    /// This clip will be heard after the one that is heard now. Nothing but a
+    /// DJ takes its turn away.
+    OverlayTaken(Uuid),
     /// The program is being turned down for this clip.
     OverlayBegun(Uuid),
-    /// This clip is over, or was cut off.
+    /// This clip is over, was cut off, or did not get its turn in time.
     OverlayOver(Uuid),
 }
 
@@ -214,7 +217,7 @@ impl ProgramMixer {
         self.overlays.add(overlay);
     }
 
-    /// Takes back a clip that has not begun.
+    /// Takes back a clip, unless it is heard or will follow the one that is.
     pub fn remove_overlay(&mut self, id: Uuid) -> Option<Overlay> {
         self.overlays.remove(id)
     }
@@ -301,7 +304,7 @@ impl ProgramMixer {
             }
             let dj = self.waiting.pop_front().expect("checked above");
             events.push(MixerEvent::OnAir(dj.id));
-            self.overlays.cut_off();
+            self.overlays.yield_to_dj(events);
             self.takeover = None;
             self.fade_in = Ramp::DONE;
             self.pending_holds += 1;

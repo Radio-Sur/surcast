@@ -7253,7 +7253,7 @@ async fn overlays_reach_the_engine_without_coming_between_the_songs() {
         assert!((duck - 0.1).abs() < 1e-6);
 
         // The first one is heard. It must not be handed over again.
-        fixture.runtime.overlay_begun(start_of_a).await;
+        fixture.runtime.overlay_taken(start_of_a).await;
         let now = fixture.lay_over(db, None, Placement::Before).await;
         fixture.reload_from(db).await;
         assert_eq!(fixture.on_deck(), [start_of_a, end_of_a, start_of_b, now]);

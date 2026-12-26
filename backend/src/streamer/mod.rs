@@ -261,7 +261,7 @@ impl StationStreamer {
             title,
             history,
             logged: Logged::Nothing,
-            overlay: None,
+            overlays: Vec::new(),
             release: None,
         };
         let now_playing = SharedOnAir::default();

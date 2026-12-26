@@ -85,9 +85,11 @@ pub(crate) enum EngineEvent {
     Title { broadcast_id: Uuid, title: String },
     /// Nothing is left of this DJ. Sent for DJs who were never heard, too.
     Over(Uuid),
+    /// This clip will be heard after the one that is heard now.
+    OverlayTaken(Uuid),
     /// This clip is heard over the program.
     OverlayBegun(Uuid),
-    /// This clip is over, or was cut off.
+    /// This clip is over, was cut off, or did not get its turn in time.
     OverlayOver(Uuid),
     /// The last event.
     Stopped,
@@ -148,6 +150,7 @@ impl Control {
                 self.djs.retain(|dj| dj.session.broadcast_id != id);
                 self.send(EngineEvent::Over(id));
             }
+            MixerEvent::OverlayTaken(id) => self.send(EngineEvent::OverlayTaken(id)),
             MixerEvent::OverlayBegun(id) => self.send(EngineEvent::OverlayBegun(id)),
             MixerEvent::OverlayOver(id) => self.send(EngineEvent::OverlayOver(id)),
         }
@@ -263,7 +266,8 @@ impl ProgramEngine {
         }
     }
 
-    /// Takes back a clip that has not begun. One that is heard goes on.
+    /// Takes back a clip. One that is heard goes on, and so does one that will
+    /// follow it.
     pub fn remove_overlay(&self, id: Uuid) {
         let removed = self.shared.lock().mixer.remove_overlay(id);
         // Not under the lock.

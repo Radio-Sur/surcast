@@ -112,8 +112,8 @@ impl Overlays {
         }
     }
 
-    /// It is heard now, and out of reach.
-    pub fn begun(&mut self, id: Uuid) {
+    /// The engine plays it, now or after another one. It is out of reach.
+    pub fn taken(&mut self, id: Uuid) {
         self.waiting.remove(&id);
     }
 }
