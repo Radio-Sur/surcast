@@ -17,14 +17,16 @@ use super::encoder::{EncodedStream, Encoder, EncoderError};
 use super::format::EncoderSpec;
 use super::icecast_source::{self, SourceConnection, SourceError, SourceTarget};
 use super::PcmBlock;
+use crate::icecast::connection::http_client;
 use crate::streamer::pipeline::TrackMetadata;
 
 /// Where and how one mount is broadcast.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct MountOutput {
     pub mount_id: Uuid,
-    /// `host:port` or an http URL, as in the Icecast settings.
+    /// `host:port` or a URL, as in the Icecast settings.
     pub endpoint: String,
+    pub accept_any_certificate: bool,
     pub source_password: String,
     /// Unencoded, with one leading slash.
     pub path: String,
@@ -40,6 +42,7 @@ impl fmt::Debug for MountOutput {
         f.debug_struct("MountOutput")
             .field("mount_id", &self.mount_id)
             .field("endpoint", &self.endpoint)
+            .field("accept_any_certificate", &self.accept_any_certificate)
             .field("path", &self.path)
             .field("spec", &self.spec)
             .field("station_name", &self.station_name)
@@ -140,7 +143,6 @@ impl Backoff {
 pub(crate) struct OutputSet {
     state: Mutex<SetState>,
     titles: watch::Receiver<Option<TrackMetadata>>,
-    http: reqwest::Client,
     runtime: Handle,
     timing: Timing,
 }
@@ -162,16 +164,9 @@ impl OutputSet {
     }
 
     fn with_timing(titles: watch::Receiver<Option<TrackMetadata>>, timing: Timing) -> Arc<Self> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(5))
-            // The audio does not go through a proxy either.
-            .no_proxy()
-            .build()
-            .expect("metadata HTTP client configuration is valid");
         Arc::new(Self {
             state: Mutex::default(),
             titles,
-            http,
             runtime: Handle::current(),
             timing,
         })
@@ -238,6 +233,12 @@ impl OutputSet {
     /// The worker connects once everything in `previous` has let go, because
     /// one of them may hold the same path.
     fn spawn(&self, output: MountOutput, previous: Vec<Closed>) -> Worker {
+        let http = http_client(output.accept_any_certificate)
+            .timeout(Duration::from_secs(5))
+            // The audio does not go through a proxy either.
+            .no_proxy()
+            .build()
+            .expect("metadata HTTP client configuration is valid");
         let mount = Arc::new(Mount {
             status: Mutex::new(OutputStatus {
                 mount_id: output.mount_id,
@@ -249,7 +250,7 @@ impl OutputSet {
             feed: Mutex::default(),
             retry_now: Notify::new(),
             titles: self.titles.clone(),
-            http: self.http.clone(),
+            http,
             runtime: self.runtime.clone(),
             timing: self.timing,
         });
@@ -539,6 +540,7 @@ mod tests {
         MountOutput {
             mount_id: Uuid::new_v4(),
             endpoint: format!("127.0.0.1:{port}"),
+            accept_any_certificate: false,
             source_password: "hunter2".to_owned(),
             path: path.to_owned(),
             spec: EncoderSpec {

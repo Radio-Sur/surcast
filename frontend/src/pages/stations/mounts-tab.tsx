@@ -28,6 +28,7 @@ import { TabCard } from "./tab-card";
 const ERROR_CODES = [
   "invalid_address",
   "unreachable",
+  "certificate",
   "unauthorized",
   "mount_in_use",
   "refused",

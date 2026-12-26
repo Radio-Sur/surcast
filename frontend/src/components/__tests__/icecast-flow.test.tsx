@@ -24,6 +24,7 @@ const defaultSettings = {
     external_url: null,
     external_source_pw: null,
     external_admin_pw: null,
+    external_accept_any_certificate: false,
     max_listeners: 1000,
   },
   running: false,
@@ -118,6 +119,33 @@ describe("Admin Icecast Page", () => {
     await user.type(limit, "250");
     await user.click(save);
     await waitFor(() => expect(saved).toMatchObject({ max_listeners: 250 }));
+  });
+
+  it("connects to a server with an unknown certificate only when told to", async () => {
+    let settings = { ...defaultSettings.settings, mode: "external", external_url: "https://icecast.example:8443" };
+    server.use(
+      http.get("/api/admin/icecast", () => HttpResponse.json({ ...defaultSettings, settings })),
+      http.patch("/api/admin/icecast", async ({ request }) => {
+        settings = { ...settings, ...((await request.json()) as Partial<typeof settings>) };
+        return HttpResponse.json({});
+      }),
+      http.post("/api/admin/icecast/test", () =>
+        HttpResponse.json({ code: "ICECAST_CERTIFICATE_UNTRUSTED", category: "icecast" }, { status: 500 }),
+      ),
+    );
+    render(<AdminIcecastPage />, { route: "/admin/icecast" });
+    const user = userEvent.setup();
+    const accept = await screen.findByRole("switch", { name: "Accept any certificate" });
+    expect(accept).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Test Connection" }));
+    expect(
+      (await screen.findAllByText(/certificate of the external Icecast server is not trusted/)).length,
+    ).toBeGreaterThan(0);
+
+    await user.click(accept);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(settings.external_accept_any_certificate).toBe(true));
+    expect(accept).toBeChecked();
   });
 
   it("is available to accounts with system.settings only", async () => {

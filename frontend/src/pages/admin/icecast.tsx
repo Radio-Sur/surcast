@@ -61,6 +61,7 @@ export function AdminIcecastPage() {
   const [externalUrl, setExternalUrl] = useState("");
   const [externalSourcePw, setExternalSourcePw] = useState("");
   const [externalAdminPw, setExternalAdminPw] = useState("");
+  const [acceptAnyCertificate, setAcceptAnyCertificate] = useState(false);
 
   useEffect(() => {
     if (data) {
@@ -74,6 +75,7 @@ export function AdminIcecastPage() {
       setExternalUrl(data.settings.external_url ?? "");
       setExternalSourcePw(isDemo ? "" : (data.settings.external_source_pw ?? ""));
       setExternalAdminPw(isDemo ? "" : (data.settings.external_admin_pw ?? ""));
+      setAcceptAnyCertificate(data.settings.external_accept_any_certificate);
     }
   }, [data, isDemo]);
 
@@ -90,6 +92,7 @@ export function AdminIcecastPage() {
         external_url: externalUrl || null,
         external_source_pw: externalSourcePw || null,
         external_admin_pw: externalAdminPw || null,
+        external_accept_any_certificate: acceptAnyCertificate,
         // Hidden for an external server, which has its own limit.
         max_listeners: mode === "managed" ? Number(maxListeners) : undefined,
       },
@@ -236,9 +239,11 @@ export function AdminIcecastPage() {
               externalUrl={externalUrl}
               sourcePassword={externalSourcePw}
               adminPassword={externalAdminPw}
+              acceptAnyCertificate={acceptAnyCertificate}
               onExternalUrlChange={setExternalUrl}
               onSourcePasswordChange={setExternalSourcePw}
               onAdminPasswordChange={setExternalAdminPw}
+              onAcceptAnyCertificateChange={setAcceptAnyCertificate}
             />
           )}
         </CardContent>

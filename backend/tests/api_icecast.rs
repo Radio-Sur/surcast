@@ -164,3 +164,43 @@ async fn an_external_server_cannot_be_started(pool: PgPool) {
         assert_eq!(response.json::<Value>()["code"], code);
     }
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_unknown_certificate_is_accepted_only_when_the_admin_says_so(pool: PgPool) {
+    use tokio_rustls::rustls::{crypto::ring, pki_types::PrivateKeyDer, ServerConfig};
+
+    let signed = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    let key = PrivateKeyDer::Pkcs8(signed.signing_key.serialize_der().into());
+    let config = ServerConfig::builder_with_provider(std::sync::Arc::new(ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![signed.cert.der().clone()], key)
+        .unwrap();
+    let tls = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://localhost:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let _ = tls.accept(stream).await;
+        }
+    });
+
+    let (server, token) = setup(pool).await;
+    let test = async || {
+        server
+            .post("/api/admin/icecast/test")
+            .add_header("Authorization", &auth(&token))
+            .await
+            .json::<Value>()
+    };
+    let saved = patch(&server, &token, json!({"mode": "external", "external_url": url})).await;
+    assert_eq!(
+        (&saved["settings"]["external_accept_any_certificate"], &saved["running"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(test().await["code"], "ICECAST_CERTIFICATE_UNTRUSTED");
+    let saved = patch(&server, &token, json!({"external_accept_any_certificate": true})).await;
+    assert_eq!(saved["running"], true);
+    assert_eq!(test().await["ok"], true);
+}

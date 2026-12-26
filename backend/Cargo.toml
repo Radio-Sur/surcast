@@ -24,7 +24,7 @@ dotenvy = "0.15"
 sha2 = "0.11"
 hex = "0.4"
 rand = "0.10"
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls-manual-roots-no-provider"] }
 zip = "8"
 tokio-stream = "0.1"
 base64 = "0.23"
@@ -38,6 +38,8 @@ gstreamer = { version = "0.25.3", features = ["v1_20"] }
 gstreamer-app = { version = "0.25", features = ["v1_20"] }
 gstreamer-controller = { version = "0.25.2", features = ["v1_20"] }
 gstreamer-pbutils = { version = "0.25.2", features = ["v1_20"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
 
 [features]
 # Shared test-database provisioner (`src/test_db.rs`). Enabled whenever any
@@ -58,3 +60,4 @@ serial_test = "4"
 id3 = "1"
 tokio-tungstenite = "0.24"
 parking_lot = "0.12"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

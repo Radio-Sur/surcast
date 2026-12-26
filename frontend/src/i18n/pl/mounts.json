@@ -33,6 +33,7 @@
   "state_stopped": "Stacja jest zatrzymana",
   "error_invalid_address": "Adres Icecasta w ustawieniach jest nieprawidłowy.",
   "error_unreachable": "Nie można połączyć się z Icecastem. Sprawdź, czy działa oraz czy adres i port są prawidłowe.",
+  "error_certificate": "Certyfikat serwera Icecast nie jest zaufany. Jeśli serwer sam go wystawił, zezwól na to w ustawieniach Icecasta.",
   "error_unauthorized": "Icecast odrzucił hasło źródła. Sprawdź je w ustawieniach Icecasta.",
   "error_mount_in_use": "Inny program już nadaje na tym mountpoincie.",
   "error_refused": "Icecast odmówił połączenia: {{detail}}",

@@ -29,6 +29,8 @@ pub struct IcecastSettings {
     pub external_url: Option<String>,
     pub external_source_pw: Option<String>,
     pub external_admin_pw: Option<String>,
+    /// For an external server without a publicly trusted certificate.
+    pub external_accept_any_certificate: bool,
     /// Limit of connections to the managed server, for all stations together.
     pub max_listeners: i32,
     pub created_at: DateTime<Utc>,
@@ -63,6 +65,7 @@ pub struct IcecastSettingsUpdate {
     pub external_url: Option<String>,
     pub external_source_pw: Option<String>,
     pub external_admin_pw: Option<String>,
+    pub external_accept_any_certificate: Option<bool>,
     pub max_listeners: Option<i32>,
 }
 
@@ -75,6 +78,15 @@ pub async fn get_settings(pool: &PgPool) -> Result<IcecastSettings, AppError> {
 
 /// The address listeners use, without a trailing slash.
 pub async fn public_url(pool: &PgPool, config: &Config) -> Result<String, AppError> {
+    // `public`: demo sandboxes have an empty table of their own.
+    let (panel, proxied): (String, bool) = sqlx::query_as("SELECT public_url, proxy_streams FROM public.web_settings")
+        .fetch_one(pool)
+        .await
+        .db_error("failed to read the public address")?;
+    let panel = panel.trim_end_matches('/');
+    if proxied && !panel.is_empty() {
+        return Ok(format!("{panel}/listen"));
+    }
     let configured = config.icecast_public_url.trim_end_matches('/');
     if !configured.is_empty() {
         return Ok(configured.to_owned());
@@ -106,15 +118,28 @@ fn without_credentials(url: &str) -> String {
     url.as_str().trim_end_matches('/').to_owned()
 }
 
-pub async fn get_connection_config(pool: &PgPool) -> Result<(String, String), AppError> {
+/// How to reach the current server.
+pub struct ConnectionConfig {
+    /// `host:port` or a URL.
+    pub endpoint: String,
+    pub source_password: String,
+    pub accept_any_certificate: bool,
+}
+
+pub async fn get_connection_config(pool: &PgPool) -> Result<ConnectionConfig, AppError> {
     let settings = get_settings(pool).await?;
     if settings.mode == IcecastMode::External {
-        let url = settings.external_url.clone().unwrap_or_default();
-        let pw = settings.external_source_pw.clone().unwrap_or(settings.source_password);
-        Ok((url, pw))
+        Ok(ConnectionConfig {
+            endpoint: settings.external_url.unwrap_or_default(),
+            source_password: settings.external_source_pw.unwrap_or(settings.source_password),
+            accept_any_certificate: settings.external_accept_any_certificate,
+        })
     } else {
-        let addr = format!("127.0.0.1:{}", settings.port);
-        Ok((addr, settings.source_password.clone()))
+        Ok(ConnectionConfig {
+            endpoint: format!("127.0.0.1:{}", settings.port),
+            source_password: settings.source_password,
+            accept_any_certificate: false,
+        })
     }
 }
 
@@ -130,6 +155,9 @@ pub async fn update_settings(pool: &PgPool, update: &IcecastSettingsUpdate) -> R
     let external_url = update.external_url.clone().or(current.external_url);
     let external_source_pw = update.external_source_pw.clone().or(current.external_source_pw);
     let external_admin_pw = update.external_admin_pw.clone().or(current.external_admin_pw);
+    let external_accept_any_certificate = update
+        .external_accept_any_certificate
+        .unwrap_or(current.external_accept_any_certificate);
     let max_listeners = update.max_listeners.unwrap_or(current.max_listeners);
     if !MAX_LISTENERS.contains(&max_listeners) {
         return Err(AppError::bad_request("max_listeners must be between 1 and 100000".into()));
@@ -140,6 +168,7 @@ pub async fn update_settings(pool: &PgPool, update: &IcecastSettingsUpdate) -> R
            enabled = $1, mode = $2, port = $3, source_password = $4,
            admin_user = $5, admin_password = $6,
            external_url = $7, external_source_pw = $8, external_admin_pw = $9, max_listeners = $10,
+           external_accept_any_certificate = $11,
            updated_at = NOW()
            WHERE id = '00000000-0000-0000-0000-000000000001'"#,
     )
@@ -153,6 +182,7 @@ pub async fn update_settings(pool: &PgPool, update: &IcecastSettingsUpdate) -> R
     .bind(&external_source_pw)
     .bind(&external_admin_pw)
     .bind(max_listeners)
+    .bind(external_accept_any_certificate)
     .execute(pool)
     .await
     .db_error("failed to update icecast settings")?;

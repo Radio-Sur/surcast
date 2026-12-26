@@ -4,7 +4,6 @@ use axum::Json;
 use serde_json::json;
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
-use tokio::net::TcpStream;
 use uuid::Uuid;
 
 use crate::api::router::StreamersMap;
@@ -12,6 +11,7 @@ use crate::errors::AppError;
 use crate::icecast::IcecastManager;
 use crate::stations::handlers::stream::StationLifecycleLocks;
 
+use super::connection::{ConnectError, Server};
 use super::models::{self, IcecastMode, IcecastSettings, IcecastSettingsUpdate};
 
 /// Points every running station at the current server.
@@ -36,7 +36,7 @@ pub async fn get_settings(
 ) -> Result<impl IntoResponse, AppError> {
     let mut settings = models::get_settings(&db).await?;
     let running = if settings.mode == IcecastMode::External {
-        check_external_reachable(&settings).await
+        connect_external(&settings).await.is_ok()
     } else {
         icecast_manager.is_running_on_port(settings.port as u16).await
     };
@@ -81,7 +81,7 @@ pub async fn patch_settings(
         .map_err(|error| AppError::internal(format!("Icecast settings task failed: {error}")))??;
 
     let running = if settings.mode == IcecastMode::External {
-        check_external_reachable(&settings).await
+        connect_external(&settings).await.is_ok()
     } else {
         icecast_manager.is_running_on_port(settings.port as u16).await
     };
@@ -159,11 +159,15 @@ pub async fn test_connection(
 ) -> Result<impl IntoResponse, AppError> {
     let settings = models::get_settings(&db).await?;
     if settings.mode == IcecastMode::External {
-        let reachable = check_external_reachable(&settings).await;
-        if reachable {
-            Ok(Json(json!({ "ok": true, "message": "External Icecast is reachable" })))
-        } else {
-            Err(AppError::icecast("External Icecast is not reachable".to_string()).with_code("ICECAST_UNREACHABLE"))
+        match connect_external(&settings).await {
+            Ok(()) => Ok(Json(json!({ "ok": true, "message": "External Icecast is reachable" }))),
+            Err(ConnectError::Certificate(reason)) => Err(AppError::icecast(format!(
+                "The certificate of the external Icecast is not trusted: {reason}"
+            ))
+            .with_code("ICECAST_CERTIFICATE_UNTRUSTED")),
+            Err(ConnectError::Unreachable(_)) => {
+                Err(AppError::icecast("External Icecast is not reachable".to_string()).with_code("ICECAST_UNREACHABLE"))
+            }
         }
     } else {
         let running = icecast_manager.is_running_on_port(settings.port as u16).await;
@@ -175,17 +179,9 @@ pub async fn test_connection(
     }
 }
 
-async fn check_external_reachable(settings: &models::IcecastSettings) -> bool {
-    let addr = match settings.external_url.as_deref() {
-        Some(url) => {
-            let url = url.trim_start_matches("http://").trim_start_matches("https://");
-            url.split('/').next().unwrap_or(url)
-        }
-        None => return false,
-    };
-    tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
-        .await
-        .ok()
-        .and_then(|r| r.ok())
-        .is_some()
+async fn connect_external(settings: &IcecastSettings) -> Result<(), ConnectError> {
+    let url = settings.external_url.as_deref().unwrap_or_default();
+    let server = Server::new(url, settings.external_accept_any_certificate)
+        .ok_or_else(|| ConnectError::Unreachable("the address is invalid".to_owned()))?;
+    server.connect(Duration::from_secs(5)).await.map(drop)
 }

@@ -6,16 +6,13 @@ use std::time::Duration;
 
 use base64::Engine;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::timeout;
 
 use super::output::MountOutput;
+use crate::icecast::connection::{ConnectError, IcecastStream, Server};
 use crate::streamer::pipeline::TrackMetadata;
 
 const USER_AGENT: &str = concat!("Surcast/", env!("CARGO_PKG_VERSION"));
-/// Left to itself the kernel grows this to megabytes, and minutes of audio
-/// would vanish into it before a frozen server is noticed.
-const SEND_BUFFER_BYTES: u32 = 64 * 1024;
 const MAX_ANSWER_BYTES: usize = 16 * 1024;
 /// Icecast 2.4 closes the socket a moment before it frees the mount.
 const RELEASE_GRACE: Duration = Duration::from_millis(50);
@@ -26,6 +23,8 @@ const RELEASE_GRACE: Duration = Duration::from_millis(50);
 pub(super) enum SourceError {
     InvalidAddress(String),
     Unreachable(String),
+    /// Of the server, which therefore may be somebody else.
+    Certificate(String),
     Unauthorized,
     MountInUse,
     Refused(String),
@@ -39,6 +38,7 @@ impl fmt::Display for SourceError {
         match self {
             Self::InvalidAddress(detail) => write!(f, "invalid_address: {detail}"),
             Self::Unreachable(detail) => write!(f, "unreachable: cannot connect to Icecast, {detail}"),
+            Self::Certificate(detail) => write!(f, "certificate: the certificate of the server is not trusted, {detail}"),
             Self::Unauthorized => f.write_str("unauthorized: Icecast rejected the source password"),
             Self::MountInUse => f.write_str("mount_in_use: another source is connected to this mount"),
             Self::Refused(detail) => write!(f, "refused: {detail}"),
@@ -63,8 +63,7 @@ pub(super) struct Timing {
 
 /// The address of one mount. Holds the password, hence no `Debug`.
 pub(super) struct SourceTarget {
-    /// `host:port`, IPv6 in brackets.
-    authority: String,
+    server: Server,
     /// Percent-encoded, for the request line.
     request_path: String,
     /// As Icecast stores it.
@@ -74,18 +73,8 @@ pub(super) struct SourceTarget {
 
 impl SourceTarget {
     pub fn new(output: &MountOutput) -> Result<Self, SourceError> {
-        let invalid = || SourceError::InvalidAddress("expected host:port or http://host:port".to_owned());
-        let url = if output.endpoint.contains("://") {
-            reqwest::Url::parse(&output.endpoint)
-        } else {
-            reqwest::Url::parse(&format!("http://{}", output.endpoint))
-        }
-        .map_err(|_| invalid())?;
-        let bare =
-            url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none() && url.path() == "/";
-        let (Some(host), Some(port), "http", true) = (url.host_str(), url.port_or_known_default(), url.scheme(), bare) else {
-            return Err(invalid());
-        };
+        let server = Server::new(&output.endpoint, output.accept_any_certificate)
+            .ok_or_else(|| SourceError::InvalidAddress("expected host:port, http://host:port or https://host:port".to_owned()))?;
         let mut request_path = String::new();
         let mut mount = String::new();
         for segment in output.path.split('/').filter(|segment| !segment.is_empty()) {
@@ -98,7 +87,7 @@ impl SourceTarget {
             return Err(SourceError::InvalidAddress("the mount path is empty".to_owned()));
         }
         Ok(Self {
-            authority: format!("{host}:{port}"),
+            server,
             request_path,
             mount,
             password: output.source_password.clone(),
@@ -119,7 +108,7 @@ fn source_request(target: &SourceTarget, output: &MountOutput) -> String {
         "PUT {} HTTP/1.1\r\nHost: {}\r\nAuthorization: Basic {credentials}\r\nUser-Agent: {USER_AGENT}\r\n\
          Content-Type: {}\r\nExpect: 100-continue\r\nIce-Public: {}\r\n",
         target.request_path,
-        target.authority,
+        target.server.authority(),
         spec.format.content_type(),
         u8::from(output.is_public),
     );
@@ -155,7 +144,7 @@ fn header_value(text: &str, max_bytes: usize) -> String {
 }
 
 pub(super) struct SourceConnection {
-    stream: TcpStream,
+    stream: Box<dyn IcecastStream>,
     /// Received, not interpreted yet.
     inbox: Vec<u8>,
     timing: Timing,
@@ -163,10 +152,10 @@ pub(super) struct SourceConnection {
 
 impl SourceConnection {
     pub async fn open(target: &SourceTarget, timing: Timing) -> Result<Self, SourceError> {
-        let stream = timeout(timing.connect, connect(&target.authority))
-            .await
-            .map_err(|_| SourceError::Unreachable("connection timed out".to_owned()))?
-            .map_err(|error| SourceError::Unreachable(error.to_string()))?;
+        let stream = target.server.connect(timing.connect).await.map_err(|error| match error {
+            ConnectError::Unreachable(detail) => SourceError::Unreachable(detail),
+            ConnectError::Certificate(detail) => SourceError::Certificate(detail),
+        })?;
         Ok(Self {
             stream,
             inbox: Vec::new(),
@@ -177,6 +166,7 @@ impl SourceConnection {
     /// Asks for the mount. Afterwards the server expects audio.
     pub async fn claim(&mut self, target: &SourceTarget, output: &MountOutput) -> Result<(), SourceError> {
         self.write(source_request(target, output).as_bytes()).await?;
+        self.stream.flush().await.map_err(lost)?;
         // 2.5 sends only `100 Continue`, 2.4 sends `200 OK` right behind it,
         // and without support for `Expect` there is just the 200.
         match timeout(self.timing.answer, self.answer())
@@ -290,27 +280,6 @@ fn plain_text(page: &str) -> String {
     header_value(&text.split_whitespace().collect::<Vec<_>>().join(" "), 200)
 }
 
-async fn connect(authority: &str) -> std::io::Result<TcpStream> {
-    let mut last_error = None;
-    for address in tokio::net::lookup_host(authority).await? {
-        let socket = if address.is_ipv4() {
-            TcpSocket::new_v4()
-        } else {
-            TcpSocket::new_v6()
-        };
-        let attempt = async {
-            let socket = socket?;
-            socket.set_send_buffer_size(SEND_BUFFER_BYTES)?;
-            socket.connect(address).await
-        };
-        match attempt.await {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    Err(last_error.unwrap_or_else(|| std::io::Error::other("the host has no address")))
-}
-
 /// How the track is shown to listeners.
 pub(super) fn song_title(track: &TrackMetadata) -> String {
     // TTS blocks have no artist, and a DJ may send no title.
@@ -331,7 +300,7 @@ pub(super) async fn update_title(client: &reqwest::Client, target: &SourceTarget
     // No `charset`: Icecast passes the UTF-8 bytes on as they are, while with
     // the parameter it converts them to ISO 8859-1.
     client
-        .get(format!("http://{}/admin/metadata", target.authority))
+        .get(format!("{}/admin/metadata", target.server.url()))
         .basic_auth("source", Some(&target.password))
         // An empty song is ignored by 2.5, a space clears the title.
         .query(&[
@@ -352,9 +321,12 @@ pub(super) mod fake {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use tokio::net::TcpListener;
+    use crate::icecast::connection::fake::self_signed;
+    use tokio::io::{AsyncRead, AsyncWrite};
+    use tokio::net::{TcpListener, TcpSocket};
     use tokio::sync::watch;
     use tokio::task::JoinSet;
+    use tokio_rustls::TlsAcceptor;
 
     /// What happens to one source request. Unscripted requests get
     /// `Accept`.
@@ -403,8 +375,17 @@ pub(super) mod fake {
             Self::listen(0, replies).await
         }
 
+        /// Speaks TLS with a certificate it signed itself.
+        pub async fn start_tls() -> Self {
+            Self::listen_with(0, &[], Some(self_signed())).await
+        }
+
         /// On port 0 any free one is taken.
         pub async fn listen(port: u16, replies: &[Reply]) -> Self {
+            Self::listen_with(port, replies, None).await
+        }
+
+        async fn listen_with(port: u16, replies: &[Reply], tls: Option<TlsAcceptor>) -> Self {
             let socket = TcpSocket::new_v4().unwrap();
             socket.set_reuseaddr(true).unwrap();
             socket.bind(([127, 0, 0, 1], port).into()).unwrap();
@@ -415,7 +396,7 @@ pub(super) mod fake {
                 ..Log::default()
             }));
             let (kick, kicked) = watch::channel(());
-            let server = tokio::spawn(serve(listener, log.clone(), kicked));
+            let server = tokio::spawn(serve(listener, tls, log.clone(), kicked));
             Self { port, log, kick, server }
         }
 
@@ -447,17 +428,27 @@ pub(super) mod fake {
         }
     }
 
-    async fn serve(listener: TcpListener, log: Arc<Mutex<Log>>, kicked: watch::Receiver<()>) {
+    async fn serve(listener: TcpListener, tls: Option<TlsAcceptor>, log: Arc<Mutex<Log>>, kicked: watch::Receiver<()>) {
         // Owned here, so that aborting the server closes the connections.
         let mut connections = JoinSet::new();
         while let Ok((stream, _)) = listener.accept().await {
             let mut kicked = kicked.clone();
             kicked.mark_unchanged();
-            connections.spawn(handle(stream, log.clone(), kicked));
+            let (log, tls) = (log.clone(), tls.clone());
+            connections.spawn(async move {
+                match tls {
+                    None => handle(stream, log, kicked).await,
+                    Some(tls) => {
+                        if let Ok(stream) = tls.accept(stream).await {
+                            handle(stream, log, kicked).await;
+                        }
+                    }
+                }
+            });
         }
     }
 
-    async fn handle(mut stream: TcpStream, log: Arc<Mutex<Log>>, mut kicked: watch::Receiver<()>) {
+    async fn handle(mut stream: impl AsyncRead + AsyncWrite + Unpin, log: Arc<Mutex<Log>>, mut kicked: watch::Receiver<()>) {
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
             match stream.read_u8().await {
@@ -531,6 +522,7 @@ mod tests {
     use super::fake::{FakeIcecast, Reply};
     use super::*;
     use crate::broadcast::format::{AudioFormat, Container, EncoderSpec};
+    use crate::icecast::connection::http_client;
     use std::time::Instant;
     use uuid::Uuid;
 
@@ -545,6 +537,7 @@ mod tests {
         MountOutput {
             mount_id: Uuid::new_v4(),
             endpoint: endpoint.to_owned(),
+            accept_any_certificate: false,
             source_password: "secret".to_owned(),
             path: "/daily mix.mp3".to_owned(),
             spec: EncoderSpec {
@@ -572,15 +565,11 @@ mod tests {
         let mut settings = output("http://example.com");
         settings.path = "//live/daily mix.mp3".to_owned();
         let target = SourceTarget::new(&settings).ok().unwrap();
-        assert_eq!(target.authority, "example.com:80");
+        assert_eq!(target.server.authority(), "example.com:80");
         assert_eq!(target.request_path, "/live/daily%20mix.mp3");
         assert_eq!(target.mount, "/live/daily mix.mp3");
-        assert_eq!(SourceTarget::new(&output("[::1]:8000")).ok().unwrap().authority, "[::1]:8000");
-
-        for endpoint in ["", "https://example.com", "user:pw@host:8000", "host:8000/path", "host:99999"] {
-            let error = SourceTarget::new(&output(endpoint)).err();
-            assert!(matches!(error, Some(SourceError::InvalidAddress(_))), "{endpoint}");
-        }
+        let error = SourceTarget::new(&output("")).err();
+        assert!(matches!(error, Some(SourceError::InvalidAddress(_))));
         settings.path = "/".to_owned();
         assert!(SourceTarget::new(&settings).is_err());
     }
@@ -710,6 +699,104 @@ mod tests {
         assert!(log.titles[0].starts_with("GET /admin/metadata?mode=updinfo&mount=%2Fdaily+mix.mp3&song=Artist+-+Title HTTP/1.1\r\n"));
         assert!(log.titles[0].contains("\r\nauthorization: Basic c291cmNlOnNlY3JldA==\r\n"));
         assert!(log.titles[1].contains("&song=+ "));
+    }
+
+    #[tokio::test]
+    async fn a_self_signed_certificate_is_accepted_only_on_request() {
+        let server = FakeIcecast::start_tls().await;
+        let mut output = output(&format!("https://localhost:{}", server.port));
+        let target = SourceTarget::new(&output).ok().unwrap();
+        let error = SourceConnection::open(&target, TIMING).await.err().unwrap();
+        assert!(matches!(error, SourceError::Certificate(_)), "{error}");
+        assert!(error.to_string().starts_with("certificate: "));
+        let http = http_client(false).build().unwrap();
+        assert!(update_title(&http, &target, "Title").await.is_err());
+
+        output.accept_any_certificate = true;
+        let target = SourceTarget::new(&output).ok().unwrap();
+        let mut connection = SourceConnection::open(&target, TIMING).await.ok().unwrap();
+        connection.claim(&target, &output).await.unwrap();
+        let audio: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
+        for chunk in audio.chunks(4096) {
+            connection.write(chunk).await.unwrap();
+        }
+        let http = http_client(true).build().unwrap();
+        update_title(&http, &target, "Title").await.unwrap();
+        assert_eq!(server.log.lock().unwrap().titles.len(), 1);
+        connection.close().await;
+        assert!(server.log.lock().unwrap().audio[0] == audio);
+    }
+
+    #[tokio::test]
+    #[ignore = "starts a real Icecast"]
+    async fn a_real_icecast_takes_a_source_over_tls() {
+        let dir = tempfile::tempdir().unwrap();
+        let signed = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let root = dir.path().display();
+        std::fs::write(dir.path().join("cert.pem"), signed.cert.pem() + &signed.signing_key.serialize_pem()).unwrap();
+        let config = format!(
+            "<icecast><authentication><source-password>secret</source-password></authentication>\
+             <listen-socket><port>{port}</port><tls>1</tls></listen-socket>\
+             <paths><logdir>{root}</logdir><webroot>{root}</webroot><adminroot>{root}</adminroot>\
+             <tls-certificate>{root}/cert.pem</tls-certificate></paths></icecast>"
+        );
+        std::fs::write(dir.path().join("icecast.xml"), config).unwrap();
+        let _icecast = tokio::process::Command::new("icecast")
+            .arg("-c")
+            .arg(dir.path().join("icecast.xml"))
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("Icecast is on PATH");
+
+        let mut output = output(&format!("https://localhost:{port}"));
+        let target = SourceTarget::new(&output).ok().unwrap();
+        let mut attempts = 0;
+        let refused = loop {
+            match SourceConnection::open(&target, TIMING).await.err() {
+                Some(SourceError::Unreachable(_)) if attempts < 50 => attempts += 1,
+                error => break error,
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        assert!(matches!(refused, Some(SourceError::Certificate(_))), "{refused:?}");
+
+        output.accept_any_certificate = true;
+        let target = SourceTarget::new(&output).ok().unwrap();
+        let mut connection = SourceConnection::open(&target, TIMING)
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        connection.claim(&target, &output).await.unwrap();
+        for _ in 0..20 {
+            connection.write(&[7; 4096]).await.unwrap();
+        }
+        let http = http_client(true).build().unwrap();
+        update_title(&http, &target, "Title").await.unwrap();
+        let url = format!("https://localhost:{port}/daily%20mix.mp3");
+        let http = http_client(true).build().unwrap();
+        let mut listener = http.get(url).send().await.unwrap().error_for_status().unwrap();
+        connection.write(&[7; 4096]).await.unwrap();
+        assert!(listener.chunk().await.unwrap().unwrap().iter().all(|byte| *byte == 7));
+        connection.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_server_without_tls_is_not_a_certificate_problem() {
+        let server = FakeIcecast::start(&[Reply::Refuse("HTTP/1.0 400 Bad Request\r\n\r\n")]).await;
+        let target = SourceTarget::new(&output(&format!("https://127.0.0.1:{}", server.port)))
+            .ok()
+            .unwrap();
+        let error = SourceConnection::open(
+            &target,
+            Timing {
+                connect: Duration::from_millis(300),
+                ..TIMING
+            },
+        )
+        .await
+        .err();
+        assert!(matches!(error, Some(SourceError::Unreachable(_))), "{error:?}");
     }
 
     #[test]

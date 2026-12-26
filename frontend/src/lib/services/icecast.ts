@@ -12,6 +12,8 @@ export interface IcecastSettings {
   external_url: string | null;
   external_source_pw: string | null;
   external_admin_pw: string | null;
+  /** For an external server without a publicly trusted certificate. */
+  external_accept_any_certificate: boolean;
   /** Connections accepted by the whole server. */
   max_listeners: number;
 }
@@ -31,6 +33,7 @@ export interface IcecastSettingsUpdate {
   external_url?: string | null;
   external_source_pw?: string | null;
   external_admin_pw?: string | null;
+  external_accept_any_certificate?: boolean;
   max_listeners?: number;
 }
 

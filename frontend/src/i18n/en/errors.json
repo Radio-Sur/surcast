@@ -58,6 +58,7 @@
     "ICECAST_ERROR": "The Icecast operation failed. Check the server configuration.",
     "ICECAST_EXTERNAL_MODE": "An external Icecast server cannot be started from this panel.",
     "ICECAST_UNREACHABLE": "The external Icecast server cannot be reached.",
+    "ICECAST_CERTIFICATE_UNTRUSTED": "The certificate of the external Icecast server is not trusted. If it is self-signed, turn on accepting any certificate and save.",
     "ICECAST_NOT_RUNNING": "Icecast is not running.",
     "UPLOAD_FAILED": "The audio upload or import failed.",
     "WS_INVALID_MESSAGE": "An invalid live connection message was received.",

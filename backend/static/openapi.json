@@ -725,7 +725,8 @@
           },
           "external_url": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "host:port, http://host:port or https://host:port"
           },
           "external_source_pw": {
             "type": "string",
@@ -736,6 +737,10 @@
             "type": "string",
             "format": "password",
             "nullable": true
+          },
+          "external_accept_any_certificate": {
+            "type": "boolean",
+            "description": "Do not check the certificate of an external https server, e.g. a self-signed one"
           },
           "max_listeners": {
             "type": "integer",
@@ -795,7 +800,8 @@
           },
           "external_url": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "host:port, http://host:port or https://host:port"
           },
           "external_source_pw": {
             "type": "string",
@@ -806,6 +812,10 @@
             "type": "string",
             "format": "password",
             "nullable": true
+          },
+          "external_accept_any_certificate": {
+            "type": "boolean",
+            "description": "Do not check the certificate of an external https server, e.g. a self-signed one"
           },
           "max_listeners": {
             "type": "integer",
@@ -2928,6 +2938,61 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/listen/{mount}": {
+      "get": {
+        "summary": "Listen to a mount",
+        "description": "Outside `/api`: the address is `/listen/<path of the mount>`. Streams an enabled mount of any station from Icecast, with its audio, `icy-*` headers and, on request, song titles unchanged. The stream has no end and no ranges. With a public address set and `proxy_streams` on, the stream addresses in `/nowplaying` point here.",
+        "tags": [
+          "Now Playing"
+        ],
+        "servers": [
+          {
+            "url": "/",
+            "description": "Outside the API"
+          }
+        ],
+        "x-internal": true,
+        "security": [],
+        "parameters": [
+          {
+            "name": "mount",
+            "in": "path",
+            "required": true,
+            "description": "Path of the mount without the leading slash; may contain slashes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Icy-MetaData",
+            "in": "header",
+            "description": "`1` asks for song titles inside the stream, every `icy-metaint` bytes",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The live stream",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No enabled mount has this path, or nothing is broadcast on it"
+          },
+          "502": {
+            "description": "Icecast cannot be reached"
           }
         }
       }

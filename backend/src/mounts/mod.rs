@@ -23,15 +23,16 @@ pub(crate) async fn outputs_for(db: &PgPool, station_id: Uuid) -> Result<Vec<Mou
         .await
         .db_error("failed to read the station of the mounts")?
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
-    let (endpoint, source_password) = crate::icecast::models::get_connection_config(db).await?;
+    let icecast = crate::icecast::models::get_connection_config(db).await?;
     let mounts = repository::find_by_station(db, station_id).await?;
     Ok(mounts
         .into_iter()
         .filter(|mount| mount.enabled)
         .map(|mount| MountOutput {
             mount_id: mount.id,
-            endpoint: endpoint.clone(),
-            source_password: source_password.clone(),
+            endpoint: icecast.endpoint.clone(),
+            accept_any_certificate: icecast.accept_any_certificate,
+            source_password: icecast.source_password.clone(),
             spec: mount.encoder(),
             path: mount.path,
             station_name: station_name.clone(),

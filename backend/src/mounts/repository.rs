@@ -19,6 +19,15 @@ pub async fn find_enabled(db: &PgPool) -> Result<Vec<Mount>, AppError> {
         .db_error("failed to list enabled mounts")
 }
 
+/// Whether an enabled mount of any station has this path.
+pub(crate) async fn is_on_offer(db: &PgPool, path: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_mounts WHERE path = $1 AND enabled)")
+        .bind(path)
+        .fetch_one(db)
+        .await
+        .db_error("failed to look up an enabled mount")
+}
+
 pub async fn path_owner(db: &PgPool, path: &str) -> Result<Option<Uuid>, AppError> {
     sqlx::query_scalar("SELECT id FROM station_mounts WHERE path = $1")
         .bind(path)

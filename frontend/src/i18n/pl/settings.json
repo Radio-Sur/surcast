@@ -28,8 +28,10 @@
   "icecast_admin_password": "Hasło administratora",
   "icecast_port": "Port",
   "icecast_admin_user": "Użytkownik admin",
-  "external_url_placeholder": "http://icecast.example.com:8000",
+  "external_url_placeholder": "https://icecast.example.com:8443",
   "icecast_test_connection": "Testuj połączenie",
+  "icecast_accept_any_certificate": "Akceptuj każdy certyfikat",
+  "icecast_accept_any_certificate_help": "Dla serwera z własnym, samodzielnie podpisanym certyfikatem. Połączenie jest szyfrowane, ale nikt nie sprawdza, kto jest po drugiej stronie.",
   "icecast_max_listeners": "Limit słuchaczy",
   "icecast_max_listeners_help": "Tyle połączeń przyjmie cały serwer, łącznie na wszystkich stacjach i mountpointach",
   "icecast_max_listeners_invalid": "Wpisz liczbę całkowitą od 1 do 100000"

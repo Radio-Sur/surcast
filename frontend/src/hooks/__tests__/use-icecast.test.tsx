@@ -41,6 +41,7 @@ describe("useIcecastStatus", () => {
             external_url: null,
             external_source_pw: null,
             external_admin_pw: null,
+            external_accept_any_certificate: false,
           },
           running: true,
         }),

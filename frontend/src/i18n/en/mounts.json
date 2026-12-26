@@ -33,6 +33,7 @@
   "state_stopped": "The station is stopped",
   "error_invalid_address": "The Icecast address in the settings is wrong.",
   "error_unreachable": "Icecast cannot be reached. Check that it is running and that its address and port are right.",
+  "error_certificate": "The certificate of the Icecast server is not trusted. If it is self-signed, allow it in the Icecast settings.",
   "error_unauthorized": "Icecast rejected the source password. Check it in the Icecast settings.",
   "error_mount_in_use": "Another program is already broadcasting on this mount point.",
   "error_refused": "Icecast refused the connection: {{detail}}",

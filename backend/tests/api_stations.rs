@@ -223,5 +223,5 @@ async fn a_new_station_gets_its_first_mount(pool: PgPool) {
         .add_header("Authorization", &format!("Bearer {token}"))
         .await
         .text();
-    assert_eq!(playlist.lines().last(), Some("http://127.0.0.1:8000/radio/hq.mp3"));
+    assert_eq!(playlist.lines().last(), Some("http://localhost:8000/radio/hq.mp3"));
 }

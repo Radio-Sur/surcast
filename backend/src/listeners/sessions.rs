@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, TimeDelta, Utc};
-use jsonwebtoken::{Algorithm, EncodingKey};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::identity::{split_tag, ListenerKey, MAX_USER_AGENT};
 use super::xml::Client;
 use crate::errors::{AppError, DbResult};
 
@@ -15,16 +15,6 @@ const OUTAGE_GRACE: TimeDelta = TimeDelta::minutes(1);
 /// Icecast reports connection times in whole seconds; two readings of the
 /// same connection differ by less than this.
 const START_TOLERANCE: TimeDelta = TimeDelta::seconds(3);
-const MAX_USER_AGENT: usize = 500;
-
-/// Identifies a listener without revealing the address: an HMAC-SHA256 of the
-/// address and the player.
-pub(super) fn listener_hash(key: &EncodingKey, address: &str, user_agent: &str) -> String {
-    // Dual-stack sockets report IPv4 listeners as mapped IPv6 addresses.
-    let address = address.strip_prefix("::ffff:").unwrap_or(address);
-    jsonwebtoken::crypto::sign(format!("listener\n{address}\n{user_agent}").as_bytes(), key, Algorithm::HS256)
-        .expect("HMAC-SHA256 accepts keys of any length")
-}
 
 struct Session {
     row: i64,
@@ -47,7 +37,7 @@ struct MountSessions {
 /// the database first, so a failed write is repeated with the next reading.
 pub(super) struct SessionTracker {
     db: PgPool,
-    key: EncodingKey,
+    key: ListenerKey,
     mounts: HashMap<Uuid, MountSessions>,
     /// When Icecast last answered.
     answered_at: Option<DateTime<Utc>>,
@@ -57,7 +47,7 @@ impl SessionTracker {
     pub fn new(db: PgPool, secret: &str) -> Self {
         Self {
             db,
-            key: EncodingKey::from_secret(secret.as_bytes()),
+            key: ListenerKey::new(secret),
             mounts: HashMap::new(),
             answered_at: None,
         }
@@ -119,8 +109,16 @@ impl SessionTracker {
 
         let mut kept = HashSet::with_capacity(clients.len());
         let mut joined = Vec::new();
-        for client in clients {
-            let hash = listener_hash(&self.key, &client.address, &client.user_agent);
+        for mut client in clients {
+            let hash = match split_tag(&client.user_agent) {
+                // Listens through `/listen`; the address is the panel's own.
+                Some((player, hash)) => {
+                    let (player, hash) = (player.to_owned(), hash.to_owned());
+                    client.user_agent = player;
+                    hash
+                }
+                None => self.key.hash(&client.address, &client.user_agent),
+            };
             match mount.sessions.get_mut(&client.id) {
                 // Client ids start over when Icecast restarts.
                 Some(session) if session.hash == hash && session.seconds <= client.seconds => {
@@ -311,17 +309,6 @@ mod tests {
 
     fn at(start: DateTime<Utc>, seconds: i64) -> DateTime<Utc> {
         start + TimeDelta::seconds(seconds)
-    }
-
-    #[test]
-    fn the_hash_depends_on_address_player_and_secret_and_hides_the_address() {
-        let (key, other) = (EncodingKey::from_secret(b"one"), EncodingKey::from_secret(b"two"));
-        let hash = listener_hash(&key, "192.0.2.7", "VLC");
-        assert_eq!(hash, listener_hash(&key, "::ffff:192.0.2.7", "VLC"));
-        assert_ne!(hash, listener_hash(&key, "192.0.2.8", "VLC"));
-        assert_ne!(hash, listener_hash(&key, "192.0.2.7", "Firefox"));
-        assert_ne!(hash, listener_hash(&other, "192.0.2.7", "VLC"));
-        assert!(!hash.contains("192"));
     }
 
     #[tokio::test]

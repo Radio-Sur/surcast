@@ -1,3 +1,4 @@
+pub(crate) mod connection;
 pub mod handlers;
 pub mod models;
 pub mod proxy;
@@ -5,6 +6,8 @@ pub mod proxy;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use quick_xml::escape::escape;
 use tokio::process::Command;
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -89,8 +92,8 @@ impl IcecastManager {
         }
     }
 
-    fn write_config(&self, server: &ServerConfig, drop_privileges: bool) -> Result<(), String> {
-        let config = generate_config(self.dir(), server, drop_privileges);
+    fn write_config(&self, server: &ServerConfig, drop_privileges: bool, knows_proxies: bool) -> Result<(), String> {
+        let config = generate_config(self.dir(), server, drop_privileges, knows_proxies);
         let config_path = self.config_path();
         std::fs::write(&config_path, &config).map_err(|e| format!("Failed to write config: {e}"))?;
         std::fs::set_permissions(&config_path, std::fs::Permissions::from_mode(0o600)).ok();
@@ -147,7 +150,7 @@ impl IcecastManager {
             tracing::info!("Running as root, dropping Icecast privileges to icecast2");
             chown_icecast_dir(self.dir());
         }
-        self.write_config(server, root)?;
+        self.write_config(server, root, knows_proxies(&binary).await)?;
 
         let child = self.spawn_process(&binary).await?;
         *guard = Some(child);
@@ -196,7 +199,21 @@ impl IcecastManager {
     }
 }
 
-fn generate_config(dir: &Path, server: &ServerConfig, drop_privileges: bool) -> String {
+/// Whether this Icecast can take the address of a listener from the panel,
+/// which passes streams on at `/listen`. Older ones would open the additional
+/// `listen-socket` as a second port.
+async fn knows_proxies(binary: &str) -> bool {
+    let Ok(output) = Command::new(binary).arg("-v").output().await else {
+        return false;
+    };
+    let version = String::from_utf8_lossy(&output.stdout);
+    let mut numbers = version
+        .split(|char: char| !char.is_ascii_digit())
+        .filter_map(|number| number.parse::<u32>().ok());
+    (numbers.next(), numbers.next()) >= (Some(2), Some(5))
+}
+
+fn generate_config(dir: &Path, server: &ServerConfig, drop_privileges: bool, knows_proxies: bool) -> String {
     let ServerConfig {
         port,
         source_password,
@@ -204,7 +221,21 @@ fn generate_config(dir: &Path, server: &ServerConfig, drop_privileges: bool) -> 
         admin_password,
         max_listeners,
     } = server;
-    let logdir = dir.display();
+    let [source_password, admin_user, admin_password] = [source_password, admin_user, admin_password].map(escape);
+    let logdir = dir.to_string_lossy();
+    let logdir = escape(&*logdir);
+    let (trusted_proxy, proxy) = if knows_proxies {
+        (
+            r##"
+        <trusted-proxy>#surcast</trusted-proxy>"##,
+            r#"
+    <listen-socket id="surcast" type="virtual">
+        <client-address>127.0.0.1</client-address>
+    </listen-socket>"#,
+        )
+    } else {
+        ("", "")
+    };
     let security = if drop_privileges {
         r#"
     <security>
@@ -238,8 +269,8 @@ fn generate_config(dir: &Path, server: &ServerConfig, drop_privileges: bool) -> 
     <hostname>localhost</hostname>
     <listen-socket>
         <port>{port}</port>
-        <bind-address>0.0.0.0</bind-address>
-    </listen-socket>
+        <bind-address>0.0.0.0</bind-address>{trusted_proxy}
+    </listen-socket>{proxy}
     <http-headers>
         <header name="Access-Control-Allow-Origin" value="*"/>
     </http-headers>
@@ -411,7 +442,7 @@ mod tests {
     #[test]
     fn test_generate_config_contains_values() {
         let dir = std::path::Path::new("/tmp/icecast");
-        let config = generate_config(dir, &server(8000), false);
+        let config = generate_config(dir, &server(8000), false, false);
         assert!(config.contains("<port>8000</port>"));
         assert!(config.contains("<source-password>sourcepass</source-password>"));
         assert!(config.contains("<admin-user>adminuser</admin-user>"));
@@ -425,12 +456,47 @@ mod tests {
     #[test]
     fn test_generate_config_privilege_drop() {
         let dir = std::path::Path::new("/tmp/icecast");
-        let root_config = generate_config(dir, &server(8000), true);
+        let root_config = generate_config(dir, &server(8000), true, false);
         assert!(root_config.contains("changeowner"));
         assert!(root_config.contains("<user>icecast2</user>"));
         assert!(root_config.contains("<group>icecast2</group>"));
-        let non_root_config = generate_config(dir, &server(8000), false);
+        let non_root_config = generate_config(dir, &server(8000), false, false);
         assert!(!non_root_config.contains("changeowner"));
+    }
+
+    #[test]
+    fn passwords_with_markup_survive_the_config_file() {
+        let config = generate_config(
+            Path::new("/tmp/R&B"),
+            &ServerConfig {
+                source_password: "a&b<c>\"d'".into(),
+                admin_user: "R&B".into(),
+                admin_password: "</admin-password>".into(),
+                ..server(8000)
+            },
+            false,
+            true,
+        );
+        let mut reader = quick_xml::Reader::from_str(&config);
+        let mut texts = std::collections::HashMap::new();
+        let mut element = Vec::new();
+        loop {
+            match reader.read_event().unwrap() {
+                quick_xml::events::Event::Start(tag) => element = tag.name().as_ref().to_vec(),
+                quick_xml::events::Event::Text(text) => {
+                    texts
+                        .entry(String::from_utf8(element.clone()).unwrap())
+                        .or_insert(text.unescape().unwrap().into_owned());
+                }
+                quick_xml::events::Event::End(_) => element.clear(),
+                quick_xml::events::Event::Eof => break,
+                _ => {}
+            }
+        }
+        assert_eq!(texts["source-password"], "a&b<c>\"d'");
+        assert_eq!(texts["admin-user"], "R&B");
+        assert_eq!(texts["admin-password"], "</admin-password>");
+        assert_eq!(texts["logdir"], "/tmp/R&B");
     }
 
     #[tokio::test]

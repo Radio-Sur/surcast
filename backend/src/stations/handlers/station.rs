@@ -174,6 +174,7 @@ pub async fn delete_station(
 pub async fn get_station_playlist_m3u(
     Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
+    State(config): State<Config>,
     Path(station_id): Path<String>,
 ) -> Result<(StatusCode, [(&'static str, &'static str); 1], String), AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
@@ -181,18 +182,11 @@ pub async fn get_station_playlist_m3u(
         .await?
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
 
-    let (addr, _) = crate::icecast::models::get_connection_config(&db).await.map_err(|e| {
-        tracing::error!("Failed to get icecast config: {e:?}");
-        {
-            tracing::error!("Failed to connect to stream server");
-            AppError::internal("".into())
-        }
-    })?;
     let mut playlist = String::from("#EXTM3U\n");
     playlist.push_str(&format!("#EXTINF:-1,{} Stream\n", station.name));
-    let server = if addr.contains("://") { addr } else { format!("http://{addr}") };
     let mount = encode_path(&station.default_mount.unwrap_or_default());
-    playlist.push_str(&format!("{}{mount}\n", server.trim_end_matches('/')));
+    let server = crate::icecast::models::public_url(&db, &config).await?;
+    playlist.push_str(&format!("{server}{mount}\n"));
 
     Ok((StatusCode::OK, [("Content-Type", "audio/x-mpegurl")], playlist))
 }

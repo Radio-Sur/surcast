@@ -1,4 +1,5 @@
 pub mod handlers;
+mod identity;
 pub mod models;
 pub mod poller;
 mod sessions;
@@ -13,6 +14,8 @@ use serde::Serialize;
 use sqlx::PgPool;
 use tokio::sync::{broadcast, RwLock};
 use uuid::Uuid;
+
+pub(crate) use identity::ListenerKey;
 
 /// How often the Icecast stats endpoint is polled for live UI updates.
 pub const LIVE_POLL_INTERVAL: Duration = Duration::from_secs(2);

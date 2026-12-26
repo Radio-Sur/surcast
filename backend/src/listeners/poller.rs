@@ -11,6 +11,7 @@ use super::models::{insert_samples, Sample};
 use super::sessions::SessionTracker;
 use super::xml::{self, SourceStats};
 use crate::errors::AppError;
+use crate::icecast::connection::http_client;
 use crate::icecast::models::{get_settings, IcecastMode, IcecastSettings};
 use crate::listeners::{ListenerUpdate, ListenersState, MountCount, HISTORY_SAMPLE_INTERVAL, LIVE_POLL_INTERVAL, STATS_REQUEST_TIMEOUT};
 use crate::mounts::models::Mount;
@@ -27,15 +28,27 @@ const CLIENTS_REQUESTS: usize = 4;
 
 /// Address and credentials of the Icecast admin interface.
 struct AdminApi {
+    client: Client,
     base: String,
     user: String,
     password: String,
 }
 
+struct HttpClients {
+    /// Insists on publicly trusted certificates.
+    strict: Client,
+    /// For an external server whose certificate is not to be checked.
+    lenient: Client,
+}
+
 impl AdminApi {
-    fn new(settings: &IcecastSettings) -> Option<Self> {
-        let (base, password) = match settings.mode {
-            IcecastMode::Managed => (format!("http://127.0.0.1:{}", settings.port), &settings.admin_password),
+    fn new(settings: &IcecastSettings, clients: &HttpClients) -> Option<Self> {
+        let (base, password, client) = match settings.mode {
+            IcecastMode::Managed => (
+                format!("http://127.0.0.1:{}", settings.port),
+                &settings.admin_password,
+                &clients.strict,
+            ),
             IcecastMode::External => {
                 let url = settings.external_url.as_deref()?.trim_end_matches('/');
                 let base = if url.contains("://") {
@@ -43,18 +56,28 @@ impl AdminApi {
                 } else {
                     format!("http://{url}")
                 };
-                (base, settings.external_admin_pw.as_ref().unwrap_or(&settings.admin_password))
+                let client = if settings.external_accept_any_certificate {
+                    &clients.lenient
+                } else {
+                    &clients.strict
+                };
+                (
+                    base,
+                    settings.external_admin_pw.as_ref().unwrap_or(&settings.admin_password),
+                    client,
+                )
             }
         };
         Some(Self {
+            client: client.clone(),
             base,
             user: settings.admin_user.clone(),
             password: password.clone(),
         })
     }
 
-    fn get(&self, client: &Client, path: &str) -> RequestBuilder {
-        client
+    fn get(&self, path: &str) -> RequestBuilder {
+        self.client
             .get(format!("{}{path}", self.base))
             .basic_auth(&self.user, Some(&self.password))
     }
@@ -80,14 +103,31 @@ enum StatsError {
 struct Poller {
     db: PgPool,
     state: Arc<ListenersState>,
-    client: Client,
+    clients: HttpClients,
     sessions: SessionTracker,
 }
 
 impl Poller {
+    fn new(db: PgPool, state: Arc<ListenersState>, secret: &str) -> Self {
+        let client = |accept_any_certificate| {
+            http_client(accept_any_certificate)
+                .build()
+                .expect("statistics HTTP client configuration is valid")
+        };
+        Self {
+            sessions: SessionTracker::new(db.clone(), secret),
+            db,
+            state,
+            clients: HttpClients {
+                strict: client(false),
+                lenient: client(true),
+            },
+        }
+    }
+
     async fn stats(&self, admin: &AdminApi) -> Result<Vec<SourceStats>, StatsError> {
         let response = admin
-            .get(&self.client, STATS_PATH)
+            .get(STATS_PATH)
             .timeout(STATS_REQUEST_TIMEOUT)
             .send()
             .await
@@ -103,7 +143,7 @@ impl Poller {
     /// them as a sample.
     async fn poll(&mut self, persist_sample: bool) -> Result<(), AppError> {
         let settings = get_settings(&self.db).await?;
-        let Some(admin) = AdminApi::new(&settings) else {
+        let Some(admin) = AdminApi::new(&settings, &self.clients) else {
             return self.sessions.unanswered(Utc::now()).await;
         };
         match self.stats(&admin).await {
@@ -196,7 +236,7 @@ impl Poller {
             .filter(|(mount, _)| self.sessions.is_due(mount.id, CLIENTS_INTERVAL, now))
             .map(|(mount, source)| {
                 let request = admin
-                    .get(&self.client, &format!("/admin/listclients?mount={}", url_encode(&source.mount)))
+                    .get(&format!("/admin/listclients?mount={}", url_encode(&source.mount)))
                     .timeout(STATS_REQUEST_TIMEOUT);
                 (mount.station_id, mount.id, request)
             })
@@ -257,12 +297,7 @@ async fn clients(request: RequestBuilder) -> Result<Vec<xml::Client>, String> {
 }
 
 pub(super) async fn run(db: PgPool, state: Arc<ListenersState>, secret: String) {
-    let mut poller = Poller {
-        sessions: SessionTracker::new(db.clone(), &secret),
-        db,
-        state,
-        client: Client::new(),
-    };
+    let mut poller = Poller::new(db, state, &secret);
     // Needs the last sample of the previous run, so it precedes the first one
     // of this run.
     if let Err(error) = poller.sessions.close_abandoned().await {
@@ -293,6 +328,7 @@ mod tests {
     use axum::http::StatusCode;
     use axum::routing::get;
 
+    use crate::icecast::connection::fake::self_signed;
     use crate::test_db::run_with_test_db;
 
     #[derive(Default)]
@@ -387,12 +423,7 @@ mod tests {
                 .await
                 .unwrap();
             let state = ListenersState::new();
-            let mut poller = Poller {
-                db: db.pool.clone(),
-                state: state.clone(),
-                client: Client::new(),
-                sessions: SessionTracker::new(db.pool.clone(), "secret"),
-            };
+            let mut poller = Poller::new(db.pool.clone(), state.clone(), "secret");
 
             poller.poll(true).await.unwrap();
             let live = state.live(radio).await.unwrap();
@@ -447,12 +478,7 @@ mod tests {
                 .await
                 .unwrap();
             let state = ListenersState::new();
-            let mut poller = Poller {
-                db: db.pool.clone(),
-                state: state.clone(),
-                client: Client::new(),
-                sessions: SessionTracker::new(db.pool.clone(), "secret"),
-            };
+            let mut poller = Poller::new(db.pool.clone(), state.clone(), "secret");
             poller.poll(true).await.unwrap();
             let live = state.live(station).await.unwrap();
             assert_eq!((live.listeners, live.unique), (4, None));
@@ -469,6 +495,49 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(samples, [(4, None), (0, Some(0))]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_unknown_certificate_is_read_only_on_request() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        run_with_test_db(async |db| {
+            let station: Uuid = sqlx::query_scalar(
+                "WITH owner AS (INSERT INTO users (username, password_hash) VALUES ('poller', 'x') RETURNING id) \
+                 INSERT INTO stations (name, created_by) SELECT 'Radio', id FROM owner RETURNING id",
+            )
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let tls = self_signed();
+            tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let Ok(mut stream) = tls.accept(stream).await else { continue };
+                    let _ = stream.read(&mut [0; 4096]).await;
+                    let answer = b"HTTP/1.0 200 OK\r\nContent-Length: 11\r\n\r\n<icestats/>";
+                    let _ = stream.write_all(answer).await;
+                    let _ = stream.shutdown().await;
+                }
+            });
+            sqlx::query("UPDATE icecast_settings SET mode = 'external', external_url = $1")
+                .bind(format!("https://localhost:{port}"))
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            let state = ListenersState::new();
+            let mut poller = Poller::new(db.pool.clone(), state.clone(), "secret");
+            poller.poll(false).await.unwrap();
+            assert!(!state.live(station).await.unwrap().online);
+            sqlx::query("UPDATE icecast_settings SET external_accept_any_certificate = true")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            poller.poll(false).await.unwrap();
+            assert!(state.live(station).await.unwrap().online);
         })
         .await;
     }
