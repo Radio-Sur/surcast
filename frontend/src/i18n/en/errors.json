@@ -120,7 +120,14 @@
     "BACKUP_FILES_INCOMPLETE": "The database was restored, but some files could not be put back.",
     "BACKUP_INTERRUPTED": "The server stopped before this was finished.",
     "BACKUP_FAILED": "The server could not finish this. Its log says more.",
-    "BACKUP_SCHEDULE_INVALID": "Check the days and the number of backups to keep."
+    "BACKUP_SCHEDULE_INVALID": "Check the days and the number of backups to keep.",
+    "TWO_FACTOR_INVALID": "The code is wrong, has expired or was already used. Try the one the app shows now.",
+    "TWO_FACTOR_EXPIRED": "The sign-in took too long. Enter your password again.",
+    "TWO_FACTOR_THROTTLED": "Too many wrong codes were entered for this account. Try again in an hour. If that was not you, someone knows your password: change it.",
+    "TWO_FACTOR_ALREADY_ENABLED": "Two-factor sign-in is already on.",
+    "TWO_FACTOR_NOT_ENABLED": "Two-factor sign-in is off.",
+    "TWO_FACTOR_NOT_STARTED": "Start setting up two-factor sign-in again.",
+    "TWO_FACTOR_OWN_RESET": "Turn off your own two-factor sign-in on the My account page."
   },
   "boundary_title": "Something went wrong",
   "items_failed": "Could not delete {{count}} item(s).",

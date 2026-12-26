@@ -257,7 +257,7 @@ pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, nex
     if !path.starts_with("/api/")
         || matches!(
             path.as_str(),
-            "/api/ws" | "/api/config" | "/api/health" | "/api/auth/login" | "/api/auth/refresh"
+            "/api/ws" | "/api/config" | "/api/health" | "/api/auth/login" | "/api/auth/login/two-factor" | "/api/auth/refresh"
         )
     {
         return next.run(req).await;

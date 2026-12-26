@@ -11,6 +11,7 @@ use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::HeaderMap;
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::errors::AppError;
 
@@ -18,6 +19,11 @@ const MAX_FAILURES: usize = 10;
 const WINDOW: Duration = Duration::from_secs(5 * 60);
 /// Bounds the memory an attacker can fill with made-up usernames.
 const MAX_ENTRIES: usize = 10_000;
+
+/// Three of a million codes are right at any time. A stolen password then
+/// finds one in a day with a chance of less than 0.1 %.
+const MAX_WRONG_CODES: usize = 10;
+const CODE_WINDOW: Duration = Duration::from_secs(60 * 60);
 
 /// Username and client address, hashed so that long usernames cost no memory.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -42,6 +48,22 @@ impl ThrottleKey {
 #[derive(Default)]
 pub struct LoginThrottle {
     failures: Mutex<HashMap<ThrottleKey, VecDeque<Instant>>>,
+    /// Wrong codes of each account, from any address. Only someone who already
+    /// knows the password causes them, so strangers can neither lock the owner
+    /// out nor push an entry out with made-up usernames.
+    wrong_codes: Mutex<HashMap<Uuid, VecDeque<Instant>>>,
+}
+
+/// Adds an attempt unless `max` others happened within `window`.
+fn count(times: &mut VecDeque<Instant>, now: Instant, window: Duration, max: usize) -> bool {
+    while times.front().is_some_and(|at| now.saturating_duration_since(*at) >= window) {
+        times.pop_front();
+    }
+    let allowed = times.len() < max;
+    if allowed {
+        times.push_back(now);
+    }
+    allowed
 }
 
 impl LoginThrottle {
@@ -53,6 +75,39 @@ impl LoginThrottle {
 
     pub fn succeeded(&self, key: ThrottleKey) {
         self.lock().remove(&key);
+    }
+
+    /// Uncounts one attempt and remembers the failures before it.
+    pub fn take_back(&self, key: ThrottleKey) {
+        if let Some(times) = self.lock().get_mut(&key) {
+            times.pop_back();
+        }
+    }
+
+    /// Like [`Self::attempt`], for a code of the second step. It counts for the
+    /// address and for the account, until [`Self::code_accepted`].
+    pub fn attempt_code(&self, key: ThrottleKey, user_id: Uuid) -> Result<(), AppError> {
+        self.attempt_code_at(key, user_id, Instant::now())
+    }
+
+    pub fn code_accepted(&self, key: ThrottleKey, user_id: Uuid) {
+        self.succeeded(key);
+        self.lock_codes().remove(&user_id);
+    }
+
+    fn lock_codes(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, VecDeque<Instant>>> {
+        self.wrong_codes.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn attempt_code_at(&self, key: ThrottleKey, user_id: Uuid, now: Instant) -> Result<(), AppError> {
+        self.attempt_at(key, now)?;
+        if !count(self.lock_codes().entry(user_id).or_default(), now, CODE_WINDOW, MAX_WRONG_CODES) {
+            return Err(
+                AppError::too_many_requests("Too many wrong codes for this account, try again in an hour".into())
+                    .with_code("TWO_FACTOR_THROTTLED"),
+            );
+        }
+        Ok(())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ThrottleKey, VecDeque<Instant>>> {
@@ -71,16 +126,11 @@ impl LoginThrottle {
                 }
             }
         }
-        let times = failures.entry(key).or_default();
-        while times.front().is_some_and(|at| !recent(at)) {
-            times.pop_front();
-        }
-        if times.len() >= MAX_FAILURES {
+        if !count(failures.entry(key).or_default(), now, WINDOW, MAX_FAILURES) {
             return Err(
                 AppError::too_many_requests("Too many failed attempts, try again in a few minutes".into()).with_code("LOGIN_THROTTLED"),
             );
         }
-        times.push_back(now);
         Ok(())
     }
 }
@@ -174,6 +224,49 @@ mod tests {
         }
         throttle.succeeded(key("admin", "192.0.2.1"));
         throttle.attempt(key("admin", "192.0.2.1")).unwrap();
+    }
+
+    #[test]
+    fn wrong_codes_are_limited_across_addresses_and_only_for_that_account() {
+        let throttle = LoginThrottle::default();
+        let start = Instant::now();
+        let (stolen, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let address = |number: u64| key("admin", &format!("192.0.2.{number}"));
+        for number in 0..MAX_WRONG_CODES as u64 {
+            throttle
+                .attempt_code_at(address(number), stolen, start + Duration::from_secs(number))
+                .unwrap();
+        }
+        let later = start + WINDOW * 2;
+        let refused = throttle.attempt_code_at(address(100), stolen, later).unwrap_err();
+        assert_eq!(refused.code(), "TWO_FACTOR_THROTTLED");
+        throttle.attempt_code_at(address(101), other, later).unwrap();
+        // The password alone is still accepted from anywhere.
+        throttle.attempt_at(address(102), later).unwrap();
+        throttle.attempt_code_at(address(103), stolen, start + CODE_WINDOW).unwrap();
+    }
+
+    #[test]
+    fn a_right_password_does_not_give_an_address_more_codes_to_try() {
+        let throttle = LoginThrottle::default();
+        let address = key("admin", "192.0.2.1");
+        for _ in 0..MAX_FAILURES {
+            throttle.attempt(address).unwrap();
+            throttle.take_back(address);
+            throttle.attempt_code(address, Uuid::from_u128(1)).unwrap();
+        }
+        assert_eq!(throttle.attempt(address).unwrap_err().code(), "LOGIN_THROTTLED");
+    }
+
+    #[test]
+    fn an_accepted_code_forgets_the_wrong_ones() {
+        let throttle = LoginThrottle::default();
+        let (address, user) = (key("admin", "192.0.2.1"), Uuid::from_u128(1));
+        for _ in 0..MAX_WRONG_CODES {
+            throttle.attempt_code(address, user).unwrap();
+        }
+        throttle.code_accepted(address, user);
+        throttle.attempt_code(address, user).unwrap();
     }
 
     #[test]

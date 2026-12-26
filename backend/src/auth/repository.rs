@@ -1,11 +1,12 @@
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::auth::models::*;
 use crate::errors::{AppError, DbResult};
 
 const USER_RESPONSE: &str = "SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.last_login_at, u.created_at, \
-    ARRAY(SELECT role_id FROM user_roles WHERE user_id = u.id ORDER BY role_id) AS role_ids FROM users u";
+    ARRAY(SELECT role_id FROM user_roles WHERE user_id = u.id ORDER BY role_id) AS role_ids, \
+    EXISTS(SELECT 1 FROM user_two_factor WHERE user_id = u.id AND confirmed_at IS NOT NULL) AS two_factor_enabled FROM users u";
 
 pub async fn count_users(db: &PgPool) -> Result<i64, AppError> {
     sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
@@ -135,6 +136,10 @@ pub async fn update_user(db: &PgPool, id: Uuid, changes: &UserChanges) -> Result
     } else if let Some(role_ids) = &changes.role_ids {
         replace_roles(&mut tx, id, role_ids).await?;
     }
+    if role == Role::Demo {
+        // Many people share a demo account, and none of them could turn it off.
+        remove_two_factor(&mut tx, id).await?;
+    }
     tx.commit().await.db_error("commit user update")?;
     Ok(previous)
 }
@@ -161,7 +166,7 @@ async fn replace_roles(conn: &mut PgConnection, user_id: Uuid, role_ids: &[Uuid]
 
 /// Notes the login of an account whose password was checked. `None` when it was
 /// disabled, deleted or signed out in the meantime.
-pub async fn record_login(db: &PgPool, user: &User) -> Result<Option<User>, AppError> {
+pub async fn record_login(db: impl PgExecutor<'_>, user: &User) -> Result<Option<User>, AppError> {
     sqlx::query_as("UPDATE users SET last_login_at = NOW() WHERE id = $1 AND token_version = $2 AND is_active RETURNING *")
         .bind(user.id)
         .bind(user.token_version)
@@ -202,6 +207,140 @@ pub async fn sign_out_everywhere(db: &PgPool, id: Uuid) -> Result<(), AppError> 
         .await
         .db_error("failed to sign out")?;
     Ok(())
+}
+
+/// The stored state of the codes from an authenticator app.
+#[derive(sqlx::FromRow)]
+pub struct TwoFactor {
+    pub secret: String,
+    /// Not asked for at the login before the first code was entered.
+    pub confirmed: bool,
+    pub last_used_step: i64,
+}
+
+pub async fn has_two_factor(db: &PgPool, user_id: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_two_factor WHERE user_id = $1 AND confirmed_at IS NOT NULL)")
+        .bind(user_id)
+        .fetch_one(db)
+        .await
+        .db_error("failed to check for two-factor sign-in")
+}
+
+pub async fn two_factor_status(db: &PgPool, user_id: Uuid) -> Result<TwoFactorStatus, AppError> {
+    sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM user_two_factor WHERE user_id = $1 AND confirmed_at IS NOT NULL) AS enabled, \
+         (SELECT COUNT(*) FROM user_recovery_codes WHERE user_id = $1) AS recovery_codes_left",
+    )
+    .bind(user_id)
+    .fetch_one(db)
+    .await
+    .db_error("failed to load two-factor sign-in")
+}
+
+/// Stores a secret that still has to be confirmed, in place of an earlier
+/// unconfirmed one. `false` when two-factor sign-in is already on.
+pub async fn start_two_factor(db: &PgPool, user_id: Uuid, secret: &str) -> Result<bool, AppError> {
+    let result = sqlx::query(
+        "INSERT INTO user_two_factor (user_id, secret) VALUES ($1, $2) \
+         ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, created_at = NOW() WHERE user_two_factor.confirmed_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(secret)
+    .execute(db)
+    .await
+    .db_error("failed to store a two-factor secret")?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Locks the state until the end of the transaction: codes entered at the same
+/// time are checked one after the other, so that none works twice.
+pub async fn lock_two_factor(conn: &mut PgConnection, user_id: Uuid) -> Result<Option<TwoFactor>, AppError> {
+    sqlx::query_as(
+        "SELECT secret, confirmed_at IS NOT NULL AS confirmed, last_used_step FROM user_two_factor WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(conn)
+    .await
+    .db_error("failed to lock two-factor sign-in")
+}
+
+/// Notes the step of an accepted code. The first one turns two-factor sign-in on.
+pub async fn use_two_factor_step(conn: &mut PgConnection, user_id: Uuid, step: i64) -> Result<(), AppError> {
+    sqlx::query("UPDATE user_two_factor SET last_used_step = $2, confirmed_at = COALESCE(confirmed_at, NOW()) WHERE user_id = $1")
+        .bind(user_id)
+        .bind(step)
+        .execute(conn)
+        .await
+        .db_error("failed to note a used code")?;
+    Ok(())
+}
+
+/// Uses up a recovery code; `false` when there is none like it.
+pub async fn use_recovery_code(conn: &mut PgConnection, user_id: Uuid, code_hash: &str) -> Result<bool, AppError> {
+    let result = sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = $1 AND code_hash = $2")
+        .bind(user_id)
+        .bind(code_hash)
+        .execute(conn)
+        .await
+        .db_error("failed to use a recovery code")?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn replace_recovery_codes(conn: &mut PgConnection, user_id: Uuid, code_hashes: &[String]) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await
+        .db_error("failed to clear recovery codes")?;
+    sqlx::query("INSERT INTO user_recovery_codes (user_id, code_hash) SELECT $1, unnest($2::text[])")
+        .bind(user_id)
+        .bind(code_hashes)
+        .execute(conn)
+        .await
+        .db_error("failed to store recovery codes")?;
+    Ok(())
+}
+
+pub async fn remove_two_factor(conn: &mut PgConnection, user_id: Uuid) -> Result<(), AppError> {
+    for statement in [
+        "DELETE FROM user_two_factor WHERE user_id = $1",
+        "DELETE FROM user_recovery_codes WHERE user_id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(user_id)
+            .execute(&mut *conn)
+            .await
+            .db_error("failed to remove two-factor sign-in")?;
+    }
+    Ok(())
+}
+
+/// Ends the sessions the account had when `user` was loaded. `None` when it
+/// changed in the meantime.
+pub async fn end_sessions(conn: &mut PgConnection, user: &User) -> Result<Option<User>, AppError> {
+    sqlx::query_as(
+        "UPDATE users SET token_version = token_version + 1 \
+         WHERE id = $1 AND token_version = $2 AND is_active AND role <> 'demo' RETURNING *",
+    )
+    .bind(user.id)
+    .bind(user.token_version)
+    .fetch_optional(conn)
+    .await
+    .db_error("failed to end sessions")
+}
+
+/// Turns two-factor sign-in off for someone else and signs the account out
+/// everywhere. `false` when there is no such account.
+pub async fn reset_two_factor(db: &PgPool, user_id: Uuid) -> Result<bool, AppError> {
+    let mut tx = db.begin().await.db_error("begin two-factor reset")?;
+    let result = sqlx::query("UPDATE users SET token_version = token_version + 1 WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .db_error("failed to sign out")?;
+    remove_two_factor(&mut tx, user_id).await?;
+    tx.commit().await.db_error("commit two-factor reset")?;
+    Ok(result.rows_affected() > 0)
 }
 
 /// Deletes the account. Its stations and playlists stay: another administrator

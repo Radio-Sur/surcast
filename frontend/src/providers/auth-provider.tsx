@@ -3,10 +3,12 @@ import { createContext, type ReactNode, useEffect, useSyncExternalStore } from "
 import { httpClient } from "@/lib/api";
 import { STORAGE_KEYS } from "@/lib/constants";
 import { isHttpError } from "@/lib/is-http-error";
+import { twoFactorService } from "@/lib/services/two-factor";
 import { CURRENT_USER_KEY, storeSession } from "@/lib/session";
 import { localTokenStorage, subscribeToken } from "@/lib/token-storage";
 import type { AuthResponse } from "@/types";
 import type { CurrentUser } from "@/types/accounts";
+import type { LoginResponse } from "@/types/two-factor";
 
 interface AuthContextType {
   user: CurrentUser | null;
@@ -14,7 +16,9 @@ interface AuthContextType {
   isAuthenticated: boolean;
   setupComplete: boolean | null;
   token: string | null;
-  login: (username: string, password: string) => Promise<void>;
+  /** Resolves to a challenge when a code from the authenticator app is still needed, see `loginWithCode`. */
+  login: (username: string, password: string) => Promise<string | null>;
+  loginWithCode: (challenge: string, code: string) => Promise<void>;
   logout: () => void;
   refreshSetupStatus: () => Promise<void>;
 }
@@ -73,6 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [token, queryClient]);
 
+  const startSession = (session: AuthResponse) => {
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
+    storeSession(queryClient, session);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -82,12 +91,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setupComplete,
         token,
         login: async (username: string, password: string) => {
-          const session = await httpClient.post<AuthResponse>("/auth/login", {
-            username,
-            password,
-          });
-          queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
-          storeSession(queryClient, session);
+          const answer = await httpClient.post<LoginResponse>("/auth/login", { username, password });
+          if ("two_factor_required" in answer) return answer.challenge;
+          startSession(answer);
+          return null;
+        },
+        loginWithCode: async (challenge: string, code: string) => {
+          startSession(await twoFactorService.login(challenge, code));
         },
         logout: () => {
           localTokenStorage.clear();

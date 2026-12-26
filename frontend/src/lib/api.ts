@@ -25,7 +25,7 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
-      !["/auth/login", "/auth/refresh"].includes(originalRequest.url)
+      !["/auth/login", "/auth/login/two-factor", "/auth/refresh"].includes(originalRequest.url)
     ) {
       originalRequest._retry = true;
       if (isRefreshing) {

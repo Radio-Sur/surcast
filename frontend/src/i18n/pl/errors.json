@@ -120,7 +120,14 @@
     "BACKUP_FILES_INCOMPLETE": "Baza danych została przywrócona, ale nie udało się przywrócić wszystkich plików.",
     "BACKUP_INTERRUPTED": "Serwer zatrzymał się przed końcem tej operacji.",
     "BACKUP_FAILED": "Serwer nie mógł dokończyć tej operacji. Więcej informacji jest w jego logach.",
-    "BACKUP_SCHEDULE_INVALID": "Sprawdź dni i liczbę przechowywanych kopii."
+    "BACKUP_SCHEDULE_INVALID": "Sprawdź dni i liczbę przechowywanych kopii.",
+    "TWO_FACTOR_INVALID": "Kod jest błędny, stracił ważność albo został już użyty. Wpisz ten, który aplikacja pokazuje teraz.",
+    "TWO_FACTOR_EXPIRED": "Logowanie trwało zbyt długo. Wpisz hasło jeszcze raz.",
+    "TWO_FACTOR_THROTTLED": "Na tym koncie wpisano zbyt wiele błędnych kodów. Spróbuj ponownie za godzinę. Jeśli to nie Ty, ktoś zna Twoje hasło – zmień je.",
+    "TWO_FACTOR_ALREADY_ENABLED": "Logowanie dwuetapowe jest już włączone.",
+    "TWO_FACTOR_NOT_ENABLED": "Logowanie dwuetapowe jest wyłączone.",
+    "TWO_FACTOR_NOT_STARTED": "Rozpocznij włączanie logowania dwuetapowego od nowa.",
+    "TWO_FACTOR_OWN_RESET": "Własne logowanie dwuetapowe wyłączysz na stronie Moje konto."
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",

@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -22,6 +23,9 @@ use crate::errors::{AppError, DbResult};
 /// Checked when the username is unknown, so that the answer takes as long as
 /// for a wrong password. The hash of a random, discarded password.
 const UNKNOWN_USER_HASH: &str = "$2y$12$fPPzIGnRTlNxYumI.WiSkeq4b8h5Q.uxXb1GxGeMyxfB6//YV/CvS";
+
+/// How long the second step of a login may take.
+const CHALLENGE_SECONDS: usize = 5 * 60;
 
 pub async fn setup_status(State(db): State<PgPool>) -> Result<Json<SetupStatus>, AppError> {
     let count = repository::count_users(&db).await?;
@@ -75,7 +79,7 @@ pub async fn login(
     Extension(throttle): Extension<Arc<LoginThrottle>>,
     ClientAddress(address): ClientAddress,
     Json(req): Json<LoginRequest>,
-) -> Result<Json<AuthResponse>, AppError> {
+) -> Result<Json<LoginResponse>, AppError> {
     let attempt = ThrottleKey::new(&req.username, address);
     throttle.attempt(attempt)?;
 
@@ -85,14 +89,27 @@ pub async fn login(
         .map_or_else(|| UNKNOWN_USER_HASH.to_owned(), |user| user.password_hash.clone());
     let valid = verify_password(req.password, password_hash).await?;
     let user = user.filter(|_| valid).ok_or_else(invalid_credentials)?;
-    throttle.succeeded(attempt);
+    let needs_code = repository::has_two_factor(&db, user.id).await?;
+    if needs_code {
+        // Forgetting the failures here would give someone who knows the
+        // password as many codes to try as they like.
+        throttle.take_back(attempt);
+    } else {
+        throttle.succeeded(attempt);
+    }
 
     if !user.is_active {
         return Err(AppError::forbidden("This account is disabled".into()).with_code("ACCOUNT_DISABLED"));
     }
     require_demo_ready(&db, &user).await?;
+    if needs_code {
+        return Ok(Json(LoginResponse::Challenge {
+            two_factor_required: true,
+            challenge: sign_token(&user, &config, TokenPurpose::TwoFactor, CHALLENGE_SECONDS)?,
+        }));
+    }
     let user = repository::record_login(&db, &user).await?.ok_or_else(invalid_credentials)?;
-    Ok(Json(start_session(&db, &config, &user).await?))
+    Ok(Json(LoginResponse::SignedIn(Box::new(start_session(&db, &config, &user).await?))))
 }
 
 pub async fn refresh(
@@ -138,19 +155,34 @@ pub async fn change_password(
     validate_password(&req.new_password)?;
     let user = repository::find_user_by_id(&db, auth_user.id).await?.ok_or_else(user_not_found)?;
 
-    // Otherwise a stolen session could guess the password without a limit.
-    let attempt = ThrottleKey::new(&user.username, address);
-    throttle.attempt(attempt)?;
-    if !verify_password(req.current_password, user.password_hash.clone()).await? {
-        return Err(AppError::bad_request("The current password is wrong".into()).with_code("PASSWORD_WRONG"));
-    }
-    throttle.succeeded(attempt);
+    confirm_password(&throttle, &user, req.current_password, address).await?;
 
     let password_hash = hash_password(req.new_password).await?;
     let user = repository::change_password(&db, &user, &password_hash)
         .await?
-        .ok_or_else(|| AppError::conflict("The account was changed in the meantime".into()))?;
+        .ok_or_else(changed_meanwhile)?;
     Ok(Json(start_session(&db, &config, &user).await?))
+}
+
+/// Asks for the password again before something that a stolen session must not do.
+pub(super) async fn confirm_password(
+    throttle: &LoginThrottle,
+    user: &User,
+    password: String,
+    address: Option<IpAddr>,
+) -> Result<(), AppError> {
+    // Otherwise a stolen session could guess the password without a limit.
+    let attempt = ThrottleKey::new(&user.username, address);
+    throttle.attempt(attempt)?;
+    if !verify_password(password, user.password_hash.clone()).await? {
+        return Err(AppError::bad_request("The current password is wrong".into()).with_code("PASSWORD_WRONG"));
+    }
+    throttle.succeeded(attempt);
+    Ok(())
+}
+
+pub(super) fn changed_meanwhile() -> AppError {
+    AppError::conflict("The account was changed in the meantime".into())
 }
 
 pub async fn sign_out_everywhere(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<StatusCode, AppError> {
@@ -244,36 +276,29 @@ async fn require_demo_ready(db: &PgPool, user: &User) -> Result<(), AppError> {
 }
 
 /// New tokens together with the account they belong to.
-async fn start_session(db: &PgPool, config: &Config, user: &User) -> Result<AuthResponse, AppError> {
-    let (access_token, refresh_token) = generate_tokens(user, config)?;
+pub(super) async fn start_session(db: &PgPool, config: &Config, user: &User) -> Result<AuthResponse, AppError> {
     let auth_user = AuthUser {
         id: user.id,
         role: user.role,
         token: None,
     };
     Ok(AuthResponse {
-        access_token,
-        refresh_token,
+        access_token: sign_token(user, config, TokenPurpose::Access, config.jwt_access_expiry as usize)?,
+        refresh_token: sign_token(user, config, TokenPurpose::Refresh, config.jwt_refresh_expiry as usize)?,
         user: current_user(db, &auth_user).await?,
     })
 }
 
-fn generate_tokens(user: &User, config: &Config) -> Result<(String, String), AppError> {
+fn sign_token(user: &User, config: &Config, purpose: TokenPurpose, lifetime: usize) -> Result<String, AppError> {
     let now = Utc::now().timestamp() as usize;
-    let sign = |purpose, lifetime| {
-        let claims = Claims {
-            sub: user.id.to_string(),
-            exp: now + lifetime,
-            iat: now,
-            purpose,
-            token_version: user.token_version,
-        };
-        encode(&Header::default(), &claims, &EncodingKey::from_secret(config.jwt_secret.as_bytes())).db_error("failed to sign token")
+    let claims = Claims {
+        sub: user.id.to_string(),
+        exp: now + lifetime,
+        iat: now,
+        purpose,
+        token_version: user.token_version,
     };
-    Ok((
-        sign(TokenPurpose::Access, config.jwt_access_expiry as usize)?,
-        sign(TokenPurpose::Refresh, config.jwt_refresh_expiry as usize)?,
-    ))
+    encode(&Header::default(), &claims, &EncodingKey::from_secret(config.jwt_secret.as_bytes())).db_error("failed to sign token")
 }
 
 fn parse_role(role: &str) -> Result<Role, AppError> {

@@ -31,6 +31,7 @@ export interface User {
   last_login_at: string | null;
   created_at: string;
   role_ids: string[];
+  two_factor_enabled: boolean;
 }
 
 export interface Permissions {

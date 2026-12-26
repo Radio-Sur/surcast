@@ -1,5 +1,6 @@
 import Delete from "@mui/icons-material/Delete";
 import Edit from "@mui/icons-material/Edit";
+import LockReset from "@mui/icons-material/LockReset";
 import Science from "@mui/icons-material/Science";
 import Box from "@mui/material/Box";
 import Card from "@mui/material/Card";
@@ -23,6 +24,7 @@ import { RowActionsMenu } from "@/components/row-actions-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useRoles } from "@/hooks/use-roles";
+import { useResetTwoFactor } from "@/hooks/use-two-factor";
 import { useDeleteUser, useUsers } from "@/hooks/use-users";
 import { formatDateTime } from "@/lib/format-date-time";
 import { reportHttpError } from "@/lib/report-error";
@@ -34,15 +36,17 @@ import { LoadError } from "./load-error";
 import { TabToolbar } from "./tab-toolbar";
 
 export function AccountsTab() {
-  const { t, i18n } = useTranslation(["users", "common"]);
-  const { showError } = useSnackbar();
+  const { t, i18n } = useTranslation(["users", "common", "two-factor"]);
+  const { showSnackbar, showError } = useSnackbar();
   const { user: currentUser } = useAuth();
   const isMobile = useIsMobile();
   const { data: users, error, refetch } = useUsers();
   const { data: roles } = useRoles();
   const deleteUser = useDeleteUser();
+  const resetTwoFactor = useResetTwoFactor();
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [deleting, setDeleting] = useState<User | null>(null);
+  const [resetting, setResetting] = useState<User | null>(null);
   const [sandboxUser, setSandboxUser] = useState<string | null>(null);
 
   if (!users) {
@@ -59,6 +63,15 @@ export function AccountsTab() {
       onError: (err) => reportHttpError(showError, err, "Failed to delete user"),
     });
 
+  const handleReset = (user: User) =>
+    resetTwoFactor.mutate(user.id, {
+      onSuccess: () => {
+        setResetting(null);
+        showSnackbar(t("two-factor:reset_done", { name: user.username }), "success");
+      },
+      onError: (err) => reportHttpError(showError, err, "Failed to reset two-factor sign-in"),
+    });
+
   const roleNames = (user: User) =>
     (roles ?? []).filter((role) => user.role === "user" && user.role_ids.includes(role.id)).map((role) => role.name);
 
@@ -72,6 +85,9 @@ export function AccountsTab() {
           {user.username}
         </Typography>
         {isOwn(user) && <Chip size="small" variant="outlined" label={t("own_account")} />}
+        {user.two_factor_enabled && (
+          <Chip size="small" variant="outlined" color="success" label={t("two-factor:badge")} />
+        )}
         {!user.is_active && <Chip size="small" color="error" label={t("disabled")} />}
       </Box>
       {user.display_name && (
@@ -106,6 +122,15 @@ export function AccountsTab() {
                 label: t("sandbox_title"),
                 icon: <Science fontSize="small" />,
                 onClick: () => setSandboxUser(user.id),
+              },
+            ]
+          : []),
+        ...(user.two_factor_enabled && !isOwn(user)
+          ? [
+              {
+                label: t("two-factor:reset"),
+                icon: <LockReset fontSize="small" />,
+                onClick: () => setResetting(user),
               },
             ]
           : []),
@@ -195,6 +220,16 @@ export function AccountsTab() {
         />
       )}
       {sandboxUser && <ConfigureSandboxDialog userId={sandboxUser} onClose={() => setSandboxUser(null)} />}
+      {resetting && (
+        <ConfirmDialog
+          title={t("two-factor:reset_title")}
+          message={t("two-factor:reset_message", { name: resetting.username })}
+          confirmLabel={t("two-factor:reset_confirm")}
+          pending={resetTwoFactor.isPending}
+          onConfirm={() => handleReset(resetting)}
+          onClose={() => setResetting(null)}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title={t("delete_title")}

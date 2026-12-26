@@ -179,6 +179,25 @@ describe("Accounts", () => {
     expect(screen.getByText(/deletes the sandbox/i)).toBeVisible();
   });
 
+  it("resets two-factor sign-in of others after confirmation, never the own one", async () => {
+    seedUsers({ ...admin, two_factor_enabled: true }, { ...presenter, two_factor_enabled: true }, demo);
+    render(<UsersPage />);
+    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
+    for (const username of ["admin", "guest"]) {
+      await user.click((await row(username)).getByRole("button", { name: "Actions" }));
+      expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeVisible();
+      expect(screen.queryByRole("menuitem", { name: "Reset two-factor sign-in" })).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    }
+    expect((await row("ania")).getByText("Two-factor")).toBeVisible();
+    await openAction(user, "ania", "Reset two-factor sign-in");
+    expect(await screen.findByText(/“ania” will be signed out on every device/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    await waitFor(async () => expect((await row("ania")).queryByText("Two-factor")).not.toBeInTheDocument());
+    expect((await row("admin")).getByText("Two-factor")).toBeVisible();
+  });
+
   it("deletes an account after confirmation", async () => {
     render(<UsersPage />);
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });

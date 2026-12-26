@@ -39,7 +39,8 @@
           "is_active",
           "last_login_at",
           "created_at",
-          "role_ids"
+          "role_ids",
+          "two_factor_enabled"
         ],
         "properties": {
           "id": {
@@ -79,6 +80,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "two_factor_enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -3120,11 +3124,18 @@
         },
         "responses": {
           "200": {
-            "description": "Login successful",
+            "description": "Login successful, or a challenge for `POST /auth/login/two-factor` when the account has two-factor sign-in",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TwoFactorChallenge"
+                    }
+                  ]
                 }
               }
             }

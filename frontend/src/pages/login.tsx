@@ -9,8 +9,71 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router-dom";
 import { ErrorDetails } from "@/components/error-details";
+import { isAppCode, TwoFactorCodeField } from "@/components/two-factor-code-field";
 import { useAuth } from "@/hooks/use-auth";
+import { ErrorCode } from "@/lib/error-codes";
 import { type HttpErrorInfo, isHttpError } from "@/lib/is-http-error";
+
+/** The second step, for accounts that use an authenticator app. */
+function CodeStep({ challenge, onBack }: { challenge: string; onBack: (reason?: HttpErrorInfo) => void }) {
+  const { t } = useTranslation(["two-factor", "auth"]);
+  const { loginWithCode } = useAuth();
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<HttpErrorInfo | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const wrongCode = error?.code === ErrorCode.TWO_FACTOR_INVALID;
+
+  const submit = async (entered: string) => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      await loginWithCode(challenge, entered);
+      navigate("/");
+    } catch (err: unknown) {
+      const info = isHttpError(err);
+      if (info.code === ErrorCode.TWO_FACTOR_EXPIRED) {
+        onBack(info);
+        return;
+      }
+      if (info.code === ErrorCode.TWO_FACTOR_INVALID && isAppCode(entered)) setCode("");
+      setError(info);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Box
+      component="form"
+      onSubmit={(event: React.FormEvent) => {
+        event.preventDefault();
+        void submit(code);
+      }}
+      sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}
+    >
+      {error && !wrongCode && <ErrorDetails title={error.message} details={error} onClose={() => setError(null)} />}
+      <TwoFactorCodeField
+        autoFocus
+        withRecovery
+        value={code}
+        onChange={(value) => {
+          setCode(value);
+          setError(null);
+        }}
+        onComplete={submit}
+        pending={submitting}
+        error={wrongCode ? error.message : undefined}
+      />
+      <Button type="submit" variant="contained" size="large" fullWidth loading={submitting} disabled={!code}>
+        {t("auth:sign_in")}
+      </Button>
+      <Button fullWidth disabled={submitting} onClick={() => onBack()}>
+        {t("login_back")}
+      </Button>
+    </Box>
+  );
+}
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -18,6 +81,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<HttpErrorInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [challenge, setChallenge] = useState<string | null>(null);
   const navigate = useNavigate();
   const { login, setupComplete, isLoading } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
@@ -49,8 +113,13 @@ export function LoginPage() {
     setSubmitting(true);
 
     try {
-      await login(username, password);
-      navigate("/");
+      const nextStep = await login(username, password);
+      if (nextStep) {
+        setPassword("");
+        setChallenge(nextStep);
+      } else {
+        navigate("/");
+      }
     } catch (err: unknown) {
       const info = isHttpError(err);
       setError({ ...info, message: info.message || t("errors:login") });
@@ -87,61 +156,72 @@ export function LoginPage() {
             </Typography>
           </Box>
           <Typography variant="body2" color="text.secondary" align="center" sx={{ mb: 3 }}>
-            {t("auth:title")}
+            {challenge ? t("two-factor:login_title") : t("auth:title")}
           </Typography>
 
-          <Box
-            ref={formRef}
-            component="form"
-            onSubmit={handleSubmit}
-            sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}
-          >
-            {error && <ErrorDetails title={error.message} details={error} onClose={() => setError(null)} />}
-
-            <TextField
-              label={t("auth:username")}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={t("auth:username_placeholder")}
-              required
-              fullWidth
-              autoFocus
-              autoComplete="username"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  pwRef.current?.focus();
-                }
+          {challenge ? (
+            <CodeStep
+              challenge={challenge}
+              onBack={(reason) => {
+                setChallenge(null);
+                setError(reason ?? null);
               }}
             />
-            <TextField
-              inputRef={pwRef}
-              label={t("auth:password")}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={t("auth:password_placeholder")}
-              required
-              fullWidth
-              autoComplete="current-password"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  formRef.current?.requestSubmit();
-                }
-              }}
-            />
-            <Button
-              type="submit"
-              variant="contained"
-              size="large"
-              fullWidth
-              disabled={submitting}
-              sx={{ position: "relative" }}
+          ) : (
+            <Box
+              ref={formRef}
+              component="form"
+              onSubmit={handleSubmit}
+              sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}
             >
-              {submitting ? <CircularProgress size={22} sx={{ color: "inherit" }} /> : t("auth:sign_in")}
-            </Button>
-          </Box>
+              {error && <ErrorDetails title={error.message} details={error} onClose={() => setError(null)} />}
+
+              <TextField
+                label={t("auth:username")}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={t("auth:username_placeholder")}
+                required
+                fullWidth
+                autoFocus={!username}
+                autoComplete="username"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    pwRef.current?.focus();
+                  }
+                }}
+              />
+              <TextField
+                inputRef={pwRef}
+                label={t("auth:password")}
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t("auth:password_placeholder")}
+                required
+                fullWidth
+                autoFocus={!!username}
+                autoComplete="current-password"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    formRef.current?.requestSubmit();
+                  }
+                }}
+              />
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={submitting}
+                sx={{ position: "relative" }}
+              >
+                {submitting ? <CircularProgress size={22} sx={{ color: "inherit" }} /> : t("auth:sign_in")}
+              </Button>
+            </Box>
+          )}
         </CardContent>
       </Card>
     </Box>

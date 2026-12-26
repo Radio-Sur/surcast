@@ -36,6 +36,13 @@ export const usersHandlers = [
     return HttpResponse.json(updated);
   }),
 
+  http.delete("/api/users/:id/two-factor", ({ params }) => {
+    const user = users.get(params.id as string);
+    if (!user) return HttpResponse.json({ error: "Not found" }, { status: 404 });
+    users.set(user.id, { ...user, two_factor_enabled: false });
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.delete("/api/users/:id", ({ params }) => {
     users.delete(params.id as string);
     return new HttpResponse(null, { status: 204 });

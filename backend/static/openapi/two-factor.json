@@ -1,4 +1,550 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/auth/login/two-factor": {
+      "post": {
+        "operationId": "loginWithTwoFactor",
+        "summary": "Finish a login with a code",
+        "description": "The second step for accounts with two-factor sign-in, after `POST /auth/login` returned a `challenge`.",
+        "tags": [
+          "Auth"
+        ],
+        "x-internal": true,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`TWO_FACTOR_INVALID`: wrong or used code. `TWO_FACTOR_EXPIRED`: the challenge is older than 5 minutes or the account changed; start again with the password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`TWO_FACTOR_THROTTLED`: 10 wrong codes for this account within an hour, from any address. `LOGIN_THROTTLED`: 10 wrong passwords or codes for this account from this address within 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/two-factor": {
+      "get": {
+        "operationId": "getTwoFactor",
+        "summary": "Two-factor sign-in of your account",
+        "tags": [
+          "Account"
+        ],
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/two-factor/setup": {
+      "post": {
+        "operationId": "setupTwoFactor",
+        "summary": "Start setting up two-factor sign-in",
+        "description": "Nothing changes until the first code is confirmed. Calling it again replaces the key.",
+        "tags": [
+          "Account"
+        ],
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorSetupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The key for the authenticator app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PASSWORD_WRONG`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TWO_FACTOR_ALREADY_ENABLED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LOGIN_THROTTLED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/two-factor/enable": {
+      "post": {
+        "operationId": "enableTwoFactor",
+        "summary": "Turn on two-factor sign-in",
+        "description": "Confirms the key with a code from the app. Signs out every other session.",
+        "tags": [
+          "Account"
+        ],
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recovery codes, and tokens for this session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnabled"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TWO_FACTOR_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TWO_FACTOR_NOT_STARTED`, `TWO_FACTOR_ALREADY_ENABLED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`TWO_FACTOR_THROTTLED`: 10 wrong codes for this account within an hour, from any address. `LOGIN_THROTTLED`: 10 wrong passwords or codes for this account from this address within 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/two-factor/disable": {
+      "post": {
+        "operationId": "disableTwoFactor",
+        "summary": "Turn off two-factor sign-in",
+        "tags": [
+          "Account"
+        ],
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableTwoFactorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The password alone is enough again"
+          },
+          "400": {
+            "description": "`PASSWORD_WRONG`, `TWO_FACTOR_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TWO_FACTOR_NOT_ENABLED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`TWO_FACTOR_THROTTLED`: 10 wrong codes for this account within an hour, from any address. `LOGIN_THROTTLED`: 10 wrong passwords or codes for this account from this address within 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/two-factor/recovery-codes": {
+      "post": {
+        "operationId": "renewRecoveryCodes",
+        "summary": "Replace the recovery codes",
+        "tags": [
+          "Account"
+        ],
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New codes; the old ones no longer work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TWO_FACTOR_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TWO_FACTOR_NOT_ENABLED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`TWO_FACTOR_THROTTLED`: 10 wrong codes for this account within an hour, from any address. `LOGIN_THROTTLED`: 10 wrong passwords or codes for this account from this address within 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}/two-factor": {
+      "delete": {
+        "operationId": "resetTwoFactor",
+        "summary": "Reset two-factor sign-in of an account",
+        "description": "Administrators only, for someone who lost the app and the recovery codes. Signs the account out everywhere.",
+        "tags": [
+          "Users"
+        ],
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Turned off"
+          },
+          "403": {
+            "description": "`TWO_FACTOR_OWN_RESET`: your own is turned off with a code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TwoFactorChallenge": {
+        "type": "object",
+        "required": [
+          "two_factor_required",
+          "challenge"
+        ],
+        "properties": {
+          "two_factor_required": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "challenge": {
+            "type": "string",
+            "description": "Valid for 5 minutes, only for `POST /auth/login/two-factor`."
+          }
+        }
+      },
+      "TwoFactorLoginRequest": {
+        "type": "object",
+        "required": [
+          "challenge",
+          "code"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Six digits from the authenticator app, or a recovery code. Case, spaces and dashes do not matter. Each code works once."
+          }
+        }
+      },
+      "TwoFactorStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "TwoFactorSetupRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "TwoFactorSetup": {
+        "type": "object",
+        "required": [
+          "secret",
+          "uri"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "The key in Base32, for typing it by hand."
+          },
+          "uri": {
+            "type": "string",
+            "description": "`otpauth://` address, the content of the QR code."
+          }
+        }
+      },
+      "TwoFactorCodeRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Six digits from the authenticator app, or a recovery code. Case, spaces and dashes do not matter. Each code works once."
+          }
+        }
+      },
+      "DisableTwoFactorRequest": {
+        "type": "object",
+        "required": [
+          "password",
+          "code"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "code": {
+            "type": "string",
+            "description": "Six digits from the authenticator app, or a recovery code. Case, spaces and dashes do not matter. Each code works once."
+          }
+        }
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 10,
+            "maxItems": 10,
+            "description": "Shown only now. Each works once in place of the code from the app."
+          }
+        }
+      },
+      "TwoFactorEnabled": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecoveryCodes"
+          },
+          {
+            "$ref": "#/components/schemas/AuthResponse"
+          }
+        ]
+      }
+    }
+  }
 }

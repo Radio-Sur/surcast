@@ -103,6 +103,7 @@ pub struct UserResponse {
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub role_ids: Vec<Uuid>,
+    pub two_factor_enabled: bool,
 }
 
 /// The signed-in account with everything it may do.
@@ -118,6 +119,64 @@ pub struct AuthResponse {
     pub access_token: String,
     pub refresh_token: String,
     pub user: CurrentUserResponse,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum LoginResponse {
+    SignedIn(Box<AuthResponse>),
+    /// The password was right, a code from the app is still missing.
+    Challenge {
+        two_factor_required: bool,
+        challenge: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TwoFactorLoginRequest {
+    pub challenge: String,
+    pub code: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct TwoFactorStatus {
+    pub enabled: bool,
+    pub recovery_codes_left: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TwoFactorSetupRequest {
+    pub password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TwoFactorSetupResponse {
+    pub secret: String,
+    pub uri: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TwoFactorCodeRequest {
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DisableTwoFactorRequest {
+    pub password: String,
+    pub code: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RecoveryCodesResponse {
+    pub recovery_codes: Vec<String>,
+}
+
+/// Turning it on ends every session, so this one gets new tokens.
+#[derive(Debug, Serialize)]
+pub struct TwoFactorEnabledResponse {
+    pub recovery_codes: Vec<String>,
+    #[serde(flatten)]
+    pub session: AuthResponse,
 }
 
 #[derive(Debug, Deserialize)]
@@ -169,4 +228,6 @@ pub struct Claims {
 pub enum TokenPurpose {
     Access,
     Refresh,
+    /// Proves that the password was right; good for the second step only.
+    TwoFactor,
 }
