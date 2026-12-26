@@ -764,5 +764,9 @@ mod tests {
         assert!(!allowed("PATCH", "/api/admin/icecast"));
         assert!(!allowed("POST", "/api/admin/icecast/start"));
         assert!(!allowed("GET", "/api/users"));
+        assert!(!allowed("GET", "/api/stations/id/tts/rules"));
+        assert!(!allowed("POST", "/api/stations/id/tts/blocks"));
+        assert!(!allowed("GET", "/api/admin/tts/settings"));
+        assert!(!allowed("POST", "/api/admin/tts/preview"));
     }
 }

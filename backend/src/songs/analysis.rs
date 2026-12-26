@@ -106,6 +106,16 @@ fn discover_duration(path: &std::path::Path) -> Option<i32> {
         .and_then(|duration| duration_seconds(duration.seconds_f64()))
 }
 
+/// Exact duration in seconds; `None` when the file has no decodable audio.
+/// Blocks on GStreamer.
+pub(crate) fn audio_duration_seconds(path: &std::path::Path) -> Option<f64> {
+    let info = discover_info(path).ok()?;
+    if info.audio_streams().is_empty() {
+        return None;
+    }
+    info.duration().map(|duration| duration.seconds_f64())
+}
+
 fn discover_media_blocking(path: &std::path::Path) -> Result<DiscoveredMedia, String> {
     let info = discover_info(path)?;
 

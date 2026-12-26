@@ -10,6 +10,7 @@ use surcast_backend::icecast::models::IcecastMode;
 use surcast_backend::listeners;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
+use surcast_backend::tts::TtsService;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -40,6 +41,7 @@ async fn main() {
     let streamers: StreamersMap = Arc::new(Mutex::new(HashMap::new()));
     let lifecycle = Arc::new(StationLifecycleLocks::default());
     let demos = Arc::new(surcast_backend::demo::Registry::default());
+    let tts = TtsService::new(&config.tts_dir);
     let app = api::router::create_router_with_demos(
         pool.clone(),
         config.clone(),
@@ -48,6 +50,7 @@ async fn main() {
         icecast_manager.clone(),
         listeners_state,
         demos.clone(),
+        tts,
     );
 
     let settings = icecast::models::get_settings(&pool).await;

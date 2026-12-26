@@ -15,6 +15,9 @@ pub struct Config {
     /// in manually (e.g. over FTP) live here under their original names;
     /// the lazy scanner imports them into the database.
     pub music_dir: String,
+    /// Synthesized speech and the Python environment behind it. Kept outside
+    /// `music_dir` so the library scanner never imports clips.
+    pub tts_dir: String,
     pub icecast_public_url: String,
 }
 
@@ -31,6 +34,7 @@ impl Config {
              If .env is correct, check for an exported JWT_SECRET overriding it.",
             jwt_secret.len()
         );
+        let music_dir = absolute_dir(var("MUSIC_DIR").unwrap_or_else(|_| "./music".to_string()));
         Self {
             database_url: var("DATABASE_URL").expect("DATABASE_URL must be set"),
             jwt_secret,
@@ -48,7 +52,8 @@ impl Config {
                 .parse()
                 .expect("SERVER_PORT must be a number"),
             lastfm_api_key: var("LASTFM_API_KEY").ok(),
-            music_dir: absolute_dir(var("MUSIC_DIR").unwrap_or_else(|_| "./music".to_string())),
+            tts_dir: var("TTS_DIR").map_or_else(|_| format!("{}.tts", music_dir.trim_end_matches('/')), absolute_dir),
+            music_dir,
             icecast_public_url: var("ICECAST_PUBLIC_URL").unwrap_or_default(),
         }
     }
@@ -59,9 +64,7 @@ fn absolute_dir(path: String) -> String {
     let absolute = if path.is_absolute() {
         normalize_lexically(&path)
     } else {
-        let joined = env::current_dir()
-            .expect("failed to resolve MUSIC_DIR from the current directory")
-            .join(path);
+        let joined = env::current_dir().expect("failed to resolve the current directory").join(path);
         normalize_lexically(&joined)
     };
     absolute.to_string_lossy().into_owned()
@@ -106,6 +109,7 @@ mod tests {
             ("MUSIC_DIR", "/srv/music"),
         ]);
         assert_eq!(config.music_dir, "/srv/music");
+        assert_eq!(config.tts_dir, "/srv/music.tts");
     }
 
     #[test]

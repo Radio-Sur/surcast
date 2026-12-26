@@ -26,6 +26,8 @@ use crate::songs;
 use crate::stations;
 use crate::stations::handlers::stream::StationLifecycleLocks;
 use crate::streamer::StationStreamer;
+use crate::tts;
+use crate::tts::TtsService;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -42,6 +44,7 @@ pub struct AppState {
     pub lifecycle: Arc<StationLifecycleLocks>,
     pub icecast_manager: IcecastManager,
     pub listeners: Arc<ListenersState>,
+    pub tts: Arc<TtsService>,
 }
 
 use axum::extract::FromRef;
@@ -76,6 +79,12 @@ impl FromRef<AppState> for IcecastManager {
     }
 }
 
+impl FromRef<AppState> for Arc<TtsService> {
+    fn from_ref(state: &AppState) -> Self {
+        state.tts.clone()
+    }
+}
+
 impl FromRef<AppState> for Arc<ListenersState> {
     fn from_ref(state: &AppState) -> Self {
         state.listeners.clone()
@@ -90,6 +99,7 @@ pub fn create_router(
     icecast_manager: IcecastManager,
     listeners: Arc<ListenersState>,
 ) -> Router {
+    let tts = TtsService::new(&config.tts_dir);
     create_router_with_demos(
         db,
         config,
@@ -98,6 +108,7 @@ pub fn create_router(
         icecast_manager,
         listeners,
         Arc::new(crate::demo::Registry::default()),
+        tts,
     )
 }
 
@@ -109,6 +120,7 @@ pub fn create_router_with_demos(
     icecast_manager: IcecastManager,
     listeners: Arc<ListenersState>,
     demos: Arc<crate::demo::Registry>,
+    tts: Arc<TtsService>,
 ) -> Router {
     let state = AppState {
         auth_db: db.clone(),
@@ -120,6 +132,7 @@ pub fn create_router_with_demos(
         lifecycle,
         icecast_manager,
         listeners,
+        tts,
     };
 
     router_for_state(state.clone()).layer(middleware::from_fn_with_state(state, crate::demo::dispatch))
@@ -295,6 +308,20 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             "/api/stations/{id}/auto-fill/trigger",
             post(scheduling::handlers::trigger_auto_fill),
         )
+        .route(
+            "/api/stations/{id}/tts/rules",
+            get(tts::handlers::list_rules).post(tts::handlers::create_rule),
+        )
+        .route(
+            "/api/stations/{id}/tts/rules/{rule_id}",
+            put(tts::handlers::update_rule).delete(tts::handlers::delete_rule),
+        )
+        .route("/api/stations/{id}/tts/templates", get(tts::handlers::list_template_options))
+        .route("/api/stations/{id}/tts/blocks", post(tts::handlers::insert_block))
+        .route(
+            "/api/stations/{id}/tts/blocks/{item_id}/regenerate",
+            post(tts::handlers::regenerate_block),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::middleware::auth_middleware));
 
     let admin_routes = Router::new()
@@ -309,6 +336,26 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/admin/icecast/start", post(icecast::handlers::start_icecast))
         .route("/api/admin/icecast/stop", post(icecast::handlers::stop_icecast))
         .route("/api/admin/icecast/test", post(icecast::handlers::test_connection))
+        .route(
+            "/api/admin/tts/settings",
+            get(tts::handlers::get_settings).put(tts::handlers::save_settings),
+        )
+        .route("/api/admin/tts/voices/{provider}", get(tts::handlers::list_voices))
+        .route(
+            "/api/admin/tts/templates",
+            get(tts::handlers::list_templates).post(tts::handlers::create_template),
+        )
+        .route(
+            "/api/admin/tts/templates/{id}",
+            put(tts::handlers::update_template).delete(tts::handlers::delete_template),
+        )
+        .route("/api/admin/tts/preview", post(tts::handlers::preview))
+        .route("/api/admin/tts/conflicts", post(tts::handlers::check_conflicts))
+        .route("/api/admin/tts/python", get(tts::handlers::python_status))
+        .route("/api/admin/tts/python/assist", post(tts::assist::assist))
+        .route("/api/admin/tts/python/setup", post(tts::handlers::setup_python))
+        .route("/api/admin/tts/python/packages", post(tts::handlers::install_package))
+        .route("/api/admin/tts/python/packages/{name}", delete(tts::handlers::uninstall_package))
         .route_layer(middleware::from_fn(auth::middleware::require_admin))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::middleware::auth_middleware));
 

@@ -349,12 +349,14 @@ mod tests {
                     server_port: 3001,
                     lastfm_api_key: None,
                     music_dir: "/tmp/music".into(),
+                    tts_dir: "/tmp/music.tts".into(),
                     icecast_public_url: "https://stream.example.test".into(),
                 },
                 streamers: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
                 lifecycle: std::sync::Arc::new(Default::default()),
                 icecast_manager: crate::icecast::IcecastManager::new(std::path::PathBuf::from("/tmp/nowplaying-test")),
                 listeners: crate::listeners::ListenersState::new(),
+                tts: crate::tts::TtsService::new("/tmp/music.tts"),
             };
             let station = repository::find_station_by_id(&db.pool, station_id).await.unwrap().unwrap();
             let payload = station_nowplaying(

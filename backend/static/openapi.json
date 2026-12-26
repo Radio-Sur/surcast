@@ -244,6 +244,1117 @@
             "type": "boolean"
           }
         }
+      },
+      "PlaylistResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "chart"
+            ],
+            "description": "`chart` forces playback in playlist order"
+          },
+          "song_count": {
+            "type": "integer"
+          },
+          "total_duration_seconds": {
+            "type": "integer"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreatePlaylistRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "chart"
+            ],
+            "description": "`chart` forces playback in playlist order"
+          }
+        }
+      },
+      "UpdatePlaylistRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "chart"
+            ],
+            "description": "`chart` forces playback in playlist order"
+          }
+        }
+      },
+      "PlaylistSong": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string"
+          },
+          "album": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "has_cover": {
+            "type": "boolean"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string",
+            "description": "Base name with extension"
+          }
+        }
+      },
+      "SortPlaylistSongsRequest": {
+        "type": "object",
+        "required": [
+          "by",
+          "order"
+        ],
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "file_name"
+            ]
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "QueueItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "song",
+              "tts"
+            ]
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "`null` for TTS blocks"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "description": "Song title, or the template name of a TTS block"
+          },
+          "artist": {
+            "type": "string"
+          },
+          "album": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Seconds; 0 until a TTS block is ready"
+          },
+          "has_cover": {
+            "type": "boolean"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "origin_playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "playlist_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_auto_dj": {
+            "type": "boolean"
+          },
+          "tts": {
+            "nullable": true,
+            "description": "`null` for songs",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueueItemTts"
+              }
+            ]
+          }
+        }
+      },
+      "QueueItemTts": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "`null` for blocks inserted by hand"
+          },
+          "anchor_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Queue item an automatic block is attached to"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "rendering",
+              "ready",
+              "failed"
+            ],
+            "description": "Playback skips blocks that are not `ready`"
+          },
+          "text": {
+            "type": "string",
+            "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "elevenlabs",
+              "edge",
+              "gtts"
+            ],
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "TtsSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "retention_hours": {
+            "type": "integer"
+          },
+          "script_timeout_seconds": {
+            "type": "integer"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TtsProviderSettings"
+            },
+            "description": "Fallback order, first entry is tried first"
+          }
+        }
+      },
+      "TtsProviderSettings": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "elevenlabs",
+              "edge",
+              "gtts"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "has_api_key": {
+            "type": "boolean",
+            "description": "The key itself is never returned"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "SaveTtsSettingsRequest": {
+        "type": "object",
+        "required": [
+          "retention_hours",
+          "script_timeout_seconds",
+          "providers"
+        ],
+        "properties": {
+          "retention_hours": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long a played clip is kept for reuse"
+          },
+          "script_timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveTtsProviderRequest"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Every provider exactly once, in fallback order"
+          }
+        }
+      },
+      "SaveTtsProviderRequest": {
+        "type": "object",
+        "required": [
+          "provider",
+          "enabled"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "elevenlabs",
+              "edge",
+              "gtts"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "voice": {
+            "type": "string",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "default": ""
+          },
+          "api_key": {
+            "type": "string",
+            "format": "password",
+            "description": "Absent keeps the stored key, an empty string removes it"
+          }
+        }
+      },
+      "TtsVoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "description": "Empty when the provider has none"
+          }
+        }
+      },
+      "TtsTemplate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "handlebars",
+              "python"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "example": "pl-PL",
+            "description": "BCP-47 language tag"
+          },
+          "voices": {
+            "type": "object",
+            "description": "Per-provider voice overrides, keyed by provider",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "edge": "pl-PL-ZofiaNeural"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveTtsTemplateRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "content",
+          "language"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "handlebars",
+              "python"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "description": "Handlebars template or Python script, at most 100 kB"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "example": "pl-PL",
+            "description": "BCP-47 language tag"
+          },
+          "voices": {
+            "type": "object",
+            "description": "Per-provider voice overrides, keyed by provider",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "edge": "pl-PL-ZofiaNeural"
+            }
+          }
+        }
+      },
+      "TtsTemplateOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "handlebars",
+              "python"
+            ]
+          }
+        }
+      },
+      "TtsPreviewRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "content",
+          "language"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "handlebars",
+              "python"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "example": "pl-PL",
+            "description": "BCP-47 language tag"
+          },
+          "voices": {
+            "type": "object",
+            "description": "Per-provider voice overrides, keyed by provider",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "edge": "pl-PL-ZofiaNeural"
+            }
+          },
+          "synthesize": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also synthesize audio"
+          }
+        }
+      },
+      "TtsPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "description": "Template or script error"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "elevenlabs",
+              "edge",
+              "gtts"
+            ],
+            "nullable": true
+          },
+          "audio": {
+            "type": "string",
+            "nullable": true,
+            "description": "`data:audio/mpeg;base64,...`"
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TtsProviderFailure"
+            },
+            "description": "Providers that were tried and failed"
+          }
+        }
+      },
+      "TtsProviderFailure": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "elevenlabs",
+              "edge",
+              "gtts"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "TtsConflictRequest": {
+        "type": "object",
+        "required": [
+          "template_id",
+          "trigger",
+          "placement",
+          "pregenerate"
+        ],
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "song",
+              "playlist_start",
+              "playlist_end",
+              "schedule"
+            ]
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "pregenerate": {
+            "type": "string",
+            "enum": [
+              "none",
+              "songs_ahead",
+              "playlist"
+            ]
+          }
+        }
+      },
+      "TtsConflictResponse": {
+        "type": "object",
+        "properties": {
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Offending tags (`prev.title`, `time`) or the markers `python`, `schedule`, `playlist`; empty when pregeneration is possible"
+          }
+        }
+      },
+      "TtsPythonStatus": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "installing",
+              "ready",
+              "failed"
+            ]
+          },
+          "python_version": {
+            "type": "string",
+            "nullable": true
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TtsPythonPackage"
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the last operation failed"
+          }
+        }
+      },
+      "TtsPythonPackage": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "builtin": {
+            "type": "boolean",
+            "description": "Part of the default set, cannot be removed"
+          },
+          "requested": {
+            "type": "boolean",
+            "description": "Installed through the panel"
+          }
+        }
+      },
+      "TtsAssistRequest": {
+        "type": "object",
+        "required": [
+          "action",
+          "code"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "hover",
+              "signature",
+              "check"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "Python script, at most 100 kB"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based; ignored by `check`"
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based, in UTF-16 code units; ignored by `check`"
+          }
+        }
+      },
+      "TtsAssistResponse": {
+        "type": "object",
+        "description": "Fields that do not belong to the action are empty",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False while the Python environment is not ready"
+          },
+          "items": {
+            "type": "array",
+            "description": "Completions, best first, at most 200",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "module",
+                    "class",
+                    "function",
+                    "property",
+                    "param",
+                    "variable",
+                    "keyword",
+                    "key"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "documentation": {
+                  "type": "string"
+                },
+                "insert_text": {
+                  "type": "string"
+                },
+                "replace_length": {
+                  "type": "integer",
+                  "description": "Characters before the cursor that `insert_text` replaces"
+                }
+              }
+            }
+          },
+          "hover": {
+            "type": "string",
+            "nullable": true,
+            "description": "Plain text"
+          },
+          "signatures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "documentation": {
+                  "type": "string"
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Substrings of `label`"
+                }
+              }
+            }
+          },
+          "active_parameter": {
+            "type": "integer",
+            "description": "0-based; beyond the last parameter when none is active"
+          },
+          "problems": {
+            "type": "array",
+            "description": "Syntax errors; end positions are exclusive",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "column": {
+                  "type": "integer"
+                },
+                "end_line": {
+                  "type": "integer"
+                },
+                "end_column": {
+                  "type": "integer"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InstallTtsPackageRequest": {
+        "type": "object",
+        "required": [
+          "requirement"
+        ],
+        "properties": {
+          "requirement": {
+            "type": "string",
+            "example": "feedparser>=6"
+          }
+        }
+      },
+      "TtsRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "song",
+              "playlist_start",
+              "playlist_end",
+              "schedule"
+            ]
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule`"
+          },
+          "match_title": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Case-insensitive substring condition; empty matches all"
+          },
+          "match_artist": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "match_album": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "every_n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "08:30",
+              "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
+            },
+            "description": "Required for the `schedule` trigger"
+          },
+          "window_start": {
+            "type": "string",
+            "example": "08:30",
+            "description": "Set together with `window_end`",
+            "nullable": true
+          },
+          "window_end": {
+            "type": "string",
+            "example": "08:30",
+            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
+            "nullable": true
+          },
+          "pregenerate": {
+            "type": "string",
+            "enum": [
+              "none",
+              "songs_ahead",
+              "playlist"
+            ],
+            "description": "`none` renders just in time; the other modes accept only templates without tags unknown in advance"
+          },
+          "pregenerate_songs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveTtsRuleRequest": {
+        "type": "object",
+        "required": [
+          "template_id",
+          "trigger",
+          "placement"
+        ],
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "default": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "song",
+              "playlist_start",
+              "playlist_end",
+              "schedule"
+            ]
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          },
+          "playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule`"
+          },
+          "match_title": {
+            "type": "string",
+            "maxLength": 255,
+            "default": "",
+            "description": "Case-insensitive substring condition; empty matches all"
+          },
+          "match_artist": {
+            "type": "string",
+            "maxLength": 255,
+            "default": ""
+          },
+          "match_album": {
+            "type": "string",
+            "maxLength": 255,
+            "default": ""
+          },
+          "every_n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 1
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday, without duplicates; empty = every day"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "08:30",
+              "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
+            },
+            "description": "Required for the `schedule` trigger"
+          },
+          "window_start": {
+            "type": "string",
+            "example": "08:30",
+            "description": "Set together with `window_end`",
+            "nullable": true
+          },
+          "window_end": {
+            "type": "string",
+            "example": "08:30",
+            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
+            "nullable": true
+          },
+          "pregenerate": {
+            "type": "string",
+            "enum": [
+              "none",
+              "songs_ahead",
+              "playlist"
+            ],
+            "default": "none",
+            "description": "`none` renders just in time; the other modes accept only templates without tags unknown in advance"
+          },
+          "pregenerate_songs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 5
+          }
+        }
+      },
+      "InsertTtsBlockRequest": {
+        "type": "object",
+        "required": [
+          "template_id"
+        ],
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "queue_item_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Neighbouring queue item; without it the block goes to the end of the queue"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "InsertedTtsBlock": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Queue item id"
+          }
+        }
       }
     }
   },
@@ -779,6 +1890,1186 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/queue": {
+      "get": {
+        "summary": "List the station queue (songs and TTS blocks)",
+        "tags": [
+          "Queue"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Queue items in playback order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QueueItem"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/playlists": {
+      "get": {
+        "summary": "List playlists",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaylistResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a playlist",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlaylistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Playlist created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          }
+        }
+      }
+    },
+    "/playlists/{id}": {
+      "get": {
+        "summary": "Get playlist by ID or slug",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Playlist ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playlist details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update playlist",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Playlist ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlaylistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/playlists/{id}/songs": {
+      "get": {
+        "summary": "List playlist songs in playlist order",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Playlist ID or slug"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of songs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "songs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PlaylistSong"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "per_page": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/playlists/{id}/songs/sort": {
+      "put": {
+        "summary": "Sort playlist songs and store the new order",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Playlist ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SortPlaylistSongsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Songs in the new order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaylistSong"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/tts/rules": {
+      "get": {
+        "summary": "List automatic TTS rules of a station",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rules, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TtsRule"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a TTS rule",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTtsRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Rule created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_RULE_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`TTS_PREGENERATE_CONFLICT`"
+          }
+        }
+      }
+    },
+    "/stations/{id}/tts/rules/{rule_id}": {
+      "put": {
+        "summary": "Replace a TTS rule; its queued blocks are rebuilt",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTtsRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_RULE_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`TTS_PREGENERATE_CONFLICT`"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a TTS rule and its queued blocks",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/tts/templates": {
+      "get": {
+        "summary": "List TTS templates available to a station",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Templates by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TtsTemplateOption"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/tts/blocks": {
+      "post": {
+        "summary": "Insert a TTS block into the queue",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsertTtsBlockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Block inserted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsertedTtsBlock"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/tts/blocks/{item_id}/regenerate": {
+      "post": {
+        "summary": "Render a TTS block again",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Queue item ID"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Block scheduled for rendering"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/tts/settings": {
+      "get": {
+        "summary": "Get TTS settings",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings without API keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsSettingsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save TTS settings",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTtsSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_SETTINGS_INVALID`"
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      }
+    },
+    "/admin/tts/voices/{provider}": {
+      "get": {
+        "summary": "List voices of a provider",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "elevenlabs",
+                "edge",
+                "gtts"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Voices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TtsVoice"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "409": {
+            "description": "`TTS_VOICES_UNAVAILABLE`"
+          }
+        }
+      }
+    },
+    "/admin/tts/templates": {
+      "get": {
+        "summary": "List TTS templates",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Templates by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TtsTemplate"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a TTS template",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTtsTemplateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Template created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_TEMPLATE_INVALID`"
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      }
+    },
+    "/admin/tts/templates/{id}": {
+      "put": {
+        "summary": "Update a TTS template; its queued blocks are rendered again",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Template ID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTtsTemplateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_TEMPLATE_INVALID`"
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`TTS_PREGENERATE_CONFLICT`: a rule generates this template in advance"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a TTS template and its queued blocks",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Template ID"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`TTS_TEMPLATE_IN_USE`"
+          }
+        }
+      }
+    },
+    "/admin/tts/preview": {
+      "post": {
+        "summary": "Render a template or script with sample songs",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TtsPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result; template and script errors are reported in `error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_TEMPLATE_INVALID`"
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      }
+    },
+    "/admin/tts/conflicts": {
+      "post": {
+        "summary": "Check whether a template can be generated in advance",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TtsConflictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Conflicting tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsConflictResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/tts/python": {
+      "get": {
+        "summary": "Get the state of the Python environment",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Environment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsPythonStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      }
+    },
+    "/admin/tts/python/assist": {
+      "post": {
+        "summary": "Completions, hover text, signatures and syntax errors for the script editor",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TtsAssistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Suggestions; the script is analysed, never run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsAssistResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`TTS_TEMPLATE_INVALID`: the code exceeds 100 kB"
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
+      }
+    },
+    "/admin/tts/python/setup": {
+      "post": {
+        "summary": "Build the Python environment in the background",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Setup started"
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "409": {
+            "description": "`TTS_PYTHON_BUSY`"
+          }
+        }
+      }
+    },
+    "/admin/tts/python/packages": {
+      "post": {
+        "summary": "Install a Python library in the background",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallTtsPackageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Installation started"
+          },
+          "400": {
+            "description": "`TTS_PACKAGE_INVALID`"
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "409": {
+            "description": "`TTS_PYTHON_BUSY`"
+          }
+        }
+      }
+    },
+    "/admin/tts/python/packages/{name}": {
+      "delete": {
+        "summary": "Remove a Python library in the background",
+        "tags": [
+          "TTS"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Removal started"
+          },
+          "403": {
+            "description": "Admin access required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "`TTS_PACKAGE_BUILTIN` or `TTS_PYTHON_BUSY`"
           }
         }
       }

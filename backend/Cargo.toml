@@ -16,7 +16,8 @@ tower-http = { version = "0.6", features = ["cors", "trace", "fs", "catch-panic"
 tower = "0.4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-chrono = { version = "0.4", features = ["serde"] }
+chrono = { version = "0.4", features = ["serde", "unstable-locales"] }
+handlebars = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
 dotenvy = "0.15"
 sha2 = "0.11"
@@ -29,6 +30,7 @@ base64 = "0.23"
 async-trait = "0.1"
 quick-xml = "0.37"
 mime_guess = "2"
+libc = "0.2"
 lofty = "0.25"
 autocue-rs = { path = "../autocue-rs" }
 gstreamer = { version = "0.25.3", features = ["v1_20"] }
