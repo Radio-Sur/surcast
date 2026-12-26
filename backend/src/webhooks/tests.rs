@@ -613,6 +613,8 @@ async fn secrets_never_reach_the_log() {
             gone.push(setup.webhook(Some(setup.station), "discord", event, json!({ "url": url })).await);
         }
         setup.target.answer_with(&[(401, ""), (401, "")]);
+        // Tests without a log may have marked the message as unwanted.
+        tracing::callsite::rebuild_interest_cache();
         setup.song("One");
         setup.all_over(refused, 1).await;
         for webhook in gone {

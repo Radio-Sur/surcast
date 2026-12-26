@@ -307,6 +307,8 @@ async fn invalid_rules_are_rejected(pool: PgPool) {
         json!({"every_n": 0}),
         json!({"trigger": "interval", "every_minutes": 0}),
         json!({"trigger": "interval", "playlist_id": playlist_id}),
+        json!({"mode": "overlay", "overlay_offset_ms": 60_001}),
+        json!({"mode": "overlay", "duck_db": 0.5}),
         json!({"every_n": 1001}),
         json!({"pregenerate_songs": 0}),
         json!({"pregenerate_songs": 101}),
@@ -446,4 +448,29 @@ async fn tts_is_closed_to_non_admins(pool: PgPool) {
         let (status, _) = api.request(method.clone(), &path, body).await;
         assert_eq!(status, 403, "{method} {path}");
     }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn speech_can_lie_over_the_program(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let template_id = api.template("handlebars", "Hello").await;
+    let play_settings = |value: &Value| json!([value["mode"], value["overlay_offset_ms"], value["duck_db"], value["overlay_target"]]);
+    let (_, created) = api.post(&api.rules_path(), rule(&template_id, json!({}))).await;
+    assert_eq!(play_settings(&created), json!(["insert", 1000, -12.0, "song"]));
+    let change = json!({"mode": "overlay", "overlay_offset_ms": 0, "duck_db": -40, "overlay_target": "block"});
+    let path = format!("{}/{}", api.rules_path(), created["id"].as_str().unwrap());
+    let (_, updated) = api.put(&path, rule(&template_id, change)).await;
+    assert_eq!(play_settings(&updated), json!(["overlay", 0, -40.0, "block"]));
+    assert_eq!(api.get(&api.rules_path()).await.1, json!([updated]));
+
+    let blocks = format!("/api/stations/{}/tts/blocks", api.station_id);
+    let (status, body) = api.post(&blocks, json!({"template_id": template_id, "mode": "overlay"})).await;
+    assert_eq!((status, &body["code"]), (409, &json!("STREAM_NOT_PLAYING")));
+    let anchor = api.create(&blocks, json!({ "template_id": template_id })).await;
+    let over = json!({"template_id": template_id, "queue_item_id": anchor, "placement": "after", "mode": "overlay", "duck_db": -6});
+    api.create(&blocks, over).await;
+    let (_, queue) = api.get(&format!("/api/stations/{}/queue", api.station_id)).await;
+    let block = &queue[1]["tts"];
+    assert_eq!(play_settings(block), json!(["overlay", 1000, -6.0, "song"]));
+    assert_eq!((&block["anchor_item_id"], &block["placement"]), (&json!(anchor), &json!("after")));
 }

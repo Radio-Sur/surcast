@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::blocks::models::{text_enum, Placement, RuleSettings, Trigger};
+use crate::blocks::models::{text_enum, Placement, PlaySettings, RuleSettings, Trigger};
 
 text_enum!(TemplateKind { Handlebars, Python });
 text_enum!(ProviderKind { Elevenlabs, Edge, Gtts });
@@ -90,12 +90,16 @@ pub struct SaveRuleRequest {
 }
 
 /// Inserts a block by hand. Without `queue_item_id` it goes to the end of
-/// the queue. Manual blocks are not glued: the user moves them freely.
+/// the queue. Manual blocks are not glued: the user moves them freely. An
+/// overlay lies over that item instead, or without one over the program as
+/// soon as it is ready.
 #[derive(Debug, Clone, Deserialize)]
 pub struct InsertBlockRequest {
     pub template_id: Uuid,
     pub queue_item_id: Option<Uuid>,
     pub placement: Option<Placement>,
+    #[serde(flatten)]
+    pub play: PlaySettings,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

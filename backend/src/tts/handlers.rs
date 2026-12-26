@@ -21,7 +21,7 @@ use crate::blocks::models::{trim, BlockKind, MAX_NAME_CHARS};
 use crate::blocks::queue::reset_rule;
 use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
 use crate::errors::{AppError, DbResult};
-use crate::stations::handlers::stream::sync_station_queues;
+use crate::stations::handlers::stream::{check_insert, sync_station_queues};
 
 const MAX_CONTENT_BYTES: usize = 100_000;
 const MAX_LANGUAGE_CHARS: usize = 35;
@@ -464,6 +464,7 @@ pub async fn insert_block(
     Json(request): Json<InsertBlockRequest>,
 ) -> Result<(StatusCode, Json<InsertedBlock>), AppError> {
     let station_id = find_station(&state.db, &station_id).await?;
+    check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await?;
     let id = queue::insert_manual_block(&state.db, station_id, &request).await?;
     sync_station(&state, station_id).await?;
     Ok((StatusCode::CREATED, Json(InsertedBlock { id })))

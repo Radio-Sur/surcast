@@ -1,4 +1,5 @@
-//! Decides what is heard: AutoDJ, the DJ, or a transition between them.
+//! Decides what is heard: AutoDJ, the DJ, or a transition between them, and
+//! the clips over AutoDJ.
 //! Pure sample arithmetic without threads, clocks or GStreamer.
 
 use std::collections::VecDeque;
@@ -6,6 +7,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::overlay::{Overlay, Overlays, Place};
 use super::{samples_in_ms, BLOCK_SAMPLES, CHANNELS};
 
 /// A source of interleaved program samples.
@@ -13,6 +15,16 @@ pub(crate) trait PcmSource: Send {
     /// Fills the beginning of `out` and returns the number of samples
     /// written. Never blocks: fewer than `out.len()` means it ran dry.
     fn read(&mut self, out: &mut [i16]) -> usize;
+
+    /// False while it is paused or stopped, whatever it still holds.
+    fn is_open(&self) -> bool {
+        true
+    }
+
+    /// Where an item lies. `None` for one that is not known (any more).
+    fn place(&self, _item: Uuid) -> Option<Place> {
+        None
+    }
 }
 
 /// A source that is always dry.
@@ -52,6 +64,10 @@ pub(crate) enum MixerEvent {
     PlayoutNeeded,
     /// Nothing is left of this DJ. Not sent for a DJ replaced by the next one.
     Over(Uuid),
+    /// The program is being turned down for this clip.
+    OverlayBegun(Uuid),
+    /// This clip is over, or was cut off.
+    OverlayOver(Uuid),
 }
 
 /// A linear change of volume, counted in frames.
@@ -177,6 +193,8 @@ pub(crate) struct ProgramMixer {
     fade_in: Ramp,
     /// Takeovers after which the playout has not dropped its song yet.
     pending_holds: usize,
+    /// Never begin over a DJ, or while one is about to be heard.
+    overlays: Overlays,
 }
 
 impl ProgramMixer {
@@ -187,7 +205,18 @@ impl ProgramMixer {
             takeover: None,
             fade_in: Ramp::DONE,
             pending_holds: 0,
+            overlays: Overlays::new(),
         }
+    }
+
+    /// Lays a clip over the program when it is due.
+    pub fn add_overlay(&mut self, overlay: Overlay) {
+        self.overlays.add(overlay);
+    }
+
+    /// Takes back a clip that has not begun.
+    pub fn remove_overlay(&mut self, id: Uuid) -> Option<Overlay> {
+        self.overlays.remove(id)
     }
 
     /// The previous DJ must have left.
@@ -227,9 +256,12 @@ impl ProgramMixer {
     pub fn render(&mut self, playout: &mut dyn PcmSource, mut out: &mut [i16], events: &mut Vec<MixerEvent>) {
         while !out.is_empty() {
             self.advance(events);
-            let length = out.len().min(self.unchanged_samples());
+            let may_begin = self.on_air.is_none() && self.takeover.is_none() && self.pending_holds == 0;
+            let overlay = self.overlays.advance(playout, may_begin, events);
+            let length = out.len().min(self.unchanged_samples()).min(overlay.saturating_mul(CHANNELS));
             let (segment, rest) = out.split_at_mut(length);
             self.render_segment(playout, segment);
+            self.overlays.mix(segment);
             if let Some(takeover) = &mut self.takeover {
                 takeover.fade_out(segment);
             }
@@ -269,6 +301,7 @@ impl ProgramMixer {
             }
             let dj = self.waiting.pop_front().expect("checked above");
             events.push(MixerEvent::OnAir(dj.id));
+            self.overlays.cut_off();
             self.takeover = None;
             self.fade_in = Ramp::DONE;
             self.pending_holds += 1;

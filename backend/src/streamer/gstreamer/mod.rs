@@ -461,6 +461,7 @@ impl GStreamerPipeline {
                 last_elapsed: gst::ClockTime::ZERO,
             });
             bus::show_title(&self.metadata, plan.current.metadata.clone());
+            self.output.set_schedule(branch::schedule(&reg.live));
 
             let guard = RetiringGuard {
                 registry: self.registry.clone(),
@@ -686,6 +687,7 @@ impl GStreamerPipeline {
                 last_elapsed: gst::ClockTime::ZERO,
             });
             bus::show_title(&self.metadata, plan.current.metadata);
+            self.output.set_schedule(branch::schedule(&reg.live));
         }
         self.output.open();
         #[cfg(test)]
@@ -829,6 +831,8 @@ impl PlaybackPipeline for GStreamerPipeline {
                 active.next = None;
                 active.handover_at = None;
                 active.handed_over = false;
+                let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
+                self.output.set_schedule(branch::schedule(&reg.live));
                 (guard, obsolete)
             };
             if let Some(branch) = obsolete {
@@ -944,6 +948,7 @@ impl PlaybackPipeline for GStreamerPipeline {
             }
 
             reg.live.push(candidate);
+            self.output.set_schedule(branch::schedule(&reg.live));
             active.next = Some((next.track.key, next.track.metadata));
             active.handover_at = handover_at;
             active.handed_over = false;
@@ -1076,12 +1081,15 @@ impl PlaybackPipelineFactory for GStreamerPipelineFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::broadcast::clip::ClipSource;
+    use crate::broadcast::engine::ProgramEngine;
     use crate::broadcast::mixer::PcmSource;
-    use crate::broadcast::samples_in_ms;
+    use crate::broadcast::overlay::Cue;
+    use crate::broadcast::{samples_in_ms, BLOCK_SAMPLES, CHANNELS, SAMPLE_RATE};
     use crate::streamer::controller::StationController;
     use crate::streamer::pipeline::{LoudnessConfig, PipelineTrack, PlannedNext, TransitionPlan};
     use crate::streamer::runtime::StationRuntime;
-    use crate::streamer::testsupport::{self, track, write_wav};
+    use crate::streamer::testsupport::{self, track, write_wav, RecordingDeck};
     use std::path::PathBuf;
     use tokio::sync::mpsc;
     struct GstHarness {
@@ -1546,7 +1554,7 @@ mod tests {
 
         let controller = crate::streamer::controller::test_controller(harness.pipeline.clone(), vec![song_a.clone(), song_b.clone()]);
         let events = harness.take_events();
-        let runtime = StationRuntime::spawn(controller, events);
+        let runtime = StationRuntime::spawn(controller, events, Arc::new(RecordingDeck::default()));
 
         runtime.play().await.unwrap();
 
@@ -2113,7 +2121,7 @@ mod tests {
 
         let controller = crate::streamer::controller::test_controller(harness.pipeline.clone(), vec![song_a.clone()]);
         let events = harness.take_events();
-        let runtime = StationRuntime::spawn(controller, events);
+        let runtime = StationRuntime::spawn(controller, events, Arc::new(RecordingDeck::default()));
 
         let pipeline_for_hook = harness.pipeline.clone();
         let (hook_ran_tx, hook_ran_rx) = tokio::sync::oneshot::channel();
@@ -2372,7 +2380,7 @@ mod tests {
 
             let controller = crate::streamer::controller::test_controller(harness.pipeline.clone(), songs.clone());
             let events = harness.take_events();
-            let runtime = StationRuntime::spawn(controller, events);
+            let runtime = StationRuntime::spawn(controller, events, Arc::new(RecordingDeck::default()));
 
             runtime.play().await.unwrap();
 
@@ -2691,7 +2699,7 @@ mod tests {
 
         let controller = crate::streamer::controller::test_controller(harness.pipeline.clone(), vec![song_a.clone()]);
         let events = harness.take_events();
-        let runtime = StationRuntime::spawn(controller, events);
+        let runtime = StationRuntime::spawn(controller, events, Arc::new(RecordingDeck::default()));
 
         runtime.play().await.unwrap();
 
@@ -3262,6 +3270,141 @@ mod tests {
                 last = now;
             }
         }
+    }
+
+    /// The program of a real engine with clips of 600 ms.
+    struct Broadcast {
+        engine: ProgramEngine,
+        clip: ClipSource,
+        /// The left channel.
+        program: Arc<Mutex<Vec<i16>>>,
+    }
+
+    impl Broadcast {
+        const DUCK: f32 = 0.25;
+        const CLIP: i16 = 1_000;
+
+        fn start(harness: &mut GstHarness, program: Box<dyn PcmSource>) -> Self {
+            let recorded = Arc::<Mutex<Vec<i16>>>::default();
+            let record = recorded.clone();
+            let process = move |block: &mut [i16; BLOCK_SAMPLES]| record.lock().unwrap().extend(block.iter().step_by(CHANNELS));
+            Self {
+                engine: ProgramEngine::start(program, process, |_| {}).unwrap().0,
+                clip: ClipSource {
+                    path: harness.wav(Duration::from_secs(2), Self::CLIP),
+                    start: Duration::from_millis(500),
+                    length: Duration::from_millis(600),
+                    gain: 1.0,
+                },
+                program: recorded,
+            }
+        }
+
+        fn overlay(&self, cue: Cue) {
+            self.engine.add_overlay(uuid::Uuid::new_v4(), self.clip.clone(), cue, Self::DUCK);
+        }
+
+        /// Waits for `seconds` that are not silent.
+        async fn heard(&self, seconds: f64) {
+            let samples = (seconds * f64::from(SAMPLE_RATE)) as usize;
+            let done = || self.program.lock().unwrap().iter().filter(|sample| **sample != 0).count() > samples;
+            testsupport::wait_for_timeout(Duration::from_secs(15), "the program", done).await;
+        }
+
+        /// The longest time around `near` at which the program stays at
+        /// `level`, in milliseconds.
+        fn at_level(&self, level: i16, near: std::ops::Range<i64>) -> std::ops::Range<i64> {
+            let frame = |ms: i64| ms as usize * SAMPLE_RATE as usize / 1_000;
+            let program = self.program.lock().unwrap();
+            let part = &program[frame(near.start)..frame(near.end).min(program.len())];
+            let mut end = 0;
+            let run = part
+                .chunk_by(|a, b| (a - level).abs() <= 15 && (b - level).abs() <= 15)
+                .map(|run| {
+                    end += run.len();
+                    end - run.len()..end
+                })
+                .max_by_key(ExactSizeIterator::len)
+                .unwrap();
+            let ms = |frame: usize| near.start + frame as i64 * 1_000 / i64::from(SAMPLE_RATE);
+            ms(run.start)..ms(run.end)
+        }
+
+        /// The clip is heard from `start` on over an item at `level`, which is
+        /// turned down.
+        fn assert_clip(&self, level: i16, start: i64) {
+            let ducked = (f32::from(level) * Self::DUCK) as i16;
+            let heard = self.at_level(ducked + Self::CLIP, start - 400..start + 1_000);
+            assert!((heard.start - start).abs() <= 50, "{heard:?} instead of {start}");
+            assert!((heard.end - start - 600).abs() <= 50, "{heard:?} instead of {start}");
+        }
+
+        fn first_sound(&self) -> i64 {
+            let first = self.program.lock().unwrap().iter().position(|sample| *sample != 0).unwrap();
+            (first * 1_000 / SAMPLE_RATE as usize) as i64
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn clips_are_heard_where_the_items_are_heard() {
+        let ReadHarness { mut inner, program, .. } = ReadHarness::new().await;
+        let pipeline = inner.pipeline.clone();
+        let current = inner.track(Duration::from_secs(5), 8_000, 0);
+        let next = inner.track(Duration::from_secs(4), 12_000, 1);
+        let (a, b) = (current.key.queue_item_id, next.key.queue_item_id);
+        let broadcast = Broadcast::start(&mut inner, program);
+        let (offset, grace) = (SAMPLE_RATE / 2, None);
+        broadcast.overlay(Cue::Beginning { item: a, offset, grace });
+        broadcast.overlay(Cue::End { item: a, offset });
+        broadcast.overlay(Cue::End { item: b, offset });
+        let crossfade = TransitionPlan::NaiveCrossfade {
+            requested_fade: Duration::from_secs(1),
+        };
+        pipeline.replace(initial_plan(1, current, Some(next), crossfade)).await.unwrap();
+        broadcast.heard(7.9).await;
+        broadcast.engine.stop();
+        pipeline.stop().await.unwrap();
+
+        let start = broadcast.first_sound();
+        broadcast.assert_clip(8_000, start + 500);
+        // Before the transition, not before the end of the file.
+        broadcast.assert_clip(8_000, start + 4_000 - 500 - 600);
+        broadcast.assert_clip(12_000, start + 8_000 - 500 - 600);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn after_a_skip_a_clip_waits_until_the_new_song_is_heard() {
+        let ReadHarness { mut inner, program, .. } = ReadHarness::new().await;
+        let pipeline = inner.pipeline.clone();
+        let [old, new] = [(8_000, 0), (12_000, 1)].map(|(level, position)| inner.track(Duration::from_secs(10), level, position));
+        let broadcast = Broadcast::start(&mut inner, program);
+        let (offset, grace) = (SAMPLE_RATE, None);
+        for item in [&old, &new] {
+            let item = item.key.queue_item_id;
+            broadcast.overlay(Cue::Beginning { item, offset, grace });
+        }
+        let old_key = old.key.clone();
+        pipeline.replace(initial_plan(1, old, None, TransitionPlan::Cut)).await.unwrap();
+        // The first clip is over, and the program back at its volume.
+        broadcast.heard(2.5).await;
+        let skip = PairPlan {
+            mode: ReplaceMode::ActiveReplace {
+                expected_generation: 1,
+                expected_current: old_key,
+            },
+            ..initial_plan(2, new, None, TransitionPlan::Cut)
+        };
+        pipeline.replace(skip).await.unwrap();
+        broadcast.heard(5.5).await;
+        broadcast.engine.stop();
+        pipeline.stop().await.unwrap();
+
+        // Louder than anything before.
+        let change = broadcast.program.lock().unwrap().iter().position(|sample| *sample > 8_100).unwrap();
+        let change = (change * 1_000 / SAMPLE_RATE as usize) as i64;
+        broadcast.assert_clip(12_000, change + 1_000);
     }
 
     #[tokio::test]

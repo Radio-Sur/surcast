@@ -2,6 +2,7 @@ pub mod controller;
 mod driver;
 pub mod gstreamer;
 mod on_air;
+mod overlays;
 pub mod pipeline;
 pub mod queue_manager;
 pub mod queue_repository;
@@ -12,7 +13,8 @@ pub mod runtime;
 pub(crate) mod testsupport;
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use sqlx::PgPool;
 use std::future::Future;
 use std::sync::{Arc, Mutex, RwLock};
@@ -27,6 +29,7 @@ use self::pipeline::{PipelineError, PlaybackPipelineFactory, StationPlaybackConf
 use self::queue_manager::QueueManager;
 use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
+use crate::blocks::models::{Placement, PlaySettings};
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
 use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
 use crate::broadcast::processing::delayed;
@@ -72,10 +75,26 @@ pub struct SongInfo {
     /// LUFS and dBTP; `None` until analyzed.
     pub loudness: Option<f32>,
     pub true_peak_db: Option<f32>,
-    /// False while a TTS block has no audio. Such rows stay in the queue
-    /// state (clients address the current item by index), but playback
-    /// passes over them.
+    /// False while a TTS block has no audio, and for overlays. Such rows stay
+    /// in the queue state (clients address the current item by index), but
+    /// playback passes over them.
     pub playable: bool,
+    /// Set for blocks that are heard over the program instead of taking a turn.
+    pub overlay: Option<Json<OverlayPlace>>,
+}
+
+/// Where and how an overlay is heard.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OverlayPlace {
+    pub anchor_item_id: Option<Uuid>,
+    pub placement: Placement,
+    #[serde(flatten)]
+    pub play: PlaySettings,
+    /// Set without an anchor: over whatever plays then.
+    pub airs_at: Option<DateTime<Utc>>,
+    pub by_rule: bool,
+    /// Whether its audio exists.
+    pub ready: bool,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -194,7 +213,7 @@ impl StationStreamer {
         })
         .map_err(PipelineError::Initialization)?;
         let engine = Arc::new(engine);
-        let runtime = StationRuntime::spawn(controller, playout.events);
+        let runtime = StationRuntime::spawn(controller, playout.events, engine.clone());
         let refresh = Arc::new(Notify::new());
         let (history, entries) = mpsc::unbounded_channel();
         let (pauses, pauses_rx) = mpsc::unbounded_channel();
@@ -215,6 +234,7 @@ impl StationStreamer {
             title,
             history,
             logged: Logged::Nothing,
+            overlay: None,
             release: None,
         };
         let now_playing = SharedOnAir::default();

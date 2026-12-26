@@ -325,7 +325,7 @@ impl Worker {
         let members = load_members(&mut *conn, &rules, &jingles, &queue).await?;
 
         let mut removed = queue.glue();
-        let passed = queue.take_passed_blocks();
+        let passed = queue.take_passed_blocks(moment.now);
         let evaluation = queue.apply_rules(&mut rules, &members, &mut jingles, moment.now, moment.playback);
         removed.extend(queue.glue());
         queue.renumber();

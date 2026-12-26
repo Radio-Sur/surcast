@@ -482,7 +482,8 @@ impl<'a> Fill<'a> {
         .db_error("failed to load the play history")?;
         let queue: Vec<QueuedSong> = sqlx::query_as(&format!(
             "SELECT sq.song_id, {},
-                    COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) AS seconds,
+                    CASE WHEN COALESCE(b.mode, jb.mode) = 'overlay' THEN 0
+                         ELSE COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) END AS seconds,
                     sq.id IS NOT DISTINCT FROM st.current_queue_item_id AS is_current,
                     (sq.id = ANY(st.consumed_queue_item_ids)
                      OR (st.current_queue_cursor_format = 0 AND sq.position < st.current_song_index)) AS is_played

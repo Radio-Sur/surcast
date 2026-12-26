@@ -22,7 +22,7 @@ pub async fn insert_manual_block(db: &PgPool, station_id: Uuid, request: &Insert
         .db_error("failed to find TTS template")?
         .ok_or_else(|| AppError::not_found("TTS template not found".into()))?;
     let content = Content::Speech(Speech::new(request.template_id));
-    let id = insert_manual(&mut tx, station_id, request.queue_item_id, request.placement, content).await?;
+    let id = insert_manual(&mut tx, station_id, request.queue_item_id, request.placement, request.play, content).await?;
     tx.commit().await.db_error("failed to commit TTS block")?;
     Ok(id)
 }

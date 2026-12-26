@@ -1513,7 +1513,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Queue item an automatic block is attached to"
+            "description": "Queue item an automatic block or an overlay is attached to; `null` for an overlay over whatever is on air when it is due"
           },
           "placement": {
             "type": "string",
@@ -1555,6 +1555,34 @@
               "string",
               "null"
             ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         },
         "required": [
@@ -2792,6 +2820,34 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         }
       },
@@ -2935,6 +2991,38 @@
             "minimum": 1,
             "maximum": 100,
             "default": 5
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "default": "insert",
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 1000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "default": -12,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "default": "song",
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         }
       },
@@ -2954,7 +3042,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Neighbouring queue item; without it the block goes to the end of the queue"
+            "description": "Neighbouring queue item, or the one an overlay lies over. Without it the block goes to the end of the queue, and an overlay airs over the program as soon as it is ready"
           },
           "placement": {
             "type": [
@@ -2966,6 +3054,38 @@
               "after",
               null
             ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "default": "insert",
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 1000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "default": -12,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "default": "song",
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         }
       },
@@ -7955,10 +8075,13 @@
             }
           },
           "400": {
-            "description": "Invalid body"
+            "description": "Invalid body, or an overlay field is out of range"
           },
           "404": {
             "description": "No such station, template or queue item"
+          },
+          "409": {
+            "description": "For an overlay without `queue_item_id`: `STREAM_NOT_PLAYING` when nothing is on air, `LIVE_ON_AIR` during a live show"
           }
         },
         "description": "The text comes from a template, see `GET /stations/{id}/tts/templates`. It is spoken before its turn; if that fails, playback passes over it."

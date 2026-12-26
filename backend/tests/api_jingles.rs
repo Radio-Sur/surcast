@@ -335,6 +335,10 @@ async fn rules_are_validated_and_start_their_interval_when_saved(pool: PgPool) {
         json!({"trigger": "interval", "match_title": "x"}),
         json!({"days": [7]}),
         json!({"window_start": "08:00"}),
+        json!({"mode": "overlay", "overlay_offset_ms": -1}),
+        json!({"mode": "overlay", "overlay_offset_ms": 60_001}),
+        json!({"mode": "overlay", "duck_db": -40.5}),
+        json!({"mode": "overlay", "duck_db": 1}),
     ] {
         let (status, body) = api.post(&api.path("rules"), rule(change.clone())).await;
         assert_eq!((status, &body["code"]), (400, &json!("JINGLE_RULE_INVALID")), "{change}: {body}");
@@ -567,4 +571,80 @@ async fn permissions_separate_reading_the_program_and_the_queue(pool: PgPool) {
         ];
         assert_eq!(answers, expected, "{permissions:?}");
     }
+}
+
+fn play_settings(value: &Value) -> Value {
+    json!([value["mode"], value["overlay_offset_ms"], value["duck_db"], value["overlay_target"]])
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn overlays_of_a_rule_stay_with_their_song_and_leave_once_heard(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let items = api.queue_songs("abc").await;
+    api.play(items[0]).await;
+    let set = api.set("Sweepers", "sequential").await;
+    api.add_jingles(set, &["J"]).await;
+    let rule = json!({"set_id": set, "trigger": "song", "placement": "before"});
+    let (status, created) = api.post(&api.path("rules"), rule.clone()).await;
+    assert_eq!((status, play_settings(&created)), (201, json!(["insert", 1000, -12.0, "song"])));
+    let mut overlay = rule;
+    let settings = json!({"mode": "overlay", "overlay_offset_ms": 2500, "duck_db": -18.5, "overlay_target": "block"});
+    overlay.as_object_mut().unwrap().extend(settings.as_object().unwrap().clone());
+    let path = api.path(format_args!("rules/{}", id(&created)));
+    let (status, updated) = api.put(&path, overlay).await;
+    let expected = json!(["overlay", 2500, -18.5, "block"]);
+    assert_eq!((status, play_settings(&updated)), (200, expected.clone()));
+    assert_eq!(api.get(&api.path("rules")).await, json!([updated]));
+
+    api.tick().await;
+    assert_eq!(api.layout().await, "J a J b J c");
+    let queue = api.queue().await;
+    assert_eq!(play_settings(&queue[2]["jingle"]), expected);
+    assert_eq!(queue[2]["jingle"]["anchor_item_id"], json!(items[1]));
+
+    // b moves behind c, and c is removed.
+    let reorder = format!("/api/stations/{}/queue/reorder", api.station);
+    let order: Vec<&Value> = [0, 1, 2, 4, 5, 3].iter().map(|&index| &queue[index]["id"]).collect();
+    assert_eq!(api.put(&reorder, json!({"queue_item_ids": order})).await.0, 200);
+    assert_eq!(api.layout().await, "J a J c J b");
+    assert_eq!(api.delete(&format!("/api/stations/{}/queue/{}", api.station, items[2])).await, 204);
+    assert_eq!(api.layout().await, "J a J b");
+
+    // The one over a was heard, a goes on.
+    sqlx::query("UPDATE stations SET consumed_queue_item_ids = ARRAY[$1::uuid]")
+        .bind(id(&queue[0]))
+        .execute(&pool)
+        .await
+        .unwrap();
+    api.tick().await;
+    assert_eq!(api.layout().await, "a J b");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_overlay_is_laid_over_a_row_by_hand_or_refused(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let items = api.queue_songs("abc").await;
+    api.play(items[1]).await;
+    let set = api.set("Sweepers", "sequential").await;
+    let jingle = api.add_jingles(set, &["J"]).await[0];
+    let path = api.path("queue");
+
+    let (status, body) = api.post(&path, json!({"jingle_id": jingle, "mode": "overlay"})).await;
+    assert_eq!((status, &body["code"]), (409, &json!("STREAM_NOT_PLAYING")));
+    let too_quiet = json!({"jingle_id": jingle, "queue_item_id": items[2], "mode": "overlay", "duck_db": -41});
+    assert_eq!(api.post(&path, too_quiet).await.0, 400);
+    assert_eq!(api.layout().await, "a b c", "neither left a row");
+
+    let over = |item: Uuid, placement: &str| json!({"jingle_id": jingle, "queue_item_id": item, "placement": placement, "mode": "overlay"});
+    let first = api.create(&path, over(items[2], "after")).await;
+    assert_eq!(api.layout().await, "a b c J");
+    let row = &api.queue().await[3]["jingle"];
+    assert_eq!(play_settings(row), json!(["overlay", 1000, -12.0, "song"]));
+    assert_eq!((&row["anchor_item_id"], &row["placement"]), (&json!(items[2]), &json!("after")));
+
+    // What the other overlay lies over, and what plays instead of a.
+    api.create(&path, over(first, "before")).await;
+    api.create(&path, over(items[0], "before")).await;
+    assert_eq!(api.layout().await, "a J b J c J");
+    assert_eq!(api.queue().await[1]["jingle"]["anchor_item_id"], json!(items[1]));
 }

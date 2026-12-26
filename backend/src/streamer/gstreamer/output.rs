@@ -2,13 +2,17 @@
 //! reads it. A full buffer blocks the pipeline, which is what paces the songs.
 
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use gst::prelude::*;
 use gstreamer as gst;
 use gstreamer_app::AppSink;
+use uuid::Uuid;
 
 use super::super::pipeline::PipelineError;
+use crate::broadcast::clip::frames;
 use crate::broadcast::mixer::PcmSource;
+use crate::broadcast::overlay::Place;
 use crate::broadcast::{samples_in_ms, CHANNELS, SAMPLE_RATE};
 
 /// Length of the buffers the audio mixer produces.
@@ -57,11 +61,25 @@ struct Reading {
     /// short pauses the pipeline makes to change its branches.
     open: bool,
     rest: Option<Chunk>,
+    /// Running time of the frame that is read next, in frames. `None` until
+    /// something was read.
+    position: Option<u64>,
+    schedule: Vec<Slot>,
 }
 
 struct Chunk {
     buffer: gst::MappedBuffer<gst::buffer::Readable>,
     offset: usize,
+    /// Running time in frames.
+    starts_at: u64,
+}
+
+/// When an item is in the mixed audio, as running time of the pipeline. The
+/// end is the start of the next item, also when both overlap.
+pub(super) struct Slot {
+    pub item: Uuid,
+    pub start: Duration,
+    pub end: Option<Duration>,
 }
 
 impl Output {
@@ -87,14 +105,25 @@ impl Output {
         *self.reading() = Reading::default();
     }
 
+    /// Replaces what is known about the items in the audio.
+    pub(super) fn set_schedule(&self, schedule: Vec<Slot>) {
+        self.reading().schedule = schedule;
+    }
+
     fn reading(&self) -> MutexGuard<'_, Reading> {
         self.reading.lock().unwrap_or_else(|error| error.into_inner())
     }
 
     fn pull(&self) -> Option<Chunk> {
         let sample = self.sink.try_pull_sample(gst::ClockTime::ZERO)?;
-        let buffer = sample.buffer_owned()?.into_mapped_buffer_readable().ok()?;
-        Some(Chunk { buffer, offset: 0 })
+        let buffer = sample.buffer_owned()?;
+        let starts_at = frames(Duration::from_nanos(buffer.pts()?.nseconds()));
+        let buffer = buffer.into_mapped_buffer_readable().ok()?;
+        Some(Chunk {
+            buffer,
+            offset: 0,
+            starts_at,
+        })
     }
 }
 
@@ -119,10 +148,26 @@ impl PcmSource for Program {
             }
             written += count;
             chunk.offset += count * 2;
+            reading.position = Some(chunk.starts_at + (chunk.offset / (CHANNELS * 2)) as u64);
             if chunk.offset < chunk.buffer.len() {
                 reading.rest = Some(chunk);
             }
         }
         written
+    }
+
+    fn is_open(&self) -> bool {
+        self.0.reading().open
+    }
+
+    fn place(&self, item: Uuid) -> Option<Place> {
+        let reading = self.0.reading();
+        let position = reading.position? as i64;
+        let slot = reading.schedule.iter().find(|slot| slot.item == item)?;
+        let relative = |at: Duration| frames(at) as i64 - position;
+        Some(Place {
+            start: relative(slot.start),
+            end: slot.end.map(relative),
+        })
     }
 }

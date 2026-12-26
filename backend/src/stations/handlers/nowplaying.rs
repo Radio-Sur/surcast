@@ -667,6 +667,7 @@ mod tests {
             loudness: None,
             true_peak_db: None,
             playable: true,
+            overlay: None,
         }
     }
 

@@ -5,12 +5,19 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
 use uuid::Uuid;
 
-use super::models::{Placement, RuleSettings, Trigger};
+use super::models::{OverlayTarget, Placement, PlaySettings, RuleSettings, Trigger};
 use crate::jingles::pool::JinglePool;
 use crate::tts::models::{BlockStatus, Pregenerate};
 
-/// How late a `schedule` rule may still fire, e.g. after a station start.
+/// How late a `schedule` rule may still fire, e.g. after a station start, and
+/// how long an overlay may wait after its time.
 const SCHEDULE_GRACE: TimeDelta = TimeDelta::minutes(2);
+/// How long before its time an overlay over whatever plays is queued, which
+/// leaves room to generate its speech.
+const OVERLAY_LEAD: TimeDelta = TimeDelta::minutes(2);
+/// How late an overlay of a rule may still start over the beginning of an
+/// item. Later it would seem to be about something else.
+pub(crate) const BEGINNING_GRACE: TimeDelta = TimeDelta::seconds(10);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Song {
@@ -31,6 +38,9 @@ pub(crate) struct Block {
     pub rule_created_at: Option<DateTime<Utc>>,
     pub anchor_item_id: Option<Uuid>,
     pub placement: Placement,
+    pub play: PlaySettings,
+    /// For overlays over whatever plays at this time. They have no anchor.
+    pub airs_at: Option<DateTime<Utc>>,
     pub content: Content,
 }
 
@@ -81,6 +91,11 @@ impl Speech {
     pub fn is_playable(&self) -> bool {
         self.status == BlockStatus::Ready && self.clip_id.is_some()
     }
+
+    /// Generated, but there is nothing to hear.
+    fn is_silent(&self) -> bool {
+        self.status == BlockStatus::Failed || self.status == BlockStatus::Ready && self.clip_id.is_none()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +132,11 @@ impl Item {
             Kind::Song(_) => None,
             Kind::Block(block) => Some(block),
         }
+    }
+
+    /// The block of a row that takes no turn, but lies over another one.
+    pub fn overlay(&self) -> Option<&Block> {
+        self.block().filter(|block| block.play.is_overlay())
     }
 
     pub fn speech(&self) -> Option<&Speech> {
@@ -219,6 +239,8 @@ impl Rule {
             rule_created_at: Some(self.created_at),
             anchor_item_id,
             placement,
+            play: self.settings.play,
+            airs_at: None,
             content,
         })
     }
@@ -256,12 +278,14 @@ impl Queue {
         })
     }
 
-    /// Not yet started rows in play order, with their index.
+    /// Not yet started rows in play order, with their index. Overlays over
+    /// the beginning of the current item stand before it.
     pub fn ahead(&self) -> impl Iterator<Item = (usize, &Item)> {
+        let start = self.start();
         self.items
             .iter()
             .enumerate()
-            .skip(self.start())
+            .filter(move |(index, item)| *index >= start || item.overlay().is_some())
             .filter(|(_, item)| Some(item.id) != self.current && !self.consumed.contains(&item.id))
     }
 
@@ -270,8 +294,53 @@ impl Queue {
     }
 
     /// Puts glued blocks directly beside their anchor. Takes `before` blocks
-    /// without an anchor out of the queue and returns them.
+    /// and overlays without an anchor out of the queue and returns them.
     pub fn glue(&mut self) -> Vec<Item> {
+        // Last, because they may lie over a block that is glued itself.
+        let (overlays, items) = std::mem::take(&mut self.items)
+            .into_iter()
+            .partition(|item| item.overlay().is_some() && !self.is_started(item.id));
+        self.items = items;
+        let mut orphans = self.glue_blocks();
+        orphans.extend(self.lay_overlays(overlays));
+        orphans
+    }
+
+    /// Puts overlays next to their anchor, and those over whatever plays
+    /// behind the current item. Returns the ones whose anchor is gone.
+    fn lay_overlays(&mut self, mut overlays: Vec<Item>) -> Vec<Item> {
+        if overlays.is_empty() {
+            return overlays;
+        }
+        overlays.sort_by_key(|item| {
+            let block = item.block();
+            let created_at = block.and_then(|block| block.rule_created_at);
+            let airs_at = block.and_then(|block| block.airs_at);
+            (airs_at, created_at.is_none(), created_at, block.and_then(|block| block.rule_id))
+        });
+        let mut sides: HashMap<(Uuid, Placement), Vec<Item>> = HashMap::new();
+        let mut timed = Vec::new();
+        for item in overlays {
+            match item.anchor() {
+                Some(side) => sides.entry(side).or_default().push(item),
+                None => timed.push(item),
+            }
+        }
+        for item in std::mem::take(&mut self.items) {
+            let id = item.id;
+            self.items.extend(sides.remove(&(id, Placement::Before)).unwrap_or_default());
+            self.items.push(item);
+            if Some(id) == self.current {
+                self.items.append(&mut timed);
+            }
+            self.items.extend(sides.remove(&(id, Placement::After)).unwrap_or_default());
+        }
+        let start = self.start();
+        self.items.splice(start..start, timed);
+        sides.into_values().flatten().collect()
+    }
+
+    fn glue_blocks(&mut self) -> Vec<Item> {
         let songs: HashSet<Uuid> = self.items.iter().filter(|item| item.song().is_some()).map(|item| item.id).collect();
         let mut sides: HashMap<(Uuid, Placement), Vec<Item>> = HashMap::new();
         let mut rest = Vec::with_capacity(self.items.len());
@@ -333,19 +402,68 @@ impl Queue {
     }
 
     /// Takes out blocks that already played or whose slot has passed.
-    pub fn take_passed_blocks(&mut self) -> Vec<Item> {
+    pub fn take_passed_blocks(&mut self, now: DateTime<Local>) -> Vec<Item> {
         let current = self.current_index().unwrap_or(0);
-        let mut passed = Vec::new();
-        let mut kept = Vec::with_capacity(self.items.len());
-        for (index, item) in std::mem::take(&mut self.items).into_iter().enumerate() {
-            if item.block().is_some() && (index < current || self.consumed.contains(&item.id)) {
-                passed.push(item);
-            } else {
-                kept.push(item);
-            }
-        }
+        let has_passed = |index: usize| index < current || self.consumed.contains(&self.items[index].id);
+        let passed: HashSet<Uuid> = (0..self.items.len())
+            .filter(|&index| match self.items[index].block() {
+                None => false,
+                Some(_) if self.consumed.contains(&self.items[index].id) => true,
+                Some(block) if !block.play.is_overlay() => index < current,
+                Some(block) => match block.airs_at {
+                    Some(airs_at) => airs_at + SCHEDULE_GRACE < now.to_utc(),
+                    None => self.row_below(index).is_none_or(has_passed),
+                },
+            })
+            .map(|index| self.items[index].id)
+            .collect();
+        let (passed, kept) = std::mem::take(&mut self.items)
+            .into_iter()
+            .partition(|item| passed.contains(&item.id));
         self.items = kept;
         passed
+    }
+
+    /// Index of the row that the anchored overlay at `index` lies over. `None`
+    /// when its anchor is gone.
+    fn row_below(&self, index: usize) -> Option<usize> {
+        let overlay = self.items[index].overlay()?;
+        let anchor = self.items.iter().position(|item| Some(item.id) == overlay.anchor_item_id)?;
+        Some(row_below(
+            anchor,
+            self.items.len(),
+            overlay.placement,
+            overlay.play.overlay_target,
+            |index| {
+                let item = &self.items[index];
+                let is_silent = item.speech().is_some_and(Speech::is_silent);
+                if item.song().is_some() {
+                    Row::Song
+                } else if item.overlay().is_some() || is_silent || self.consumed.contains(&item.id) {
+                    Row::Skipped
+                } else {
+                    Row::Block
+                }
+            },
+        ))
+    }
+
+    /// Index of the row that an overlay put over row `item_id` by hand is
+    /// glued to: that row, what it lies over itself, or the current item when
+    /// it has passed already.
+    pub fn overlay_anchor(&self, item_id: Uuid) -> Option<usize> {
+        let find = |id: Uuid| self.items.iter().position(|item| item.id == id);
+        let mut index = find(item_id)?;
+        while let Some(overlay) = self.items[index].overlay() {
+            index = overlay.anchor_item_id.and_then(find).or(self.current_index())?;
+        }
+        let current = self.current_index();
+        let has_passed = self.consumed.contains(&self.items[index].id) || current.is_some_and(|current| index < current);
+        if has_passed {
+            current
+        } else {
+            Some(index)
+        }
     }
 
     /// Estimated air time of every row.
@@ -360,19 +478,37 @@ impl Queue {
 
     fn timeline(&self, now: DateTime<Local>, playback: Option<Playback>) -> (Vec<DateTime<Local>>, DateTime<Local>) {
         let mut at = playback.map_or(now, |playback| current_end(now, playback));
-        let air_times = self
+        let turns: Vec<_> = self
             .items
             .iter()
             .map(|item| {
-                if self.consumed.contains(&item.id) || (playback.is_some() && Some(item.id) == self.current) {
-                    return now;
+                if self.consumed.contains(&item.id) || item.overlay().is_some() {
+                    return (now, now);
+                }
+                if let Some(playback) = playback.filter(|_| Some(item.id) == self.current) {
+                    return (now - playback.elapsed, at);
                 }
                 let starts_at = at;
                 at += item.duration();
-                starts_at
+                (starts_at, at)
             })
             .collect();
-        (air_times, at)
+        let air_times = self.items.iter().enumerate().map(|(index, item)| {
+            let overlay = item.overlay().filter(|_| !self.consumed.contains(&item.id));
+            let starts_at = overlay.and_then(|overlay| {
+                if let Some(airs_at) = overlay.airs_at {
+                    return Some(airs_at.with_timezone(&Local));
+                }
+                let (from, until) = turns[self.row_below(index)?];
+                let offset = TimeDelta::milliseconds(overlay.play.overlay_offset_ms.into());
+                Some(match overlay.placement {
+                    Placement::Before => from + offset,
+                    Placement::After => (until - offset - item.duration()).max(from),
+                })
+            });
+            starts_at.unwrap_or(turns[index].0).max(now)
+        });
+        (air_times.collect(), at)
     }
 
     /// Evaluates the rules (oldest first) and adds the blocks they ask for,
@@ -428,7 +564,10 @@ impl Queue {
                         continue;
                     }
                 }
-                if !(is_current && settings.placement == Placement::Before) {
+                let missed = is_current
+                    && settings.placement == Placement::Before
+                    && (!settings.play.is_overlay() || playback.is_some_and(|playback| beginning_has_passed(&settings.play, playback)));
+                if !missed {
                     let block = rule.block(jingles, now, Some(item.id), settings.placement);
                     blocks.extend(block.map(|block| Item::new_block(block, Some(item))));
                 }
@@ -439,6 +578,7 @@ impl Queue {
 
         if let Some(playback) = playback {
             blocks.extend(self.apply_clock_rules(rules, jingles, now, current_end(now, playback), &mut evaluation));
+            blocks.extend(self.apply_timed_overlays(rules, jingles, now, &mut evaluation));
         }
         self.items.append(&mut blocks);
         evaluation
@@ -462,9 +602,9 @@ impl Queue {
             return glued;
         }
         let mut unglued_at = self.current_index().map_or_else(|| self.start(), |index| index + 1);
-        for rule in rules.iter_mut() {
+        for rule in rules.iter_mut().filter(|rule| !rule.settings.play.is_overlay()) {
             let fired_at = match rule.settings.trigger {
-                Trigger::Schedule => due_occurrence(rule, now, current_ends),
+                Trigger::Schedule => occurrences(rule, now, current_ends).max(),
                 Trigger::Interval if self.is_waiting(rule.id) => None,
                 Trigger::Interval => interval_is_due(rule, current_ends).then_some(current_ends),
                 Trigger::Song | Trigger::PlaylistStart | Trigger::PlaylistEnd => None,
@@ -498,6 +638,45 @@ impl Queue {
         glued
     }
 
+    /// The overlays of `schedule` and `interval` rules that are due soon. They
+    /// air at that time whatever plays then.
+    fn apply_timed_overlays(
+        &self,
+        rules: &mut [Rule],
+        jingles: &mut JinglePools,
+        now: DateTime<Local>,
+        evaluation: &mut Evaluation,
+    ) -> Vec<Item> {
+        let until = now + OVERLAY_LEAD;
+        let neighbour = self.current_index().map(|index| &self.items[index]);
+        let mut overlays = Vec::new();
+        for rule in rules.iter_mut().filter(|rule| rule.settings.play.is_overlay()) {
+            let airs_at = match rule.settings.trigger {
+                Trigger::Schedule => {
+                    let (passed, coming): (Vec<_>, Vec<_>) = occurrences(rule, now, until).partition(|at| *at <= now);
+                    passed.into_iter().max().or(coming.into_iter().min())
+                }
+                Trigger::Interval if self.is_waiting(rule.id) => None,
+                Trigger::Interval => Some(interval_end(rule).max(now)).filter(|at| *at <= until && in_window(&rule.settings, *at)),
+                Trigger::Song | Trigger::PlaylistStart | Trigger::PlaylistEnd => None,
+            };
+            let Some(airs_at) = airs_at.filter(|_| rule.is_active(jingles)) else {
+                continue;
+            };
+            let Some(block) = rule.block(jingles, now, None, rule.settings.placement) else {
+                continue;
+            };
+            rule.last_fired_at = Some(airs_at.to_utc());
+            evaluation.rule_changed(rule.id);
+            let block = Block {
+                airs_at: Some(airs_at.to_utc()),
+                ..block
+            };
+            overlays.push(Item::new_block(block, neighbour));
+        }
+        overlays
+    }
+
     /// Whether a block of the rule is still to be played.
     fn is_waiting(&self, rule_id: Uuid) -> bool {
         self.ahead()
@@ -518,6 +697,38 @@ fn current_end(now: DateTime<Local>, playback: Playback) -> DateTime<Local> {
     now + (playback.duration - playback.elapsed).max(TimeDelta::zero())
 }
 
+/// Whether it is too late for an overlay over the beginning of the current
+/// item.
+fn beginning_has_passed(play: &PlaySettings, playback: Playback) -> bool {
+    playback.elapsed > TimeDelta::milliseconds(play.overlay_offset_ms.into()) + BEGINNING_GRACE
+}
+
+/// What a row is to an overlay that looks for a block to lie over.
+pub(crate) enum Row {
+    Song,
+    /// Takes a turn that is not over yet.
+    Block,
+    /// Another overlay, or a block without a turn.
+    Skipped,
+}
+
+/// Index of the row that an overlay lies over. `anchor` is the index of its
+/// anchor among `count` rows.
+pub(crate) fn row_below(anchor: usize, count: usize, placement: Placement, target: OverlayTarget, row: impl Fn(usize) -> Row) -> usize {
+    if target == OverlayTarget::Song || !matches!(row(anchor), Row::Song) {
+        return anchor;
+    }
+    let next = |&index: &usize| match placement {
+        Placement::Before => index.checked_sub(1),
+        Placement::After => Some(index + 1).filter(|index| *index < count),
+    };
+    std::iter::successors(next(&anchor), next)
+        .map(|index| (index, row(index)))
+        .find(|(_, row)| !matches!(row, Row::Skipped))
+        .filter(|(_, row)| matches!(row, Row::Block))
+        .map_or(anchor, |(index, _)| index)
+}
+
 impl Block {
     /// A block nobody but the user places.
     pub fn manual(content: Content) -> Self {
@@ -526,6 +737,8 @@ impl Block {
             rule_created_at: None,
             anchor_item_id: None,
             placement: Placement::Before,
+            play: PlaySettings::default(),
+            airs_at: None,
             content,
         }
     }
@@ -569,15 +782,15 @@ fn in_window(rule: &RuleSettings, at: DateTime<Local>) -> bool {
     }
 }
 
-/// The latest clock time of the rule that falls due by `until` and has not
-/// fired yet. Several at one boundary make one announcement.
-fn due_occurrence(rule: &Rule, now: DateTime<Local>, until: DateTime<Local>) -> Option<DateTime<Local>> {
+/// The clock times of the rule that fall due by `until` and have not fired
+/// yet. Several at one boundary make one announcement.
+fn occurrences(rule: &Rule, now: DateTime<Local>, until: DateTime<Local>) -> impl Iterator<Item = DateTime<Local>> + '_ {
     let earliest = now - SCHEDULE_GRACE;
     let fired_at = rule.last_fired_at.unwrap_or(rule.created_at);
     earliest
         .date_naive()
         .iter_days()
-        .take_while(|date| *date <= until.date_naive())
+        .take_while(move |date| *date <= until.date_naive())
         .filter(|date| on_day(&rule.settings, *date))
         .flat_map(|date| {
             rule.settings
@@ -585,15 +798,18 @@ fn due_occurrence(rule: &Rule, now: DateTime<Local>, until: DateTime<Local>) -> 
                 .iter()
                 .filter_map(move |time| Local.from_local_datetime(&date.and_time(*time)).earliest())
         })
-        .filter(|at| *at >= earliest && *at <= until && *at > fired_at)
-        .max()
+        .filter(move |at| *at >= earliest && *at <= until && *at > fired_at)
 }
 
 /// Whether `every_minutes` have passed when the block would air. Counting from
 /// air time to air time also keeps a paused station from catching up.
 fn interval_is_due(rule: &Rule, airs_at: DateTime<Local>) -> bool {
+    airs_at >= interval_end(rule) && in_window(&rule.settings, airs_at)
+}
+
+fn interval_end(rule: &Rule) -> DateTime<Local> {
     let fired_at = rule.last_fired_at.unwrap_or(rule.created_at);
-    airs_at.to_utc() >= fired_at + TimeDelta::minutes(rule.settings.every_minutes.into()) && in_window(&rule.settings, airs_at)
+    (fired_at + TimeDelta::minutes(rule.settings.every_minutes.into())).with_timezone(&Local)
 }
 
 /// Indices of the playlist songs, from `first` on, that the rule will place a
@@ -659,6 +875,7 @@ pub(crate) fn role_heir(queue: &Queue, index: usize, removed: &HashSet<Uuid>, fo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blocks::models::Mode;
     use crate::jingles::models::PlaybackOrder;
 
     fn at(hour: u32, minute: u32) -> DateTime<Local> {
@@ -693,6 +910,7 @@ mod tests {
                 times: Vec::new(),
                 window_start: None,
                 window_end: None,
+                play: PlaySettings::default(),
             },
             content: RuleContent::Speech {
                 template_id: Uuid::new_v4(),
@@ -774,7 +992,7 @@ mod tests {
         playback: Option<Playback>,
     ) -> Vec<Item> {
         let mut removed = queue.glue();
-        removed.extend(queue.take_passed_blocks());
+        removed.extend(queue.take_passed_blocks(now));
         queue.apply_rules(rules, &HashSet::new(), jingles, now, playback);
         removed.extend(queue.glue());
         queue.renumber();
@@ -1216,5 +1434,189 @@ mod tests {
         let mut filled = JinglePools::from([(set_id, JinglePool::sample(PlaybackOrder::Shuffle, 2, 0))]);
         tick_with(&mut queue, &mut rules, &mut filled, at(12, 0), playback);
         assert_eq!(layout(&queue, &rules), "a23b1c");
+    }
+
+    fn overlay(trigger: Trigger, placement: Placement) -> Rule {
+        rule(trigger, placement).with(|rule| rule.play.mode = Mode::Overlay)
+    }
+
+    #[test]
+    fn overlays_stand_beside_their_anchor_and_take_no_time() {
+        let mut queue = queue("abc");
+        let mut rules = [
+            overlay(Trigger::Song, Placement::Before),
+            rule(Trigger::Song, Placement::Before),
+            overlay(Trigger::Song, Placement::After),
+            rule(Trigger::Song, Placement::After),
+        ];
+        tick(&mut queue, &mut rules);
+        // The beginning of the current song is still to come for an overlay.
+        assert_eq!(layout(&queue, &rules), "1a3421b3421c34");
+        assert!(tick(&mut queue, &mut rules).is_empty());
+        assert_eq!(layout(&queue, &rules), "1a3421b3421c34");
+
+        let (times, end) = queue.timeline(at(12, 0), playing(&queue, 0));
+        let speech = queue.items[3].duration();
+        assert_eq!(end, at(12, 9) + speech * 5);
+        let b = at(12, 3) + speech * 2;
+        assert_eq!(times[6], b);
+        assert_eq!(times[5], b + TimeDelta::seconds(1), "a second after the beginning");
+        assert_eq!(times[7], b + TimeDelta::seconds(179) - speech, "ends a second before the end");
+    }
+
+    #[test]
+    fn an_overlay_follows_its_anchor_and_goes_with_it() {
+        let mut queue = queue("abc");
+        let mut rules = [overlay(Trigger::Song, Placement::Before), overlay(Trigger::Song, Placement::After)];
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "1a21b21c2");
+
+        let b = queue.items.remove(4);
+        queue.items.push(b.clone());
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "1a21c21b2");
+
+        queue.items.retain(|item| item.id != b.id);
+        assert_eq!(tick(&mut queue, &mut rules).len(), 2, "the overlays of b");
+        assert_eq!(layout(&queue, &rules), "1a21c2");
+
+        // The song has finished without the overlay over its end.
+        advance_to(&mut queue, "c");
+        let gone = tick(&mut queue, &mut rules);
+        assert_eq!(gone.len(), 2);
+        assert_eq!(layout(&queue, &rules), "a1c2");
+    }
+
+    fn advance_to(queue: &mut Queue, title: &str) {
+        let is_target = |item: &Item| item.song().is_some_and(|song| song.title == title);
+        let index = queue.items.iter().position(is_target).unwrap();
+        queue.consumed.extend(queue.current);
+        queue.current = Some(queue.items[index].id);
+    }
+
+    #[test]
+    fn an_overlay_over_the_beginning_is_planned_only_while_it_makes_sense() {
+        let mut rules = [overlay(Trigger::Song, Placement::Before)];
+        for (elapsed, expected) in [(11, "1a"), (12, "a")] {
+            let mut queue = queue("a");
+            let playback = playing(&queue, elapsed);
+            tick_at(&mut queue, &mut rules, at(12, 0), playback);
+            assert_eq!(layout(&queue, &rules), expected);
+        }
+    }
+
+    #[test]
+    fn an_overlay_can_lie_over_the_block_beside_its_song() {
+        let over_block = |placement| overlay(Trigger::Song, placement).with(|rule| rule.play.overlay_target = OverlayTarget::Block);
+        let mut queue = queue("ab");
+        let mut rules = [
+            over_block(Placement::Before),
+            overlay(Trigger::Song, Placement::Before),
+            rule(Trigger::Song, Placement::Before),
+        ];
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "12a312b");
+        let block = queue.items[3].id;
+        assert_eq!(queue.row_below(4), Some(3), "the inserted block, not the overlay between");
+        assert_eq!(queue.row_below(5), Some(6));
+        assert_eq!(queue.row_below(0), Some(2), "there is none beside a");
+
+        // The block is over before its song begins.
+        queue.consumed.extend(queue.current);
+        queue.current = Some(block);
+        assert_eq!(tick(&mut queue, &mut rules).len(), 2, "the overlays of a");
+        assert_eq!(layout(&queue, &rules), "a312b");
+        advance_to(&mut queue, "b");
+        queue.consumed.insert(block);
+        tick(&mut queue, &mut rules);
+        let left = queue.items.iter().filter(|item| item.overlay().is_some()).count();
+        assert_eq!(left, 2, "without the block both lie over the song");
+
+        // A failed announcement has no beginning to lie over.
+        let mut queue = self::queue("ab");
+        tick(&mut queue, &mut rules);
+        let Kind::Block(Block {
+            content: Content::Speech(speech),
+            ..
+        }) = &mut queue.items[3].kind
+        else {
+            panic!("an announcement");
+        };
+        speech.status = BlockStatus::Failed;
+        assert_eq!(queue.row_below(4), Some(6));
+    }
+
+    #[test]
+    fn a_scheduled_overlay_airs_at_the_time_itself() {
+        let mut queue = queue("ab");
+        let mut rules = [overlay(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(12, 0)])];
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, at(11, 57), playback);
+        assert_eq!(layout(&queue, &rules), "ab");
+        // Early enough to generate its speech.
+        tick_at(&mut queue, &mut rules, at(11, 58), playback);
+        assert_eq!(layout(&queue, &rules), "a1b");
+        assert_eq!(queue.timeline(at(11, 58), playback).0[1], at(12, 0));
+        assert_eq!(queue.items[1].overlay().unwrap().anchor_item_id, None);
+        tick_at(&mut queue, &mut rules, at(12, 1), playback);
+        assert_eq!(layout(&queue, &rules), "a1b", "it does not fire again");
+
+        // It is over what plays then.
+        advance_to(&mut queue, "b");
+        tick_at(&mut queue, &mut rules, at(12, 2), playback);
+        assert_eq!(layout(&queue, &rules), "ab1");
+        let too_late = at(12, 2) + TimeDelta::seconds(1);
+        assert_eq!(tick_at(&mut queue, &mut rules, too_late, playback).len(), 1);
+        assert_eq!(layout(&queue, &rules), "ab");
+    }
+
+    #[test]
+    fn an_interval_overlay_waits_for_its_time_and_window() {
+        let mut queue = queue("a");
+        let mut rules = [overlay(Trigger::Interval, Placement::Before).with(|rule| {
+            rule.every_minutes = 30;
+            rule.window_end = Some(time(13, 0));
+            rule.window_start = Some(time(8, 0));
+        })];
+        rules[0].last_fired_at = Some(at(12, 0).to_utc());
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, at(12, 27), playback);
+        assert_eq!(layout(&queue, &rules), "a");
+        tick_at(&mut queue, &mut rules, at(12, 28), playback);
+        assert_eq!(layout(&queue, &rules), "a1");
+        assert_eq!(queue.items[1].overlay().unwrap().airs_at, Some(at(12, 30).to_utc()));
+
+        queue.consumed.insert(queue.items[1].id);
+        tick_at(&mut queue, &mut rules, at(12, 59), playback);
+        assert_eq!(layout(&queue, &rules), "a", "13:00 is outside its hours");
+    }
+
+    #[test]
+    fn overlays_do_not_count_for_other_rules() {
+        let mut queue = queue("abcd");
+        let mut rules = [
+            overlay(Trigger::Song, Placement::After),
+            rule(Trigger::Song, Placement::After).with(|rule| rule.every_n = 3),
+        ];
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "a1b1c12d1");
+    }
+
+    #[test]
+    fn an_overlay_put_over_another_row_finds_what_to_hold_on_to() {
+        let mut queue = queue("abc");
+        let mut rules = [
+            overlay(Trigger::Song, Placement::After),
+            overlay(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(12, 0)]),
+        ];
+        advance(&mut queue);
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "ab21c1");
+        let anchor = |index: usize| queue.overlay_anchor(queue.items[index].id);
+        assert_eq!(anchor(4), Some(4));
+        assert_eq!(anchor(5), Some(4), "what the overlay there lies over");
+        assert_eq!(anchor(2), Some(1), "over what plays");
+        assert_eq!(anchor(0), Some(1), "a has passed");
+        assert_eq!(queue.overlay_anchor(Uuid::new_v4()), None);
     }
 }

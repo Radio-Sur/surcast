@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::models::{BlockKind, Placement, Trigger};
+use super::models::{BlockKind, Placement, PlaySettings, Trigger};
 use super::plan::{role_heir, Block, Content, Item, Jingle, Kind, Queue, Song, Speech};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::service::auto_fill::lock_station_queue;
@@ -67,8 +67,12 @@ pub(crate) async fn insert_manual(
     station_id: Uuid,
     beside: Option<Uuid>,
     placement: Option<Placement>,
+    play: PlaySettings,
     content: Content,
 ) -> Result<Uuid, AppError> {
+    if play.is_overlay() {
+        return insert_overlay(conn, station_id, beside, placement, play, content).await;
+    }
     let mut queue = load(&mut *conn, station_id).await?;
     let requested = match beside {
         Some(item_id) => {
@@ -93,6 +97,43 @@ pub(crate) async fn insert_manual(
     let item = Item::new_block(Block::manual(content), queue.items.get(neighbour));
     let id = item.id;
     queue.items.insert(index, item);
+
+    let orphans = queue.glue();
+    queue.renumber();
+    save(conn, station_id, &queue, &orphans).await?;
+    Ok(id)
+}
+
+/// [`insert_manual`] for overlays. Without `over` it airs as soon as it is
+/// ready, over whatever plays then.
+async fn insert_overlay(
+    conn: &mut PgConnection,
+    station_id: Uuid,
+    over: Option<Uuid>,
+    placement: Option<Placement>,
+    play: PlaySettings,
+    content: Content,
+) -> Result<Uuid, AppError> {
+    let mut queue = load(&mut *conn, station_id).await?;
+    let anchor = match over {
+        Some(item_id) => Some(
+            queue
+                .overlay_anchor(item_id)
+                .ok_or_else(|| AppError::not_found("Queue item not found".into()))?,
+        ),
+        None => None,
+    };
+    let block = Block {
+        anchor_item_id: anchor.map(|index| queue.items[index].id),
+        placement: placement.unwrap_or(Placement::Before),
+        play,
+        airs_at: anchor.is_none().then(Utc::now),
+        ..Block::manual(content)
+    };
+    let neighbour = anchor.or_else(|| queue.current_index());
+    let item = Item::new_block(block, neighbour.map(|index| &queue.items[index]));
+    let id = item.id;
+    queue.items.push(item);
 
     let orphans = queue.glue();
     queue.renumber();
@@ -269,6 +310,9 @@ struct BlockColumns {
     rule_created_at: Option<DateTime<Utc>>,
     anchor_item_id: Option<Uuid>,
     placement: Placement,
+    #[sqlx(flatten)]
+    play: PlaySettings,
+    airs_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -319,6 +363,8 @@ impl QueueRow {
                 rule_created_at: self.block.rule_created_at,
                 anchor_item_id: self.block.anchor_item_id,
                 placement: self.block.placement,
+                play: self.block.play,
+                airs_at: self.block.airs_at,
                 content: match self.jingle_id {
                     Some(id) => Content::Jingle(Jingle {
                         id,
@@ -363,6 +409,9 @@ pub(super) async fn load(conn: &mut PgConnection, station_id: Uuid) -> Result<Qu
                 COALESCE(b.rule_id, jb.rule_id) AS rule_id, COALESCE(r.created_at, jr.created_at) AS rule_created_at,
                 COALESCE(b.anchor_item_id, jb.anchor_item_id) AS anchor_item_id,
                 COALESCE(b.placement, jb.placement, 'before') AS placement,
+                COALESCE(b.mode, jb.mode, 'insert') AS mode, COALESCE(b.overlay_offset_ms, jb.overlay_offset_ms, 0) AS overlay_offset_ms,
+                COALESCE(b.duck_db, jb.duck_db, 0) AS duck_db, COALESCE(b.overlay_target, jb.overlay_target, 'song') AS overlay_target,
+                COALESCE(b.airs_at, jb.airs_at) AS airs_at,
                 b.template_id, COALESCE(b.pregenerate, 'none') AS pregenerate,
                 COALESCE(b.pregenerate_songs, 5) AS pregenerate_songs, COALESCE(b.status, 'pending') AS status,
                 COALESCE(b.context_key, '') AS context_key, b.planned_at, b.clip_id, COALESCE(c.duration_ms, 0) AS clip_ms,
@@ -460,14 +509,17 @@ async fn insert_block(conn: &mut PgConnection, station_id: Uuid, item: &Item, bl
         .db_error("failed to queue a block")?;
     let query = match &block.content {
         Content::Speech(speech) => sqlx::query(
-            "INSERT INTO tts_blocks (queue_item_id, rule_id, anchor_item_id, placement, template_id, pregenerate, pregenerate_songs)
-             VALUES ($4, $5, $6, $7, $1, $2, $3)",
+            "INSERT INTO tts_blocks (queue_item_id, rule_id, anchor_item_id, placement, mode, overlay_offset_ms, duck_db, overlay_target,
+                                     airs_at, template_id, pregenerate, pregenerate_songs)
+             VALUES ($4, $5, $6, $7, $8, $9, $10, $11, $12, $1, $2, $3)",
         )
         .bind(speech.template_id)
         .bind(speech.pregenerate)
         .bind(speech.pregenerate_songs),
         Content::Jingle(jingle) => sqlx::query(
-            "INSERT INTO jingle_blocks (queue_item_id, rule_id, anchor_item_id, placement, jingle_id) VALUES ($2, $3, $4, $5, $1)",
+            "INSERT INTO jingle_blocks (queue_item_id, rule_id, anchor_item_id, placement, mode, overlay_offset_ms, duck_db, overlay_target,
+                                        airs_at, jingle_id)
+             VALUES ($2, $3, $4, $5, $6, $7, $8, $9, $10, $1)",
         )
         .bind(jingle.id),
     };
@@ -476,6 +528,11 @@ async fn insert_block(conn: &mut PgConnection, station_id: Uuid, item: &Item, bl
         .bind(block.rule_id)
         .bind(block.anchor_item_id)
         .bind(block.placement)
+        .bind(block.play.mode)
+        .bind(block.play.overlay_offset_ms)
+        .bind(block.play.duck_db)
+        .bind(block.play.overlay_target)
+        .bind(block.airs_at)
         .execute(conn)
         .await
         .db_error("failed to insert a block")?;

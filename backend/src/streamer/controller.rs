@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use super::driver::{PipelineDriver, PipelineOperation, PipelineOperationResult};
+use super::overlays::Wanted;
 use super::pipeline::{
     LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
     PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
@@ -1839,6 +1840,32 @@ impl StationController {
 
     pub(crate) fn driver(&self) -> PipelineDriver {
         self.driver.clone()
+    }
+
+    /// The overlays the engine should have now.
+    pub(crate) fn overlays(&self) -> Vec<(uuid::Uuid, Wanted)> {
+        let is_starting = self.pending_play.is_some() || self.pending_resume.is_some();
+        if self.held() || self.state == PipelineState::Stopped && !is_starting {
+            return Vec::new();
+        }
+        let current = self.queue.current_song_info().map(|song| song.queue_item_id);
+        let next = self.planned_next.as_ref().map(|(song, _)| song.queue_item_id);
+        let staged: Vec<_> = current.into_iter().chain(next).collect();
+        self.queue
+            .overlays(&staged)
+            .iter()
+            .filter_map(|(item, below)| {
+                let wanted = Wanted::new(item, item.overlay.as_deref()?, *below, &self.playback.loudness);
+                Some((item.queue_item_id, wanted))
+            })
+            .collect()
+    }
+
+    /// The program is being turned down for this overlay.
+    pub(crate) async fn overlay_begun(&self, queue_item_id: uuid::Uuid) {
+        self.queue.consume_overlay(queue_item_id).await;
+        // Logged there; the next change of the queue sends it as well.
+        let _ = self.push_queue_update().await;
     }
 
     pub(crate) async fn push_queue_update(&self) -> Result<(), PipelineError> {

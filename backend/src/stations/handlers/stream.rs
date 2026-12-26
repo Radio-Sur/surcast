@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::permissions::StationPermission;
+use crate::blocks::models::PlaySettings;
 use crate::broadcast::output::{MountOutput, OutputState};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
@@ -19,7 +20,7 @@ use crate::stations::repository;
 use crate::stereo_tool::Installation;
 use crate::streamer::gstreamer::GStreamerPipelineFactory;
 use crate::streamer::pipeline::{LoudnessConfig, PipelineError, StationPlaybackConfig};
-use crate::streamer::{SongInfo, StationStreamer};
+use crate::streamer::{SongInfo, StationStreamer, StatusEvent};
 
 /// Serializes control-plane lifecycle transitions (Play / Stop / Restart /
 /// Delete) per station. Transitions are rare and scoped to one station, so
@@ -1120,6 +1121,27 @@ async fn play_station(
     Ok(())
 }
 
+/// Whether a block can be inserted by hand. An overlay without an item to lie
+/// over needs a program at this moment.
+pub(crate) async fn check_insert(
+    streamers: &StreamersMap,
+    station_id: Uuid,
+    play: &PlaySettings,
+    queue_item_id: Option<Uuid>,
+) -> Result<(), AppError> {
+    play.check().map_err(AppError::bad_request)?;
+    if !play.is_overlay() || queue_item_id.is_some() {
+        return Ok(());
+    }
+    let nothing_plays = || AppError::conflict("Nothing is on air".to_string()).with_code("STREAM_NOT_PLAYING");
+    let streamer = find_streamer(streamers, station_id).ok_or_else(nothing_plays)?;
+    refuse_while_live(&streamer)?;
+    match streamer.status().await {
+        Ok(StatusEvent::State { playing: true, .. }) => Ok(()),
+        _ => Err(nothing_plays()),
+    }
+}
+
 /// A DJ on air has to be disconnected before the queue can be controlled.
 fn refuse_while_live(streamer: &StationStreamer) -> Result<(), AppError> {
     if streamer.live_status().is_some() {
@@ -1615,6 +1637,61 @@ pub(crate) mod tests {
                 .expect("the DJ must be disconnected");
             assert!(streamer.live_status().is_none());
             assert_eq!(streamer.connect_live(session).await.err(), Some(LiveRefused::Stopped));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_overlay_without_an_item_needs_a_playing_program_without_a_dj() {
+        use crate::blocks::models::Mode;
+        use crate::broadcast::engine::LiveSession;
+        use crate::broadcast::mixer::LiveTransition;
+        use crate::streamer::testsupport::queued_songs;
+
+        run_with_test_db(async |pool| {
+            let map: StreamersMap = Default::default();
+            let station_id = Uuid::new_v4();
+            let play = PlaySettings {
+                mode: Mode::Overlay,
+                ..PlaySettings::default()
+            };
+            let refusal = async |item| {
+                check_insert(&map, station_id, &play, item)
+                    .await
+                    .err()
+                    .map(|error| error.code().to_owned())
+            };
+            let not_playing = Some("STREAM_NOT_PLAYING".to_owned());
+            assert_eq!(refusal(None).await, not_playing);
+            assert_eq!(refusal(Some(Uuid::new_v4())).await, None, "it can wait for its item");
+            let inserted = check_insert(&map, station_id, &PlaySettings::default(), None).await;
+            assert!(inserted.is_ok(), "it can wait in the queue");
+
+            let (streamer, _keepalive) = recording_streamer(pool, station_id, Arc::new(RecordingPipeline::new())).await;
+            map.lock().unwrap().insert(station_id, streamer.clone());
+            assert_eq!(refusal(None).await, not_playing);
+            streamer.reload_songs(queued_songs(&["A"]), false).await.unwrap();
+            streamer.play().await.unwrap();
+            assert_eq!(refusal(None).await, None);
+            streamer.pause().await.unwrap();
+            assert_eq!(refusal(None).await, not_playing);
+            streamer.play().await.unwrap();
+
+            let session = LiveSession {
+                broadcast_id: Uuid::new_v4(),
+                streamer_id: Uuid::new_v4(),
+                streamer_name: "Ana".into(),
+                transition: LiveTransition {
+                    buffer: Duration::ZERO,
+                    before: None,
+                    after: None,
+                },
+            };
+            let input = streamer.connect_live(session).await.expect("nobody else is on air");
+            input.push(&[0; 200 * crate::broadcast::BLOCK_SAMPLES]);
+            crate::streamer::testsupport::wait_for("the DJ to be heard", || streamer.live_status().is_some()).await;
+            assert_eq!(refusal(None).await.as_deref(), Some("LIVE_ON_AIR"));
+            streamer.shutdown().await;
         })
         .await;
     }

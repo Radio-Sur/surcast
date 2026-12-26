@@ -12,7 +12,10 @@
 //! they need access to private state; this module only holds what can be
 //! expressed through public (crate-test) interfaces.
 
+use crate::broadcast::clip::ClipSource;
+use crate::broadcast::overlay::Cue;
 use crate::stations::models::QueueItemKind;
+use crate::streamer::overlays::OverlayDeck;
 use crate::streamer::pipeline::{
     LoudnessConfig, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
     StationPlaybackConfig, TrackKey, TrackMetadata,
@@ -47,6 +50,7 @@ pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
         loudness: None,
         true_peak_db: None,
         playable: true,
+        overlay: None,
     }
 }
 
@@ -470,6 +474,25 @@ impl crate::streamer::pipeline::PlaybackPipeline for RecordingPipeline {
         }
         self.snapshot.lock().state = PipelineState::Stopped;
         Ok(())
+    }
+}
+
+/// What the queue handed to the engine and has not taken back.
+#[derive(Default)]
+pub(crate) struct RecordingDeck(Mutex<Vec<(Uuid, ClipSource, Cue, f32)>>);
+
+impl OverlayDeck for RecordingDeck {
+    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32) {
+        self.0.lock().push((id, source, cue, duck));
+    }
+    fn remove(&self, id: Uuid) {
+        self.0.lock().retain(|(other, ..)| *other != id);
+    }
+}
+
+impl RecordingDeck {
+    pub(crate) fn overlays(&self) -> Vec<(Uuid, ClipSource, Cue, f32)> {
+        self.0.lock().clone()
     }
 }
 

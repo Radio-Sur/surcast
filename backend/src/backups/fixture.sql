@@ -58,7 +58,8 @@ INSERT INTO station_jingles (id, set_id, name, file_path, duration_ms) VALUES
     ('00000000-0000-0000-0000-000000000042', '00000000-0000-0000-0000-000000000041', 'Ident', '/old/jingles/b1/ident.mp3', 3000);
 INSERT INTO station_jingle_rules (station_id, set_id, trigger, placement) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000041', 'interval', 'after');
-INSERT INTO jingle_blocks (queue_item_id, jingle_id) VALUES ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-000000000042');
+INSERT INTO jingle_blocks (queue_item_id, jingle_id, mode, overlay_offset_ms, duck_db, overlay_target, airs_at) VALUES
+    ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-000000000042', 'overlay', 2500, -18.5, 'block', '2026-01-02 03:04:05+00');
 INSERT INTO webhooks (id, name, kind, events, config) VALUES
     ('00000000-0000-0000-0000-000000000051', 'Hook', 'generic', ARRAY['backup.failed'], '{"url": "https://example.com/?a=\"b\"", "secret": "ż"}');
 INSERT INTO webhook_deliveries (webhook_id, event_id, event_type, payload) VALUES

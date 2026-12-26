@@ -14,6 +14,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::api::AppState;
+use crate::blocks::models::PlaySettings;
 use crate::blocks::plan::Content;
 use crate::blocks::queue::insert_manual;
 use crate::errors::AppError;
@@ -58,6 +59,6 @@ pub async fn append_to_queue(connection: &mut PgConnection, station_id: Uuid, se
     let Some(jingle) = pool::take_next(&mut *connection, station_id, set_id).await? else {
         return Ok(false);
     };
-    insert_manual(connection, station_id, None, None, Content::Jingle(jingle)).await?;
+    insert_manual(connection, station_id, None, None, PlaySettings::default(), Content::Jingle(jingle)).await?;
     Ok(true)
 }

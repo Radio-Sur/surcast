@@ -75,6 +75,19 @@ impl QueueRepository {
         }
     }
 
+    /// Adds a row to the consumed ones without moving the cursor.
+    pub(crate) async fn consume(&self, queue_item_id: Uuid) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE stations SET consumed_queue_item_ids = array_append(consumed_queue_item_ids, $2)
+             WHERE id = $1 AND $2 <> ALL(consumed_queue_item_ids)",
+        )
+        .bind(self.station_id)
+        .bind(queue_item_id)
+        .execute(&self.db)
+        .await?;
+        Ok(())
+    }
+
     pub async fn commit_cursor_and_refill(
         &self,
         previous_current_queue_item_id: Option<Uuid>,
@@ -204,10 +217,13 @@ impl QueueRepository {
         // can all renumber them while a live track is playing. Only durable
         // cursor identities establish that a row has been played.
         let played_items: Vec<PlayedItem> = sqlx::query_as(
-            "SELECT id, origin_playlist_id, playlist_first, song_id IS NULL AS is_block
-                 FROM station_queue
-                 WHERE station_id = $1 AND id = ANY($2)
-                 ORDER BY position",
+            "SELECT sq.id, sq.origin_playlist_id, sq.playlist_first, sq.song_id IS NULL AS is_block,
+                    COALESCE(b.mode, jb.mode, 'insert') = 'overlay' AS is_overlay
+                 FROM station_queue sq
+                 LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
+                 LEFT JOIN jingle_blocks jb ON jb.queue_item_id = sq.id
+                 WHERE sq.station_id = $1 AND sq.id = ANY($2)
+                 ORDER BY sq.position",
         )
         .bind(self.station_id)
         .bind(&consumed_queue_item_ids)
@@ -297,16 +313,18 @@ struct PlayedItem {
     origin_playlist_id: Option<Uuid>,
     playlist_first: bool,
     is_block: bool,
+    is_overlay: bool,
 }
 
 /// Start indices of the items the panel shows: a playlist run collapses into
 /// one, everything else stands alone. A chart queued twice is two runs, and
 /// a block between the songs of a run belongs to it whatever its origin is.
+/// Overlays are part of the item beside them.
 fn visible_item_starts(rows: &[PlayedItem]) -> Vec<usize> {
     let mut starts = Vec::new();
     let mut run: Option<Uuid> = None;
     let mut run_has_song = false;
-    for (index, row) in rows.iter().enumerate() {
+    for (index, row) in rows.iter().enumerate().filter(|(_, row)| !row.is_overlay) {
         let continues = run.is_some()
             && if row.is_block && row.origin_playlist_id != run {
                 let next_song = rows[index + 1..].iter().find(|next| !next.is_block);
@@ -335,6 +353,7 @@ mod tests {
             origin_playlist_id: origin,
             playlist_first,
             is_block,
+            is_overlay: false,
         }
     }
 
@@ -358,6 +377,24 @@ mod tests {
         let playlist = Some(Uuid::new_v4());
         let rows = [played(playlist, true, false), played(None, false, true), played(None, false, false)];
         assert_eq!(visible_item_starts(&rows), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn overlays_do_not_count_as_visible_items() {
+        let playlist = Some(Uuid::new_v4());
+        let overlay = |origin| PlayedItem {
+            is_overlay: true,
+            ..played(origin, false, true)
+        };
+        let rows = [
+            overlay(None),
+            played(None, false, false),
+            overlay(None),
+            played(playlist, true, false),
+            overlay(None),
+            played(playlist, false, false),
+        ];
+        assert_eq!(visible_item_starts(&rows), vec![1, 3]);
     }
 
     #[sqlx::test(migrations = "./migrations")]

@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::routing::post;
 use axum::Router;
 use sqlx::PgPool;
-use surcast_backend::blocks::models::{BlockKind, Placement};
+use surcast_backend::blocks::models::{BlockKind, Placement, PlaySettings};
 use surcast_backend::blocks::queue::{before_items_removed, normalize, reset_rule};
 use surcast_backend::blocks::worker::{Worker, WorkerContext};
 use surcast_backend::listeners::ListenersState;
@@ -240,6 +240,7 @@ impl Fixture {
             template_id,
             queue_item_id: item,
             placement: Some(placement),
+            play: PlaySettings::default(),
         };
         queue::insert_manual_block(&self.db, self.station, &request).await.unwrap()
     }
@@ -349,11 +350,13 @@ async fn manual_blocks_never_land_behind_the_playing_song(db: PgPool) {
             template_id: Uuid::new_v4(),
             queue_item_id: None,
             placement: None,
+            play: PlaySettings::default(),
         },
         InsertBlockRequest {
             template_id: template,
             queue_item_id: Some(Uuid::new_v4()),
             placement: None,
+            play: PlaySettings::default(),
         },
     ] {
         let error = queue::insert_manual_block(&fixture.db, fixture.station, &request)

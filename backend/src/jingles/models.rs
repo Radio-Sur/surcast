@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::blocks::models::{text_enum, Placement, RuleSettings};
+use crate::blocks::models::{text_enum, Placement, PlaySettings, RuleSettings};
 
 text_enum!(
     /// How a set chooses its next jingle. `Shuffle` plays every jingle once
@@ -97,11 +97,14 @@ pub struct SaveRuleRequest {
 }
 
 /// Exactly one of `jingle_id` and `set_id` must be given. Without
-/// `queue_item_id` the jingle goes to the end of the queue.
+/// `queue_item_id` the jingle goes to the end of the queue, or over the
+/// program at once when it is an overlay.
 #[derive(Debug, Deserialize)]
 pub struct QueueJingleRequest {
     pub jingle_id: Option<Uuid>,
     pub set_id: Option<Uuid>,
     pub queue_item_id: Option<Uuid>,
     pub placement: Option<Placement>,
+    #[serde(flatten)]
+    pub play: PlaySettings,
 }

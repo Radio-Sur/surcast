@@ -189,6 +189,10 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'rule_id', b.rule_id,
                       'anchor_item_id', b.anchor_item_id,
                       'placement', b.placement,
+                      'mode', b.mode,
+                      'overlay_offset_ms', b.overlay_offset_ms,
+                      'duck_db', b.duck_db,
+                      'overlay_target', b.overlay_target,
                       'status', b.status,
                       'text', b.text,
                       'provider', c.provider,
@@ -200,7 +204,11 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'set_name', js.name,
                       'rule_id', jb.rule_id,
                       'anchor_item_id', jb.anchor_item_id,
-                      'placement', jb.placement
+                      'placement', jb.placement,
+                      'mode', jb.mode,
+                      'overlay_offset_ms', jb.overlay_offset_ms,
+                      'duck_db', jb.duck_db,
+                      'overlay_target', jb.overlay_target
                   ) END AS jingle
            FROM station_queue sq
            LEFT JOIN songs s ON s.id = sq.song_id

@@ -18,6 +18,57 @@ text_enum!(
     Trigger { Song, PlaylistStart, PlaylistEnd, Schedule, Interval }
 );
 text_enum!(Placement { Before, After });
+text_enum!(
+    /// Whether a block takes a turn in the queue or is heard over the program.
+    Mode { Insert, Overlay }
+);
+text_enum!(
+    /// What an overlay beside a song lies over: the song, or the inserted
+    /// block next to it (the song when there is none).
+    OverlayTarget { Song, Block }
+);
+
+/// How a block is played. The other fields only matter for overlays.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(default)]
+pub struct PlaySettings {
+    pub mode: Mode,
+    /// From the beginning (`before`) or to the end (`after`) of what it lies
+    /// over.
+    pub overlay_offset_ms: i32,
+    /// Volume of the program underneath.
+    pub duck_db: f32,
+    pub overlay_target: OverlayTarget,
+}
+
+impl Default for PlaySettings {
+    /// A turn of its own in the queue.
+    fn default() -> Self {
+        Self {
+            mode: Mode::Insert,
+            overlay_offset_ms: 1_000,
+            duck_db: -12.0,
+            overlay_target: OverlayTarget::Song,
+        }
+    }
+}
+
+impl PlaySettings {
+    pub fn is_overlay(&self) -> bool {
+        self.mode == Mode::Overlay
+    }
+
+    /// The error says what is wrong.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        if !(0..=60_000).contains(&self.overlay_offset_ms) {
+            return Err("overlay_offset_ms must be 0-60000".into());
+        }
+        if !(-40.0..=0.0).contains(&self.duck_db) {
+            return Err("duck_db must be between -40 and 0".into());
+        }
+        Ok(())
+    }
+}
 
 /// Names the tables of a kind of block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +132,9 @@ pub struct RuleSettings {
     pub times: Vec<NaiveTime>,
     pub window_start: Option<NaiveTime>,
     pub window_end: Option<NaiveTime>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub play: PlaySettings,
 }
 
 fn enabled_by_default() -> bool {
@@ -147,7 +201,7 @@ impl RuleSettings {
         if !(1..=1440).contains(&self.every_minutes) {
             return Err("every_minutes must be 1-1440".into());
         }
-        Ok(())
+        self.play.check()
     }
 }
 

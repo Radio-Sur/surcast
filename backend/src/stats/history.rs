@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tokio::sync::{broadcast, Mutex};
 use uuid::Uuid;
 
@@ -65,6 +65,24 @@ struct NewEntry<'a> {
     artist: &'a str,
 }
 
+impl<'a> NewEntry<'a> {
+    fn item(item: &'a SongInfo) -> Self {
+        Self {
+            kind: match item.kind {
+                QueueItemKind::Song => EntryKind::Song,
+                QueueItemKind::Tts => EntryKind::Tts,
+                QueueItemKind::Jingle => EntryKind::Jingle,
+            },
+            subject: item.queue_item_id,
+            song_id: item.kind.is_song().then_some(item.song_id),
+            queue_item_id: Some(item.queue_item_id),
+            broadcast_id: None,
+            title: &item.title,
+            artist: &item.artist,
+        }
+    }
+}
+
 /// Writes the history of one station. At most one entry is open at a time.
 /// Failures are logged and never affect playback.
 pub(crate) struct PlayHistory {
@@ -85,20 +103,22 @@ impl PlayHistory {
     /// A song or a TTS block became audible. Ends the previous entry. A
     /// repeated call for the item already on air changes nothing.
     pub async fn begin_item(&self, item: &SongInfo) {
-        self.begin(NewEntry {
-            kind: match item.kind {
-                QueueItemKind::Song => EntryKind::Song,
-                QueueItemKind::Tts => EntryKind::Tts,
-                QueueItemKind::Jingle => EntryKind::Jingle,
-            },
-            subject: item.queue_item_id,
-            song_id: item.kind.is_song().then_some(item.song_id),
-            queue_item_id: Some(item.queue_item_id),
-            broadcast_id: None,
-            title: &item.title,
-            artist: &item.artist,
-        })
-        .await;
+        self.begin(NewEntry::item(item)).await;
+    }
+
+    /// A clip was heard over what was on air, whose entry stays open.
+    pub async fn add_overlay(&self, item: &SongInfo, started_at: DateTime<Utc>, ended_at: DateTime<Utc>) {
+        let added = async {
+            let mut connection = self.db.acquire().await?;
+            self.insert(&mut connection, &NewEntry::item(item), started_at, Some(ended_at))
+                .await
+        };
+        match added.await {
+            Ok(_) => {
+                let _ = CHANGES.send(self.station_id);
+            }
+            Err(error) => tracing::error!(station_id = %self.station_id, %error, "failed to store an overlay in the history"),
+        }
     }
 
     /// A DJ became audible, or sent a new title. Every title gets an entry of
@@ -193,11 +213,25 @@ impl PlayHistory {
         .bind(now)
         .execute(&mut *transaction)
         .await?;
+        let entry = self.insert(&mut transaction, new, now, None).await?;
+        transaction.commit().await?;
+        Ok(entry)
+    }
+
+    async fn insert(
+        &self,
+        connection: &mut PgConnection,
+        new: &NewEntry<'_>,
+        started_at: DateTime<Utc>,
+        ended_at: Option<DateTime<Utc>>,
+    ) -> Result<i64, sqlx::Error> {
         // The queue row, the song or the broadcast may be gone by now.
-        let entry = sqlx::query_scalar(&format!(
+        sqlx::query_scalar(&format!(
             "INSERT INTO play_history \
-                 (station_id, kind, song_id, broadcast_id, title, artist, album, playlist_name, started_at, listeners_start) \
-             SELECT $1, $2, s.id, b.id, $6, $7, COALESCE(s.album, ''), COALESCE(p.name, ''), $8, {LISTENERS_NOW} \
+                 (station_id, kind, song_id, broadcast_id, title, artist, album, playlist_name, started_at, listeners_start, \
+                  ended_at, listeners_end) \
+             SELECT $1, $2, s.id, b.id, $6, $7, COALESCE(s.album, ''), COALESCE(p.name, ''), $8, {LISTENERS_NOW}, \
+                    $9, CASE WHEN $9::timestamptz IS NOT NULL THEN {LISTENERS_NOW} END \
              FROM (VALUES (1)) entry \
              LEFT JOIN songs s ON s.id = $3 \
              LEFT JOIN live_broadcasts b ON b.id = $4 \
@@ -212,11 +246,10 @@ impl PlayHistory {
         .bind(new.queue_item_id)
         .bind(new.title)
         .bind(new.artist)
-        .bind(now)
-        .fetch_one(&mut *transaction)
-        .await?;
-        transaction.commit().await?;
-        Ok(entry)
+        .bind(started_at)
+        .bind(ended_at)
+        .fetch_one(connection)
+        .await
     }
 }
 
@@ -275,6 +308,7 @@ mod tests {
             loudness: None,
             true_peak_db: None,
             playable: true,
+            overlay: None,
         }
     }
 
@@ -318,6 +352,36 @@ mod tests {
             history.begin_live(&live).await;
             let titles: Vec<String> = rows(db).await.into_iter().map(|row| row.title).collect();
             assert_eq!(titles, ["First", "Second", ""]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_overlay_is_a_finished_entry_beside_the_open_one() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let station = station(db).await;
+            let history = PlayHistory::new(db.clone(), station);
+            let track = item(song(db, "Track").await, "Track", false);
+            history.begin_item(&track).await;
+            let now = Utc::now();
+            let sweeper = item(Uuid::nil(), "Sweeper", true);
+            history.add_overlay(&sweeper, now - TimeDelta::seconds(4), now).await;
+            // Still the same entry.
+            history.begin_item(&track).await;
+
+            let entries: Vec<(String, EntryKind, Option<f64>)> =
+                sqlx::query_as("SELECT title, kind, EXTRACT(EPOCH FROM ended_at - started_at)::float8 FROM play_history ORDER BY id")
+                    .fetch_all(db)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                entries,
+                [
+                    ("Track".into(), EntryKind::Song, None),
+                    ("Sweeper".into(), EntryKind::Tts, Some(4.0))
+                ]
+            );
         })
         .await;
     }

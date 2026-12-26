@@ -12,10 +12,17 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::blocks::models::{Mode, Placement, PlaySettings};
+use crate::blocks::plan::{Content, Jingle};
+use crate::blocks::queue::{before_items_removed, insert_manual};
+use crate::broadcast::overlay::Cue;
 use crate::stations::models::QueueItemKind;
+use crate::stations::queue_repo::begin_queue_change;
 use crate::streamer::driver::{PipelineDriver, PipelineOperation};
 use crate::streamer::runtime::{StationCommand, StationRuntime};
-use crate::streamer::testsupport::{self, queued_song, queued_songs, Call, ExpectedPipelineOperations, Gate, RecordingPipeline};
+use crate::streamer::testsupport::{
+    self, queued_song, queued_songs, Call, ExpectedPipelineOperations, Gate, RecordingDeck, RecordingPipeline,
+};
 use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::oneshot::error::TryRecvError as OneshotTryRecvError;
 use tokio::sync::{broadcast, mpsc};
@@ -308,8 +315,12 @@ impl ControllerHarness {
     /// Consumes the harness and spawns the station runtime task, returning
     /// the runtime handle and the pipeline-event channel driving it.
     fn into_runtime(self) -> (StationRuntime, mpsc::UnboundedSender<PipelineEvent>) {
+        self.into_runtime_with(Arc::default())
+    }
+
+    fn into_runtime_with(self, deck: Arc<RecordingDeck>) -> (StationRuntime, mpsc::UnboundedSender<PipelineEvent>) {
         let (events, receiver) = mpsc::unbounded_channel();
-        (StationRuntime::spawn(self.controller, receiver), events)
+        (StationRuntime::spawn(self.controller, receiver, deck), events)
     }
 
     /// A playing controller: canonical playing scenario initialization.
@@ -6769,6 +6780,7 @@ struct HoldFixture {
     live: SharedLive,
     songs: Vec<SongInfo>,
     station_id: Uuid,
+    deck: Arc<RecordingDeck>,
 }
 
 impl HoldFixture {
@@ -6780,7 +6792,8 @@ impl HoldFixture {
         let status = harness.controller.status_tx.subscribe();
         let live = harness.controller.live.clone();
         seed_station(db, station_id, songs.first().map(|song| song.queue_item_id), &songs).await;
-        let (runtime, events) = harness.into_runtime();
+        let deck = Arc::<RecordingDeck>::default();
+        let (runtime, events) = harness.into_runtime_with(deck.clone());
         Self {
             runtime,
             events,
@@ -6789,6 +6802,7 @@ impl HoldFixture {
             live,
             songs,
             station_id,
+            deck,
         }
     }
 
@@ -7141,6 +7155,158 @@ async fn a_dj_on_air_is_the_status_until_the_show_ends() {
             matches!(status, StatusEvent::State { playing: false, live: None, ref title, .. } if title == "B"),
             "{status:?}"
         );
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+/// Jingles over the songs of a [`HoldFixture`].
+impl HoldFixture {
+    /// Puts a jingle over a song, or over whatever plays now, and returns its
+    /// queue item id.
+    async fn lay_over(&self, db: &sqlx::PgPool, song: Option<usize>, placement: Placement) -> Uuid {
+        let (id,): (Uuid,) = sqlx::query_as(
+            "WITH jingle_set AS (INSERT INTO station_jingle_sets (station_id, name) VALUES ($1, gen_random_uuid()::text) RETURNING id)
+             INSERT INTO station_jingles (set_id, name, file_path, duration_ms, cue_in, cue_out)
+             SELECT id, 'Sweeper', '/jingles/sweeper.mp3', 9000, 0.5, 3 FROM jingle_set RETURNING id",
+        )
+        .bind(self.station_id)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        let play = PlaySettings {
+            mode: Mode::Overlay,
+            overlay_offset_ms: 2_000,
+            duck_db: -20.0,
+            ..PlaySettings::default()
+        };
+        let jingle = Content::Jingle(Jingle { id, duration_ms: 2_500 });
+        let over = song.map(|index| self.songs[index].queue_item_id);
+        let mut tx = begin_queue_change(db, self.station_id).await.unwrap();
+        let id = insert_manual(&mut tx, self.station_id, over, Some(placement), play, jingle)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn reload_from(&self, db: &sqlx::PgPool) {
+        let items = repository::find_station_song_info(db, self.station_id, "").await.unwrap();
+        self.runtime.reload(items, true).await.unwrap();
+        self.runtime.barrier().await.unwrap();
+    }
+
+    /// The ids of what the engine was given and may still play.
+    fn on_deck(&self) -> Vec<Uuid> {
+        self.deck.overlays().iter().map(|(id, ..)| *id).collect()
+    }
+}
+
+#[tokio::test]
+async fn overlays_reach_the_engine_without_coming_between_the_songs() {
+    crate::test_db::run_with_test_db(async |db| {
+        let db = &db.pool;
+        let mut fixture = HoldFixture::new(db, &["A", "B", "C"], RecordingPipeline::new()).await;
+        let end_of_a = fixture.lay_over(db, Some(0), Placement::After).await;
+        let start_of_a = fixture.lay_over(db, Some(0), Placement::Before).await;
+        let start_of_b = fixture.lay_over(db, Some(1), Placement::Before).await;
+        let start_of_c = fixture.lay_over(db, Some(2), Placement::Before).await;
+        fixture.reload_from(db).await;
+        assert!(fixture.on_deck().is_empty(), "nothing plays");
+
+        fixture.runtime.play().await.unwrap();
+        fixture.expect_song("A").await;
+        fixture.runtime.barrier().await.unwrap();
+        assert_eq!(fixture.on_deck(), [start_of_a, end_of_a, start_of_b]);
+        let snapshot = fixture.runtime.test_snapshot().await.unwrap();
+        let song_b = StationController::key_of(&fixture.songs[1]);
+        assert_eq!(snapshot.planned_next, Some(song_b.clone()));
+        let overlays = fixture.deck.overlays();
+        let item = fixture.songs[0].queue_item_id;
+        let offset = 88_200;
+        let grace = None;
+        assert_eq!(overlays[0].2, Cue::Beginning { item, offset, grace });
+        let (_, source, cue, duck) = &overlays[1];
+        assert_eq!(*cue, Cue::End { item, offset });
+        assert_eq!(
+            (source.start, source.length),
+            (Duration::from_millis(500), Duration::from_millis(2_500))
+        );
+        assert!((duck - 0.1).abs() < 1e-6);
+
+        // The first one is heard. It must not be handed over again.
+        fixture.runtime.overlay_begun(start_of_a).await;
+        let now = fixture.lay_over(db, None, Placement::Before).await;
+        fixture.reload_from(db).await;
+        assert_eq!(fixture.on_deck(), [start_of_a, end_of_a, start_of_b, now]);
+        assert_eq!(fixture.deck.overlays()[3].2, Cue::After(0));
+        assert_eq!(fixture.consumed(db).await, [start_of_a]);
+
+        // B begins: the overlay over the end of A never got its turn.
+        fixture
+            .events
+            .send(PipelineEvent::Handover {
+                generation: snapshot.generation,
+                current: song_b,
+            })
+            .unwrap();
+        fixture.expect_song("B").await;
+        testsupport::wait_for("C to be staged", || fixture.on_deck().contains(&start_of_c)).await;
+        assert_eq!(fixture.on_deck(), [start_of_a, start_of_b, now, start_of_c]);
+        let consumed = fixture.consumed(db).await;
+        assert!(consumed.contains(&start_of_a) && consumed.contains(&item));
+        assert!(
+            !consumed.contains(&now) && !consumed.contains(&start_of_b),
+            "both are still to come"
+        );
+        let calls = fixture.pipeline.calls();
+        assert_eq!(calls, [Call::Replace, Call::Roll], "the songs keep their transition");
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_skip_a_dj_or_a_removed_song_takes_its_overlays_back() {
+    crate::test_db::run_with_test_db(async |db| {
+        let db = &db.pool;
+        let mut fixture = HoldFixture::playing(db, &["A", "B", "C", "D"]).await;
+        let end_of_a = fixture.lay_over(db, Some(0), Placement::After).await;
+        let start_of_b = fixture.lay_over(db, Some(1), Placement::Before).await;
+        let start_of_c = fixture.lay_over(db, Some(2), Placement::Before).await;
+        fixture.reload_from(db).await;
+        assert_eq!(fixture.on_deck(), [end_of_a, start_of_b]);
+
+        // A pause keeps them for later.
+        fixture.runtime.pause().await.unwrap();
+        fixture.runtime.barrier().await.unwrap();
+        assert_eq!(fixture.on_deck(), [end_of_a, start_of_b]);
+        fixture.runtime.play().await.unwrap();
+
+        // B leaves the queue.
+        let song_b = fixture.songs[1].queue_item_id;
+        let mut tx = begin_queue_change(db, fixture.station_id).await.unwrap();
+        before_items_removed(&mut tx, fixture.station_id, &[song_b]).await.unwrap();
+        sqlx::query("DELETE FROM station_queue WHERE id = $1")
+            .bind(song_b)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        fixture.reload_from(db).await;
+        testsupport::wait_for("C to be staged", || fixture.on_deck() == [end_of_a, start_of_c]).await;
+
+        fixture.runtime.skip().await.unwrap();
+        fixture.expect_song("C").await;
+        fixture.runtime.barrier().await.unwrap();
+        assert_eq!(fixture.on_deck(), [start_of_c]);
+
+        let now = fixture.lay_over(db, None, Placement::Before).await;
+        fixture.reload_from(db).await;
+        assert_eq!(fixture.on_deck(), [start_of_c, now]);
+        fixture.runtime.hold().await.unwrap();
+        fixture.runtime.barrier().await.unwrap();
+        assert!(fixture.on_deck().is_empty(), "nothing may wait for the end of the show");
         fixture.runtime.shutdown().await.unwrap();
     })
     .await;

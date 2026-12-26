@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 
 use super::super::pipeline::{PipelineError, PipelineEvent, PipelineTrack, TrackKey};
 use super::graph;
+use super::output::Slot;
 
 pub(super) struct Branch {
     pub(super) generation: u64,
@@ -428,4 +429,21 @@ pub(super) fn offset(branch: &Branch) -> Duration {
         .mixer_pad
         .as_ref()
         .map_or(Duration::ZERO, |mixer_pad| Duration::from_nanos(mixer_pad.offset().max(0) as u64))
+}
+
+/// When the branches are heard. Expects them in play order.
+pub(super) fn schedule(branches: &[Branch]) -> Vec<Slot> {
+    let slot = |(index, branch): (usize, &Branch)| {
+        let start = offset(branch);
+        let end = branches
+            .get(index + 1)
+            .map(offset)
+            .or_else(|| Some(start + duration(branch)?.saturating_sub(media_start(branch))));
+        Slot {
+            item: branch.key.queue_item_id,
+            start,
+            end,
+        }
+    };
+    branches.iter().enumerate().map(slot).collect()
 }

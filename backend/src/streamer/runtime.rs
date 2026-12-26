@@ -3,6 +3,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 use super::controller::StationController;
+use super::overlays::{OverlayDeck, Overlays};
 #[cfg(test)]
 use super::pipeline::TrackKey;
 use super::pipeline::{PipelineError, PipelineEvent, StationPlaybackConfig};
@@ -44,6 +45,8 @@ pub(crate) enum StationCommand {
     },
     PushQueueUpdate(oneshot::Sender<Result<(), PipelineError>>),
     TrimPlayedItems(oneshot::Sender<()>),
+    /// The engine started to play this overlay.
+    OverlayBegun(uuid::Uuid),
     Status(oneshot::Sender<Result<StatusEvent, PipelineError>>),
     #[cfg(test)]
     Barrier(oneshot::Sender<()>),
@@ -231,7 +234,11 @@ pub(crate) struct StationRuntime {
 }
 
 impl StationRuntime {
-    pub(crate) fn spawn(mut controller: StationController, mut events: mpsc::UnboundedReceiver<PipelineEvent>) -> Self {
+    pub(crate) fn spawn(
+        mut controller: StationController,
+        mut events: mpsc::UnboundedReceiver<PipelineEvent>,
+        deck: std::sync::Arc<dyn OverlayDeck>,
+    ) -> Self {
         let (commands, mut receiver) = mpsc::channel::<StationCommand>(32);
         let completions = commands.clone();
         // Pipeline operations run in a dedicated sequential executor, strictly
@@ -257,10 +264,14 @@ impl StationRuntime {
         let loop_play_result_gate = play_result_gate.clone();
         tokio::spawn(async move {
             let mut resume_play_waiters = Vec::new();
+            let mut overlays = Overlays::new(deck);
             loop {
                 tokio::select! {
                     command = receiver.recv() => {
                         let Some(command) = command else { break };
+                        if let StationCommand::OverlayBegun(id) = command {
+                            overlays.begun(id);
+                        }
                         #[cfg(not(test))]
                         if !command.run(&mut controller, completions.clone(), &operations_regular, &operations_urgent, &mut resume_play_waiters).await {
                             break;
@@ -292,6 +303,7 @@ impl StationRuntime {
                         }
                     },
                 }
+                overlays.update(controller.overlays());
             }
         });
         Self {
@@ -481,6 +493,11 @@ impl StationRuntime {
             .map_err(|_| PipelineError::Pipeline("station runtime stopped".to_owned()))
     }
 
+    /// Tells the queue that this overlay will not be played again.
+    pub(crate) async fn overlay_begun(&self, queue_item_id: uuid::Uuid) {
+        let _ = self.commands.send(StationCommand::OverlayBegun(queue_item_id)).await;
+    }
+
     pub(crate) async fn status(&self) -> Result<StatusEvent, PipelineError> {
         let (response, receiver) = oneshot::channel();
         self.commands
@@ -629,6 +646,7 @@ impl StationCommand {
                 controller.trim_played_items().await;
                 let _ = response.send(());
             }
+            Self::OverlayBegun(id) => controller.overlay_begun(id).await,
             Self::Status(response) => {
                 let _ = response.send(controller.status().await);
             }

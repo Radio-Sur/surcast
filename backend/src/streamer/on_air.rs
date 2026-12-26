@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use tokio::sync::{broadcast, mpsc, watch, Notify};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -25,6 +25,7 @@ pub(super) trait Playback: Clone + Send + Sync + 'static {
     async fn hold(&self) -> Result<(), PipelineError>;
     async fn release(&self) -> Result<(), PipelineError>;
     async fn status(&self) -> Result<StatusEvent, PipelineError>;
+    async fn overlay_begun(&self, queue_item_id: Uuid);
 }
 
 #[async_trait]
@@ -38,6 +39,9 @@ impl Playback for StationRuntime {
     async fn status(&self) -> Result<StatusEvent, PipelineError> {
         StationRuntime::status(self).await
     }
+    async fn overlay_begun(&self, queue_item_id: Uuid) {
+        StationRuntime::overlay_begun(self, queue_item_id).await;
+    }
 }
 
 #[derive(Debug)]
@@ -45,6 +49,12 @@ pub(super) enum HistoryEntry {
     Item(SongInfo),
     Live(LiveStatus),
     End,
+    /// Was heard over the open entry, which goes on.
+    Overlay {
+        item: SongInfo,
+        started_at: DateTime<Utc>,
+        ended_at: DateTime<Utc>,
+    },
     /// The user paused or resumed the station. Not part of the history.
     Paused,
     Resumed,
@@ -67,6 +77,11 @@ pub(super) async fn write_history(history: PlayHistory, mut announcer: Announcer
                 history.end().await;
                 announcer.silence();
             }
+            HistoryEntry::Overlay {
+                item,
+                started_at,
+                ended_at,
+            } => history.add_overlay(&item, started_at, ended_at).await,
             HistoryEntry::Paused => announcer.paused(),
             HistoryEntry::Resumed => announcer.resumed(),
         }
@@ -101,6 +116,8 @@ pub(super) struct OnAir<P> {
     pub title: watch::Sender<Option<TrackMetadata>>,
     pub history: mpsc::UnboundedSender<HistoryEntry>,
     pub logged: Logged,
+    /// The overlay that is heard, and since when.
+    pub overlay: Option<(SongInfo, DateTime<Utc>)>,
     pub release: Option<JoinHandle<()>>,
 }
 
@@ -116,6 +133,11 @@ impl<P: Playback> OnAir<P> {
                     Some(EngineEvent::PlayoutNeeded) => self.release(),
                     Some(EngineEvent::Title { broadcast_id, title }) => self.set_title(broadcast_id, title).await,
                     Some(EngineEvent::Over(broadcast_id)) => self.hand_back(broadcast_id).await,
+                    Some(EngineEvent::OverlayBegun(id)) => {
+                        self.overlay = self.queue.song_by_queue_item_id(id).map(|item| (item, Utc::now()));
+                        self.playback.overlay_begun(id).await;
+                    }
+                    Some(EngineEvent::OverlayOver(_)) => self.log_overlay(),
                     Some(EngineEvent::Stopped) | None => break,
                 },
                 Some(paused) = self.pauses.recv() => self.set_paused(paused),
@@ -138,6 +160,7 @@ impl<P: Playback> OnAir<P> {
             }
         }
         self.set_live(None);
+        self.log_overlay();
         self.log(Logged::Nothing, HistoryEntry::End);
     }
 
@@ -333,6 +356,16 @@ impl<P: Playback> OnAir<P> {
         }
     }
 
+    fn log_overlay(&mut self) {
+        if let Some((item, started_at)) = self.overlay.take() {
+            let _ = self.history.send(HistoryEntry::Overlay {
+                item,
+                started_at,
+                ended_at: Utc::now(),
+            });
+        }
+    }
+
     fn is_live(&self) -> bool {
         self.read_live(|live| live.is_some())
     }
@@ -401,6 +434,9 @@ mod tests {
         async fn status(&self) -> Result<StatusEvent, PipelineError> {
             let (playing, item) = *self.state.lock().unwrap();
             Ok(state(playing, item, self.live.read().unwrap().clone()))
+        }
+        async fn overlay_begun(&self, _: Uuid) {
+            self.calls.lock().unwrap().push("overlay begun");
         }
     }
 
@@ -506,6 +542,7 @@ mod tests {
                     title: title_tx,
                     history: history_tx,
                     logged: Logged::Nothing,
+                    overlay: None,
                     release: None,
                 }
                 .run(),
@@ -582,6 +619,34 @@ mod tests {
         station.playback.holds.add_permits(1);
         assert_eq!(live_of(&station.next_status().await), Some(&ana));
         assert!(matches!(station.next_entry().await, HistoryEntry::Live(live) if live == ana));
+    }
+
+    #[tokio::test]
+    async fn an_overlay_is_logged_without_ending_the_song() {
+        let mut station = Station::start();
+        let [song, overlay] = [0, 1].map(|index| station.songs[index].queue_item_id);
+        station.play(true, Some(song));
+        station.settle().await;
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(item) if item.queue_item_id == song));
+
+        station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();
+        station.called(&["overlay begun"]).await;
+        assert!(station.history.is_empty());
+        station.engine.send(EngineEvent::OverlayOver(overlay)).unwrap();
+        let entry = station.next_entry().await;
+        assert!(
+            matches!(&entry, HistoryEntry::Overlay { item, started_at, ended_at } if item.queue_item_id == overlay && started_at <= ended_at),
+            "{entry:?}"
+        );
+        station.settle().await;
+        assert!(station.history.is_empty(), "the song goes on");
+        assert_eq!(*station.title.borrow(), metadata("Song", "Band"));
+
+        // The station stops in the middle of one.
+        station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();
+        station.engine.send(EngineEvent::Stopped).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Overlay { .. }));
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
     }
 
     #[tokio::test]

@@ -132,6 +132,27 @@ impl QueueManager {
         }
     }
 
+    /// An overlay became audible: it will not be played again.
+    pub(crate) async fn consume_overlay(&self, queue_item_id: Uuid) {
+        let is_queued = self
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .consume_overlay(queue_item_id);
+        if !is_queued {
+            return;
+        }
+        if let Err(error) = self.repository.consume(queue_item_id).await {
+            // Stored with the next item instead.
+            tracing::warn!(station_id = %self.station_id(), %error, "could not store that an overlay aired");
+        }
+    }
+
+    /// See [`QueueState::overlays`].
+    pub(crate) fn overlays(&self, staged: &[Uuid]) -> Vec<(SongInfo, Option<Uuid>)> {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).overlays(staged)
+    }
+
     pub async fn trim_played_items(&self) {
         self.repository.trim_played_items().await;
     }
@@ -188,8 +209,9 @@ impl QueueManager {
             queue_item_id: song.queue_item_id,
             song_id: song.song_id,
         };
-        let (previous_current_queue_item_id, in_items, cursor) = {
+        let (previous_current_queue_item_id, in_items, anchor, cursor) = {
             let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            let anchor = state.with_aired_overlays(anchor);
             let previous_current_queue_item_id = state.current_song_info().map(|song| song.queue_item_id);
             let in_items = state.song_by_queue_item_id(song.queue_item_id).is_some();
             // Build the cursor without mutating the in-memory state yet: the
@@ -208,7 +230,7 @@ impl QueueManager {
                 consumed_queue_item_ids,
                 legacy_position: song.position,
             };
-            (previous_current_queue_item_id, in_items, cursor)
+            (previous_current_queue_item_id, in_items, anchor, cursor)
         };
         let owns_refill = reserve_refill(
             &mut self.refill_attempted_for.lock().unwrap_or_else(|error| error.into_inner()),
@@ -305,6 +327,7 @@ mod tests {
             loudness: None,
             true_peak_db: None,
             playable: true,
+            overlay: None,
         }
     }
 

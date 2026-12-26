@@ -2,7 +2,8 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
-use super::SongInfo;
+use super::{OverlayPlace, SongInfo};
+use crate::blocks::plan::{row_below, Row};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct QueueAnchor {
@@ -27,7 +28,12 @@ impl QueueCursor {
         let current = items[start..].iter().position(|item| item.playable).map(|offset| start + offset);
         Self {
             current_queue_item_id: current.map(|index| items[index].queue_item_id),
-            consumed_queue_item_ids: items[..current.unwrap_or(start)].iter().map(|item| item.queue_item_id).collect(),
+            // An overlay may still be waiting for the current item.
+            consumed_queue_item_ids: items[..current.unwrap_or(start)]
+                .iter()
+                .filter(|item| item.overlay.is_none())
+                .map(|item| item.queue_item_id)
+                .collect(),
             legacy_position,
         }
     }
@@ -155,6 +161,60 @@ impl QueueState {
         QueueAnchor { consumed_queue_item_ids }
     }
 
+    /// Adds the overlays that aired since `anchor` was made: they do so at any
+    /// time, unlike the items that take turns.
+    pub(crate) fn with_aired_overlays(&self, mut anchor: QueueAnchor) -> QueueAnchor {
+        let is_overlay = |id: &&Uuid| self.items.iter().any(|item| item.queue_item_id == **id && item.overlay.is_some());
+        anchor.consumed_queue_item_ids.extend(self.consumed.iter().filter(is_overlay));
+        anchor
+    }
+
+    /// An overlay was heard, or is about to be. False for one that is not in
+    /// the queue any more.
+    pub(crate) fn consume_overlay(&mut self, queue_item_id: Uuid) -> bool {
+        self.index_of(queue_item_id).is_some() && self.consumed.insert(queue_item_id)
+    }
+
+    /// The overlays with audio that have not been heard, in queue order, and
+    /// the item each lies over. Limited to those over the `staged` items and
+    /// over whatever plays when they are due (`None`).
+    pub(crate) fn overlays(&self, staged: &[Uuid]) -> Vec<(SongInfo, Option<Uuid>)> {
+        let pending = self.items.iter().filter_map(|item| {
+            let place = item.overlay.as_deref()?;
+            (place.ready && !self.consumed.contains(&item.queue_item_id)).then_some((item, place))
+        });
+        pending
+            .filter_map(|(item, place)| {
+                if place.airs_at.is_some() {
+                    return Some((item.clone(), None));
+                }
+                let below = self.item_below(place)?;
+                staged.contains(&below).then(|| (item.clone(), Some(below)))
+            })
+            .collect()
+    }
+
+    /// The item an anchored overlay lies over.
+    fn item_below(&self, place: &OverlayPlace) -> Option<Uuid> {
+        let current = self.current.as_ref().map(|current| current.queue_item_id);
+        // A current item that left the queue still plays.
+        let Some(anchor) = self.index_of(place.anchor_item_id?) else {
+            return place.anchor_item_id.filter(|anchor| Some(*anchor) == current);
+        };
+        let row = |index: usize| {
+            let item = &self.items[index];
+            if item.kind.is_song() {
+                Row::Song
+            } else if Some(item.queue_item_id) == current || item.playable && !self.consumed.contains(&item.queue_item_id) {
+                Row::Block
+            } else {
+                Row::Skipped
+            }
+        };
+        let below = row_below(anchor, self.items.len(), place.placement, place.play.overlay_target, row);
+        Some(self.items[below].queue_item_id)
+    }
+
     pub(crate) fn commit_current(&mut self, song: SongInfo, anchor: QueueAnchor) -> Option<SongInfo> {
         self.consumed = anchor.consumed_queue_item_ids;
         self.legacy_position = song.position;
@@ -188,7 +248,10 @@ impl QueueState {
         self.current
             .as_ref()
             .and_then(|current| self.index_of(current.queue_item_id))
-            .or_else(|| self.items.iter().rposition(|item| self.consumed.contains(&item.queue_item_id)))
+            .or_else(|| {
+                let is_played = |item: &SongInfo| item.overlay.is_none() && self.consumed.contains(&item.queue_item_id);
+                self.items.iter().rposition(is_played)
+            })
             .map_or(0, |index| index + 1)
     }
 
@@ -196,7 +259,7 @@ impl QueueState {
         let passed = self.passed_rows();
         let mut upcoming = Upcoming::default();
         for (index, item) in self.items.iter().enumerate() {
-            if self.is_unconsumed(item) && (item.kind.is_song() || index >= passed) {
+            if item.overlay.is_none() && self.is_unconsumed(item) && (item.kind.is_song() || index >= passed) {
                 upcoming.items.push(item.queue_item_id);
                 upcoming.songs += i64::from(item.kind.is_song());
             }
@@ -247,6 +310,7 @@ mod tests {
             loudness: None,
             true_peak_db: None,
             playable: true,
+            overlay: None,
         }
     }
 

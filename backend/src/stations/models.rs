@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::blocks::models::Placement;
+use crate::blocks::models::{Placement, PlaySettings};
 use crate::tts::models::{BlockStatus, ProviderKind};
 pub use crate::util::slugify;
 
@@ -161,16 +161,22 @@ pub struct QueueJingleResponse {
     pub set_id: Uuid,
     pub set_name: String,
     pub rule_id: Option<Uuid>,
+    /// `None` for an overlay over whatever plays when it is due.
     pub anchor_item_id: Option<Uuid>,
     pub placement: Placement,
+    #[serde(flatten)]
+    pub play: PlaySettings,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueueBlockResponse {
     pub template_id: Uuid,
     pub rule_id: Option<Uuid>,
+    /// `None` for an overlay over whatever plays when it is due.
     pub anchor_item_id: Option<Uuid>,
     pub placement: Placement,
+    #[serde(flatten)]
+    pub play: PlaySettings,
     pub status: BlockStatus,
     pub text: Option<String>,
     pub provider: Option<ProviderKind>,

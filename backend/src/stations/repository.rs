@@ -294,7 +294,18 @@ pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &s
                   COALESCE(js.show_title, true) AS show_title,
                   COALESCE(s.loudness, c.loudness, j.loudness) AS loudness,
                   COALESCE(s.true_peak_db, c.true_peak_db, j.true_peak_db) AS true_peak_db,
-                  (sq.song_id IS NOT NULL OR j.id IS NOT NULL OR COALESCE(b.status = 'ready' AND c.id IS NOT NULL, false)) AS playable
+                  audio.is_ready AND COALESCE(b.mode, jb.mode, 'insert') = 'insert' AS playable,
+                  CASE WHEN COALESCE(b.mode, jb.mode) = 'overlay' THEN jsonb_build_object(
+                      'anchor_item_id', COALESCE(b.anchor_item_id, jb.anchor_item_id),
+                      'placement', COALESCE(b.placement, jb.placement),
+                      'mode', 'overlay',
+                      'overlay_offset_ms', COALESCE(b.overlay_offset_ms, jb.overlay_offset_ms),
+                      'duck_db', COALESCE(b.duck_db, jb.duck_db),
+                      'overlay_target', COALESCE(b.overlay_target, jb.overlay_target),
+                      'airs_at', COALESCE(b.airs_at, jb.airs_at),
+                      'by_rule', COALESCE(b.rule_id, jb.rule_id) IS NOT NULL,
+                      'ready', audio.is_ready
+                  ) END AS overlay
            FROM station_queue sq
            LEFT JOIN songs s ON s.id = sq.song_id
            LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
@@ -306,6 +317,9 @@ pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &s
            CROSS JOIN LATERAL (
                SELECT COALESCE(c.duration_ms / 1000.0::float8, NULLIF(j.cue_out, 0), j.duration_ms / 1000.0::float8) AS ends_at
            ) clip
+           CROSS JOIN LATERAL (
+               SELECT sq.song_id IS NOT NULL OR j.id IS NOT NULL OR COALESCE(b.status = 'ready' AND c.id IS NOT NULL, false) AS is_ready
+           ) audio
            WHERE sq.station_id = $1
            ORDER BY sq.position"#,
     )

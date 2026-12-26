@@ -16,6 +16,7 @@ use crate::blocks::plan::Content;
 use crate::blocks::queue::{insert_manual, reset_rule};
 use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
 use crate::errors::{AppError, DbResult};
+use crate::stations::handlers::stream::check_insert;
 use crate::stations::queue_repo::begin_queue_change;
 
 fn check_name(name: &mut String) -> Result<(), AppError> {
@@ -143,6 +144,7 @@ pub async fn queue_jingle(
     Json(request): Json<QueueJingleRequest>,
 ) -> Result<(StatusCode, Json<InsertedBlock>), AppError> {
     let station_id = find_station(&state.db, &station).await?;
+    check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await?;
     let mut tx = begin_queue_change(&state.db, station_id).await?;
     let jingle = match (request.jingle_id, request.set_id) {
         (Some(jingle_id), None) => repository::take_jingle(&mut tx, station_id, jingle_id).await?,
@@ -159,6 +161,7 @@ pub async fn queue_jingle(
         station_id,
         request.queue_item_id,
         request.placement,
+        request.play,
         Content::Jingle(jingle),
     )
     .await?;

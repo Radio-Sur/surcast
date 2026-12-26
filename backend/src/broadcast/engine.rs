@@ -9,7 +9,9 @@ use gstreamer as gst;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
+use super::clip::{self, ClipSource};
 use super::mixer::{LiveTransition, MixerEvent, PcmSource, ProgramMixer};
+use super::overlay::{Cue, Overlay};
 use super::{PcmBlock, BLOCK_FRAMES, BLOCK_SAMPLES, SAMPLE_RATE};
 use crate::live::LiveStatus;
 
@@ -83,6 +85,10 @@ pub(crate) enum EngineEvent {
     Title { broadcast_id: Uuid, title: String },
     /// Nothing is left of this DJ. Sent for DJs who were never heard, too.
     Over(Uuid),
+    /// This clip is heard over the program.
+    OverlayBegun(Uuid),
+    /// This clip is over, or was cut off.
+    OverlayOver(Uuid),
     /// The last event.
     Stopped,
 }
@@ -142,6 +148,8 @@ impl Control {
                 self.djs.retain(|dj| dj.session.broadcast_id != id);
                 self.send(EngineEvent::Over(id));
             }
+            MixerEvent::OverlayBegun(id) => self.send(EngineEvent::OverlayBegun(id)),
+            MixerEvent::OverlayOver(id) => self.send(EngineEvent::OverlayOver(id)),
         }
     }
 }
@@ -239,6 +247,27 @@ impl ProgramEngine {
     /// is not read, or a DJ who leaves at once would bring that song back.
     pub fn playout_held(&self) {
         self.shared.lock().mixer.playout_held();
+    }
+
+    /// Lays a clip over the program when it is due, with the program turned
+    /// down to `duck` (linear). Its file is decoded from now on.
+    pub fn add_overlay(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32) {
+        match clip::decode(source) {
+            Ok(clip) => {
+                let mut control = self.shared.lock();
+                if !control.stopped {
+                    control.mixer.add_overlay(Overlay { id, cue, duck, clip });
+                }
+            }
+            Err(error) => tracing::error!(%id, %error, "cannot start to decode a clip"),
+        }
+    }
+
+    /// Takes back a clip that has not begun. One that is heard goes on.
+    pub fn remove_overlay(&self, id: Uuid) {
+        let removed = self.shared.lock().mixer.remove_overlay(id);
+        // Not under the lock.
+        drop(removed);
     }
 
     /// Ends the program at once and disconnects the DJ.

@@ -685,13 +685,13 @@
             }
           },
           "400": {
-            "description": "Not exactly one of `jingle_id` and `set_id`"
+            "description": "Not exactly one of `jingle_id` and `set_id`, or an overlay field is out of range"
           },
           "404": {
             "description": "No such station, jingle, set or queue item"
           },
           "409": {
-            "description": "`JINGLE_SET_EMPTY`: no jingle of the set is enabled"
+            "description": "`JINGLE_SET_EMPTY`. For an overlay without `queue_item_id` also `STREAM_NOT_PLAYING` when nothing is on air, and `LIVE_ON_AIR` during a live show"
           }
         },
         "operationId": "queueJingle"
@@ -1061,6 +1061,34 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         }
       },
@@ -1180,6 +1208,38 @@
             ],
             "example": "08:30:00",
             "description": "Set together with `window_start`. May be on the next day"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "default": "insert",
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 1000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "default": -12,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "default": "song",
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         },
         "example": {
@@ -1215,7 +1275,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Item of the queue the jingle goes next to. Without it: the end of the queue"
+            "description": "Neighbouring item of the queue, or the one an overlay lies over. Without it the jingle goes to the end of the queue, and an overlay airs over the program at once"
           },
           "placement": {
             "type": [
@@ -1228,6 +1288,38 @@
               null
             ],
             "description": "Before or after `queue_item_id`; `null` = before"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "default": "insert",
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 1000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "default": -12,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "default": "song",
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         }
       },
@@ -1280,7 +1372,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Queue item an automatic jingle is attached to"
+            "description": "Queue item an automatic jingle or an overlay is attached to; `null` for an overlay over whatever is on air when it is due"
           },
           "placement": {
             "type": "string",
@@ -1288,6 +1380,34 @@
               "before",
               "after"
             ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "overlay"
+            ],
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+          },
+          "overlay_offset_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
+          },
+          "duck_db": {
+            "type": "number",
+            "minimum": -40,
+            "maximum": 0,
+            "description": "Overlay: volume of the program underneath"
+          },
+          "overlay_target": {
+            "type": "string",
+            "enum": [
+              "song",
+              "block"
+            ],
+            "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
           }
         }
       }
