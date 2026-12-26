@@ -110,6 +110,12 @@ impl Output {
         self.reading().schedule = schedule;
     }
 
+    /// Running time up to which the audio was read.
+    pub(super) fn position(&self) -> Duration {
+        let frames = self.reading().position.unwrap_or_default();
+        Duration::from_nanos(frames * 1_000_000_000 / u64::from(SAMPLE_RATE))
+    }
+
     fn reading(&self) -> MutexGuard<'_, Reading> {
         self.reading.lock().unwrap_or_else(|error| error.into_inner())
     }

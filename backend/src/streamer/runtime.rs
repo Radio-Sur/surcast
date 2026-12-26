@@ -7,7 +7,7 @@ use super::overlays::{OverlayDeck, Overlays};
 #[cfg(test)]
 use super::pipeline::TrackKey;
 use super::pipeline::{PipelineError, PipelineEvent, StationPlaybackConfig};
-use super::{SongInfo, StatusEvent};
+use super::{Outlook, SongInfo, StatusEvent};
 
 type ResumePlayWaiter = (u64, oneshot::Sender<Result<(), PipelineError>>);
 
@@ -50,6 +50,7 @@ pub(crate) enum StationCommand {
     /// The engine started to play this overlay.
     OverlayBegun(uuid::Uuid),
     Status(oneshot::Sender<Result<StatusEvent, PipelineError>>),
+    Outlook(oneshot::Sender<Result<Option<Outlook>, PipelineError>>),
     #[cfg(test)]
     Barrier(oneshot::Sender<()>),
     #[cfg(test)]
@@ -504,6 +505,17 @@ impl StationRuntime {
         let _ = self.commands.send(StationCommand::OverlayBegun(queue_item_id)).await;
     }
 
+    pub(crate) async fn outlook(&self) -> Result<Option<Outlook>, PipelineError> {
+        let (response, receiver) = oneshot::channel();
+        self.commands
+            .send(StationCommand::Outlook(response))
+            .await
+            .map_err(|_| PipelineError::Pipeline("station runtime stopped".to_owned()))?;
+        receiver
+            .await
+            .map_err(|_| PipelineError::Pipeline("station runtime stopped".to_owned()))?
+    }
+
     pub(crate) async fn status(&self) -> Result<StatusEvent, PipelineError> {
         let (response, receiver) = oneshot::channel();
         self.commands
@@ -644,6 +656,9 @@ impl StationCommand {
             Self::OverlayBegun(id) => controller.overlay_begun(id).await,
             Self::Status(response) => {
                 let _ = response.send(controller.status().await);
+            }
+            Self::Outlook(response) => {
+                let _ = response.send(controller.outlook().await);
             }
             #[cfg(test)]
             Self::Barrier(response) => {

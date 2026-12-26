@@ -57,7 +57,7 @@
   "start_mode_next": "After the current song",
   "start_mode_next_hint": "The song on air at {{time}} plays to its end and the event follows.",
   "start_mode_exact": "Exactly on time (fades the current song out)",
-  "start_mode_exact_hint": "At {{time}} the song on air fades out and the event begins.",
+  "start_mode_exact_hint": "The song on air fades out just before {{time}}, so that the event is heard from {{time}} on. A song that ends by itself in those last seconds is not cut: the event follows it right away.",
   "start_mode_takeover": "Songs added to the queue automatically are dropped. Songs you added by hand stay and play right after the first song of the event. A DJ on air is never interrupted: the event starts when they finish.",
   "start_mode_short_next": "after the current song",
   "start_mode_short_exact": "exactly on time",

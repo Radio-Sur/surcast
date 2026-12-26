@@ -13,13 +13,13 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::blocks::plan::Playback;
-use crate::blocks::queue::{before_cut, CLOCK_BLOCKS};
+use crate::blocks::queue::{before_cut, CLOCK_BLOCKS, NOT_STARTED};
 use crate::blocks::worker::{Planned, Worker};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::models::StartMode;
 use crate::scheduling::service::auto_fill::lock_station_queue;
-use crate::scheduling::service::{spawn_pending_analyses, take_over_queue, ActiveSlot, Slots, Takeover};
-use crate::streamer::{StationStreamer, StatusEvent};
+use crate::scheduling::service::{has_begun, spawn_pending_analyses, take_over_queue, ActiveSlot, Slots, Takeover};
+use crate::streamer::{Outlook, StationStreamer, StatusEvent};
 
 /// How soon a changed schedule is noticed.
 const RECHECK: TimeDelta = TimeDelta::seconds(5);
@@ -31,16 +31,26 @@ const GRACE: TimeDelta = TimeDelta::minutes(3);
 /// Long enough that an occurrence cannot be active any more.
 const KEEP_STARTS: &str = "7 days";
 
-/// How long before its start the announcements of a slot are rendered.
-const REHEARSAL: TimeDelta = TimeDelta::seconds(60);
 /// Later than this, a rehearsal could delay the start itself.
 const LAST_REHEARSAL: TimeDelta = TimeDelta::seconds(2);
 
-/// How long the song on air may go on after the start time because the
-/// announcement of the slot is not rendered yet. Without it the slot begins
-/// with what follows.
+/// How long an announcement of the slot that is not rendered yet is waited
+/// for. Without it the slot begins with what follows.
 const SPEECH_WAIT: Duration = Duration::from_secs(2);
 const SPEECH_POLL: Duration = Duration::from_millis(100);
+
+/// How long before the cut an `exact` slot is given the queue. Leaves time for
+/// [`SPEECH_WAIT`].
+const PREPARATION: Duration = Duration::from_millis(2_500);
+
+/// When the item on air ends this close to the start by itself, it is not cut.
+const TOLERANCE: TimeDelta = TimeDelta::milliseconds(500);
+
+/// How long it can take until the pipeline knows the new queue.
+const REACTION: Duration = Duration::from_secs(1);
+
+/// How often the end of an item is looked for that is due.
+const HANDOVER_POLL: Duration = Duration::from_millis(200);
 
 /// A cut fails when the item on air changes at the same moment.
 const CUT_ATTEMPTS: usize = 5;
@@ -53,9 +63,27 @@ struct Watcher {
     blocks: Arc<Worker>,
 }
 
-/// What was rehearsed last: the occurrence and the item on air, which the
-/// first announcement may name.
-type Rehearsed = Option<(String, Option<Uuid>)>;
+/// What the task of a station remembers between two looks.
+#[derive(Default)]
+struct Memory {
+    /// The occurrence and the item on air, which the first announcement may
+    /// name.
+    rehearsed: Option<(String, Option<Uuid>)>,
+    /// The occurrence that this task started, or found started.
+    begun: Option<String>,
+}
+
+/// The time by which a slot is started; moves on with the steps of the start.
+struct Clock {
+    now: DateTime<Local>,
+    since: Instant,
+}
+
+impl Clock {
+    fn now(&self) -> DateTime<Local> {
+        self.now + self.since.elapsed()
+    }
+}
 
 /// The queue item that plays or is paused. There is none while a DJ is on air:
 /// the next one has not started.
@@ -67,8 +95,6 @@ struct OnAir {
 
 /// A slot that was given the queue.
 struct Beginning {
-    /// The item on air ends now, not by itself.
-    cuts: bool,
     takeover: Takeover,
     planned: Planned,
 }
@@ -122,17 +148,17 @@ impl Watcher {
 
     /// Follows the schedule of one station until it stops.
     async fn watch(&self, station_id: Uuid) {
-        let mut rehearsed = None;
+        let mut memory = Memory::default();
         while let Some(streamer) = self.streamer(station_id) {
             let now = Local::now();
-            let looked = self.look(station_id, &streamer, now, &mut rehearsed).await;
+            let looked = self.look(station_id, &streamer, now, &mut memory).await;
             let wake_at = looked.unwrap_or_else(|error| {
                 tracing::warn!(%station_id, %error, "a schedule slot could not take over");
-                now.naive_local() + RECHECK
+                now + RECHECK
             });
             drop(streamer);
             // The clock may have been changed meanwhile.
-            let pause = (wake_at - Local::now().naive_local()).clamp(TimeDelta::milliseconds(1), RECHECK);
+            let pause = (wake_at - Local::now()).clamp(TimeDelta::milliseconds(1), RECHECK);
             tokio::time::sleep(pause.to_std().unwrap_or_default()).await;
         }
     }
@@ -144,28 +170,34 @@ impl Watcher {
         station_id: Uuid,
         streamer: &StationStreamer,
         now: DateTime<Local>,
-        rehearsed: &mut Rehearsed,
-    ) -> Result<NaiveDateTime, AppError> {
+        memory: &mut Memory,
+    ) -> Result<DateTime<Local>, AppError> {
+        let clock = Clock {
+            now,
+            since: Instant::now(),
+        };
         let slots = {
             let mut connection = self.db.acquire().await.db_error("failed to check the schedule")?;
             Slots::load(&mut connection, station_id).await?
         };
-        let clock = now.naive_local();
-        if let Some(slot) = slots.active(clock).filter(|slot| is_due(slot, clock)) {
-            self.start(station_id, streamer, &slot, now).await?;
+        if let Some(slot) = slots.active(now.naive_local()).filter(|slot| is_due(slot, now.naive_local())) {
+            self.start(station_id, streamer, &slot, now, &clock, memory).await?;
         }
-        let next = slots.next_takeover(clock, clock + REHEARSAL);
-        // Not at all when daylight saving time skips the start.
-        let starts_at = next.and_then(|starts_at| starts_at.and_local_timezone(Local).earliest());
-        if let Some(starts_at) = starts_at.filter(|starts_at| *starts_at - now > LAST_REHEARSAL) {
-            if let Some(slot) = slots.active(starts_at.naive_local()) {
-                if let Err(error) = self.rehearse(station_id, streamer, &slot, now, starts_at, rehearsed).await {
-                    tracing::warn!(%station_id, %error, "the announcements of a schedule slot could not be prepared");
-                }
+        let recheck = now + RECHECK;
+        let Some((slot, starts_at)) = slots.next_takeover(now.naive_local()) else {
+            return Ok(recheck);
+        };
+        let prepare_at = prepare_at(streamer, &slot, starts_at).await?;
+        if prepare_at <= now {
+            self.start(station_id, streamer, &slot, starts_at, &clock, memory).await?;
+            return Ok(starts_at.min(recheck));
+        }
+        if prepare_at - now > LAST_REHEARSAL {
+            if let Err(error) = self.rehearse(station_id, streamer, &slot, now, starts_at, memory).await {
+                tracing::warn!(%station_id, %error, "the announcements of a schedule slot could not be prepared");
             }
         }
-        let recheck = clock + RECHECK;
-        Ok(next.map_or(recheck, |starts_at| starts_at.min(recheck)))
+        Ok(prepare_at.min(recheck))
     }
 
     /// Renders what will be said when the slot begins, unless that was done
@@ -178,14 +210,14 @@ impl Watcher {
         slot: &ActiveSlot,
         now: DateTime<Local>,
         starts_at: DateTime<Local>,
-        rehearsed: &mut Rehearsed,
+        memory: &mut Memory,
     ) -> Result<(), AppError> {
         let mut on_air = item_on_air(streamer).await?;
         let rehearsal = Some((slot.run_key.clone(), on_air.item));
-        if *rehearsed == rehearsal {
+        if memory.rehearsed == rehearsal {
             return Ok(());
         }
-        *rehearsed = rehearsal;
+        memory.rehearsed = rehearsal;
         let speaks: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_tts_rules WHERE station_id = $1 AND enabled)")
             .bind(station_id)
             .fetch_one(&self.db)
@@ -197,9 +229,12 @@ impl Watcher {
         if let Some(playback) = &mut on_air.playback {
             playback.elapsed += starts_at - now;
         }
+        let cuts = self.cuts(slot, &on_air).await?;
         let mut transaction = self.db.begin().await.db_error("failed to begin slot rehearsal")?;
         lock_station_queue(&mut transaction, station_id).await?;
-        let beginning = self.give_queue(&mut transaction, station_id, slot, &on_air, starts_at).await?;
+        let beginning = self
+            .give_queue(&mut transaction, station_id, slot, &on_air, cuts, starts_at)
+            .await?;
         transaction.rollback().await.db_error("failed to undo slot rehearsal")?;
         if let Some(beginning) = beginning {
             self.blocks.rehearse(beginning.planned);
@@ -208,28 +243,82 @@ impl Watcher {
     }
 
     /// Puts the slot at the front of the queue. An `exact` one also ends the
-    /// item on air, but never a DJ, and a paused station stays paused.
-    async fn start(&self, station_id: Uuid, streamer: &StationStreamer, slot: &ActiveSlot, now: DateTime<Local>) -> Result<(), AppError> {
-        let already: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_slot_starts WHERE station_id = $1 AND run_key = $2)")
-            .bind(station_id)
-            .bind(&slot.run_key)
-            .fetch_one(&self.db)
-            .await
-            .db_error("failed to check slot start")?;
-        if already {
+    /// item on air so that the slot is heard from `begins_at` on, but never a
+    /// DJ, and a paused station stays paused. Everything about the slot is
+    /// judged at `begins_at`.
+    async fn start(
+        &self,
+        station_id: Uuid,
+        streamer: &StationStreamer,
+        slot: &ActiveSlot,
+        begins_at: DateTime<Local>,
+        clock: &Clock,
+        memory: &mut Memory,
+    ) -> Result<(), AppError> {
+        let exact = slot.program.start_mode == StartMode::Exact;
+        let is_new = memory.begun.as_ref() != Some(&slot.run_key);
+        let has_begun = {
+            let mut connection = self.db.acquire().await.db_error("failed to check slot start")?;
+            has_begun(&mut connection, station_id, &slot.run_key).await?
+        };
+        if has_begun {
+            memory.begun = Some(slot.run_key.clone());
+            if exact && is_new {
+                self.resume(station_id, streamer, slot, begins_at, clock).await?;
+            }
             return Ok(());
         }
 
-        let on_air = item_on_air(streamer).await?;
+        if exact {
+            wait_for_last_item(streamer, begins_at, clock).await?;
+        }
+        let (on_air, cuts) = self.wait_for_staged_item(streamer, slot).await?;
         let _hold = self.blocks.hold(station_id);
-        let Some(beginning) = self.prepare(station_id, slot, &on_air, now).await? else {
+        memory.begun = Some(slot.run_key.clone());
+        let Some(beginning) = self.prepare(station_id, slot, &on_air, cuts, begins_at).await? else {
             return Ok(());
         };
         self.blocks.deliver(station_id, beginning.planned).await?;
-        if beginning.cuts {
+        if cuts {
             let started = &beginning.takeover.started;
-            self.wait_for_speech(station_id, started).await?;
-            self.cut(streamer, started).await?;
+            let wait = match outlook(streamer).await? {
+                Some(outlook) if begins_at > clock.now() => (begins_at - outlook.lead() - clock.now()).to_std().unwrap_or_default(),
+                _ => SPEECH_WAIT,
+            };
+            self.wait_for_speech(station_id, started, wait).await?;
+            self.cut(streamer, started, begins_at, clock).await?;
+        }
+        Ok(())
+    }
+
+    /// The slot has the queue some seconds before it cuts the song on air. When
+    /// the station was started again in between, that song is back, and is cut
+    /// now.
+    async fn resume(
+        &self,
+        station_id: Uuid,
+        streamer: &StationStreamer,
+        slot: &ActiveSlot,
+        begins_at: DateTime<Local>,
+        clock: &Clock,
+    ) -> Result<(), AppError> {
+        let Some(outlook) = outlook(streamer).await? else {
+            return Ok(());
+        };
+        let was_cut_off: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM station_queue WHERE id = $2 AND song_id IS NOT NULL AND auto_pick->>'run' IS DISTINCT FROM $3)
+                AND COALESCE(BOOL_AND({NOT_STARTED}), false)
+             FROM station_queue sq JOIN stations st ON st.id = sq.station_id
+             WHERE sq.station_id = $1 AND sq.auto_pick->>'run' = $3"
+        ))
+        .bind(station_id)
+        .bind(outlook.item)
+        .bind(&slot.run_key)
+        .fetch_one(&self.db)
+        .await
+        .db_error("failed to check whether a slot is on air")?;
+        if was_cut_off {
+            self.cut(streamer, &[outlook.item], begins_at, clock).await?;
         }
         Ok(())
     }
@@ -241,6 +330,7 @@ impl Watcher {
         station_id: Uuid,
         slot: &ActiveSlot,
         on_air: &OnAir,
+        cuts: bool,
         now: DateTime<Local>,
     ) -> Result<Option<Beginning>, AppError> {
         let mut transaction = self.db.begin().await.db_error("failed to begin slot start")?;
@@ -275,7 +365,7 @@ impl Watcher {
         }
 
         let mut fill = transaction.begin().await.db_error("failed to begin slot fill")?;
-        let beginning = self.give_queue(&mut fill, station_id, slot, on_air, now).await?;
+        let beginning = self.give_queue(&mut fill, station_id, slot, on_air, cuts, now).await?;
         match &beginning {
             Some(_) => fill.commit().await.db_error("failed to commit slot fill")?,
             None => {
@@ -290,8 +380,38 @@ impl Watcher {
         Ok(beginning)
     }
 
-    /// Rebuilds the queue for a slot that begins at `now`, with its blocks.
-    /// When it returns `None` the caller has to roll back. Expects
+    /// The item on air, and whether it has to end for the slot. A slot that does
+    /// not cut can follow the item on air only while nothing else is mixed
+    /// behind it. After that it follows the staged item, and waits here until
+    /// that is on air.
+    async fn wait_for_staged_item(&self, streamer: &StationStreamer, slot: &ActiveSlot) -> Result<(OnAir, bool), AppError> {
+        loop {
+            let on_air = item_on_air(streamer).await?;
+            let cuts = self.cuts(slot, &on_air).await?;
+            match outlook(streamer).await? {
+                Some(outlook) if !cuts && outlook.next_is_mixed(REACTION) => {
+                    tokio::time::sleep(outlook.ends_in.to_std().unwrap_or_default().max(HANDOVER_POLL)).await;
+                }
+                _ => return Ok((on_air, cuts)),
+            }
+        }
+    }
+
+    /// Whether the slot ends the item on air. What a rule announces at this
+    /// time is not cut off.
+    async fn cuts(&self, slot: &ActiveSlot, on_air: &OnAir) -> Result<bool, AppError> {
+        let (Some(item_id), Some(_), StartMode::Exact) = (on_air.item, on_air.playback, slot.program.start_mode) else {
+            return Ok(false);
+        };
+        sqlx::query_scalar(&format!("SELECT $1 NOT IN ({CLOCK_BLOCKS})"))
+            .bind(item_id)
+            .fetch_one(&self.db)
+            .await
+            .db_error("failed to check the item on air")
+    }
+
+    /// Rebuilds the queue for a slot that begins at `now`, with its blocks;
+    /// with `cuts` the item on air ends then. When it returns `None` the caller has to roll back. Expects
     /// `lock_station_queue`.
     async fn give_queue(
         &self,
@@ -299,20 +419,11 @@ impl Watcher {
         station_id: Uuid,
         slot: &ActiveSlot,
         on_air: &OnAir,
+        cuts: bool,
         now: DateTime<Local>,
     ) -> Result<Option<Beginning>, AppError> {
-        let mut cuts = false;
-        if let (Some(item_id), Some(_), StartMode::Exact) = (on_air.item, on_air.playback, slot.program.start_mode) {
-            // What a rule announces at this time is not cut off.
-            let is_clock_block: bool = sqlx::query_scalar(&format!("SELECT $1 IN ({CLOCK_BLOCKS})"))
-                .bind(item_id)
-                .fetch_one(&mut *connection)
-                .await
-                .db_error("failed to check the item on air")?;
-            cuts = !is_clock_block;
-            if cuts {
-                before_cut(&mut *connection, station_id, item_id, now.to_utc()).await?;
-            }
+        if let Some(item_id) = on_air.item.filter(|_| cuts) {
+            before_cut(&mut *connection, station_id, item_id, now.to_utc()).await?;
         }
         let Some(takeover) = take_over_queue(&mut *connection, station_id, slot, on_air.item, now).await? else {
             return Ok(None);
@@ -321,13 +432,13 @@ impl Watcher {
             .blocks
             .plan_slot(connection, station_id, on_air.item, on_air.playback, cuts, now)
             .await?;
-        Ok(Some(Beginning { cuts, takeover, planned }))
+        Ok(Some(Beginning { takeover, planned }))
     }
 
     /// Waits until the announcements before the first song are rendered, but
-    /// not for long. `started` are the rows before the slot.
-    async fn wait_for_speech(&self, station_id: Uuid, started: &[Uuid]) -> Result<(), AppError> {
-        let deadline = Instant::now() + SPEECH_WAIT;
+    /// not longer than `at_most`. `started` are the rows before the slot.
+    async fn wait_for_speech(&self, station_id: Uuid, started: &[Uuid], at_most: Duration) -> Result<(), AppError> {
+        let deadline = Instant::now() + at_most;
         loop {
             // NULL without any announcement.
             let rendering: Option<bool> = sqlx::query_scalar(
@@ -356,11 +467,32 @@ impl Watcher {
         self.blocks.sync_changed(station_id).await
     }
 
-    /// Ends what is left on air of the program before the slot.
-    async fn cut(&self, streamer: &StationStreamer, started: &[Uuid]) -> Result<(), AppError> {
+    /// Ends what is on air of the program before the slot, so that the slot is
+    /// heard from `begins_at` on, or as soon as possible. Nothing is cut that
+    /// ends by itself until then.
+    async fn cut(&self, streamer: &StationStreamer, started: &[Uuid], begins_at: DateTime<Local>, clock: &Clock) -> Result<(), AppError> {
         let mut attempt = 1;
         // The item may have ended by itself meanwhile, or a DJ connected.
-        while self.is_outdated(&item_on_air(streamer).await?, started).await? {
+        while let Some(outlook) = outlook(streamer).await? {
+            if !self.is_outdated(outlook.item, started).await? {
+                break;
+            }
+            let now = clock.now();
+            let after_cut = now + outlook.lead();
+            let ends_at = now + outlook.ends_in;
+            if ends_at <= begins_at.max(after_cut) + TOLERANCE {
+                if let Some(next) = outlook.next {
+                    if !self.is_outdated(next, started).await? {
+                        // Reported in the middle of a crossfade.
+                        tokio::time::sleep((ends_at - now).to_std().unwrap_or_default().max(HANDOVER_POLL)).await;
+                        continue;
+                    }
+                }
+            }
+            if after_cut < begins_at {
+                tokio::time::sleep((begins_at - after_cut).to_std().unwrap_or_default()).await;
+                continue;
+            }
             match streamer.skip_with_fade().await {
                 Ok(_) => break,
                 Err(error) if attempt == CUT_ATTEMPTS => {
@@ -374,13 +506,10 @@ impl Watcher {
         Ok(())
     }
 
-    /// Whether listeners hear something from before the slot: an item that had
-    /// started, or one that has been dropped from the queue but was already
-    /// lined up in the pipeline.
-    async fn is_outdated(&self, on_air: &OnAir, started: &[Uuid]) -> Result<bool, AppError> {
-        let Some(item_id) = on_air.item.filter(|_| on_air.playback.is_some()) else {
-            return Ok(false);
-        };
+    /// Whether an item is from before the slot: one that had started, or one
+    /// that has been dropped from the queue but was already lined up in the
+    /// pipeline.
+    async fn is_outdated(&self, item_id: Uuid, started: &[Uuid]) -> Result<bool, AppError> {
         if started.contains(&item_id) {
             return Ok(true);
         }
@@ -390,6 +519,36 @@ impl Watcher {
             .await
             .db_error("failed to check the item on air")
     }
+}
+
+/// When a slot has to be given the queue to be heard at its start. What
+/// follows the item on air by itself can only be changed before it is mixed.
+async fn prepare_at(streamer: &StationStreamer, slot: &ActiveSlot, starts_at: DateTime<Local>) -> Result<DateTime<Local>, AppError> {
+    if slot.program.start_mode != StartMode::Exact {
+        return Ok(starts_at);
+    }
+    let outlook = outlook(streamer).await?;
+    Ok(outlook.map_or(starts_at, |outlook| starts_at - outlook.lead() - outlook.ahead - PREPARATION))
+}
+
+/// Waits while items end by themselves before the slot has to cut: only the
+/// last one makes room for it.
+async fn wait_for_last_item(streamer: &StationStreamer, begins_at: DateTime<Local>, clock: &Clock) -> Result<(), AppError> {
+    while let Some(outlook) = outlook(streamer).await? {
+        let now = clock.now();
+        let cut_at = begins_at - outlook.lead();
+        let ends_at = now + outlook.ends_in;
+        if cut_at <= now || cut_at <= ends_at {
+            break;
+        }
+        tokio::time::sleep((ends_at - now).to_std().unwrap_or_default().max(HANDOVER_POLL)).await;
+    }
+    Ok(())
+}
+
+async fn outlook(streamer: &StationStreamer) -> Result<Option<Outlook>, AppError> {
+    let outlook = streamer.outlook().await;
+    outlook.map_err(|error| AppError::from_pipeline(&error, "Stream status failed".to_string()))
 }
 
 async fn item_on_air(streamer: &StationStreamer) -> Result<OnAir, AppError> {
@@ -422,7 +581,9 @@ async fn item_on_air(streamer: &StationStreamer) -> Result<OnAir, AppError> {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
 
+    use async_trait::async_trait;
     use axum::routing::post;
     use axum::Router;
     use chrono::TimeZone;
@@ -431,11 +592,18 @@ mod tests {
     use super::*;
     use crate::blocks::worker::WorkerContext;
     use crate::broadcast::engine::LiveSession;
-    use crate::broadcast::mixer::LiveTransition;
+    use crate::broadcast::mixer::{LiveTransition, PcmSource};
+    use crate::broadcast::overlay::Place;
+    use crate::events::{EventBus, StationEvents};
     use crate::listeners::ListenersState;
+    use crate::scheduling::service::{fill_queue_at, fill_queue_from_schedule};
     use crate::stations::handlers::stream::tests::recording_streamer;
-    use crate::streamer::pipeline::{PipelineEvent, RollingChange};
-    use crate::streamer::testsupport::{wait_for, Call, RecordingPipeline};
+    use crate::streamer::gstreamer::GStreamerPipelineFactory;
+    use crate::streamer::pipeline::{
+        LoudnessConfig, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PlaybackPipelineFactory, RollingChange,
+        StationPlaybackConfig, TrackKey,
+    };
+    use crate::streamer::testsupport::{wait_for, wait_for_timeout, write_wav, Call, RecordingPipeline};
     use crate::tts::TtsService;
 
     /// Monday, 7 January 2030. The slot is not on while the test runs, so what
@@ -579,8 +747,11 @@ mod tests {
             station
         }
 
-        async fn check(&self, now: DateTime<Local>) -> NaiveDateTime {
-            self.watcher.look(self.id, &self.streamer, now, &mut None).await.unwrap()
+        async fn check(&self, now: DateTime<Local>) -> DateTime<Local> {
+            self.watcher
+                .look(self.id, &self.streamer, now, &mut Memory::default())
+                .await
+                .unwrap()
         }
 
         fn on_air(&self) -> String {
@@ -711,7 +882,8 @@ mod tests {
     async fn an_exact_slot_replaces_the_song_on_air_once(db: PgPool) {
         let station = Station::new(db, "exact", 5).await;
         let noon = at(12, 0, 0);
-        assert_eq!(station.check(at(11, 59, 57)).await, noon.naive_local());
+        // Two seconds of fade, and the preparation.
+        assert_eq!(station.check(at(11, 59, 55)).await, noon - Duration::from_millis(4_500));
         assert_eq!(station.on_air(), "c1");
 
         station.check(noon).await;
@@ -754,6 +926,82 @@ mod tests {
             })
             .unwrap();
         wait_for("the slot to begin", || station.on_air() == "n1").await;
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_slot_follows_the_song_that_is_mixed_already(db: PgPool) {
+        let station = Station::new(db, "next", 5).await;
+        let c2 = station.streamer.song_info(station.rows().await[1].0).unwrap();
+        // Heard in a second, and nothing can stop it any more.
+        let starts_in = TimeDelta::seconds(1);
+        station
+            .pipeline
+            .set_outlook(Duration::from_secs(2), Some((c2.queue_item_id, starts_in)));
+        let generation = 1;
+        let ends = async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(station.queue().await, ["c1", "c2", "c3", "c4", "wish"], "the slot waits");
+            station.pipeline.set_outlook(Duration::from_secs(2), None);
+            let current = TrackKey {
+                queue_item_id: c2.queue_item_id,
+                song_id: c2.song_id,
+            };
+            station.events.send(PipelineEvent::Handover { generation, current }).unwrap();
+        };
+        tokio::join!(station.check(at(12, 0, 0)), ends);
+        assert_eq!(station.on_air(), "c2");
+        assert_eq!(station.queue().await, ["c1", "c2", "n1", "wish", "n2"]);
+
+        // The chart goes on behind the song that was heard.
+        sqlx::query("DELETE FROM station_schedule_events")
+            .execute(&station.db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE station_auto_fill SET songs_ahead = 4")
+            .execute(&station.db)
+            .await
+            .unwrap();
+        fill_queue_from_schedule(&station.db, station.id, "/tmp").await.unwrap();
+        assert_eq!(station.queue().await, ["c1", "c2", "n1", "wish", "n2", "c3"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_exact_slot_has_the_queue_before_it_begins(db: PgPool) {
+        let station = Station::new(db, "exact", 9).await;
+        station.pipeline.set_outlook(Duration::from_millis(400), None);
+        // Fades of two seconds: the cut is at 11:59:57.6.
+        let begun = Instant::now();
+        station.check(at(11, 59, 56)).await;
+        assert!((1_600..2_300).contains(&begun.elapsed().as_millis()), "{:?}", begun.elapsed());
+        assert_eq!(station.on_air(), "n1");
+        assert_eq!(station.queue().await, ["c1", "n1", "wish", "n2", "c2"]);
+
+        // Until noon the queue is not filled for the program before.
+        sqlx::query("UPDATE station_schedule_events SET auto_dj_songs_ahead = 4")
+            .execute(&station.db)
+            .await
+            .unwrap();
+        let mut connection = station.db.acquire().await.unwrap();
+        fill_queue_at(&mut connection, station.id, at(11, 59, 58)).await.unwrap();
+        assert_eq!(station.queue().await, ["c1", "n1", "wish", "n2", "c2", "n3"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_restart_before_the_cut_does_not_lose_the_slot(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        // The first one was the start of the station.
+        for attempt in 1..=CUT_ATTEMPTS {
+            station.pipeline.fail_nth(Call::Replace, attempt);
+        }
+        let mut memory = Memory::default();
+        let looked = station.watcher.look(station.id, &station.streamer, at(12, 0, 0), &mut memory).await;
+        assert!(looked.is_err());
+        assert_eq!(station.on_air(), "c1");
+        assert_eq!(station.queue().await[..2], ["c1", "n1"]);
+
+        station.check(at(12, 0, 5)).await;
+        assert_eq!(station.on_air(), "n1");
+        assert_eq!(station.queue().await[..3], ["c1", "n1", "wish"]);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -934,5 +1182,226 @@ mod tests {
         station.check(at(12, 0, 0)).await;
         assert_eq!(station.on_air(), "c9");
         assert_eq!(station.queue().await[..4], ["c1", "c9", "wish", "r1"]);
+    }
+
+    /// The first sample of every block the engine read, and when.
+    type Heard = Arc<Mutex<Vec<(DateTime<Local>, i16)>>>;
+
+    struct Listener {
+        program: Box<dyn PcmSource>,
+        heard: Heard,
+    }
+
+    impl PcmSource for Listener {
+        fn read(&mut self, out: &mut [i16]) -> usize {
+            let count = self.program.read(out);
+            self.heard.lock().unwrap().push((Local::now(), if count > 0 { out[0] } else { 0 }));
+            count
+        }
+
+        fn is_open(&self) -> bool {
+            self.program.is_open()
+        }
+
+        fn place(&self, item: Uuid) -> Option<Place> {
+            self.program.place(item)
+        }
+    }
+
+    /// Real pipelines whose program is overheard.
+    struct ListeningFactory(Heard);
+
+    #[async_trait]
+    impl PlaybackPipelineFactory for ListeningFactory {
+        async fn create(&self, config: PipelineConfig) -> Result<PipelineInstance, PipelineError> {
+            let instance = GStreamerPipelineFactory::default().create(config).await?;
+            Ok(PipelineInstance {
+                program: Box::new(Listener {
+                    program: instance.program,
+                    heard: self.0.clone(),
+                }),
+                ..instance
+            })
+        }
+    }
+
+    const OLD: i16 = 8_000;
+    const SECOND: i16 = 4_000;
+    const NEW: i16 = -8_000;
+
+    /// What listeners hear of a station that plays a song at `OLD` for
+    /// `old_ms`, one at `SECOND` for `second_ms`, and has a slot of songs at
+    /// `NEW` that begins `slot_ms` after the first song.
+    struct OnAirTest {
+        heard: Vec<(DateTime<Local>, i16)>,
+        began_at: DateTime<Local>,
+        starts_at: DateTime<Local>,
+    }
+
+    impl OnAirTest {
+        async fn run(db: PgPool, transition: &str, start_mode: &str, [old_ms, second_ms, slot_ms]: [i64; 3]) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let file = |name: &str, ms: i64, level: i16| {
+                let path = dir.path().join(name);
+                write_wav(&path, Duration::from_millis(ms as u64), level);
+                path.to_string_lossy().into_owned()
+            };
+            let old = [
+                file("c1.wav", old_ms, OLD),
+                file("c2.wav", second_ms, SECOND),
+                file("c3.wav", 60_000, OLD),
+            ];
+            let new = ["n1.wav", "n2.wav"].map(|name| file(name, 60_000, NEW));
+
+            sqlx::query("INSERT INTO users (username, password_hash) VALUES ('dj', 'hash')")
+                .execute(&db)
+                .await
+                .unwrap();
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO stations (name, is_started, created_by) VALUES ('Radio', true, (SELECT id FROM users)) RETURNING id",
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            let chart = playlist(&db, "chart", &old).await;
+            let news = playlist(&db, "standard", &new).await;
+            sqlx::query(
+                "INSERT INTO station_auto_fill (station_id, source_type, source_playlist_id, songs_ahead) VALUES ($1, 'playlist', $2, 2)",
+            )
+            .bind(id)
+            .bind(chart)
+            .execute(&db)
+            .await
+            .unwrap();
+
+            let heard = Heard::default();
+            let streamer = StationStreamer::new(
+                Vec::new(),
+                StationEvents::new(EventBus::new(), id, false),
+                db.clone(),
+                16_384,
+                "/tmp",
+                Arc::new(ListeningFactory(heard.clone())),
+            )
+            .await
+            .unwrap();
+            let config = StationPlaybackConfig::from_persisted(transition, 3_000, 5_000, 16_384, LoudnessConfig::OFF).unwrap();
+            streamer.update_config(config).await.unwrap();
+            let streamers: StreamersMap = Default::default();
+            streamers.lock().unwrap().insert(id, streamer.clone());
+            let watcher = Watcher::new(Worker::new(WorkerContext {
+                db: db.clone(),
+                streamers,
+                lifecycle: Arc::default(),
+                listeners: ListenersState::new(),
+                music_dir: "/tmp".into(),
+                tts: TtsService::new(dir.path().to_str().unwrap()),
+            }));
+            streamer.play().await.unwrap();
+            let first = |found: fn(i16) -> bool| {
+                let heard = heard.lock().unwrap();
+                heard.iter().find(|(_, sample)| found(*sample)).map(|(at, _)| *at)
+            };
+            wait_for("the first song", || first(|sample| sample > 0).is_some()).await;
+            let began_at = first(|sample| sample > 0).unwrap();
+            let starts_at = began_at + TimeDelta::milliseconds(slot_ms);
+            sqlx::query(
+                "INSERT INTO station_schedule_events
+                     (station_id, start_date, start_time, end_time, source_type, playlist_id, start_mode, auto_dj_songs_ahead)
+                 VALUES ($1, $2, $3, $4, 'playlist', $5, $6, 2)",
+            )
+            .bind(id)
+            .bind(starts_at.date_naive())
+            .bind(starts_at.time())
+            .bind((starts_at + TimeDelta::hours(1)).time())
+            .bind(news)
+            .bind(start_mode)
+            .execute(&db)
+            .await
+            .unwrap();
+            let watching = tokio::spawn(async move { watcher.watch(id).await });
+            wait_for_timeout(Duration::from_secs(40), "the slot", || first(|sample| sample < 0).is_some()).await;
+            watching.abort();
+            streamer.shutdown().await;
+            let heard = heard.lock().unwrap().clone();
+            Self {
+                heard,
+                began_at,
+                starts_at,
+            }
+        }
+
+        /// When the first block at such a level was heard, in milliseconds after
+        /// the start time of the slot.
+        fn first(&self, found: impl Fn(i16) -> bool) -> i64 {
+            let (at, _) = self.heard.iter().find(|(_, sample)| found(*sample)).unwrap();
+            (*at - self.starts_at).num_milliseconds()
+        }
+
+        fn silent_ms(&self) -> usize {
+            let gap = |(at, sample): &&(DateTime<Local>, i16)| *at > self.began_at && *sample == 0;
+            self.heard.iter().filter(gap).count() * 20
+        }
+
+        fn assert_on_time(&self, context: &str) {
+            let late_ms = self.first(|sample| sample < 0);
+            eprintln!(
+                "{context}: heard {late_ms} ms after the start time, {} ms of silence",
+                self.silent_ms()
+            );
+            assert!(late_ms.abs() <= 500, "{context}: {late_ms} ms late");
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore]
+    async fn a_crossfading_station_is_heard_on_time(db: PgPool) {
+        let test = OnAirTest::run(db, "crossfade", "exact", [60_000, 60_000, 15_000]).await;
+        test.assert_on_time("crossfade");
+        let fading = test.first(|sample| (1..OLD - 100).contains(&sample));
+        assert!((-3_300..-2_300).contains(&fading), "the old song fades from {fading} ms on");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore]
+    async fn a_station_without_transitions_is_heard_on_time(db: PgPool) {
+        let test = OnAirTest::run(db, "off", "exact", [60_000, 60_000, 15_000]).await;
+        test.assert_on_time("off");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore]
+    async fn a_song_that_ends_just_before_the_slot_is_not_cut(db: PgPool) {
+        let test = OnAirTest::run(db, "off", "exact", [13_500, 60_000, 15_000]).await;
+        let begins = test.first(|sample| sample < 0);
+        eprintln!("ends 1500 ms before: heard {begins} ms after the start time");
+        assert!((-1_700..-1_300).contains(&begins), "{begins} ms");
+        let changed = test
+            .heard
+            .iter()
+            .find(|(at, sample)| *at > test.began_at && (*sample - OLD).abs() > 10);
+        assert!(changed.unwrap().1 < 0, "the old song plays to its end at full volume");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore]
+    async fn a_song_that_begins_shortly_before_the_slot_is_cut(db: PgPool) {
+        let test = OnAirTest::run(db, "off", "exact", [9_000, 60_000, 15_000]).await;
+        test.assert_on_time("second song");
+        let second = test.first(|sample| (sample - SECOND).abs() < 10);
+        assert!(
+            (-6_200..-5_800).contains(&second),
+            "the second song began {second} ms after the start time"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    #[ignore]
+    async fn a_next_slot_follows_the_song_that_is_mixed_already(db: PgPool) {
+        let test = OnAirTest::run(db, "off", "next", [9_000, 6_000, 8_000]).await;
+        let (second, begins) = (test.first(|sample| (sample - SECOND).abs() < 10), test.first(|sample| sample < 0));
+        eprintln!("next: the staged song at {second} ms, the slot at {begins} ms");
+        assert!((800..1_200).contains(&second), "{second} ms");
+        assert!((6_800..7_200).contains(&begins), "{begins} ms");
     }
 }

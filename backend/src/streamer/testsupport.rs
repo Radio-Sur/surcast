@@ -204,7 +204,8 @@ impl Gate {
 /// ([`RecordingPipeline::fail_once`]) or on the N-th invocation
 /// ([`RecordingPipeline::fail_nth`]), reports the neutral stopped snapshot,
 /// and can physically gate `replace` for ordering tests.
-/// No test currently needs a custom snapshot, so none is settable.
+/// Its songs have ten minutes left, unless [`RecordingPipeline::set_outlook`]
+/// says otherwise.
 pub(crate) struct RecordingPipeline {
     calls: Mutex<Vec<Call>>,
     /// Rolling plans as submitted, so tests can assert what branch a roll
@@ -234,8 +235,8 @@ impl RecordingPipeline {
             fail_nth: Mutex::new(HashSet::new()),
             attempts: Mutex::new(HashMap::new()),
             snapshot: Mutex::new(PipelineSnapshot {
-                state: PipelineState::Stopped,
-                elapsed: Duration::ZERO,
+                remaining: Duration::from_secs(600),
+                ..PipelineSnapshot::STOPPED
             }),
             replace_gate: Mutex::new(None),
             stop_gate: Mutex::new(None),
@@ -286,6 +287,12 @@ impl RecordingPipeline {
     }
     pub(crate) fn set_roll_gate(&self, gate: Option<Arc<Gate>>) {
         *self.roll_gate.lock() = gate;
+    }
+    /// What is mixed ahead, and when the staged item begins.
+    pub(crate) fn set_outlook(&self, ahead: Duration, next: Option<(uuid::Uuid, chrono::TimeDelta)>) {
+        let mut snapshot = self.snapshot.lock();
+        snapshot.ahead = ahead;
+        snapshot.next = next;
     }
     pub(crate) fn snapshot_state(&self) -> PipelineState {
         self.snapshot.lock().state

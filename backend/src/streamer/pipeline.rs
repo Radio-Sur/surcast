@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::TimeDelta;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -242,6 +243,23 @@ pub(crate) enum PipelineState {
 pub(crate) struct PipelineSnapshot {
     pub state: PipelineState,
     pub elapsed: Duration,
+    /// How far the mixer is ahead of what was read from the program.
+    pub ahead: Duration,
+    /// What a fade out can still use of the songs on air.
+    pub remaining: Duration,
+    /// The staged item, and when its beginning is read from the program.
+    /// Negative once it was.
+    pub next: Option<(Uuid, TimeDelta)>,
+}
+
+impl PipelineSnapshot {
+    pub(crate) const STOPPED: Self = Self {
+        state: PipelineState::Stopped,
+        elapsed: Duration::ZERO,
+        ahead: Duration::ZERO,
+        remaining: Duration::ZERO,
+        next: None,
+    };
 }
 
 #[derive(Clone, Debug)]

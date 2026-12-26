@@ -7,7 +7,7 @@ mod selection;
 mod slots;
 
 pub use recurrence::*;
-pub(crate) use slots::{ActiveSlot, Slots};
+pub(crate) use slots::{has_begun, ActiveSlot, Slots};
 
 use chrono::{DateTime, Local};
 use sqlx::{PgConnection, PgPool};
@@ -45,8 +45,9 @@ pub(crate) async fn fill_queue_from_schedule_locked(connection: &mut PgConnectio
     fill_queue_at(connection, station_id, Local::now()).await
 }
 
-async fn fill_queue_at(connection: &mut PgConnection, station_id: Uuid, now: DateTime<Local>) -> Result<Vec<Uuid>, AppError> {
-    let slot = Slots::load(&mut *connection, station_id).await?.active(now.naive_local());
+pub(crate) async fn fill_queue_at(connection: &mut PgConnection, station_id: Uuid, now: DateTime<Local>) -> Result<Vec<Uuid>, AppError> {
+    let slots = Slots::load(&mut *connection, station_id).await?;
+    let (slot, now) = slots.on_queue(&mut *connection, station_id, now).await?;
     let filled = Fill::new(&mut *connection, station_id, slot.as_ref(), now, false)
         .await?
         .run(connection)

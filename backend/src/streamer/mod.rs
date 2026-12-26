@@ -12,7 +12,7 @@ pub mod runtime;
 #[cfg(test)]
 pub(crate) mod testsupport;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use sqlx::PgPool;
@@ -127,6 +127,33 @@ pub enum StatusEvent {
         /// Set while a DJ is on air instead of the queue.
         live: Option<LiveStatus>,
     },
+}
+
+/// How the item on air ends, by itself or with a skip that fades it out.
+#[derive(Clone, Debug)]
+pub(crate) struct Outlook {
+    pub item: Uuid,
+    /// Staged to follow by itself.
+    pub next: Option<Uuid>,
+    /// When what follows by itself begins; negative during a crossfade.
+    pub ends_in: TimeDelta,
+    /// Mixed already, but not heard yet. A skip cannot change it.
+    pub ahead: Duration,
+    /// How long a skip fades the item out.
+    pub fade_out: Duration,
+}
+
+impl Outlook {
+    /// How long after a skip the next item is heard.
+    pub fn lead(&self) -> Duration {
+        self.ahead + self.fade_out
+    }
+
+    /// Whether the staged item will be mixed `within` that time, or has been.
+    /// Listeners will hear it then, whatever happens to the queue.
+    pub fn next_is_mixed(&self, within: Duration) -> bool {
+        self.next.is_some() && self.ends_in <= TimeDelta::from_std(self.ahead + within).unwrap_or(TimeDelta::MAX)
+    }
 }
 
 pub struct StationStreamer {
@@ -269,6 +296,17 @@ impl StationStreamer {
     /// and starts the next one.
     pub(crate) async fn skip_with_fade(&self) -> Result<(), PipelineError> {
         self.runtime.skip_with_fade().await
+    }
+    /// What [`Self::skip_with_fade`] would do now, in the time of the engine's
+    /// output. `None` when no item of the queue is heard.
+    pub(crate) async fn outlook(&self) -> Result<Option<Outlook>, PipelineError> {
+        let mut outlook = self.runtime.outlook().await?;
+        if let Some(outlook) = &mut outlook {
+            let delay = self.processing.heard().borrow().delay;
+            outlook.ahead += delay;
+            outlook.ends_in += TimeDelta::from_std(delay).unwrap_or_default();
+        }
+        Ok(outlook)
     }
     pub(crate) async fn play(&self) -> Result<(), PipelineError> {
         // Precedes the song that is heard then.

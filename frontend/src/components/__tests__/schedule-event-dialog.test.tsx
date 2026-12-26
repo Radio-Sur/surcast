@@ -173,7 +173,7 @@ describe("saving an event", () => {
 
   it.each([
     [/After the current song/, "next", /song on air at 09:00 plays to its end/],
-    [/Exactly on time/, "exact", /At 09:00 the song on air fades out/],
+    [/Exactly on time/, "exact", /fades out just before 09:00/],
   ] as const)("explains and saves the start mode %s", async (label, start_mode, explanation) => {
     const { user, onClose } = open();
     expect(screen.getByText(/Everything already in the queue plays first/)).toBeInTheDocument();

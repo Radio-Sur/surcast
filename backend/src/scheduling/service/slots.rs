@@ -1,13 +1,17 @@
 //! Which schedule or event is on, and when the next one begins.
 
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::recurrence::matches_recurrence;
-use crate::errors::AppError;
+use crate::errors::{AppError, DbResult};
 use crate::scheduling::models::{SlotProgram, StartMode, StationSchedule, StationScheduleEvent};
 use crate::scheduling::repository;
+
+/// How far ahead the next slot is looked for. Far more than it takes to be
+/// heard on time.
+pub(crate) const HORIZON: TimeDelta = TimeDelta::seconds(60);
 
 /// The schedules and events of a station.
 pub(crate) struct Slots {
@@ -78,9 +82,32 @@ impl Slots {
         })
     }
 
-    /// The earliest moment after `now`, but not after `until`, at which a slot
-    /// takes over the queue.
-    pub fn next_takeover(&self, now: NaiveDateTime, until: NaiveDateTime) -> Option<NaiveDateTime> {
+    /// The next slot that takes over the queue within [`HORIZON`], and when.
+    pub fn next_takeover(&self, now: NaiveDateTime) -> Option<(ActiveSlot, DateTime<Local>)> {
+        let starts_at = self.next_start(now, now + HORIZON)?;
+        let slot = self.active(starts_at).filter(|slot| slot.starts_at == starts_at)?;
+        // Not at all when daylight saving time skips the start.
+        Some((slot, starts_at.and_local_timezone(Local).earliest()?))
+    }
+
+    /// The slot the queue is filled for, and the time to judge it at. An
+    /// `exact` slot has the queue some seconds before it begins.
+    pub async fn on_queue(
+        &self,
+        connection: &mut PgConnection,
+        station_id: Uuid,
+        now: DateTime<Local>,
+    ) -> Result<(Option<ActiveSlot>, DateTime<Local>), AppError> {
+        let clock = now.naive_local();
+        if let Some((slot, starts_at)) = self.next_takeover(clock) {
+            if has_begun(connection, station_id, &slot.run_key).await? {
+                return Ok((Some(slot), starts_at));
+            }
+        }
+        Ok((self.active(clock), now))
+    }
+
+    fn next_start(&self, now: NaiveDateTime, until: NaiveDateTime) -> Option<NaiveDateTime> {
         let dates = [now.date(), now.date() + Days::new(1)];
         let schedules = self
             .schedules
@@ -107,6 +134,16 @@ impl Slots {
             .filter(|starts_at| *starts_at > now && *starts_at <= until)
             .min()
     }
+}
+
+/// Whether this occurrence was given the queue.
+pub(crate) async fn has_begun(connection: &mut PgConnection, station_id: Uuid, run_key: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_slot_starts WHERE station_id = $1 AND run_key = $2)")
+        .bind(station_id)
+        .bind(run_key)
+        .fetch_one(connection)
+        .await
+        .db_error("failed to check slot start")
 }
 
 fn on_weekday(schedule: &StationSchedule, date: NaiveDate) -> bool {
@@ -219,7 +256,7 @@ mod tests {
             ],
             events: vec![daily(monday(), time(12, 2), time(12, 3), StartMode::Exact)],
         };
-        let next = |from: NaiveDateTime| slots.next_takeover(from, from + chrono::TimeDelta::minutes(5));
+        let next = |from: NaiveDateTime| slots.next_start(from, from + TimeDelta::minutes(5));
         let monday_at = |hour, minute| monday().and_time(time(hour, minute));
         assert_eq!(next(monday_at(11, 50)), None);
         assert_eq!(next(monday_at(12, 0)), Some(monday_at(12, 2)));

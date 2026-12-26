@@ -91,6 +91,13 @@ impl BranchRegistry {
         }
     }
 
+    /// How much is left after `mixed` of the songs on air, also of one that
+    /// fades out already.
+    pub(super) fn remaining(&self, mixed: Duration) -> Duration {
+        let on_air = self.live.iter().chain(&self.leaving);
+        on_air.map(|branch| remaining(branch, mixed)).max().unwrap_or_default()
+    }
+
     pub(super) fn register_preparing(&mut self, branch: &Branch) {
         self.preparing.push(PreparingBranch {
             generation: branch.generation,

@@ -57,7 +57,7 @@
   "start_mode_next": "Po bieżącym utworze",
   "start_mode_next_hint": "Utwór grany o {{time}} wybrzmi do końca, a po nim zacznie się wydarzenie.",
   "start_mode_exact": "Dokładnie o czasie (wycisza bieżący utwór)",
-  "start_mode_exact_hint": "O {{time}} utwór na antenie zostanie wyciszony i zacznie się wydarzenie.",
+  "start_mode_exact_hint": "Utwór na antenie zostanie wyciszony tuż przed {{time}}, tak aby wydarzenie było słychać od {{time}}. Utwór, który w tych ostatnich sekundach sam się kończy, nie jest ucinany: wydarzenie zaczyna się zaraz po nim.",
   "start_mode_takeover": "Utwory dodane do kolejki automatycznie znikną. Dodane ręcznie zostaną i zagrają zaraz po pierwszym utworze wydarzenia. DJ na antenie nigdy nie jest przerywany: wydarzenie zacznie się, gdy skończy.",
   "start_mode_short_next": "po bieżącym utworze",
   "start_mode_short_exact": "dokładnie o czasie",

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::TimeDelta;
 use sqlx::PgPool;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
@@ -11,7 +12,7 @@ use super::pipeline::{
     LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
     PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
 };
-use super::{QueueManager, SharedLive, SongInfo, StatusEvent};
+use super::{Outlook, QueueManager, SharedLive, SongInfo, StatusEvent};
 use crate::broadcast::mixer::PcmSource;
 use crate::live::LiveStatus;
 use crate::stations::repository;
@@ -1945,18 +1946,36 @@ impl StationController {
     }
 
     pub(crate) async fn status(&self) -> Result<StatusEvent, PipelineError> {
-        // A failed or missing snapshot is a pipeline fault, never a legal
-        // `Stopped`: the API and monitoring must be able to tell an unhealthy
-        // streamer apart from a station that is intentionally stopped.
-        let PipelineSnapshot { state, elapsed } = match self.driver.execute(PipelineOperation::Snapshot).await? {
-            PipelineOperationResult::Snapshot(snapshot) => snapshot,
-            PipelineOperationResult::Unit => {
-                return Err(PipelineError::Pipeline(
-                    "pipeline driver returned no snapshot for a status request".into(),
-                ));
-            }
-        };
+        let PipelineSnapshot { state, elapsed, .. } = self.snapshot().await?;
         Ok(self.state_event(state == PipelineState::Playing, elapsed.as_secs()))
+    }
+
+    /// See [`Outlook`]. `None` unless an item of the queue is heard.
+    pub(crate) async fn outlook(&self) -> Result<Option<Outlook>, PipelineError> {
+        let snapshot = self.snapshot().await?;
+        let Some(song) = self.queue.current_song_info().filter(|_| !self.held()) else {
+            return Ok(None);
+        };
+        let natural_end = || TimeDelta::from_std(snapshot.ahead + snapshot.remaining).unwrap_or(TimeDelta::MAX);
+        Ok((snapshot.state == PipelineState::Playing).then(|| Outlook {
+            item: song.queue_item_id,
+            next: snapshot.next.map(|(item, _)| item),
+            ends_in: snapshot.next.map_or_else(natural_end, |(_, starts_in)| starts_in),
+            ahead: snapshot.ahead,
+            fade_out: snapshot.remaining.min(self.playback.transition.fade_out()),
+        }))
+    }
+
+    /// A failed or missing snapshot is a pipeline fault, never a legal
+    /// `Stopped`: the API and monitoring must be able to tell an unhealthy
+    /// streamer apart from a station that is intentionally stopped.
+    async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError> {
+        match self.driver.execute(PipelineOperation::Snapshot).await? {
+            PipelineOperationResult::Snapshot(snapshot) => Ok(snapshot),
+            PipelineOperationResult::Unit => Err(PipelineError::Pipeline(
+                "pipeline driver returned no snapshot for a status request".into(),
+            )),
+        }
     }
 }
 

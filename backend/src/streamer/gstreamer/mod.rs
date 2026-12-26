@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use chrono::TimeDelta;
 use gst::prelude::*;
 use gstreamer as gst;
 use tokio::sync::{mpsc, watch};
@@ -353,11 +354,7 @@ impl GStreamerPipeline {
         // new one waits for the end of the fade.
         let fade_out = {
             let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
-            let on_air = reg.live.iter().chain(&reg.leaving);
-            on_air
-                .map(|branch| branch::remaining(branch, mixed).min(plan.fade_out))
-                .max()
-                .unwrap_or_default()
+            reg.remaining(mixed).min(plan.fade_out)
         };
         let timeline_base = mixed + fade_out;
 
@@ -1005,6 +1002,15 @@ impl PlaybackPipeline for GStreamerPipeline {
         if snapshot.state != PipelineState::Stopped {
             if let Some(active) = self.active.lock().unwrap_or_else(|error| error.into_inner()).as_ref() {
                 snapshot.elapsed = Duration::from_nanos(active.last_elapsed.saturating_sub(active.current_epoch).nseconds());
+                let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
+                let (mixed, read) = (self.mixed.get(), self.output.position());
+                snapshot.ahead = mixed.saturating_sub(read);
+                snapshot.remaining = reg.remaining(mixed);
+                snapshot.next = active.next.as_ref().and_then(|(key, _)| {
+                    let next = reg.live.iter().find(|branch| branch.key == *key)?;
+                    let starts_in = branch::offset(next).as_nanos() as i64 - read.as_nanos() as i64;
+                    Some((key.queue_item_id, TimeDelta::nanoseconds(starts_in)))
+                });
             }
         }
         Ok(snapshot.clone())
@@ -1067,10 +1073,7 @@ impl GStreamerPipelineFactory {
             active,
             replacing,
             pending_epoch,
-            snapshot: Mutex::new(PipelineSnapshot {
-                state: PipelineState::Stopped,
-                elapsed: Duration::ZERO,
-            }),
+            snapshot: Mutex::new(PipelineSnapshot::STOPPED),
             events,
             #[cfg(test)]
             pre_commit_hook: Arc::new(Mutex::new(None)),
