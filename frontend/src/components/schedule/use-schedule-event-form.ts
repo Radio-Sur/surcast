@@ -1,30 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCreateScheduleEvent, useUpdateScheduleEvent } from "@/hooks/use-schedule-events";
-import { type HttpErrorInfo, isHttpError } from "@/lib/is-http-error";
-import type { Playlist, RecurrenceType, ScheduleEvent, ScheduleSourceType } from "@/types";
+import { reportHttpError } from "@/lib/report-error";
+import { useSnackbar } from "@/providers/snackbar-provider";
+import type { Playlist, RecurrenceType, ScheduleEvent, SlotProgram } from "@/types";
 import {
   checkTimeOverlap,
   computeConflictInfo,
   isActiveEvent as computeIsActiveEvent,
   isAddingToPast as computeIsAddingToPast,
   isPastEvent as computeIsPastEvent,
-  computeQueueEndWarning,
+  eventLabel,
   getEventsForDate,
   minutesToTime,
+  queueRunsPast,
   timeToMinutes,
 } from "./schedule-utils";
 
-interface FormState {
+interface FormState extends SlotProgram {
   start_date: string;
   start_time: string;
   end_time: string;
-  source_type: ScheduleSourceType;
-  playlist_id: string | null;
-  auto_dj_mode: string | null;
-  auto_dj_avoid_repeat: boolean | null;
-  auto_dj_min_gap: number | null;
-  auto_dj_songs_ahead: number | null;
   recurrence_type: RecurrenceType;
   recurrence_interval: number | null;
   recurrence_days: number[] | null;
@@ -39,6 +35,8 @@ const defaultFormState: FormState = {
   end_time: "10:00",
   source_type: "playlist",
   playlist_id: null,
+  clock_id: null,
+  start_mode: "queue",
   auto_dj_mode: null,
   auto_dj_avoid_repeat: null,
   auto_dj_min_gap: null,
@@ -77,7 +75,7 @@ export function useScheduleEventForm({
 }: UseScheduleEventFormProps) {
   const [form, setForm] = useState<FormState>({ ...defaultFormState });
   const [error, setError] = useState<string | null>(null);
-  const [errorDetails, setErrorDetails] = useState<HttpErrorInfo | null>(null);
+  const { showError } = useSnackbar();
   const { t } = useTranslation();
   const createEvent = useCreateScheduleEvent(stationId);
   const updateEvent = useUpdateScheduleEvent(stationId);
@@ -91,6 +89,8 @@ export function useScheduleEventForm({
         end_time: editingEvent.end_time,
         source_type: editingEvent.source_type,
         playlist_id: editingEvent.playlist_id,
+        clock_id: editingEvent.clock_id,
+        start_mode: editingEvent.start_mode,
         auto_dj_mode: editingEvent.auto_dj_mode,
         auto_dj_avoid_repeat: editingEvent.auto_dj_avoid_repeat,
         auto_dj_min_gap: editingEvent.auto_dj_min_gap,
@@ -122,8 +122,9 @@ export function useScheduleEventForm({
     [playlists, form.playlist_id],
   );
 
-  const isPlaylistSource = form.source_type === "playlist";
-  const endTimeAutoCalc = isPlaylistSource && !form.auto_dj_mode;
+  const isChart = form.source_type === "playlist" && selectedPlaylist?.mode === "chart";
+  // After a chart AutoDJ plays until the end of the event, whatever its order.
+  const endTimeAutoCalc = form.source_type === "playlist" && !form.auto_dj_mode && !isChart;
   const formOvernight = timeToMinutes(form.end_time) <= timeToMinutes(form.start_time);
 
   useEffect(() => {
@@ -139,7 +140,8 @@ export function useScheduleEventForm({
   const isReadOnly = isPastEvent || isActiveEvent;
   const isAddingToPast = computeIsAddingToPast(form.start_date, form.start_time, editingEvent);
 
-  const queueEndWarning = computeQueueEndWarning(queueEndEstimate, form.start_date, form.start_time, isReadOnly);
+  const startsLate =
+    form.start_mode === "queue" && !isReadOnly && queueRunsPast(queueEndEstimate, form.start_date, form.start_time);
   const conflictInfo = computeConflictInfo(
     events,
     form.start_date,
@@ -166,6 +168,11 @@ export function useScheduleEventForm({
       return;
     }
 
+    if (form.source_type === "clock" && !form.clock_id) {
+      setError(t("schedule:dialog_validation_clock"));
+      return;
+    }
+
     let adjustedStart = form.start_time;
     let adjustedEnd = form.end_time;
     let needsAdjustment = false;
@@ -187,10 +194,7 @@ export function useScheduleEventForm({
         if (durationMin <= 0) {
           setError(
             t("schedule:dialog_validation_conflict", {
-              label:
-                lastConflict.title ||
-                lastConflict.playlist_name ||
-                t(`schedule:source_type_${lastConflict.source_type}`),
+              label: eventLabel(t, lastConflict),
             }),
           );
           return;
@@ -217,8 +221,11 @@ export function useScheduleEventForm({
       start_time: needsAdjustment ? adjustedStart : form.start_time,
       end_time: needsAdjustment ? adjustedEnd : form.end_time,
       source_type: form.source_type,
-      playlist_id: form.playlist_id,
-      auto_dj_mode: form.auto_dj_mode,
+      playlist_id: form.source_type === "playlist" ? form.playlist_id : null,
+      clock_id: form.source_type === "clock" ? form.clock_id : null,
+      start_mode: form.start_mode,
+      // The items of a clock have an order each.
+      auto_dj_mode: form.source_type === "clock" ? null : form.auto_dj_mode,
       auto_dj_avoid_repeat: form.auto_dj_avoid_repeat,
       auto_dj_min_gap: form.auto_dj_min_gap,
       auto_dj_songs_ahead: form.auto_dj_songs_ahead,
@@ -238,28 +245,24 @@ export function useScheduleEventForm({
       }
       onClose();
     } catch (err: unknown) {
-      const httpErr = isHttpError(err);
-      const msg = httpErr?.message || t("schedule:dialog_validation_save_failed");
-      setErrorDetails(httpErr);
-      setError(msg);
+      reportHttpError(showError, err, "Failed to save the event");
     }
-  }, [form, editingEvent, events, t, updateEvent, createEvent, onClose]);
+  }, [form, editingEvent, events, t, updateEvent, createEvent, onClose, showError]);
 
   return {
     form,
     setForm,
     error,
-    errorDetails,
     setError,
     selectedPlaylist,
-    isPlaylistSource,
+    isChart,
     endTimeAutoCalc,
     formOvernight,
     isPastEvent,
     isActiveEvent,
     isReadOnly,
     isAddingToPast,
-    queueEndWarning,
+    startsLate,
     conflictInfo,
     handleSave,
     createPending: createEvent.isPending,

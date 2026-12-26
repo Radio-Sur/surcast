@@ -2,7 +2,7 @@ import { Delete, Edit } from "@mui/icons-material";
 import { Box, IconButton, Paper, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import type { ScheduleEvent } from "@/types";
-import { timeToMinutes } from "./schedule-utils";
+import { eventLabel, timeToMinutes } from "./schedule-utils";
 
 export function ScheduleEventList({
   events,
@@ -29,7 +29,7 @@ export function ScheduleEventList({
       ) : events && events.length > 0 ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
           {events.map((ev) => {
-            const label = ev.title || ev.playlist_name || t(`schedule:source_type_${ev.source_type}`);
+            const label = eventLabel(t, ev);
             const isOvernight = timeToMinutes(ev.end_time) <= timeToMinutes(ev.start_time);
             return (
               <Paper
@@ -44,13 +44,23 @@ export function ScheduleEventList({
                   <Typography variant="caption" color="text.secondary">
                     {t("schedule:event_info", { date: ev.start_date, start: ev.start_time, end: ev.end_time })}
                     {ev.recurrence_type !== "none" && ` · ${t(`schedule:recurrence_${ev.recurrence_type}`)}`}
+                    {ev.start_mode !== "queue" && ` · ${t(`schedule:start_mode_short_${ev.start_mode}`)}`}
                     {isOvernight && ` · ${t("common:continues_next_day")}`}
                   </Typography>
                 </Box>
-                <IconButton size="small" onClick={() => onEditEvent(ev)}>
+                <IconButton
+                  size="small"
+                  aria-label={t("auto-dj:edit_named", { name: label })}
+                  onClick={() => onEditEvent(ev)}
+                >
                   <Edit fontSize="small" />
                 </IconButton>
-                <IconButton size="small" onClick={() => onDeleteEvent(ev)} color="error">
+                <IconButton
+                  size="small"
+                  aria-label={t("auto-dj:delete_named", { name: label })}
+                  onClick={() => onDeleteEvent(ev)}
+                  color="error"
+                >
                   <Delete fontSize="small" />
                 </IconButton>
               </Paper>

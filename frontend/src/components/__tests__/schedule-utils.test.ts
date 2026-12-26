@@ -7,9 +7,11 @@ import {
   getWeekStart,
   HOURS,
   isDateInRecurrence,
+  isPastEvent,
   minutesToTime,
   timeToMinutes,
 } from "@/components/schedule/schedule-utils";
+import { fakeScheduleEvent } from "@/mocks/data";
 
 describe("timeToMinutes", () => {
   it("converts HH:MM to minutes", () => {
@@ -71,27 +73,7 @@ describe("checkTimeOverlap", () => {
 });
 
 describe("isDateInRecurrence", () => {
-  const baseEvent = {
-    id: "1",
-    start_date: "2026-01-01",
-    start_time: "09:00",
-    end_time: "10:00",
-    source_type: "playlist" as const,
-    playlist_id: "p1",
-    auto_dj_mode: null,
-    auto_dj_avoid_repeat: null,
-    auto_dj_min_gap: null,
-    auto_dj_songs_ahead: null,
-    recurrence_type: "none" as const,
-    recurrence_interval: null,
-    recurrence_days: null,
-    recurrence_end_date: null,
-    recurrence_count: null,
-    title: null,
-    playlist_name: "Test",
-    station_id: "s1",
-    created_at: "2026-01-01T00:00:00Z",
-  };
+  const baseEvent = fakeScheduleEvent({ start_date: "2026-01-01" });
 
   it("matches same date for one-time events", () => {
     expect(isDateInRecurrence(baseEvent, new Date("2026-01-01"))).toBe(true);
@@ -151,38 +133,23 @@ describe("isDateInRecurrence", () => {
 describe("getEventsForDate", () => {
   it("filters events for a given date", () => {
     const events = [
-      { ...baseEvent(), start_date: "2026-01-01" },
-      { ...baseEvent(), id: "2", start_date: "2026-01-02" },
+      fakeScheduleEvent({ id: "1", start_date: "2026-01-01" }),
+      fakeScheduleEvent({ id: "2", start_date: "2026-01-02" }),
     ];
 
     const result = getEventsForDate(events, new Date("2026-01-01"));
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("1");
   });
+});
 
-  function baseEvent() {
-    return {
-      id: "1",
-      start_date: "2026-01-01",
-      start_time: "09:00",
-      end_time: "10:00",
-      source_type: "playlist" as const,
-      playlist_id: "p1",
-      auto_dj_mode: null,
-      auto_dj_avoid_repeat: null,
-      auto_dj_min_gap: null,
-      auto_dj_songs_ahead: null,
-      recurrence_type: "none" as const,
-      recurrence_interval: null,
-      recurrence_days: null,
-      recurrence_end_date: null,
-      recurrence_count: null,
-      title: null,
-      playlist_name: null,
-      station_id: "s1",
-      created_at: "2026-01-01T00:00:00Z",
-    };
-  }
+describe("isPastEvent", () => {
+  it("keeps a repeating event editable until its last day is over", () => {
+    const event = fakeScheduleEvent({ start_date: "2020-01-01" });
+    expect(isPastEvent(event)).toBe(true);
+    expect(isPastEvent({ ...event, recurrence_type: "daily" })).toBe(false);
+    expect(isPastEvent({ ...event, recurrence_type: "daily", recurrence_end_date: "2020-02-01" })).toBe(true);
+  });
 });
 
 describe("constants", () => {

@@ -1,4 +1,5 @@
 import type {
+  AutoFillConfig,
   DirectoryListing,
   FileEntry,
   FileSongRef,
@@ -13,6 +14,7 @@ import type {
   StreamStatus,
 } from "@/types";
 import type { ApiKey } from "@/types/api-keys";
+import type { Clock, ClockItem, Rotation } from "@/types/auto-dj";
 import type { PlaySettings } from "@/types/blocks";
 import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
 import type { Mount } from "@/types/mounts";
@@ -156,6 +158,9 @@ export function fakeScheduleEvent(overrides?: Partial<ScheduleEvent>): ScheduleE
     source_type: "playlist",
     playlist_id: null,
     playlist_name: null,
+    clock_id: null,
+    clock_name: null,
+    start_mode: "queue",
     auto_dj_mode: null,
     auto_dj_avoid_repeat: null,
     auto_dj_min_gap: null,
@@ -166,6 +171,75 @@ export function fakeScheduleEvent(overrides?: Partial<ScheduleEvent>): ScheduleE
     recurrence_end_date: null,
     recurrence_count: null,
     created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+export function fakeAutoFill(overrides?: Partial<AutoFillConfig>): AutoFillConfig {
+  return {
+    station_id: "1",
+    enabled: true,
+    mode: "random",
+    source_type: "station_library",
+    source_playlist_id: null,
+    source_playlist_name: null,
+    clock_id: null,
+    clock_name: null,
+    avoid_artist_repeat: false,
+    min_song_gap: 3,
+    songs_ahead: 4,
+    song_separation_minutes: 0,
+    artist_separation_minutes: 0,
+    album_separation_minutes: 0,
+    weighted_playlists: [],
+    ...overrides,
+  };
+}
+
+export function fakeClockItem(overrides?: Partial<ClockItem>): ClockItem {
+  return {
+    id: genId(),
+    source_type: "station_library",
+    playlist_id: null,
+    playlist_name: null,
+    jingle_set_id: null,
+    jingle_set_name: null,
+    count: 1,
+    mode: "shuffle",
+    ...overrides,
+  };
+}
+
+export function fakeClock(overrides?: Partial<Clock>): Clock {
+  return {
+    id: genId(),
+    station_id: "1",
+    name: "Daytime",
+    items: [fakeClockItem()],
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+export function fakeRotation(overrides?: Partial<Rotation>): Rotation {
+  return {
+    id: genId(),
+    station_id: "1",
+    playlist_id: "p1",
+    playlist_name: "Hits",
+    name: "",
+    enabled: true,
+    position: 0,
+    pace: "songs",
+    every: 5,
+    minute_of_hour: 0,
+    mode: "shuffle",
+    days: [],
+    window_start: null,
+    window_end: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
   };
 }

@@ -1,4 +1,5 @@
-import type { ScheduleEvent } from "@/types";
+import type { TFunction } from "i18next";
+import type { ScheduleEntry, ScheduleEvent } from "@/types";
 
 export const HOURS = Array.from({ length: 24 }, (_, i) => i);
 export const HOUR_HEIGHT = 36;
@@ -7,6 +8,17 @@ export const COLUMN_HEIGHT = HOUR_HEIGHT * 24;
 export function timeToMinutes(t: string) {
   const [h, m] = t.split(":").map(Number);
   return h * 60 + m;
+}
+
+/** The playlist or clock a slot plays, or else the kind of its source. */
+export function programName(t: TFunction, slot: ScheduleEntry | ScheduleEvent): string {
+  const name =
+    slot.source_type === "playlist" ? slot.playlist_name : slot.source_type === "clock" ? slot.clock_name : null;
+  return name || t(`schedule:source_type_${slot.source_type}`);
+}
+
+export function eventLabel(t: TFunction, event: ScheduleEvent): string {
+  return event.title || programName(t, event);
 }
 
 export function minutesToTime(min: number) {
@@ -104,6 +116,7 @@ export function checkTimeOverlap(aStart: string, aEnd: string, bStart: string, b
 
 export function isPastEvent(event: ScheduleEvent): boolean {
   const today = formatDate(new Date());
+  if (event.recurrence_type !== "none") return !!event.recurrence_end_date && event.recurrence_end_date < today;
   if (event.start_date < today) return true;
   if (event.start_date === today) {
     const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
@@ -131,12 +144,12 @@ export function isAddingToPast(startDate: string, startTime: string, editingEven
   return timeToMinutes(startTime) <= currMin;
 }
 
-export function computeQueueEndWarning(
+/** Whether songs already queued still play when the event should start. */
+export function queueRunsPast(
   queueEndEstimate: string | null | undefined,
   startDate: string,
   startTime: string,
-  isReadOnly: boolean,
-): { adj: number } | null {
+): boolean {
   const queueEndMinutes = queueEndEstimate
     ? (() => {
         const now = new Date();
@@ -145,15 +158,8 @@ export function computeQueueEndWarning(
         return raw < currMin ? raw + 24 * 60 : raw;
       })()
     : null;
-  if (queueEndMinutes == null || isReadOnly) return null;
-  if (!startDate) return null;
-  const today = formatDate(new Date());
-  if (startDate !== today) return null;
-  const startMin = timeToMinutes(startTime);
-  if (startMin < queueEndMinutes) {
-    return { adj: queueEndMinutes };
-  }
-  return null;
+  if (queueEndMinutes == null || startDate !== formatDate(new Date())) return false;
+  return timeToMinutes(startTime) < queueEndMinutes;
 }
 
 interface ConflictInfo {

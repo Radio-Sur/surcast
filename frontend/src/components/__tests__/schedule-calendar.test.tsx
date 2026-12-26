@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ScheduleCalendar } from "@/components/schedule/schedule-calendar";
+import { fakeScheduleEvent } from "@/mocks/data";
 import { render, screen, userEvent } from "@/test/test-utils";
 import type { ScheduleEvent } from "@/types";
 
@@ -18,27 +19,12 @@ const weekDates = Array.from({ length: 7 }, (_, i) => {
   return d;
 });
 
-const mockEvent: ScheduleEvent = {
+const mockEvent = fakeScheduleEvent({
   id: "e1",
-  station_id: "s1",
-  title: null,
   start_date: monday.toISOString().split("T")[0],
-  start_time: "09:00",
-  end_time: "10:00",
-  source_type: "playlist",
   playlist_id: "p1",
   playlist_name: "Morning Mix",
-  auto_dj_mode: null,
-  auto_dj_avoid_repeat: null,
-  auto_dj_min_gap: null,
-  auto_dj_songs_ahead: null,
-  recurrence_type: "none",
-  recurrence_interval: null,
-  recurrence_days: null,
-  recurrence_end_date: null,
-  recurrence_count: null,
-  created_at: "2026-01-01T00:00:00Z",
-};
+});
 
 const defaultProps = {
   weekDates,
@@ -77,5 +63,19 @@ describe("ScheduleCalendar", () => {
   it("renders queue end indicator when provided", () => {
     render(<ScheduleCalendar {...defaultProps} queueEndEstimate="12:00" queueEndMinutes={720} />);
     expect(screen.getAllByText(/12:00/i).length).toBeGreaterThan(0);
+  });
+
+  it("names the clock and says how the event starts unless it waits for the queue", () => {
+    const clock = { source_type: "clock" as const, playlist_name: null, clock_name: "Daytime" };
+    const { unmount } = render(
+      <ScheduleCalendar {...defaultProps} events={[{ ...mockEvent, ...clock, start_mode: "exact" }]} />,
+    );
+    expect(screen.getAllByText("Daytime").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("exactly on time").length).toBeGreaterThan(0);
+    unmount();
+
+    render(<ScheduleCalendar {...defaultProps} />);
+    expect(screen.getAllByText("Morning Mix").length).toBeGreaterThan(0);
+    expect(screen.queryByText("exactly on time")).not.toBeInTheDocument();
   });
 });

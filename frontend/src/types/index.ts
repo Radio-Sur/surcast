@@ -1,4 +1,5 @@
 import type { CurrentUser } from "./accounts";
+import type { AutoDjMode, StartMode } from "./auto-dj";
 import type { QueueJingle } from "./jingles";
 import type { LiveStatus } from "./live";
 import type { QueueTts } from "./tts";
@@ -275,39 +276,48 @@ export interface ListenersOverview {
   series: ListenersHistoryPoint[];
 }
 
-export type ScheduleSourceType = "playlist" | "station_library" | "global_library" | "weighted_playlists";
+export type ScheduleSourceType = "playlist" | "station_library" | "global_library" | "weighted_playlists" | "clock";
 
-export interface ScheduleEntry {
-  id: string;
-  station_id: string;
-  day_of_week: number;
-  start_time: string;
-  end_time: string;
+/** What a schedule or an event plays, and how it begins. */
+export interface SlotProgram {
   source_type: ScheduleSourceType;
   playlist_id: string | null;
-  playlist_name: string | null;
-  auto_dj_mode: string | null;
+  clock_id: string | null;
+  start_mode: StartMode;
+  /** `null`: a playlist in its own order. */
+  auto_dj_mode: AutoDjMode | null;
   auto_dj_avoid_repeat: boolean | null;
   auto_dj_min_gap: number | null;
   auto_dj_songs_ahead: number | null;
 }
 
+export interface ScheduleEntry extends SlotProgram {
+  id: string;
+  station_id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  playlist_name: string | null;
+  clock_name: string | null;
+}
+
+export interface CreateScheduleRequest extends Partial<SlotProgram> {
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+}
+
 export type RecurrenceType = "none" | "daily" | "every_n_days" | "weekly" | "biweekly" | "monthly" | "custom_days";
 
-export interface ScheduleEvent {
+export interface ScheduleEvent extends SlotProgram {
   id: string;
   station_id: string;
   title: string | null;
   start_date: string;
   start_time: string;
   end_time: string;
-  source_type: ScheduleSourceType;
-  playlist_id: string | null;
   playlist_name: string | null;
-  auto_dj_mode: string | null;
-  auto_dj_avoid_repeat: boolean | null;
-  auto_dj_min_gap: number | null;
-  auto_dj_songs_ahead: number | null;
+  clock_name: string | null;
   recurrence_type: RecurrenceType;
   recurrence_interval: number | null;
   recurrence_days: number[] | null;
@@ -316,17 +326,11 @@ export interface ScheduleEvent {
   created_at: string;
 }
 
-export interface CreateScheduleEventRequest {
+export interface CreateScheduleEventRequest extends Partial<SlotProgram> {
   title?: string | null;
   start_date: string;
   start_time: string;
   end_time: string;
-  source_type?: ScheduleSourceType;
-  playlist_id?: string | null;
-  auto_dj_mode?: string | null;
-  auto_dj_avoid_repeat?: boolean | null;
-  auto_dj_min_gap?: number | null;
-  auto_dj_songs_ahead?: number | null;
   recurrence_type?: RecurrenceType;
   recurrence_interval?: number | null;
   recurrence_days?: number[] | null;
@@ -341,16 +345,25 @@ export interface AutoFillPlaylistEntry {
   weight: number;
 }
 
-export interface AutoFillConfig {
-  station_id: string;
+export interface AutoFillSettings {
   enabled: boolean;
-  mode: "random" | "sequential" | "reverse";
+  mode: AutoDjMode;
   source_type: ScheduleSourceType;
   source_playlist_id: string | null;
-  source_playlist_name: string | null;
+  clock_id: string | null;
   avoid_artist_repeat: boolean;
   min_song_gap: number;
   songs_ahead: number;
+  /** Minutes before the same song, artist or album is on air again; 0 = off. */
+  song_separation_minutes: number;
+  artist_separation_minutes: number;
+  album_separation_minutes: number;
+}
+
+export interface AutoFillConfig extends AutoFillSettings {
+  station_id: string;
+  source_playlist_name: string | null;
+  clock_name: string | null;
   weighted_playlists: AutoFillPlaylistEntry[];
 }
 

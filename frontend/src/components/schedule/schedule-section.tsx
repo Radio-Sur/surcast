@@ -19,7 +19,7 @@ import type { Playlist, ScheduleEvent } from "@/types";
 import { ScheduleCalendar } from "./schedule-calendar";
 import { ScheduleEventDialog } from "./schedule-event-dialog";
 import { ScheduleEventList } from "./schedule-event-list";
-import { formatDate, getWeekStart, isDateInRecurrence, timeToMinutes } from "./schedule-utils";
+import { eventLabel, formatDate, getWeekStart, isDateInRecurrence, timeToMinutes } from "./schedule-utils";
 import { WeekNavigation } from "./week-navigation";
 
 export function ScheduleSection({
@@ -178,10 +178,7 @@ export function ScheduleSection({
         <DialogContent>
           <DialogContentText>
             {t("schedule:delete_message", {
-              label:
-                deleteConfirm?.title ||
-                deleteConfirm?.playlist_name ||
-                t(`schedule:source_type_${deleteConfirm?.source_type || "playlist"}`),
+              label: deleteConfirm && eventLabel(t, deleteConfirm),
             })}
             {deleteConfirm?.recurrence_type !== "none" && t("schedule:delete_recurring_note")}
           </DialogContentText>

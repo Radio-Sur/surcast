@@ -1,94 +1,71 @@
-import {
-  Box,
-  FormControl,
-  FormControlLabel,
-  InputLabel,
-  MenuItem,
-  Select,
-  Slider,
-  Switch,
-  Typography,
-} from "@mui/material";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import Switch from "@mui/material/Switch";
 import { useTranslation } from "react-i18next";
+import { OrderSelect } from "@/components/auto-dj/order-select";
+import { SliderField } from "@/components/auto-dj/slider-field";
+import type { SlotProgram } from "@/types";
 
+/** The backend's value for a slot with an order but no window of its own. */
+const DEFAULT_SONGS_AHEAD = 5;
+
+/** How the songs of a slot are chosen. */
 export function AutoDJFormFields({
-  autoDjMode,
-  autoDjAvoidRepeat,
-  autoDjMinGap,
-  autoDjSongsAhead,
+  program,
+  stationSongsAhead = DEFAULT_SONGS_AHEAD,
   readOnly,
   onChange,
 }: {
-  autoDjMode: string | null;
-  autoDjAvoidRepeat: boolean | null;
-  autoDjMinGap: number | null;
-  autoDjSongsAhead: number | null;
+  program: SlotProgram;
+  /** AutoDJ's setting, which a slot without an order follows. */
+  stationSongsAhead?: number;
   readOnly: boolean;
-  onChange: (field: string, value: boolean | string | number | null | undefined) => void;
+  onChange: (changed: Partial<SlotProgram>) => void;
 }) {
-  const { t } = useTranslation("schedule");
+  const { t } = useTranslation("auto-dj");
+  const { source_type, auto_dj_mode: mode } = program;
+  const inOwnOrder = source_type === "playlist" && !mode;
   return (
     <>
-      <FormControl size="small">
-        <InputLabel>{t("auto_dj_mode")}</InputLabel>
-        <Select
-          value={autoDjMode || ""}
-          label={t("auto_dj_mode")}
-          onChange={(e) => onChange("auto_dj_mode", e.target.value || null)}
+      {source_type !== "clock" && (
+        <OrderSelect
+          value={mode}
+          canInherit={source_type === "playlist"}
           disabled={readOnly}
-        >
-          <MenuItem value="">{t("auto_dj_mode_disabled")}</MenuItem>
-          <MenuItem value="random">{t("auto_dj_mode_random")}</MenuItem>
-          <MenuItem value="sequential">{t("auto_dj_mode_sequential")}</MenuItem>
-          <MenuItem value="reverse">{t("auto_dj_mode_reverse")}</MenuItem>
-        </Select>
-      </FormControl>
-      {autoDjMode && (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+          onChange={(auto_dj_mode) => onChange({ auto_dj_mode })}
+        />
+      )}
+      {!inOwnOrder && (
+        <>
           <FormControlLabel
             control={
               <Switch
                 size="small"
-                checked={autoDjAvoidRepeat ?? false}
-                onChange={(e) => onChange("auto_dj_avoid_repeat", e.target.checked)}
+                checked={program.auto_dj_avoid_repeat ?? false}
+                onChange={(e) => onChange({ auto_dj_avoid_repeat: e.target.checked })}
                 disabled={readOnly}
               />
             }
-            label={t("auto_dj_avoid_repeat")}
+            label={t("avoid_repeat")}
           />
-          <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-            <Typography variant="caption">{t("auto_dj_min_gap")}</Typography>
-            <Slider
-              size="small"
-              value={autoDjMinGap ?? 3}
-              min={0}
-              max={10}
-              step={1}
-              onChange={(_, v) => onChange("auto_dj_min_gap", v as number)}
-              sx={{ flex: 1 }}
-              disabled={readOnly}
-            />
-            <Typography variant="caption" sx={{ minWidth: 20 }}>
-              {autoDjMinGap ?? 3}
-            </Typography>
-          </Box>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-            <Typography variant="caption">{t("auto_dj_songs_ahead")}</Typography>
-            <Slider
-              size="small"
-              value={autoDjSongsAhead ?? 5}
+          {program.auto_dj_avoid_repeat && (
+            <SliderField
+              label={(count) => t("min_gap", { count })}
+              value={program.auto_dj_min_gap ?? 3}
               min={1}
               max={20}
-              step={1}
-              onChange={(_, v) => onChange("auto_dj_songs_ahead", v as number)}
-              sx={{ flex: 1 }}
               disabled={readOnly}
+              onChange={(auto_dj_min_gap) => onChange({ auto_dj_min_gap })}
             />
-            <Typography variant="caption" sx={{ minWidth: 20 }}>
-              {autoDjSongsAhead ?? 5}
-            </Typography>
-          </Box>
-        </Box>
+          )}
+          <SliderField
+            label={(count) => t("songs_ahead", { count })}
+            value={program.auto_dj_songs_ahead ?? (mode ? DEFAULT_SONGS_AHEAD : stationSongsAhead)}
+            min={1}
+            max={50}
+            disabled={readOnly}
+            onChange={(auto_dj_songs_ahead) => onChange({ auto_dj_songs_ahead })}
+          />
+        </>
       )}
     </>
   );

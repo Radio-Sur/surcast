@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { autoFillService } from "@/lib/services/auto-fill";
-import type { ScheduleSourceType } from "@/types";
+import type { AutoFillConfig, AutoFillSettings } from "@/types";
 
 export function useAutoFill(stationId: string) {
   return useQuery({
@@ -10,20 +10,21 @@ export function useAutoFill(stationId: string) {
   });
 }
 
+/** Changes the given settings only. They show at once and are corrected when saving fails. */
 export function useUpdateAutoFill(stationId: string) {
   const queryClient = useQueryClient();
+  const queryKey = ["auto-fill", stationId];
   return useMutation({
-    mutationFn: (data: {
-      enabled?: boolean;
-      mode?: string;
-      source_type?: ScheduleSourceType;
-      source_playlist_id?: string | null;
-      avoid_artist_repeat?: boolean;
-      min_song_gap?: number;
-      songs_ahead?: number;
-    }) => autoFillService.update(stationId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["auto-fill", stationId] });
+    mutationKey: queryKey,
+    // One after another, so that the last change wins.
+    scope: { id: `auto-fill-${stationId}` },
+    mutationFn: (data: Partial<AutoFillSettings>) => autoFillService.update(stationId, data),
+    onMutate: (data) => {
+      queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<AutoFillConfig>(queryKey, (config) => config && { ...config, ...data });
+    },
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: queryKey }) === 1) queryClient.invalidateQueries({ queryKey });
     },
   });
 }

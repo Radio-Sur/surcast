@@ -1,80 +1,49 @@
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { WeightedPlaylistsEditor } from "@/components/weighted-playlists-editor";
-import { render, screen } from "@/test/test-utils";
+import { fakePlaylist } from "@/mocks/data";
+import { render, screen, userEvent } from "@/test/test-utils";
 
-const mockPlaylists = [
-  {
-    id: "pl1",
-    name: "Rock",
-    slug: "rock",
-    mode: "standard" as const,
-    description: "",
-    song_count: 10,
-    total_duration_seconds: 3600,
-    created_by: "1",
-    created_at: "",
-    updated_at: "",
-  },
-  {
-    id: "pl2",
-    name: "Jazz",
-    slug: "jazz",
-    mode: "standard" as const,
-    description: "",
-    song_count: 5,
-    total_duration_seconds: 1800,
-    created_by: "1",
-    created_at: "",
-    updated_at: "",
-  },
-];
+const playlists = [fakePlaylist({ id: "p1", name: "Rock" }), fakePlaylist({ id: "p2", name: "Jazz" })];
+const rock = { id: "e1", playlist_id: "p1", playlist_name: "Rock", weight: 3 };
+const jazz = { id: "e2", playlist_id: "p2", playlist_name: "Jazz", weight: 1 };
 
-const mockEntries = [
-  { id: "e1", playlist_id: "pl1", playlist_name: "Rock", weight: 50 },
-  { id: "e2", playlist_id: "pl2", playlist_name: "Jazz", weight: 30 },
-];
+function setup(entries = [rock, jazz]) {
+  const props = { onAdd: vi.fn(), onUpdateWeight: vi.fn(), onRemove: vi.fn() };
+  render(<WeightedPlaylistsEditor playlists={playlists} entries={entries} isAdding={false} {...props} />);
+  return { ...props, user: userEvent.setup() };
+}
 
-describe("WeightedPlaylistsEditor", () => {
-  it("shows empty message when no entries", () => {
-    render(
-      <WeightedPlaylistsEditor
-        playlists={mockPlaylists}
-        entries={[]}
-        onAdd={vi.fn()}
-        onUpdateWeight={vi.fn()}
-        onRemove={vi.fn()}
-        isAdding={false}
-      />,
-    );
-    expect(screen.getAllByText(/weighted/i).length).toBeGreaterThanOrEqual(1);
-  });
+it("warns that nothing would play without a playlist", () => {
+  setup([]);
+  expect(screen.getByRole("alert")).toHaveTextContent("AutoDJ has nothing to play");
+});
 
-  it("renders playlist entries", () => {
-    render(
-      <WeightedPlaylistsEditor
-        playlists={mockPlaylists}
-        entries={mockEntries}
-        onAdd={vi.fn()}
-        onUpdateWeight={vi.fn()}
-        onRemove={vi.fn()}
-        isAdding={false}
-      />,
-    );
-    const chips = screen.getAllByRole("button");
-    expect(chips.length).toBeGreaterThanOrEqual(1);
-  });
+it("shows what the shares amount to and saves only a valid changed one", async () => {
+  const { user, onUpdateWeight } = setup();
+  expect(screen.getByText("75% of songs")).toBeInTheDocument();
+  expect(screen.getByText("25% of songs")).toBeInTheDocument();
 
-  it("renders add button", () => {
-    render(
-      <WeightedPlaylistsEditor
-        playlists={mockPlaylists}
-        entries={mockEntries}
-        onAdd={vi.fn()}
-        onUpdateWeight={vi.fn()}
-        onRemove={vi.fn()}
-        isAdding={false}
-      />,
-    );
-    expect(screen.getByTestId("AddIcon")).toBeInTheDocument();
-  });
+  const share = screen.getByRole("spinbutton", { name: "Share of the playlist Rock" });
+  await user.clear(share);
+  await user.type(share, "0{Enter}");
+  expect(share).toHaveValue(3);
+  await user.clear(share);
+  await user.tab();
+  expect(onUpdateWeight).not.toHaveBeenCalled();
+  await user.clear(share);
+  await user.type(share, "5");
+  await user.tab();
+  expect(onUpdateWeight.mock.calls).toEqual([["e1", 5]]);
+});
+
+it("offers only playlists that are not on the list yet", async () => {
+  const { user, onAdd } = setup([rock]);
+  await user.click(screen.getByRole("combobox", { name: "Playlist" }));
+  expect(screen.queryByRole("option", { name: "Rock" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("option", { name: "Jazz" }));
+  const share = screen.getByRole("spinbutton", { name: "Share" });
+  await user.clear(share);
+  await user.type(share, "2");
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(onAdd).toHaveBeenCalledWith("p2", 2);
 });

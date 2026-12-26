@@ -1,7 +1,7 @@
 import { Box, Skeleton, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { durationBetween, playingTime } from "@/components/queue";
-import { timeToMinutes } from "@/components/schedule/schedule-utils";
+import { programName, timeToMinutes } from "@/components/schedule/schedule-utils";
 import type { QueueItem, ScheduleEntry } from "@/types";
 
 const DAY_LONG_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -85,7 +85,7 @@ export function ScheduleInfoBanner({
   const nextDayDiff = nextSchedule ? (nextSchedule.day_of_week - dayIndex + 7) % 7 : 0;
 
   const queueOverlapsNext =
-    nextSchedule &&
+    nextSchedule?.start_mode === "queue" &&
     ((nextDayDiff === 0 && queueEndWrapped > timeToMinutes(nextSchedule.start_time)) ||
       (nextDayDiff === 1 && queueEndWrapped > 1440 && queueEndMinutesTotal > timeToMinutes(nextSchedule.start_time)));
 
@@ -119,9 +119,7 @@ export function ScheduleInfoBanner({
               </Typography>
             </Box>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {activeSchedule.playlist_name ||
-                t(`schedule:source_type_${activeSchedule.source_type}`) ||
-                activeSchedule.source_type}
+              {programName(t, activeSchedule)}
               {" · "}
               {durationBetween(activeSchedule.start_time, activeSchedule.end_time)}
               {" · "}
@@ -137,11 +135,8 @@ export function ScheduleInfoBanner({
               {t("schedule:banner_next_scheduled")}
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {nextSchedule.playlist_name ||
-                t(`schedule:source_type_${nextSchedule.source_type}`) ||
-                nextSchedule.source_type}
-              {nextDayName ? ` · ${nextDayName}` : ""}
-              {t("schedule:banner_at", { time: nextSchedule.start_time })}
+              {programName(t, nextSchedule)}
+              {nextDayName ? ` · ${nextDayName}` : ""} {t("schedule:banner_at", { time: nextSchedule.start_time })}
               {" · "}
               {durationBetween(nextSchedule.start_time, nextSchedule.end_time)}
             </Typography>

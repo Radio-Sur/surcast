@@ -1,7 +1,7 @@
 import { Box, Paper, Tooltip, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import type { ScheduleEvent } from "@/types";
-import { COLUMN_HEIGHT, HOUR_HEIGHT, HOURS, timeToMinutes } from "./schedule-utils";
+import { COLUMN_HEIGHT, eventLabel, HOUR_HEIGHT, HOURS, timeToMinutes } from "./schedule-utils";
 
 function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event: ScheduleEvent) => void }) {
   const { t } = useTranslation();
@@ -10,7 +10,7 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
   const endMinutes = rawEndMinutes <= startMinutes ? rawEndMinutes + 1440 : rawEndMinutes;
   const top = (startMinutes / 60) * HOUR_HEIGHT;
   const height = Math.max(((endMinutes - startMinutes) / 60) * HOUR_HEIGHT, 12);
-  const label = event.title || event.playlist_name || t(`schedule:source_type_${event.source_type}`);
+  const label = eventLabel(t, event);
 
   return (
     <Tooltip
@@ -20,6 +20,9 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
           <Typography variant="body2">
             {event.start_time} – {event.end_time}
           </Typography>
+          {event.start_mode !== "queue" && (
+            <Typography variant="body2">{t(`schedule:start_mode_short_${event.start_mode}`)}</Typography>
+          )}
           {event.recurrence_type !== "none" && (
             <Typography variant="body2">{t(`schedule:recurrence_${event.recurrence_type}`)}</Typography>
           )}
@@ -53,6 +56,11 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
         }}
       >
         {label}
+        {event.start_mode !== "queue" && (
+          <Typography variant="caption" sx={{ fontSize: "0.55rem", opacity: 0.9, display: "block", lineHeight: 1.2 }}>
+            {t(`schedule:start_mode_short_${event.start_mode}`)}
+          </Typography>
+        )}
         {rawEndMinutes <= startMinutes && (
           <Typography variant="caption" sx={{ fontSize: "0.55rem", opacity: 0.9, display: "block" }}>
             {t("common:continues_next_day")}

@@ -9,19 +9,23 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControl,
-  InputLabel,
   MenuItem,
-  Select,
   TextField,
+  Typography,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { ErrorDetails } from "@/components/error-details";
+import { ClockSelect } from "@/components/auto-dj/clock-select";
 import { AutoDJFormFields } from "@/components/schedule/auto-dj-form-fields";
+import { useClocks } from "@/hooks/use-auto-dj";
+import { useAutoFill } from "@/hooks/use-auto-fill";
+import { usePermissions } from "@/hooks/use-permissions";
 import { RecurrencePicker } from "@/pages/stations/recurrence-picker";
 import type { Playlist, ScheduleEvent, ScheduleSourceType } from "@/types";
-import { fmtDuration, minutesToTime } from "./schedule-utils";
+import { eventLabel, fmtDuration } from "./schedule-utils";
+import { StartModeField } from "./start-mode-field";
 import { useScheduleEventForm } from "./use-schedule-event-form";
+
+const SOURCES: ScheduleSourceType[] = ["playlist", "station_library", "global_library", "weighted_playlists", "clock"];
 
 export function ScheduleEventDialog({
   open,
@@ -47,21 +51,25 @@ export function ScheduleEventDialog({
   onDelete: (event: ScheduleEvent) => void;
 }) {
   const { t } = useTranslation();
+  // The backend keeps clocks closed for demo accounts.
+  const withClocks = !usePermissions().isDemo;
+  const { data: clocks } = useClocks(stationId, withClocks);
+  const { data: autoFill } = useAutoFill(stationId);
 
   const {
     form,
     setForm,
     error,
-    errorDetails,
     setError,
     selectedPlaylist,
+    isChart,
     endTimeAutoCalc,
     formOvernight,
     isPastEvent,
     isActiveEvent,
     isReadOnly,
     isAddingToPast,
-    queueEndWarning,
+    startsLate,
     conflictInfo,
     handleSave,
     createPending,
@@ -99,29 +107,23 @@ export function ScheduleEventDialog({
             <Alert severity="warning">{t("schedule:dialog_auto_calc_alert")}</Alert>
           )}
 
-          {queueEndWarning && !isReadOnly && (
+          {startsLate && (
             <Alert severity="info" icon={<Warning fontSize="small" />}>
-              {t("schedule:dialog_queue_end", { time: queueEndEstimate, adjusted: minutesToTime(queueEndWarning.adj) })}
+              {t("schedule:dialog_queue_end", { time: queueEndEstimate })}
             </Alert>
           )}
           {conflictInfo && !isReadOnly && (
             <Alert severity="info" icon={<Warning fontSize="small" />}>
               {conflictInfo.adjStart
                 ? t("schedule:dialog_conflict_adjust", {
-                    label:
-                      conflictInfo.conflict.title ||
-                      conflictInfo.conflict.playlist_name ||
-                      t(`schedule:source_type_${conflictInfo.conflict.source_type}`),
+                    label: eventLabel(t, conflictInfo.conflict),
                     start: conflictInfo.conflict.start_time,
                     end: conflictInfo.conflict.end_time,
                     adjStart: conflictInfo.adjStart,
                     adjEnd: conflictInfo.adjEnd,
                   })
                 : t("schedule:dialog_conflict_blocked", {
-                    label:
-                      conflictInfo.conflict.title ||
-                      conflictInfo.conflict.playlist_name ||
-                      t(`schedule:source_type_${conflictInfo.conflict.source_type}`),
+                    label: eventLabel(t, conflictInfo.conflict),
                   })}
             </Alert>
           )}
@@ -188,51 +190,68 @@ export function ScheduleEventDialog({
             />
           )}
 
-          <FormControl size="small">
-            <InputLabel>{t("schedule:dialog_source_type")}</InputLabel>
-            <Select
-              value={form.source_type}
-              label={t("schedule:dialog_source_type")}
-              onChange={(e) => setForm({ ...form, source_type: e.target.value as ScheduleSourceType })}
+          <TextField
+            select
+            size="small"
+            label={t("schedule:dialog_source_type")}
+            value={form.source_type}
+            onChange={(e) => setForm({ ...form, source_type: e.target.value as ScheduleSourceType })}
+            disabled={isReadOnly}
+          >
+            {SOURCES.filter((k) => withClocks || k !== "clock").map((k) => (
+              <MenuItem key={k} value={k}>
+                {t(`schedule:source_type_${k}`)}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          {form.source_type === "playlist" && (
+            <TextField
+              select
+              size="small"
+              label={t("schedule:dialog_playlist")}
+              value={selectedPlaylist?.id ?? ""}
+              onChange={(e) => setForm({ ...form, playlist_id: e.target.value })}
               disabled={isReadOnly}
             >
-              {(["playlist", "station_library", "global_library", "weighted_playlists"] as const).map((k) => (
-                <MenuItem key={k} value={k}>
-                  {t(`schedule:source_type_${k}`)}
+              {playlists.map((p) => (
+                <MenuItem key={p.id} value={p.id}>
+                  {p.name}
+                  {p.total_duration_seconds > 0 ? ` (${fmtDuration(p.total_duration_seconds)})` : ""}
                 </MenuItem>
               ))}
-            </Select>
-          </FormControl>
-
-          {form.source_type === "playlist" && (
-            <FormControl size="small">
-              <InputLabel>{t("schedule:dialog_playlist")}</InputLabel>
-              <Select
-                value={form.playlist_id || ""}
-                label={t("schedule:dialog_playlist")}
-                onChange={(e) => setForm({ ...form, playlist_id: e.target.value || null })}
-                disabled={isReadOnly}
-              >
-                {playlists.map((p) => (
-                  <MenuItem key={p.id} value={p.id}>
-                    {p.name}
-                    {p.total_duration_seconds > 0 ? ` (${fmtDuration(p.total_duration_seconds)})` : ""}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            </TextField>
           )}
 
-          {form.source_type === "playlist" && (
-            <AutoDJFormFields
-              autoDjMode={form.auto_dj_mode}
-              autoDjAvoidRepeat={form.auto_dj_avoid_repeat}
-              autoDjMinGap={form.auto_dj_min_gap}
-              autoDjSongsAhead={form.auto_dj_songs_ahead}
-              readOnly={isReadOnly}
-              onChange={(field, val) => setForm({ ...form, [field]: val })}
+          {form.source_type === "clock" && (
+            <ClockSelect
+              clocks={clocks}
+              value={form.clock_id}
+              error={t("auto-dj:clock_missing")}
+              disabled={isReadOnly}
+              onChange={(clock_id) => setForm({ ...form, clock_id })}
             />
           )}
+
+          {isChart ? (
+            <Typography variant="body2" color="text.secondary">
+              {t("schedule:dialog_chart_hint")}
+            </Typography>
+          ) : (
+            <AutoDJFormFields
+              program={form}
+              stationSongsAhead={autoFill?.songs_ahead}
+              readOnly={isReadOnly}
+              onChange={(changed) => setForm({ ...form, ...changed })}
+            />
+          )}
+
+          <StartModeField
+            value={form.start_mode}
+            startTime={form.start_time}
+            readOnly={isReadOnly}
+            onChange={(start_mode) => setForm({ ...form, start_mode })}
+          />
 
           <RecurrencePicker
             value={form.recurrence_type}
@@ -250,11 +269,9 @@ export function ScheduleEventDialog({
           )}
 
           {error && (
-            <ErrorDetails
-              title={error}
-              details={errorDetails ? { ...errorDetails, message: error } : null}
-              onClose={() => setError(null)}
-            />
+            <Alert severity="error" onClose={() => setError(null)}>
+              {error}
+            </Alert>
           )}
         </Box>
       </DialogContent>
