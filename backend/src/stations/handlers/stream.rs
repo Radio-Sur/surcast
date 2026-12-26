@@ -18,7 +18,7 @@ use crate::stations::models::Station;
 use crate::stations::repository;
 use crate::stereo_tool::Installation;
 use crate::streamer::gstreamer::GStreamerPipelineFactory;
-use crate::streamer::pipeline::{PipelineError, StationPlaybackConfig};
+use crate::streamer::pipeline::{LoudnessConfig, PipelineError, StationPlaybackConfig};
 use crate::streamer::{SongInfo, StationStreamer};
 
 /// Serializes control-plane lifecycle transitions (Play / Stop / Restart /
@@ -466,6 +466,10 @@ pub(crate) async fn sync_streamer_playback_config(streamers: &StreamersMap, stat
         station.default_fade_ms,
         station.autocue_fade_max_ms,
         station.prebuffer_bytes,
+        LoudnessConfig {
+            enabled: station.loudness_enabled,
+            target: station.loudness_target,
+        },
     )
     .map_err(|error| {
         tracing::error!(station_id = %station.id, %error, "invalid persisted playback configuration");

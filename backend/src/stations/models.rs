@@ -29,6 +29,9 @@ pub struct Station {
     /// broadcasting (and is restored after a backend restart). This is NOT
     /// the transient pipeline state.
     pub is_started: bool,
+    pub loudness_enabled: bool,
+    /// LUFS.
+    pub loudness_target: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +56,8 @@ pub struct UpdateStationRequest {
     pub default_fade_ms: Option<i32>,
     pub transition_mode: Option<String>,
     pub autocue_fade_max_ms: Option<i32>,
+    pub loudness_enabled: Option<bool>,
+    pub loudness_target: Option<f32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,6 +74,8 @@ pub struct StationResponse {
     pub default_fade_ms: i32,
     pub transition_mode: String,
     pub autocue_fade_max_ms: i32,
+    pub loudness_enabled: bool,
+    pub loudness_target: f32,
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -88,6 +95,8 @@ impl From<Station> for StationResponse {
             default_fade_ms: s.default_fade_ms,
             transition_mode: s.transition_mode,
             autocue_fade_max_ms: s.autocue_fade_max_ms,
+            loudness_enabled: s.loudness_enabled,
+            loudness_target: s.loudness_target,
             created_by: s.created_by,
             created_at: s.created_at,
             updated_at: s.updated_at,

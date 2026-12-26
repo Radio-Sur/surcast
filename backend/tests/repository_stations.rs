@@ -189,6 +189,8 @@ async fn test_update_station(db: PgPool) {
             default_fade_ms: 3000,
             transition_mode: "crossfade".into(),
             autocue_fade_max_ms: 5000,
+            loudness_enabled: false,
+            loudness_target: -14.0,
         },
     )
     .await
@@ -201,6 +203,7 @@ async fn test_update_station(db: PgPool) {
 
     assert_eq!(station.name, "Updated");
     assert_eq!(station.slug, "updated");
+    assert_eq!((station.loudness_enabled, station.loudness_target), (false, -14.0));
 }
 
 #[sqlx::test(migrations = "./migrations")]

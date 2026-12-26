@@ -127,6 +127,8 @@ pub async fn update_station(
     let default_fade_ms = req.default_fade_ms.unwrap_or(station.default_fade_ms).clamp(0, 15000);
     let transition_mode = normalize_transition_mode(req.transition_mode.or(Some(station.transition_mode)))?;
     let autocue_fade_max_ms = req.autocue_fade_max_ms.unwrap_or(station.autocue_fade_max_ms).clamp(0, 15000);
+    let loudness_enabled = req.loudness_enabled.unwrap_or(station.loudness_enabled);
+    let loudness_target = req.loudness_target.unwrap_or(station.loudness_target).clamp(-30.0, -8.0);
 
     repository::update_station_fields(
         &db,
@@ -140,6 +142,8 @@ pub async fn update_station(
             default_fade_ms,
             transition_mode: transition_mode.as_str().to_owned(),
             autocue_fade_max_ms,
+            loudness_enabled,
+            loudness_target,
         },
     )
     .await?;

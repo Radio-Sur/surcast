@@ -38,16 +38,16 @@ pub(super) fn apply_replacement(
     )
 }
 
+/// `mixed` is the running time up to which the mixer has produced audio.
 pub(super) fn apply_rolling(
     transition: TransitionPlan,
     current: &Branch,
     next: &Branch,
     current_duration: Option<Duration>,
     timeline_origin: Duration,
-    current_elapsed: Duration,
+    mixed: Duration,
 ) -> Result<TransitionSchedule, PipelineError> {
-    let physical_base = branch::offset(current);
-    let logical_base = physical_base.saturating_sub(timeline_origin);
+    let base = branch::offset(current);
     let current_media_start = branch::media_start(current);
     let transition = match (transition, current_duration) {
         (TransitionPlan::NaiveCrossfade { requested_fade }, Some(duration)) => {
@@ -60,51 +60,45 @@ pub(super) fn apply_rolling(
         }
         (transition, _) => transition,
     };
-    let transition = select_rolling_transition(transition, current_duration, current_media_start, logical_base, current_elapsed)?;
+    let transition = select_rolling_transition(transition, current_duration, current_media_start, base, mixed)?;
     rebase(
-        apply(transition, current, Some(next), current_duration, physical_base, false)?,
+        apply(transition, current, Some(next), current_duration, base, false)?,
         timeline_origin,
     )
 }
 
+/// The next track loses everything that would have to be mixed before
+/// `mixed`. When the fade begins earlier than that, it starts at the end of
+/// the current track instead.
 fn select_rolling_transition(
     transition: TransitionPlan,
     current_duration: Option<Duration>,
     current_media_start: Duration,
     timeline_base: Duration,
-    current_elapsed: Duration,
+    mixed: Duration,
 ) -> Result<TransitionPlan, PipelineError> {
-    if planned_handover(transition, current_duration, current_media_start, timeline_base).is_none_or(|handover| handover > current_elapsed)
-    {
+    let next_start = |transition| next_start(transition, current_duration, current_media_start, timeline_base);
+    if next_start(transition).is_none_or(|start| start >= mixed) {
         return Ok(transition);
     }
-    if planned_handover(TransitionPlan::Cut, current_duration, current_media_start, timeline_base)
-        .is_none_or(|current_end| current_end <= current_elapsed)
-    {
+    if next_start(TransitionPlan::Cut).is_none_or(|current_end| current_end < mixed) {
         return Err(PipelineError::StalePlan);
     }
     Ok(TransitionPlan::Cut)
 }
 
-fn planned_handover(
+fn next_start(
     transition: TransitionPlan,
     current_duration: Option<Duration>,
     current_media_start: Duration,
     timeline_base: Duration,
 ) -> Option<Duration> {
-    match transition {
-        TransitionPlan::Cut => current_duration.map(|duration| timeline_base.saturating_add(duration.saturating_sub(current_media_start))),
-        TransitionPlan::NaiveCrossfade { requested_fade } => current_duration.map(|duration| {
-            timeline_base
-                .saturating_add(duration.saturating_sub(current_media_start).saturating_sub(requested_fade))
-                .saturating_add(requested_fade / 2)
-        }),
-        TransitionPlan::AutoCueCrossfade { fade_start, duration, .. } => Some(
-            timeline_base
-                .saturating_add(fade_start.saturating_sub(current_media_start))
-                .saturating_add(duration / 2),
-        ),
-    }
+    let media_time = match transition {
+        TransitionPlan::Cut => current_duration?,
+        TransitionPlan::NaiveCrossfade { requested_fade } => current_duration?.saturating_sub(requested_fade),
+        TransitionPlan::AutoCueCrossfade { fade_start, .. } => fade_start,
+    };
+    Some(timeline_base.saturating_add(media_time.saturating_sub(current_media_start)))
 }
 
 fn rebase(schedule: TransitionSchedule, timeline_origin: Duration) -> Result<TransitionSchedule, PipelineError> {
@@ -192,33 +186,28 @@ fn fade(volume: &gst::Element, start: (Duration, f64), end: (Duration, f64)) -> 
 mod tests {
     use super::*;
 
-    #[test]
-    fn expired_crossfade_falls_back_to_the_remaining_track_end() {
-        let transition = select_rolling_transition(
+    /// A song of 1.4 s that began at 0.6 s, with a fade over its last 0.4 s.
+    fn select(mixed_ms: u64) -> Result<TransitionPlan, PipelineError> {
+        select_rolling_transition(
             TransitionPlan::NaiveCrossfade {
                 requested_fade: Duration::from_millis(400),
             },
-            Some(Duration::from_secs(2)),
-            Duration::from_millis(600),
+            Some(Duration::from_millis(1_400)),
             Duration::ZERO,
-            Duration::from_millis(1300),
+            Duration::from_millis(600),
+            Duration::from_millis(mixed_ms),
         )
-        .unwrap();
-
-        assert!(matches!(transition, TransitionPlan::Cut));
     }
 
     #[test]
-    fn rolling_schedule_is_stale_after_the_current_track_end() {
-        let result = select_rolling_transition(
-            TransitionPlan::NaiveCrossfade {
-                requested_fade: Duration::from_millis(400),
-            },
-            Some(Duration::from_secs(1)),
-            Duration::ZERO,
-            Duration::from_millis(600),
-            Duration::from_millis(1600),
-        );
-        assert!(matches!(result, Err(PipelineError::StalePlan)));
+    fn a_crossfade_that_began_already_falls_back_to_the_end_of_the_track() {
+        assert!(matches!(select(1_600), Ok(TransitionPlan::NaiveCrossfade { .. })));
+        assert!(matches!(select(1_610), Ok(TransitionPlan::Cut)));
+        assert!(matches!(select(2_000), Ok(TransitionPlan::Cut)));
+    }
+
+    #[test]
+    fn a_rolling_schedule_is_stale_after_the_end_of_the_track() {
+        assert!(matches!(select(2_010), Err(PipelineError::StalePlan)));
     }
 }

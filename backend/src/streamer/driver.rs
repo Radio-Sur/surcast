@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 
-use super::pipeline::{OutputConfig, PairPlan, PipelineError, PipelineSnapshot, PlaybackPipeline, RollingPlan};
+use super::pipeline::{OutputConfig, PairPlan, PipelineError, PipelineSnapshot, PlaybackPipeline, RollingPlan, TrackKey};
 
 #[derive(Debug)]
 pub(crate) enum PipelineOperation {
     Replace(Box<PairPlan>),
     Roll(Box<RollingPlan>),
     ApplyOutput(OutputConfig),
+    SetGains(Vec<(TrackKey, f64)>),
     SetPlaying(bool),
     Stop,
     Snapshot,
@@ -63,6 +64,10 @@ async fn execute(pipeline: &dyn PlaybackPipeline, operation: PipelineOperation) 
         }
         PipelineOperation::ApplyOutput(output) => {
             pipeline.apply_output(output).await?;
+            Ok(PipelineOperationResult::Unit)
+        }
+        PipelineOperation::SetGains(gains) => {
+            pipeline.set_gains(gains).await?;
             Ok(PipelineOperationResult::Unit)
         }
         PipelineOperation::SetPlaying(playing) => {

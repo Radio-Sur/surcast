@@ -40,7 +40,8 @@ struct ActivePlan {
     current: TrackKey,
     next: Option<(TrackKey, Option<TrackMetadata>)>,
     handover_at: Option<gst::ClockTime>,
-    started_at: Option<gst::ClockTime>,
+    /// Running time at which the song this plan began with starts. All other
+    /// times of the plan count from here.
     timeline_origin: gst::ClockTime,
     current_epoch: gst::ClockTime,
     last_elapsed: gst::ClockTime,
@@ -91,6 +92,7 @@ impl Drop for PendingEpochCleanup {
 pub(crate) struct GStreamerPipeline {
     pipeline: gst::Pipeline,
     mixer: gst::Element,
+    mixed: graph::MixPosition,
     prebuffer: gst::Element,
     output: Arc<output::Output>,
     metadata: watch::Sender<Option<TrackMetadata>>,
@@ -343,22 +345,9 @@ impl GStreamerPipeline {
             self.restore_state(previous_state)?;
             return Err(PipelineError::StalePlan);
         }
-        let timeline_base = {
-            let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
-            let Some(active) = active.as_ref() else {
-                let (guard, candidates) = self.retire_unattached_candidates(candidates);
-                self.discard_retired(candidates, guard);
-                self.restore_state(previous_state)?;
-                return Err(PipelineError::StalePlan);
-            };
-            Duration::from_nanos(
-                active
-                    .started_at
-                    .unwrap_or(gst::ClockTime::ZERO)
-                    .saturating_add(active.last_elapsed)
-                    .nseconds(),
-            )
-        };
+        // The mixer waits for the candidates, whose gates are closed, so it
+        // stays at this position until they are released.
+        let timeline_base = self.mixed.get();
 
         let current_duration = branch::duration(&candidates[0]);
         if current_duration.is_none() && candidates.len() > 1 {
@@ -468,7 +457,6 @@ impl GStreamerPipeline {
                 handover_at,
                 handed_over: false,
                 timeline_origin: gst::ClockTime::from_nseconds(timeline_base.as_nanos().min(u64::MAX as u128) as u64),
-                started_at: None,
                 current_epoch: gst::ClockTime::ZERO,
                 last_elapsed: gst::ClockTime::ZERO,
             });
@@ -481,11 +469,11 @@ impl GStreamerPipeline {
             (guard, branches, release_actions)
         };
 
+        // First, or the mixer would add the old song to the start of the new.
+        self.discard_retired(obsolete, guard);
         for action in release_actions {
             branch::apply_paused_release(action);
         }
-
-        self.discard_retired(obsolete, guard);
         if let Err(error) = self.restore_state(previous_state) {
             self.force_stopped();
             return Err(error);
@@ -529,6 +517,7 @@ impl GStreamerPipeline {
     async fn replace_initial(&self, plan: PairPlan, cancellation: &ReplaceCancellation) -> Result<(), PipelineError> {
         let (guard, obsolete) = self.retire_all_live();
         self.discard_retired(obsolete, guard);
+        self.mixed.reset();
         let mut candidates = Vec::with_capacity(2);
         let is_failed = |candidates: &[Branch]| {
             let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
@@ -693,7 +682,6 @@ impl GStreamerPipeline {
                 handover_at,
                 handed_over: false,
                 timeline_origin: gst::ClockTime::ZERO,
-                started_at: None,
                 current_epoch: gst::ClockTime::ZERO,
                 last_elapsed: gst::ClockTime::ZERO,
             });
@@ -714,6 +702,21 @@ impl GStreamerPipeline {
 impl PlaybackPipeline for GStreamerPipeline {
     async fn apply_output(&self, output: OutputConfig) -> Result<(), PipelineError> {
         graph::configure_prebuffer(&self.prebuffer, output);
+        Ok(())
+    }
+
+    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError> {
+        let mixed = self.mixed.get();
+        let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
+        for (key, gain) in gains {
+            for branch in reg
+                .live
+                .iter()
+                .filter(|branch| branch.key == key && !branch::started(branch, mixed))
+            {
+                branch::set_gain(branch, gain);
+            }
+        }
         Ok(())
     }
 
@@ -853,17 +856,16 @@ impl PlaybackPipeline for GStreamerPipeline {
         let current_duration = branch::wait_duration(&self.registry, current_index).await;
         let next_duration = branch::wait_branch_duration(&candidate).await;
 
-        let (timeline_origin, current_elapsed) = {
+        let timeline_origin = {
             let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
             let Some(active) = active.as_ref().filter(|a| matches_plan(a)) else {
                 rollback(candidate);
                 return Err(PipelineError::StalePlan);
             };
-            (
-                Duration::from_nanos(active.timeline_origin.nseconds()),
-                Duration::from_nanos(active.last_elapsed.nseconds()),
-            )
+            Duration::from_nanos(active.timeline_origin.nseconds())
         };
+        // The mixer waits for the candidate, whose gate is closed.
+        let mixed = self.mixed.get();
 
         let handover_at = {
             let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
@@ -872,6 +874,14 @@ impl PlaybackPipeline for GStreamerPipeline {
                 rollback(candidate);
                 return Err(PipelineError::StalePlan);
             };
+            // The start of the staged track is on its way to the listeners
+            // already. It stays, or they would hear two starts in a row.
+            let replaced = expected_next.as_ref().and_then(|key| reg.live.iter().find(|b| b.key == *key));
+            if replaced.is_some_and(|replaced| !replaced.failed && branch::started(replaced, mixed)) {
+                drop(reg);
+                rollback(candidate);
+                return Err(PipelineError::StalePlan);
+            }
             let transition = resolve_transition(
                 next.transition,
                 current_duration,
@@ -879,7 +889,7 @@ impl PlaybackPipeline for GStreamerPipeline {
                 branch::seekable(current),
                 branch::seekable(&candidate),
             );
-            match transition::apply_rolling(transition, current, &candidate, current_duration, timeline_origin, current_elapsed) {
+            match transition::apply_rolling(transition, current, &candidate, current_duration, timeline_origin, mixed) {
                 Ok(schedule) => schedule.handover,
                 Err(error) => {
                     drop(reg);
@@ -1001,6 +1011,7 @@ impl GStreamerPipelineFactory {
         let graph::Backbone {
             pipeline,
             mixer,
+            mixed,
             prebuffer,
             clock_gate,
             sink,
@@ -1025,6 +1036,7 @@ impl GStreamerPipelineFactory {
         let pipeline = Arc::new(GStreamerPipeline {
             pipeline,
             mixer,
+            mixed,
             prebuffer,
             output: output::Output::new(sink),
             metadata,
@@ -1067,7 +1079,7 @@ mod tests {
     use crate::broadcast::mixer::PcmSource;
     use crate::broadcast::samples_in_ms;
     use crate::streamer::controller::StationController;
-    use crate::streamer::pipeline::{PipelineTrack, PlannedNext, TransitionPlan};
+    use crate::streamer::pipeline::{LoudnessConfig, PipelineTrack, PlannedNext, TransitionPlan};
     use crate::streamer::runtime::StationRuntime;
     use crate::streamer::testsupport::{self, track, write_wav};
     use std::path::PathBuf;
@@ -3194,8 +3206,14 @@ mod tests {
 
     impl ReadHarness {
         async fn new() -> Self {
+            Self::with_prebuffer(1024)
+        }
+
+        fn with_prebuffer(prebuffer_bytes: usize) -> Self {
             let (pipeline, events) = GStreamerPipelineFactory::default()
-                .create_pipeline(testsupport::pipeline_config())
+                .create_pipeline(PipelineConfig {
+                    output: OutputConfig { prebuffer_bytes },
+                })
                 .unwrap();
             Self {
                 program: Box::new(output::Program(pipeline.output.clone())),
@@ -3418,6 +3436,297 @@ mod tests {
         assert!(audio.iter().all(|sample| (-8_010..=-7_990).contains(sample)));
         harness.program.read(&mut vec![0; samples_in_ms(100)]);
         assert!(matches!(harness.inner.next_event().await, PipelineEvent::CurrentEos { current, .. } if current == second_key));
+        pipeline.stop().await.unwrap();
+    }
+
+    /// The prebuffer a station has by default: about a second.
+    const DEFAULT_PREBUFFER: usize = 16_384;
+
+    /// A song in which every 10 ms have a level of their own, so that its
+    /// audio tells the place it was taken from.
+    fn staircase(harness: &mut GstHarness, steps: i16, position: i32) -> PipelineTrack {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        testsupport::write_samples(file.path(), (0..steps).flat_map(|step| std::iter::repeat_n(1_000 + step * 20, 441)));
+        let track = track(file.path(), position);
+        harness.files.push(file);
+        track
+    }
+
+    fn step_of(sample: i16) -> i16 {
+        (sample - 1_000 + 10).div_euclid(20)
+    }
+
+    fn skip_plan(from: &PipelineTrack, current: PipelineTrack, next: Option<PlannedNext>) -> PairPlan {
+        PairPlan {
+            mode: ReplaceMode::ActiveReplace {
+                expected_generation: 1,
+                expected_current: from.key.clone(),
+            },
+            generation: 2,
+            pipeline_epoch: 1,
+            current,
+            next,
+        }
+    }
+
+    /// Checks that `audio` is a staircase from `first_step` on, without a gap.
+    fn assert_staircase(audio: &[i16], first_step: usize, context: &str) {
+        for (index, sample) in audio.iter().enumerate() {
+            let expected = first_step + index / samples_in_ms(10);
+            assert_eq!(usize::from(step_of(*sample) as u16), expected, "{context}: sample {index}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_skip_keeps_the_start_of_the_new_song() {
+        let cued = TransitionPlan::AutoCueCrossfade {
+            current_start: Duration::from_millis(500),
+            fade_start: Duration::from_millis(4_600),
+            current_end: Duration::from_millis(4_900),
+            next_start: Duration::ZERO,
+            duration: Duration::from_millis(300),
+            fallback_fade: Duration::ZERO,
+        };
+        for (case, transition, first_step) in [("alone", None, 0), ("cut", Some(TransitionPlan::Cut), 0), ("cued", Some(cued), 50)] {
+            let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+            let old = harness.inner.track(Duration::from_secs(20), -8_000, 0);
+            let new = staircase(&mut harness.inner, 500, 1);
+            let next = transition.map(|transition| PlannedNext {
+                track: harness.inner.track(Duration::from_secs(5), -8_000, 2),
+                transition,
+            });
+            let pipeline = harness.inner.pipeline.clone();
+            pipeline
+                .replace(initial_plan(1, old.clone(), None, TransitionPlan::Cut))
+                .await
+                .unwrap();
+            harness.read(samples_in_ms(1_000)).await;
+            harness.settle().await;
+
+            pipeline.replace(skip_plan(&old, new, next)).await.unwrap();
+            let audio = harness.read(samples_in_ms(5_000)).await;
+            let start = audio.iter().position(|sample| *sample > 0).unwrap();
+            assert!(
+                audio[..start].iter().all(|sample| (-8_010..=-7_990).contains(sample)),
+                "{case}: the old song ends without a gap"
+            );
+            assert_staircase(&audio[start..], first_step, case);
+            // The clock of the song starts with the song, not with the skip.
+            let ahead = harness.elapsed().await + Duration::from_millis(10);
+            let heard = Duration::from_millis(((audio.len() - start) / samples_in_ms(1)) as u64);
+            assert!(
+                (heard..heard + Duration::from_millis(350)).contains(&ahead),
+                "{case}: {ahead:?}, heard {heard:?}"
+            );
+            pipeline.stop().await.unwrap();
+        }
+    }
+
+    fn roll_plan(current: &PipelineTrack, expected_next: Option<&PipelineTrack>, track: PipelineTrack, fade_ms: u64) -> RollingPlan {
+        let next = PlannedNext {
+            track,
+            transition: TransitionPlan::NaiveCrossfade {
+                requested_fade: Duration::from_millis(fade_ms),
+            },
+        };
+        RollingPlan {
+            generation: 1,
+            current: current.key.clone(),
+            change: match expected_next {
+                Some(expected) => RollingChange::ReplaceNext {
+                    expected_next: expected.key.clone(),
+                    replacement: Some(next),
+                },
+                None => RollingChange::Attach(next),
+            },
+        }
+    }
+
+    /// The mixer is more than two seconds ahead of the listeners, so it can
+    /// be past the start of a fade that nobody has heard yet.
+    #[tokio::test]
+    #[ignore]
+    async fn a_song_attached_after_its_fade_would_have_begun_keeps_its_start() {
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let first = harness.inner.track(Duration::from_secs(1), -8_000, 0);
+        let second = harness.inner.track(Duration::from_secs(3), -8_000, 1);
+        let third = staircase(&mut harness.inner, 500, 2);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline
+            .replace(initial_plan(1, first, Some(second.clone()), TransitionPlan::Cut))
+            .await
+            .unwrap();
+        harness.read(samples_in_ms(800)).await;
+        harness.settle().await;
+        assert!(matches!(harness.inner.next_event().await, PipelineEvent::Handover { .. }));
+        let mixed = pipeline.mixed.get();
+        assert!((3_000..4_000).contains(&mixed.as_millis()), "{mixed:?}");
+
+        pipeline.roll(roll_plan(&second, None, third, 1_000)).await.unwrap();
+        let audio = harness.read(samples_in_ms(5_000)).await;
+        let (old, new) = audio.split_at(samples_in_ms(3_200));
+        assert!(old.iter().all(|sample| (-8_010..=-7_990).contains(sample)));
+        assert_staircase(new, 0, "attached");
+        pipeline.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_replaced_next_song_keeps_its_start() {
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let first = harness.inner.track(Duration::from_secs(6), -8_000, 0);
+        let second = harness.inner.track(Duration::from_secs(5), -4_000, 1);
+        let third = staircase(&mut harness.inner, 500, 2);
+        let fourth = harness.inner.track(Duration::from_secs(5), -2_000, 3);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline
+            .replace(initial_plan(1, first.clone(), Some(second.clone()), TransitionPlan::Cut))
+            .await
+            .unwrap();
+        harness.read(samples_in_ms(1_000)).await;
+        harness.settle().await;
+        let mut plan = roll_plan(&first, Some(&second), third.clone(), 0);
+        if let RollingChange::ReplaceNext {
+            replacement: Some(next), ..
+        } = &mut plan.change
+        {
+            next.transition = TransitionPlan::Cut;
+        }
+        pipeline.roll(plan).await.unwrap();
+        harness.read(samples_in_ms(4_000)).await;
+        harness.settle().await;
+
+        // Its start is mixed already, so another replacement comes too late.
+        let late = pipeline.roll(roll_plan(&first, Some(&third), fourth, 500)).await;
+        assert!(matches!(late, Err(PipelineError::StalePlan)));
+        let audio = harness.read(samples_in_ms(4_000)).await;
+        let (old, new) = audio.split_at(samples_in_ms(1_000));
+        assert!(old.iter().all(|sample| (-8_010..=-7_990).contains(sample)));
+        assert_staircase(new, 0, "replaced");
+        pipeline.stop().await.unwrap();
+    }
+
+    /// Six seconds of a 1 kHz tone, measured like a song of the library.
+    async fn tone(harness: &mut GstHarness, amplitude: f64, position: i32, loudness: LoudnessConfig) -> PipelineTrack {
+        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        let samples = (0..44_100 * 6).map(|frame| {
+            let phase = f64::from(frame) * std::f64::consts::TAU * 1_000.0 / 44_100.0;
+            (phase.sin() * amplitude * f64::from(i16::MAX)).round() as i16
+        });
+        testsupport::write_samples(file.path(), samples);
+        let measured = crate::songs::analysis::analyze_audio(file.path().to_str().unwrap()).await;
+        let mut track = track(file.path(), position);
+        track.gain = loudness.gain(measured.loudness, measured.true_peak_db);
+        harness.files.push(file);
+        track
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn quiet_and_loud_songs_end_up_at_the_target() {
+        let loudness = LoudnessConfig {
+            enabled: true,
+            target: -16.0,
+        };
+        for amplitude in [0.05, 0.9] {
+            let mut harness = ReadHarness::new().await;
+            let track = tone(&mut harness.inner, amplitude, 0, loudness).await;
+            assert_ne!(track.gain, 1.0);
+            let pipeline = harness.inner.pipeline.clone();
+            pipeline.replace(initial_plan(1, track, None, TransitionPlan::Cut)).await.unwrap();
+            let audio = harness.read(samples_in_ms(5_000)).await;
+            pipeline.stop().await.unwrap();
+
+            let heard = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+            testsupport::write_samples(heard.path(), audio.iter().copied().step_by(2));
+            let measured = crate::songs::analysis::analyze_audio(heard.path().to_str().unwrap()).await;
+            let measured = measured.loudness.unwrap();
+            assert!((measured + 16.0).abs() < 1.0, "amplitude {amplitude} ends up at {measured} LUFS");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_crossfade_neither_wraps_nor_goes_over_the_peak() {
+        let loudness = LoudnessConfig {
+            enabled: true,
+            target: -8.0,
+        };
+        let fade = TransitionPlan::NaiveCrossfade {
+            requested_fade: Duration::from_secs(2),
+        };
+        let mut harness = ReadHarness::new().await;
+        let first = tone(&mut harness.inner, 1.0, 0, loudness).await;
+        let second = tone(&mut harness.inner, 0.3, 1, loudness).await;
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(initial_plan(1, first, Some(second), fade)).await.unwrap();
+        let audio = harness.read(samples_in_ms(9_000)).await;
+        let peak = audio.iter().map(|sample| i32::from(*sample).abs()).max().unwrap();
+        assert!((10_000..=29_210).contains(&peak), "{peak} is over -1 dBFS");
+        pipeline.stop().await.unwrap();
+
+        // Two songs far over full scale: the mix is limited, not wrapped.
+        let mut harness = ReadHarness::new().await;
+        let [first, second] = [0, 1].map(|position| {
+            let mut track = harness.inner.track(Duration::from_secs(4), 30_000, position);
+            track.gain = 2.0;
+            track
+        });
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(initial_plan(1, first, Some(second), fade)).await.unwrap();
+        let audio = harness.read(samples_in_ms(5_000)).await;
+        assert!(audio.iter().all(|sample| *sample > 32_000));
+        pipeline.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn without_a_gain_the_samples_stay_as_they_are() {
+        let mut harness = ReadHarness::new().await;
+        let track = staircase(&mut harness.inner, 1_500, 0);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline.replace(initial_plan(1, track, None, TransitionPlan::Cut)).await.unwrap();
+        let audio = harness.read(samples_in_ms(14_000)).await;
+        for (index, sample) in audio.iter().enumerate() {
+            let original = 1_000 + (index / samples_in_ms(10)) as i32 * 20;
+            // The output is dithered by one step.
+            assert!(
+                (i32::from(*sample) - original).abs() <= 1,
+                "sample {index}: {sample}, not {original}"
+            );
+        }
+        pipeline.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_new_gain_changes_the_staged_song_but_not_the_current_one() {
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let first = harness.inner.track(Duration::from_secs(5), 8_000, 0);
+        let second = harness.inner.track(Duration::from_secs(5), 8_000, 1);
+        let second_key = second.key.clone();
+        let keys = [first.key.clone(), second_key.clone()];
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline
+            .replace(initial_plan(1, first, Some(second), TransitionPlan::Cut))
+            .await
+            .unwrap();
+        harness.read(samples_in_ms(1_000)).await;
+        harness.settle().await;
+        pipeline.set_gains(keys.map(|key| (key, 0.5)).into()).await.unwrap();
+        harness.read(samples_in_ms(3_000)).await;
+        harness.settle().await;
+        // The second song is mixed by now, though not heard yet.
+        pipeline.set_gains(vec![(second_key, 2.0)]).await.unwrap();
+
+        let audio = harness.read(samples_in_ms(5_000)).await;
+        let (current, next) = audio.split_at(samples_in_ms(1_000));
+        assert!(current.iter().all(|sample| (7_990..=8_010).contains(sample)));
+        assert!(
+            next.iter().all(|sample| (3_990..=4_010).contains(sample)),
+            "from its first sample on"
+        );
         pipeline.stop().await.unwrap();
     }
 

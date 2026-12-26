@@ -225,3 +225,32 @@ async fn a_new_station_gets_its_first_mount(pool: PgPool) {
         .text();
     assert_eq!(playlist.lines().last(), Some("http://localhost:8000/radio/hq.mp3"));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn loudness_settings_are_kept_and_limited(pool: PgPool) {
+    let (server, token) = setup_auth(pool).await;
+    let auth = format!("Bearer {token}");
+    let created = server
+        .post("/api/stations")
+        .add_header("Authorization", &auth)
+        .json(&json!({"name": "Even"}))
+        .await
+        .json::<serde_json::Value>();
+    let loudness = |station: &serde_json::Value| (station["loudness_enabled"].clone(), station["loudness_target"].clone());
+    assert_eq!(loudness(&created), (json!(true), json!(-16.0)));
+
+    let url = format!("/api/stations/{}", created["id"].as_str().unwrap());
+    for (change, expected) in [
+        (json!({"loudness_target": -14.5}), (json!(true), json!(-14.5))),
+        (json!({"loudness_enabled": false}), (json!(false), json!(-14.5))),
+        (json!({"description": "Other settings"}), (json!(false), json!(-14.5))),
+        (json!({"loudness_target": 3}), (json!(false), json!(-8.0))),
+        (json!({"loudness_target": -99}), (json!(false), json!(-30.0))),
+    ] {
+        let updated = server.put(&url).add_header("Authorization", &auth).json(&change).await;
+        assert_eq!(updated.status_code(), 200, "{change}");
+        assert_eq!(loudness(&updated.json()), expected, "{change}");
+        let read = server.get(&url).add_header("Authorization", &auth).await;
+        assert_eq!(loudness(&read.json()), expected, "{change}");
+    }
+}

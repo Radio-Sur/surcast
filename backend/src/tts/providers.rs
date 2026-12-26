@@ -13,7 +13,7 @@ use tokio::sync::OnceCell;
 use super::models::{ProviderFailure, ProviderKind, ProviderSettings, TtsClip, Voice, Voices};
 use super::{repository, TtsService};
 use crate::errors::{AppError, DbResult};
-use crate::songs::analysis::audio_duration_seconds;
+use crate::songs::analysis::{analyze_audio, audio_duration_seconds};
 
 const MAX_TEXT_CHARS: usize = 5000;
 const MAX_MESSAGE_CHARS: usize = 200;
@@ -284,10 +284,13 @@ async fn find_or_create_clip(
     .map_err(|failure| failure.message)?;
 
     let (path, duration_ms) = store_audio(&service.clips_dir(), &key, &audio).await?;
+    let measured = analyze_audio(&path.to_string_lossy()).await;
     sqlx::query_as::<_, TtsClip>(
-        "INSERT INTO tts_clips (cache_key, provider, voice, text, file_path, duration_ms) VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO tts_clips (cache_key, provider, voice, text, file_path, duration_ms, loudness, true_peak_db)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (cache_key) DO UPDATE
-         SET file_path = EXCLUDED.file_path, duration_ms = EXCLUDED.duration_ms, last_used_at = NOW()
+         SET file_path = EXCLUDED.file_path, duration_ms = EXCLUDED.duration_ms, loudness = EXCLUDED.loudness,
+             true_peak_db = EXCLUDED.true_peak_db, last_used_at = NOW()
          RETURNING *",
     )
     .bind(&key)
@@ -296,6 +299,8 @@ async fn find_or_create_clip(
     .bind(text)
     .bind(path.to_string_lossy())
     .bind(duration_ms)
+    .bind(measured.loudness)
+    .bind(measured.true_peak_db)
     .fetch_one(db)
     .await
     .db_error("Failed to store TTS clip")
@@ -565,7 +570,11 @@ mod tests {
         wav.extend_from_slice(&16_000u32.to_le_bytes());
         wav.extend_from_slice(b"\x02\0\x10\0data");
         wav.extend_from_slice(&data.to_le_bytes());
-        wav.resize(44 + data as usize, 0);
+        for frame in 0..8_000 * seconds {
+            // 500 Hz.
+            let sample: i16 = if frame % 16 < 8 { 3_000 } else { -3_000 };
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
         wav
     }
 
@@ -693,6 +702,13 @@ mod tests {
             assert_eq!(second.unwrap().0.id, clip.id);
             assert_eq!((clip.provider, clip.duration_ms), (ProviderKind::Elevenlabs, 2000));
             assert_eq!(clip.text, "Dzień dobry");
+            let (loudness, true_peak_db): (f32, f32) = sqlx::query_as("SELECT loudness, true_peak_db FROM tts_clips WHERE id = $1")
+                .bind(clip.id)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            assert!((-26.0..-14.0).contains(&loudness), "{loudness} LUFS");
+            assert!((-21.0..-14.0).contains(&true_peak_db), "{true_peak_db} dBTP");
 
             let calls = stub.calls.load(Ordering::SeqCst);
             let (cached, _) = synthesize(&service, &db.pool, &request).await.unwrap();

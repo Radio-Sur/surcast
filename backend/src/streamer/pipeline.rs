@@ -72,6 +72,43 @@ pub(crate) struct TransitionConfig {
 pub(crate) struct StationPlaybackConfig {
     pub transition: TransitionConfig,
     pub output: OutputConfig,
+    pub loudness: LoudnessConfig,
+}
+
+/// The loudness every item of a station is brought to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LoudnessConfig {
+    pub enabled: bool,
+    /// LUFS.
+    pub target: f32,
+}
+
+impl LoudnessConfig {
+    pub(crate) const OFF: Self = Self {
+        enabled: false,
+        target: 0.0,
+    };
+
+    /// More would mostly raise the noise of a quiet recording.
+    const MAX_GAIN_DB: f32 = 12.0;
+    /// dBTP. Leaves the encoders of the mounts some room.
+    const MAX_TRUE_PEAK_DB: f32 = -1.0;
+
+    /// LUFS. What the measurement reports for silence, and for clips shorter
+    /// than its window of 0.4 s.
+    const UNMEASURABLE: f32 = -70.0;
+
+    /// The linear gain for an item with the given loudness (LUFS) and true
+    /// peak (dBTP). An item without a loudness is left alone, and one without
+    /// a peak is never made louder.
+    pub(crate) fn gain(self, loudness: Option<f32>, true_peak_db: Option<f32>) -> f64 {
+        let Some(loudness) = loudness.filter(|loudness| self.enabled && *loudness > Self::UNMEASURABLE) else {
+            return 1.0;
+        };
+        let headroom = true_peak_db.map_or(0.0, |peak| Self::MAX_TRUE_PEAK_DB - peak);
+        let gain_db = (self.target - loudness).min(Self::MAX_GAIN_DB).min(headroom);
+        10f64.powf(f64::from(gain_db) / 20.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +124,7 @@ impl StationPlaybackConfig {
         default_fade_ms: i32,
         autocue_fade_max_ms: i32,
         prebuffer_bytes: i32,
+        loudness: LoudnessConfig,
     ) -> Result<Self, PipelineError> {
         let mode =
             TransitionMode::parse(transition_mode).ok_or_else(|| PipelineError::InvalidTransitionMode(transition_mode.to_owned()))?;
@@ -99,6 +137,7 @@ impl StationPlaybackConfig {
             output: OutputConfig {
                 prebuffer_bytes: prebuffer_bytes.max(0) as usize,
             },
+            loudness,
         })
     }
 
@@ -236,6 +275,9 @@ pub(crate) trait PlaybackPipeline: Send + Sync {
     async fn replace(&self, plan: PairPlan) -> Result<(), PipelineError>;
     async fn roll(&self, plan: RollingPlan) -> Result<(), PipelineError>;
     async fn apply_output(&self, output: OutputConfig) -> Result<(), PipelineError>;
+    /// Changes the gain of staged tracks. One that is heard already keeps its
+    /// gain, and unknown ones are ignored.
+    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError>;
     async fn set_playing(&self, playing: bool) -> Result<(), PipelineError>;
     async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError>;
     async fn stop(&self) -> Result<(), PipelineError>;
@@ -416,9 +458,33 @@ mod tests {
     #[test]
     fn playback_config_rejects_unknown_persisted_transition_modes() {
         assert!(matches!(
-            StationPlaybackConfig::from_persisted("unknown", 3_000, 5_000, 16_384),
+            StationPlaybackConfig::from_persisted("unknown", 3_000, 5_000, 16_384, LoudnessConfig::OFF),
             Err(PipelineError::InvalidTransitionMode(mode)) if mode == "unknown"
         ));
+    }
+
+    #[test]
+    fn gain_reaches_the_target_within_its_limits() {
+        let config = LoudnessConfig {
+            enabled: true,
+            target: -16.0,
+        };
+        for (loudness, true_peak_db, expected_db, case) in [
+            (Some(-20.0), Some(-9.0), 4.0, "quiet"),
+            (Some(-8.0), Some(0.5), -8.0, "loud"),
+            (Some(-40.0), Some(-30.0), 12.0, "at most +12 dB"),
+            (Some(-20.0), Some(-3.0), 2.0, "held back by its peak"),
+            (Some(-16.5), Some(0.8), -1.8, "its own peak is too high"),
+            (Some(-20.0), None, 0.0, "peak unknown, not louder"),
+            (Some(-10.0), None, -6.0, "peak unknown, quieter"),
+            (None, Some(-20.0), 0.0, "not measured"),
+            (Some(-70.0), Some(-20.0), 0.0, "too short to be measured"),
+        ] {
+            let gain_db = 20.0 * config.gain(loudness, true_peak_db).log10();
+            assert!((gain_db - expected_db).abs() < 1e-4, "{case}: {gain_db} dB");
+        }
+        let disabled = LoudnessConfig { enabled: false, ..config };
+        assert_eq!(disabled.gain(Some(-8.0), Some(0.5)), 1.0);
     }
 
     #[test]

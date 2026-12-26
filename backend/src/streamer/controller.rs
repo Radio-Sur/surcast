@@ -7,8 +7,8 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use super::driver::{PipelineDriver, PipelineOperation, PipelineOperationResult};
 use super::pipeline::{
-    PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext, PlaybackPipelineFactory,
-    ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
+    LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
+    PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
 };
 use super::{QueueManager, SharedLive, SongInfo, StatusEvent};
 use crate::broadcast::mixer::PcmSource;
@@ -300,8 +300,12 @@ impl StationController {
                 settings.default_fade_ms,
                 settings.autocue_fade_max_ms,
                 prebuffer_bytes,
+                LoudnessConfig {
+                    enabled: settings.loudness_enabled,
+                    target: settings.loudness_target,
+                },
             )?,
-            None => StationPlaybackConfig::from_persisted("off", 0, 0, prebuffer_bytes)?,
+            None => StationPlaybackConfig::from_persisted("off", 0, 0, prebuffer_bytes, LoudnessConfig::OFF)?,
         };
         let instance = factory.create(playback.pipeline_config()).await?;
         Ok((
@@ -398,7 +402,7 @@ impl StationController {
                     return Some(operation);
                 }
                 if generation == self.generation && self.planned_next.as_ref().is_some_and(|(song, _)| Self::key_of(song) == track) {
-                    let current_track = current.as_ref().map(|current| Self::track(current.clone()));
+                    let current_track = current.as_ref().map(|current| self.leveled(current.clone()));
                     // Staged-DecodeFailed semantics: record the broken branch
                     // under the current identity so every queue alignment under
                     // this identity skips it, and select the next unconsumed
@@ -406,7 +410,7 @@ impl StationController {
                     self.record_decode_exclusion(track.clone());
                     let replacement_song = self.effective_successor();
                     let replacement = replacement_song.clone().map(|successor| {
-                        let track = Self::track(successor);
+                        let track = self.leveled(successor);
                         let current = current_track.clone().expect("a successor only exists while a current does");
                         let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current, Some(&track));
                         PlannedNext { track, transition }
@@ -514,8 +518,8 @@ impl StationController {
                     let _ = self.push_queue_update().await;
 
                     if let (Some(current), Some(next_song)) = (self.queue.current_song_info(), self.effective_successor()) {
-                        let current_track = Self::track(current);
-                        let next = Self::track(next_song.clone());
+                        let current_track = self.leveled(current);
+                        let next = self.leveled(next_song.clone());
                         let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&next));
                         // The Attach is a staged-next physical operation
                         // like any other: two-phase. `planned_next` STAYS
@@ -623,17 +627,15 @@ impl StationController {
         }
     }
 
-    #[cfg(test)]
+    /// The track at the loudness of the station, as the pipeline gets it.
+    fn leveled(&self, song: SongInfo) -> PipelineTrack {
+        PipelineTrack {
+            gain: self.playback.loudness.gain(song.loudness, song.true_peak_db),
+            ..Self::track(song)
+        }
+    }
+
     pub(crate) fn track(song: SongInfo) -> PipelineTrack {
-        Self::track_inner(song)
-    }
-
-    #[cfg(not(test))]
-    fn track(song: SongInfo) -> PipelineTrack {
-        Self::track_inner(song)
-    }
-
-    fn track_inner(song: SongInfo) -> PipelineTrack {
         PipelineTrack {
             key: TrackKey {
                 queue_item_id: song.queue_item_id,
@@ -658,12 +660,12 @@ impl StationController {
             self.state = PipelineState::Stopped;
             return PipelineOperation::Stop;
         };
-        let current_track = Self::track(current);
+        let current_track = self.leveled(current);
         let anchor = self.queue.anchor_after_current();
         let next_song = self.queue.peek_next_song();
         self.planned_next = next_song.as_ref().map(|song| (song.clone(), anchor));
         let next = next_song.map(|song| {
-            let track = Self::track(song);
+            let track = self.leveled(song);
             let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
             PlannedNext { track, transition }
         });
@@ -1004,10 +1006,10 @@ impl StationController {
         // carries is reserved (`self.generation + 1`) without being committed
         // into controller state; only `commit_skip` adopts it.
         let anchor = self.queue.anchor_after_current();
-        let next_track = Self::track(next.clone());
+        let next_track = self.leveled(next.clone());
         let staged_song = self.queue.successor_after(&next_key);
         let next_staged = staged_song.clone().map(|successor| {
-            let track = Self::track(successor);
+            let track = self.leveled(successor);
             let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &next_track, Some(&track));
             PlannedNext { track, transition }
         });
@@ -1292,9 +1294,9 @@ impl StationController {
                 let realign = if matches!(self.state, PipelineState::Playing | PipelineState::Paused)
                     && desired_successor.as_ref().map(Self::key_of) != pending.staged_next.as_ref().map(Self::key_of)
                 {
-                    let current_track = Self::track(self.queue.current_song_info().expect("a committed skip has a current track"));
+                    let current_track = self.leveled(self.queue.current_song_info().expect("a committed skip has a current track"));
                     let replacement = desired_successor.clone().map(|song| {
-                        let track = Self::track(song);
+                        let track = self.leveled(song);
                         let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
                         PlannedNext { track, transition }
                     });
@@ -1490,8 +1492,8 @@ impl StationController {
                 .expect("a decode-failure realign always replaces a staged branch");
             let successor = self.effective_successor();
             let replacement = successor.clone().map(|song| {
-                let track = Self::track(song);
-                let current = Self::track(self.queue.current_song_info().expect("a decode retry needs the current song"));
+                let track = self.leveled(song);
+                let current = self.leveled(self.queue.current_song_info().expect("a decode retry needs the current song"));
                 let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current, Some(&track));
                 PlannedNext { track, transition }
             });
@@ -1652,8 +1654,8 @@ impl StationController {
         }
         let desired = successor.clone();
         let replacement = successor.map(|song| {
-            let track = Self::track(song);
-            let current = Self::track(self.queue.current_song_info().expect("a realign follow-up needs the current song"));
+            let track = self.leveled(song);
+            let current = self.leveled(self.queue.current_song_info().expect("a realign follow-up needs the current song"));
             let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current, Some(&track));
             PlannedNext { track, transition }
         });
@@ -1731,7 +1733,7 @@ impl StationController {
         let Some(current) = self.queue.current_song_info() else {
             return Ok(None);
         };
-        let current_track = Self::track(current.clone());
+        let current_track = self.leveled(current.clone());
         let next = self.effective_successor();
         let next_key = next.as_ref().map(Self::key_of);
         let Some((staged_song, _)) = self.planned_next.clone() else {
@@ -1742,7 +1744,7 @@ impl StationController {
             let Some(next_song) = next.clone() else {
                 return Ok(None);
             };
-            let track = Self::track(next_song);
+            let track = self.leveled(next_song);
             let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
             return Ok(self.prepare_realign(
                 current_track.key,
@@ -1759,7 +1761,7 @@ impl StationController {
             return Ok(None);
         }
         let replacement = next.clone().map(|song| {
-            let track = Self::track(song);
+            let track = self.leveled(song);
             let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
             PlannedNext { track, transition }
         });
@@ -1785,10 +1787,54 @@ impl StationController {
             0,
         ))
     }
-    pub(crate) fn update_config(&mut self, playback: StationPlaybackConfig) -> Option<PipelineOperation> {
-        let output_changed = self.playback.output != playback.output;
-        self.playback = playback;
-        output_changed.then_some(PipelineOperation::ApplyOutput(self.playback.output))
+    pub(crate) fn update_config(&mut self, playback: StationPlaybackConfig) -> Vec<PipelineOperation> {
+        let previous = std::mem::replace(&mut self.playback, playback);
+        let mut operations = Vec::new();
+        if self.playback.output != previous.output {
+            operations.push(PipelineOperation::ApplyOutput(self.playback.output));
+        }
+        if self.playback.loudness != previous.loudness {
+            let loudness = self.playback.loudness;
+            let gains: Vec<_> = self
+                .staged_songs()
+                .map(|song| (Self::key_of(song), loudness.gain(song.loudness, song.true_peak_db)))
+                .collect();
+            if !gains.is_empty() {
+                operations.push(PipelineOperation::SetGains(gains));
+            }
+        }
+        operations
+    }
+
+    /// New gains for staged items that were measured only after they had been
+    /// staged. Called when the queue was reloaded.
+    pub(crate) fn refresh_gains(&mut self) -> Option<PipelineOperation> {
+        let queue = self.queue.clone();
+        let loudness = self.playback.loudness;
+        let gains: Vec<_> = self
+            .staged_songs()
+            .filter_map(|song| {
+                let row = queue.song_by_queue_item_id(song.queue_item_id)?;
+                let measured = (row.loudness, row.true_peak_db);
+                // A speech block may have been rendered again; the pipeline
+                // still holds the clip it was staged with.
+                if row.file_path != song.file_path || measured == (song.loudness, song.true_peak_db) {
+                    return None;
+                }
+                (song.loudness, song.true_peak_db) = measured;
+                Some((Self::key_of(song), loudness.gain(song.loudness, song.true_peak_db)))
+            })
+            .collect();
+        (!gains.is_empty()).then_some(PipelineOperation::SetGains(gains))
+    }
+
+    /// Everything the pipeline stages now, or will once the operations in
+    /// flight are done.
+    fn staged_songs(&mut self) -> impl Iterator<Item = &mut SongInfo> {
+        let planned = self.planned_next.iter_mut().map(|(song, _)| song);
+        let realigned = self.pending_realign.iter_mut().filter_map(|realign| realign.desired.as_mut());
+        let skipped = self.pending_skip.iter_mut().filter_map(|skip| skip.staged_next.as_mut());
+        planned.chain(realigned).chain(skipped)
     }
 
     pub(crate) fn driver(&self) -> PipelineDriver {

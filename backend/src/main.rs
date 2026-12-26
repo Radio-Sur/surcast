@@ -18,6 +18,7 @@ use surcast_backend::listeners;
 use surcast_backend::live;
 use surcast_backend::logs;
 use surcast_backend::scheduling;
+use surcast_backend::songs;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
 use surcast_backend::stats;
@@ -105,6 +106,7 @@ async fn main() {
     )
     .await;
 
+    songs::analysis::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     scheduling::boundary::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
 

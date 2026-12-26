@@ -47,6 +47,8 @@ export function useUpdateStation() {
         default_fade_ms?: number;
         transition_mode?: "crossfade" | "autocue" | "off";
         autocue_fade_max_ms?: number;
+        loudness_enabled?: boolean;
+        loudness_target?: number;
       };
     }) => stationsService.update(id, data),
     onSuccess: (_data, { id }) => {

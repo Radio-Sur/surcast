@@ -14,7 +14,7 @@
 
 use crate::stations::models::QueueItemKind;
 use crate::streamer::pipeline::{
-    OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
+    LoudnessConfig, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
     StationPlaybackConfig, TrackKey, TrackMetadata,
 };
 use crate::streamer::SongInfo;
@@ -87,7 +87,7 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
 
 /// The default (off, no fade) persisted playback configuration.
 pub(crate) fn playback_config() -> StationPlaybackConfig {
-    StationPlaybackConfig::from_persisted("off", 0, 0, 0).unwrap()
+    StationPlaybackConfig::from_persisted("off", 0, 0, 0, LoudnessConfig::OFF).unwrap()
 }
 
 /// A lazily-connected pool against a port that is never listening: every
@@ -147,6 +147,7 @@ pub(crate) enum Call {
     Replace,
     Roll,
     ApplyOutput,
+    SetGains,
     SetPlaying,
     Snapshot,
     Stop,
@@ -205,6 +206,7 @@ pub(crate) struct RecordingPipeline {
     /// Rolling plans as submitted, so tests can assert what branch a roll
     /// actually (re-)stages instead of only that a roll happened.
     rolls: Mutex<Vec<RollingPlan>>,
+    gains: Mutex<Vec<(TrackKey, f64)>>,
     fail: Mutex<HashSet<Call>>,
     fail_once: Mutex<HashSet<Call>>,
     /// Zero-based attempt indices that must fail for a call, removed after they
@@ -222,6 +224,7 @@ impl RecordingPipeline {
         Self {
             calls: Mutex::new(Vec::new()),
             rolls: Mutex::new(Vec::new()),
+            gains: Mutex::new(Vec::new()),
             fail: Mutex::new(HashSet::new()),
             fail_once: Mutex::new(HashSet::new()),
             fail_nth: Mutex::new(HashSet::new()),
@@ -313,6 +316,11 @@ impl RecordingPipeline {
     /// Every rolling plan submitted so far, in submission order.
     pub(crate) fn rolls(&self) -> Vec<RollingPlan> {
         self.rolls.lock().clone()
+    }
+
+    /// Every gain change submitted so far, in submission order.
+    pub(crate) fn gains(&self) -> Vec<(TrackKey, f64)> {
+        self.gains.lock().clone()
     }
     /// Asserts that `call` was invoked exactly `expected` times.
     #[allow(dead_code)]
@@ -436,6 +444,12 @@ impl crate::streamer::pipeline::PlaybackPipeline for RecordingPipeline {
         self.record(Call::ApplyOutput)
     }
 
+    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError> {
+        self.record(Call::SetGains)?;
+        self.gains.lock().extend(gains);
+        Ok(())
+    }
+
     async fn set_playing(&self, playing: bool) -> Result<(), PipelineError> {
         self.record(Call::SetPlaying)?;
         self.snapshot.lock().state = if playing { PipelineState::Playing } else { PipelineState::Paused };
@@ -461,9 +475,21 @@ impl crate::streamer::pipeline::PlaybackPipeline for RecordingPipeline {
 
 /// Writes a short stereo PCM WAV file with a constant sample (44.1 kHz).
 pub(crate) fn write_wav(path: &Path, duration: Duration, sample: i16) {
-    let frames = (duration.as_secs_f64() * 44_100.0).round() as u32;
-    let data_len = frames * 4;
-    let mut wav = Vec::with_capacity((44 + data_len) as usize);
+    let frames = (duration.as_secs_f64() * 44_100.0).round() as usize;
+    write_samples(path, std::iter::repeat_n(sample, frames));
+}
+
+/// Writes a stereo PCM WAV file (44.1 kHz) with the same samples in both
+/// channels.
+pub(crate) fn write_samples(path: &Path, samples: impl Iterator<Item = i16>) {
+    let data: Vec<u8> = samples
+        .flat_map(|sample| {
+            let [low, high] = sample.to_le_bytes();
+            [low, high, low, high]
+        })
+        .collect();
+    let data_len = data.len() as u32;
+    let mut wav = Vec::with_capacity(44 + data.len());
     wav.extend_from_slice(b"RIFF");
     wav.extend_from_slice(&(36 + data_len).to_le_bytes());
     wav.extend_from_slice(b"WAVEfmt ");
@@ -476,10 +502,7 @@ pub(crate) fn write_wav(path: &Path, duration: Duration, sample: i16) {
     wav.extend_from_slice(&16u16.to_le_bytes());
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&data_len.to_le_bytes());
-    for _ in 0..frames {
-        wav.extend_from_slice(&sample.to_le_bytes());
-        wav.extend_from_slice(&sample.to_le_bytes());
-    }
+    wav.extend_from_slice(&data);
     std::fs::write(path, wav).unwrap();
 }
 

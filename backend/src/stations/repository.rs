@@ -23,25 +23,23 @@ pub async fn find_station_by_id(db: &PgPool, id: Uuid) -> Result<Option<Station>
         .db_error("failed to find station")
 }
 
+#[derive(sqlx::FromRow)]
 pub struct PlaybackSettings {
     pub transition_mode: String,
     pub default_fade_ms: i32,
     pub autocue_fade_max_ms: i32,
+    pub loudness_enabled: bool,
+    pub loudness_target: f32,
 }
 
 pub async fn find_playback_settings(db: &PgPool, station_id: Uuid) -> Result<Option<PlaybackSettings>, AppError> {
-    sqlx::query_as::<_, (String, i32, i32)>("SELECT transition_mode, default_fade_ms, autocue_fade_max_ms FROM stations WHERE id = $1")
-        .bind(station_id)
-        .fetch_optional(db)
-        .await
-        .db_error("failed to find station playback settings")
-        .map(|settings| {
-            settings.map(|(transition_mode, default_fade_ms, autocue_fade_max_ms)| PlaybackSettings {
-                transition_mode,
-                default_fade_ms,
-                autocue_fade_max_ms,
-            })
-        })
+    sqlx::query_as(
+        "SELECT transition_mode, default_fade_ms, autocue_fade_max_ms, loudness_enabled, loudness_target FROM stations WHERE id = $1",
+    )
+    .bind(station_id)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to find station playback settings")
 }
 
 pub struct CreateStationParams {
@@ -109,6 +107,8 @@ pub struct UpdateStationParams {
     pub default_fade_ms: i32,
     pub transition_mode: String,
     pub autocue_fade_max_ms: i32,
+    pub loudness_enabled: bool,
+    pub loudness_target: f32,
 }
 
 /// Persists the user's desired lifecycle state. Fails with `NotFound` when
@@ -150,7 +150,7 @@ pub async fn find_station_started(db: &PgPool, id: Uuid) -> Result<Option<bool>,
 
 pub async fn update_station_fields(db: &PgPool, params: &UpdateStationParams) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE stations SET name = $1, description = $2, slug = $3, prebuffer_bytes = $4, played_limit = $5, default_fade_ms = $6, transition_mode = $7, autocue_fade_max_ms = $8, updated_at = NOW() WHERE id = $9",
+        "UPDATE stations SET name = $1, description = $2, slug = $3, prebuffer_bytes = $4, played_limit = $5, default_fade_ms = $6, transition_mode = $7, autocue_fade_max_ms = $8, loudness_enabled = $9, loudness_target = $10, updated_at = NOW() WHERE id = $11",
     )
     .bind(&params.name)
     .bind(&params.description)
@@ -160,6 +160,8 @@ pub async fn update_station_fields(db: &PgPool, params: &UpdateStationParams) ->
     .bind(params.default_fade_ms)
     .bind(&params.transition_mode)
     .bind(params.autocue_fade_max_ms)
+    .bind(params.loudness_enabled)
+    .bind(params.loudness_target)
     .bind(params.id)
     .execute(db)
     .await

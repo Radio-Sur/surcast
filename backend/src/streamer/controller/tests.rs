@@ -1699,7 +1699,7 @@ async fn stale_and_duplicate_events_do_not_supersede_the_current_plan() {
     // controller stops, so this command queues behind it.
     tokio::time::timeout(
         Duration::from_secs(2),
-        runtime.update_config(StationPlaybackConfig::from_persisted("crossfade", 1000, 1000, 0).unwrap()),
+        runtime.update_config(StationPlaybackConfig::from_persisted("crossfade", 1000, 1000, 0, LoudnessConfig::OFF).unwrap()),
     )
     .await
     .unwrap()
@@ -1714,11 +1714,111 @@ async fn stale_and_duplicate_events_do_not_supersede_the_current_plan() {
         pipeline.calls().len() >= 2
     })
     .await;
-    let mut config = StationPlaybackConfig::from_persisted("crossfade", 1000, 1000, 4096).unwrap();
+    let mut config = StationPlaybackConfig::from_persisted("crossfade", 1000, 1000, 4096, LoudnessConfig::OFF).unwrap();
     config.output.prebuffer_bytes = 8192;
     runtime.update_config(config).await.unwrap();
     runtime.shutdown().await.unwrap();
     assert_eq!(pipeline.calls(), [Call::Replace, Call::Stop, Call::ApplyOutput, Call::Stop]);
+}
+
+fn measured(title: &str, position: i32, loudness: f32) -> SongInfo {
+    SongInfo {
+        loudness: Some(loudness),
+        true_peak_db: Some(-20.0),
+        ..queued_song(title, position)
+    }
+}
+
+fn leveled_to(target: f32) -> StationPlaybackConfig {
+    StationPlaybackConfig {
+        loudness: LoudnessConfig { enabled: true, target },
+        ..testsupport::playback_config()
+    }
+}
+
+fn decibels(gains: Vec<(TrackKey, f64)>) -> Vec<(TrackKey, i32)> {
+    gains
+        .into_iter()
+        .map(|(key, gain)| (key, (20.0 * gain.log10()).round() as i32))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_new_loudness_target_reaches_the_staged_song_without_a_new_plan() {
+    let songs = vec![measured("A", 0, -20.0), measured("B", 1, -22.0), measured("C", 2, -10.0)];
+    let mut harness = Harness::stopped(songs.clone());
+    harness.controller.update_config(leveled_to(-16.0));
+    let PipelineOperation::Replace(plan) = harness.play().await.unwrap().operation else {
+        panic!("a play replaces");
+    };
+    let next = plan.next.unwrap().track;
+    assert_eq!(
+        decibels(vec![(plan.current.key, plan.current.gain), (next.key, next.gain)]),
+        [(harness.track_key(0), 4), (harness.track_key(1), 6)]
+    );
+    harness.commit_play(1, &Ok(()));
+
+    let (runtime, _events) = {
+        let pipeline = harness.pipeline.clone();
+        let staged = harness.track_key(1);
+        let (runtime, events) = harness.into_runtime();
+        runtime.update_config(leveled_to(-18.0)).await.unwrap();
+        assert_eq!(decibels(pipeline.gains()), [(staged.clone(), 4)]);
+        // The same settings again, for example with a new name.
+        runtime.update_config(leveled_to(-18.0)).await.unwrap();
+        runtime.update_config(testsupport::playback_config()).await.unwrap();
+        assert_eq!(decibels(pipeline.gains()), [(staged.clone(), 4), (staged, 0)]);
+        assert_eq!(pipeline.calls(), [Call::SetGains, Call::SetGains]);
+        (runtime, events)
+    };
+    runtime.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_song_measured_after_it_was_staged_gets_its_gain_once() {
+    let mut songs = queued_songs(&["A", "B", "C"]);
+    let mut harness = Harness::stopped(songs.clone());
+    harness.controller.update_config(leveled_to(-16.0));
+    harness.play().await.unwrap();
+    harness.commit_play(1, &Ok(()));
+
+    for song in &mut songs {
+        (song.loudness, song.true_peak_db) = (Some(-20.0), Some(-20.0));
+    }
+    let staged = harness.track_key(1);
+    let pipeline = harness.pipeline.clone();
+    let (runtime, _events) = harness.into_runtime();
+    runtime.reload(songs.clone(), false).await.unwrap();
+    runtime.reload(songs, false).await.unwrap();
+    runtime.shutdown().await.unwrap();
+    assert_eq!(decibels(pipeline.gains()), [(staged, 4)]);
+}
+
+/// A song can be measured while the operation that stages it is in flight.
+#[tokio::test]
+async fn songs_of_unfinished_operations_get_their_new_gain() {
+    let mut songs = queued_songs(&["A", "B", "C", "D"]);
+    let mut harness = Harness::playing(songs.clone()).await;
+    harness.controller.update_config(leveled_to(-16.0));
+    harness.skip().await.unwrap();
+    // C follows B, the target of the skip.
+    songs[2] = SongInfo {
+        loudness: Some(-20.0),
+        true_peak_db: Some(-20.0),
+        ..songs[2].clone()
+    };
+    harness.reload(songs.clone(), true).await.unwrap();
+    let Some(PipelineOperation::SetGains(gains)) = harness.controller.refresh_gains() else {
+        panic!("C has a new gain");
+    };
+    assert_eq!(decibels(gains), [(harness.track_key(2), 4)]);
+    assert!(harness.controller.refresh_gains().is_none());
+
+    // A speech block that was rendered again is another file.
+    songs[2].loudness = Some(-10.0);
+    songs[2].file_path = "new clip".into();
+    harness.reload(songs, true).await.unwrap();
+    assert!(harness.controller.refresh_gains().is_none());
 }
 
 #[tokio::test]

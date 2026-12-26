@@ -45,7 +45,10 @@ pub(super) fn handle_error_message(
     let (branch_info, is_retiring) = {
         let mut reg = registry.lock().unwrap_or_else(|error| error.into_inner());
         let mut branch_info = find_branch_for_element(src, &reg.live);
-        if branch_info.is_some() {
+        if let Some((_, key)) = &branch_info {
+            for branch in reg.live.iter_mut().filter(|branch| branch.key == *key) {
+                branch.failed = true;
+            }
             if let Some(replacing) = replacing.lock().unwrap_or_else(|error| error.into_inner()).as_ref() {
                 replacing.cancel();
             }
@@ -147,8 +150,9 @@ pub(super) fn install(
             return gst::PadProbeReturn::Ok;
         };
         let due = buffer.pts().is_some_and(|pts| {
-            let started_at = *plan.started_at.get_or_insert(pts);
-            let elapsed = pts.saturating_sub(started_at);
+            // Zero while the song before a replacement is still coming out
+            // of the prebuffer.
+            let elapsed = pts.saturating_sub(plan.timeline_origin);
             plan.last_elapsed = elapsed;
             plan.handover_at.is_some_and(|handover_at| elapsed >= handover_at)
         });
@@ -236,7 +240,6 @@ mod tests {
             },
             timeline_origin: gst::ClockTime::ZERO,
             current_epoch: gst::ClockTime::ZERO,
-            started_at: None,
             handover_at: None,
             handed_over: false,
             last_elapsed: gst::ClockTime::ZERO,

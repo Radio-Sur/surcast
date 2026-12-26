@@ -17,6 +17,8 @@ pub(super) struct Branch {
     pub(super) volume: gst::Element,
     pub(super) timing_pad: gst::Pad,
     pub(super) gate: Option<gst::PadProbeId>,
+    /// Set once decoding failed: nothing more comes out of it.
+    pub(super) failed: bool,
     media_start: Mutex<Duration>,
     duration: Mutex<Option<Duration>>,
     pub(super) mixer_pad: Option<gst::Pad>,
@@ -40,6 +42,7 @@ impl Branch {
             volume,
             timing_pad,
             gate: None,
+            failed: false,
             media_start: Mutex::new(Duration::ZERO),
             duration: Mutex::new(None),
             mixer_pad: None,
@@ -142,7 +145,7 @@ pub(super) fn attach(
     if let Some(reg) = registry {
         reg.lock().unwrap_or_else(|error| error.into_inner()).register_preparing(&branch);
     }
-    if let Err(error) = link_mixer(mixer, &mut branch) {
+    if let Err(error) = link_mixer(mixer, &mut branch, track.gain) {
         if let Some(reg) = registry {
             reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
         }
@@ -173,7 +176,7 @@ pub(super) fn attach_paused(
     if let Some(reg) = registry {
         reg.lock().unwrap_or_else(|error| error.into_inner()).register_preparing(&branch);
     }
-    if let Err(error) = link_mixer(mixer, &mut branch) {
+    if let Err(error) = link_mixer(mixer, &mut branch, track.gain) {
         if let Some(reg) = registry {
             reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
         }
@@ -311,16 +314,18 @@ fn attach_inner(
         volume,
         timing_pad,
         gate: None,
+        failed: false,
         media_start: Mutex::new(Duration::ZERO),
         duration: Mutex::new(None),
         mixer_pad: None,
     })
 }
 
-fn link_mixer(mixer: &gst::Element, branch: &mut Branch) -> Result<(), PipelineError> {
+fn link_mixer(mixer: &gst::Element, branch: &mut Branch, gain: f64) -> Result<(), PipelineError> {
     let mixer_pad = mixer
         .request_pad_simple("sink_%u")
         .ok_or_else(|| PipelineError::Pipeline("mixer rejected request pad".into()))?;
+    mixer_pad.set_property("volume", gain);
     if let Err(error) = branch.timing_pad.link(&mixer_pad) {
         mixer.release_request_pad(&mixer_pad);
         return Err(PipelineError::Pipeline(error.to_string()));
@@ -403,6 +408,19 @@ pub(super) fn set_offset(branch: &Branch, offset: Duration) {
     if let Some(mixer_pad) = branch.mixer_pad.as_ref() {
         mixer_pad.set_offset(offset.as_nanos().min(i64::MAX as u128) as i64);
     }
+}
+
+/// The gain is applied while mixing, so that it also reaches audio which the
+/// branch has decoded already, and stays apart from the fades of `volume`.
+pub(super) fn set_gain(branch: &Branch, gain: f64) {
+    if let Some(mixer_pad) = branch.mixer_pad.as_ref() {
+        mixer_pad.set_property("volume", gain);
+    }
+}
+
+/// Whether any of the branch is in the audio mixed up to `mixed`.
+pub(super) fn started(branch: &Branch, mixed: Duration) -> bool {
+    mixed > offset(branch)
 }
 
 pub(super) fn offset(branch: &Branch) -> Duration {

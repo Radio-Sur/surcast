@@ -16,6 +16,10 @@ export interface Station {
   default_fade_ms: number;
   transition_mode: "crossfade" | "autocue" | "off";
   autocue_fade_max_ms: number;
+  /** Whether songs, speech and jingles are brought to `loudness_target`. */
+  loudness_enabled: boolean;
+  /** LUFS, -30 to -8. */
+  loudness_target: number;
   created_by: string;
   created_at: string;
   updated_at: string;

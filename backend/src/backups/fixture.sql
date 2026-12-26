@@ -69,8 +69,11 @@ INSERT INTO station_clock_progress (station_id, clock_id, run_key) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000061', 'auto_fill');
 INSERT INTO station_rotations (station_id, playlist_id, pace) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000d1', 'hourly');
-INSERT INTO station_shuffle_played (station_id, source_key, song_id) VALUES
-    ('00000000-0000-0000-0000-0000000000b1', 'station_library', '00000000-0000-0000-0000-0000000000c1');
+INSERT INTO station_shuffle_played (station_id, source_key, song_id, cycle) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', 'station_library', '00000000-0000-0000-0000-0000000000c1', 2);
+INSERT INTO station_sequence_progress (station_id, source_key, mode, last_song_id, last_index) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', 'station_library', 'sequential', '00000000-0000-0000-0000-0000000000c1', 0);
+INSERT INTO station_slot_starts (station_id, run_key) VALUES ('00000000-0000-0000-0000-0000000000b1', 'schedule:1');
 INSERT INTO station_schedules (station_id, day_of_week, start_time, end_time) VALUES ('00000000-0000-0000-0000-0000000000b1', 0, '00:00', '01:00');
 INSERT INTO station_schedule_events (station_id, start_date, start_time, end_time) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '2026-12-31', '23:00', '23:59:59');

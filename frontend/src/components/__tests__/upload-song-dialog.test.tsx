@@ -35,6 +35,8 @@ const mockStations: Station[] = [
     default_fade_ms: 2000,
     transition_mode: "crossfade",
     autocue_fade_max_ms: 5000,
+    loudness_enabled: true,
+    loudness_target: -16,
     created_by: "1",
     created_at: "",
     updated_at: "",

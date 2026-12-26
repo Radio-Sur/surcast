@@ -595,26 +595,33 @@ impl StationCommand {
                 songs,
                 align_next,
                 response,
-            } => match controller.reload(songs, align_next).await {
+            } => {
+                let result = controller.reload(songs, align_next).await;
                 // The realignment roll runs in the sequential executor with
                 // the correlated completion its preparation declared
                 // (`planned_next` advances only once it physically
                 // succeeded); a lost race is non-fatal (the staged next
                 // simply keeps playing), so a stale roll must not fail the
                 // API request.
-                Ok(Some(prepared)) => {
-                    submit_prepared(prepared, operations, &completions);
-                    send(response, Ok(()));
+                let result = result.map(|prepared| {
+                    if let Some(prepared) = prepared {
+                        submit_prepared(prepared, operations, &completions);
+                    }
+                });
+                submit_gains(controller, operations);
+                send(response, result);
+            }
+            Self::UpdateConfig { config, response } => {
+                let mut changes = controller.update_config(config);
+                let last = changes.pop();
+                for change in changes {
+                    ExecutorTask::Operation(PendingPipelineAction::operation(change, None)).submit(operations);
                 }
-                Ok(None) => send(response, Ok(())),
-                Err(error) => send(response, Err(error)),
-            },
-            Self::UpdateConfig { config, response } => match controller.update_config(config) {
-                Some(operation) => {
-                    ExecutorTask::Operation(PendingPipelineAction::operation(operation, Some(response))).submit(operations);
+                match last {
+                    Some(change) => ExecutorTask::Operation(PendingPipelineAction::operation(change, Some(response))).submit(operations),
+                    None => send(response, Ok(())),
                 }
-                None => send(response, Ok(())),
-            },
+            }
             Self::PushQueueUpdate(response) => {
                 send(response, controller.push_queue_update().await);
             }
@@ -685,6 +692,8 @@ impl StationCommand {
                         submit_prepared(prepared, operations, &completions);
                     }
                 }
+                // The commit reloaded the queue after the skip was prepared.
+                submit_gains(controller, operations);
             }
             Self::RealignResult { id, result } => {
                 // The completion may reconcile toward the newest queue
@@ -701,6 +710,14 @@ impl StationCommand {
 
 fn send(response: oneshot::Sender<Result<(), PipelineError>>, result: Result<(), PipelineError>) {
     let _ = response.send(result);
+}
+
+/// Brings staged items to the loudness that a reload of the queue brought.
+/// The regular lane: it has to run after the operation that stages them.
+fn submit_gains(controller: &mut StationController, operations: &mpsc::UnboundedSender<ExecutorTask>) {
+    if let Some(gains) = controller.refresh_gains() {
+        ExecutorTask::Operation(PendingPipelineAction::operation(gains, None)).submit(operations);
+    }
 }
 
 /// Submits a pipeline operation with a completion channel and forwards the

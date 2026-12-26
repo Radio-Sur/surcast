@@ -1,11 +1,19 @@
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Utc};
 use gst_pbutils::prelude::*;
 use gstreamer as gst;
 use gstreamer_pbutils as gst_pbutils;
 use sqlx::PgPool;
+use tokio::sync::{mpsc, oneshot, Mutex};
 use uuid::Uuid;
 
+use crate::api::StreamersMap;
+use crate::errors::{AppError, DbResult};
 use crate::songs::handlers::{cover_extension_from_mime, resolve_audio_path};
 use crate::songs::repository;
+use crate::stations::handlers::stream::StationLifecycleLocks;
 
 /// Metadata and duration discovered from decoded media by GStreamer.
 #[derive(Debug, Default)]
@@ -159,23 +167,18 @@ fn finite(v: f64) -> Option<f32> {
     }
 }
 
-async fn analyze_audio_inner(audio_full_path: &str) -> SongAnalysis {
-    let path = std::path::PathBuf::from(audio_full_path);
+/// Blocks for seconds. Without an `analyzed_at` when the file could not be
+/// measured.
+fn measure_blocking(path: &std::path::Path) -> SongAnalysis {
     let opts = autocue_rs::CueOptions::default();
-
-    let result = tokio::task::spawn_blocking(move || {
-        let cues = autocue_rs::measure(&path, &opts).and_then(|points| autocue_rs::compute_cues(&points, &opts).map(|result| result.0));
-        let duration = cues
-            .as_ref()
-            .ok()
-            .and_then(|cues| duration_seconds(cues.duration))
-            .or_else(|| discover_duration(&path));
-        (cues, duration)
-    })
-    .await;
-
-    match result {
-        Ok((Ok(cues), duration)) => SongAnalysis {
+    let cues = autocue_rs::measure(path, &opts).and_then(|points| autocue_rs::compute_cues(&points, &opts).map(|result| result.0));
+    let duration = cues
+        .as_ref()
+        .ok()
+        .and_then(|cues| duration_seconds(cues.duration))
+        .or_else(|| discover_duration(path));
+    match cues {
+        Ok(cues) => SongAnalysis {
             duration,
             cue_in: cues.cue_in,
             cue_out: cues.cue_out,
@@ -189,17 +192,10 @@ async fn analyze_audio_inner(audio_full_path: &str) -> SongAnalysis {
             longtail: cues.longtail,
             analyzed_at: Some(chrono::Utc::now()),
         },
-        Ok((Err(error), duration)) => {
-            tracing::warn!(path = %audio_full_path, %error, "audio analysis failed, using defaults");
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "audio analysis failed, using defaults");
             SongAnalysis {
                 duration,
-                ..Default::default()
-            }
-        }
-        Err(error) => {
-            tracing::warn!(path = %audio_full_path, %error, "audio analysis task failed, using defaults");
-            SongAnalysis {
-                duration: None,
                 ..Default::default()
             }
         }
@@ -209,7 +205,13 @@ async fn analyze_audio_inner(audio_full_path: &str) -> SongAnalysis {
 /// Runs autocue-rs cue/loudness analysis off the async runtime and discovers a
 /// fallback duration only if cue analysis fails.
 pub async fn analyze_audio(audio_full_path: &str) -> SongAnalysis {
-    analyze_audio_inner(audio_full_path).await
+    let path = std::path::PathBuf::from(audio_full_path);
+    tokio::task::spawn_blocking(move || measure_blocking(&path))
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(path = %audio_full_path, %error, "audio analysis task failed, using defaults");
+            SongAnalysis::default()
+        })
 }
 
 /// What a short clip needs to be played like a song.
@@ -258,48 +260,195 @@ pub(crate) async fn analyze_clip(path: &std::path::Path) -> Option<ClipAnalysis>
     .ok()?
 }
 
-/// Fire-and-forget: analyze a song in the background when it is added to a
-/// station's queue. Only runs when the station uses the `autocue` transition
-/// mode and the song has no analysis yet. Never fails — all errors are logged
-/// and ignored, leaving the song un-analyzed for a later retry.
-pub async fn ensure_analyzed(db: PgPool, song_id: Uuid, station_id: Uuid, music_dir: String) {
-    let station = match crate::stations::repository::find_station_by_id(&db, station_id).await {
-        Ok(Some(s)) => s,
-        _ => {
-            tracing::warn!(station_id = %station_id, "queue analysis: station not found");
-            return;
-        }
-    };
-    if station.transition_mode != "autocue" {
-        return;
-    }
+/// Files that could not be analyzed, by song and `updated_at`: a changed file
+/// gets another try.
+type Failed = Vec<(Uuid, DateTime<Utc>)>;
 
-    let song = match repository::find_song_by_id(&db, song_id).await {
-        Ok(Some(s)) => s,
-        _ => {
-            tracing::warn!(song_id = %song_id, "queue analysis: song not found");
-            return;
-        }
-    };
-    if song.analyzed_at.is_some() {
-        return;
-    }
+/// One song is analyzed at a time in the whole process.
+static TURN: Mutex<Failed> = Mutex::const_new(Vec::new());
 
-    let audio_full_path = resolve_audio_path(&music_dir, &song.file_path);
-    let analysis = analyze_audio(&audio_full_path).await;
-    if analysis.analyzed_at.is_none() {
-        return;
-    }
+/// Gets every analyzed song once [`spawn`] was called.
+static ANALYZED: OnceLock<mpsc::UnboundedSender<Uuid>> = OnceLock::new();
 
-    if let Err(e) = repository::update_song_analysis(&db, song_id, &analysis).await {
-        tracing::warn!(song_id = %song_id, error = ?e, "queue analysis: failed to persist analysis");
+/// How often the queues and the library are searched when nothing is left.
+const IDLE: Duration = Duration::from_secs(10);
+
+/// Queue rows `sq` of stations `st` whose song `s` is needed but was never
+/// analyzed, except for what is on air already. `$1` and `$2` are the
+/// [`Failed`] ones.
+const QUEUED: &str = "FROM station_queue sq
+     JOIN stations st ON st.id = sq.station_id AND (st.loudness_enabled OR st.transition_mode = 'autocue')
+     JOIN songs s ON s.id = sq.song_id AND s.analyzed_at IS NULL AND s.missing_since IS NULL
+     WHERE NOT sq.id = ANY(st.consumed_queue_item_ids)
+       AND (NOT st.is_started OR sq.id IS DISTINCT FROM st.current_queue_item_id)
+       AND (s.id, s.updated_at) NOT IN (SELECT * FROM UNNEST($1::uuid[], $2::timestamptz[]))";
+
+#[derive(sqlx::FromRow)]
+struct Pending {
+    id: Uuid,
+    file_path: String,
+    updated_at: DateTime<Utc>,
+}
+
+/// The queued song that airs first, over all stations.
+async fn next_queued(db: &PgPool, failed: &Failed) -> Result<Option<Pending>, AppError> {
+    let (ids, versions): (Vec<_>, Vec<_>) = failed.iter().copied().unzip();
+    sqlx::query_as(&format!(
+        "SELECT s.id, s.file_path, s.updated_at {QUEUED}
+         ORDER BY st.is_started DESC,
+                  (SELECT COUNT(*) FROM station_queue ahead
+                   WHERE ahead.station_id = sq.station_id AND ahead.position < sq.position
+                     AND NOT ahead.id = ANY(st.consumed_queue_item_ids))
+         LIMIT 1"
+    ))
+    .bind(ids)
+    .bind(versions)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to find a queued song to analyze")
+}
+
+async fn is_queued(db: &PgPool, failed: &Failed, station_id: Uuid, song_id: Uuid) -> Result<bool, AppError> {
+    let (ids, versions): (Vec<_>, Vec<_>) = failed.iter().copied().unzip();
+    sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 {QUEUED} AND st.id = $3 AND s.id = $4)"))
+        .bind(ids)
+        .bind(versions)
+        .bind(station_id)
+        .bind(song_id)
+        .fetch_one(db)
+        .await
+        .db_error("failed to check a queued song")
+}
+
+/// A song that no queue needs yet, while some station levels its loudness.
+async fn next_in_library(db: &PgPool, failed: &Failed) -> Result<Option<Pending>, AppError> {
+    let (ids, versions): (Vec<_>, Vec<_>) = failed.iter().copied().unzip();
+    sqlx::query_as(
+        "SELECT id, file_path, updated_at FROM songs
+         WHERE analyzed_at IS NULL AND missing_since IS NULL AND EXISTS(SELECT 1 FROM stations WHERE loudness_enabled)
+           AND (id, updated_at) NOT IN (SELECT * FROM UNNEST($1::uuid[], $2::timestamptz[]))
+         LIMIT 1",
+    )
+    .bind(ids)
+    .bind(versions)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to find a library song to analyze")
+}
+
+async fn analyze_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut Failed) {
+    let path = std::path::PathBuf::from(resolve_audio_path(music_dir, &song.file_path));
+    let (done, analysis) = oneshot::channel();
+    // A thread of its own, because it cannot get its priority back. ffmpeg
+    // inherits it.
+    std::thread::spawn(move || {
+        // SAFETY: changes nothing but the priority of this thread.
+        unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
+        let _ = done.send(measure_blocking(&path));
+    });
+    let analysis = analysis.await.unwrap_or_default();
+    let stored = analysis.analyzed_at.is_some() && repository::update_song_analysis(db, song.id, &analysis).await.is_ok();
+    if !stored {
+        failed.push((song.id, song.updated_at));
+    } else if let Some(analyzed) = ANALYZED.get() {
+        let _ = analyzed.send(song.id);
     }
 }
 
-/// Spawns [`ensure_analyzed`] on the background runtime. This is the fire-and-
-/// forget entry point used at every place songs are added to a station queue.
+/// Returns once the song needs no analysis for the queue of the station, or
+/// has none after all.
+async fn ensure_analyzed(db: PgPool, song_id: Uuid, station_id: Uuid, music_dir: String) {
+    loop {
+        let mut failed = TURN.lock().await;
+        if !is_queued(&db, &failed, station_id, song_id).await.unwrap_or(false) {
+            return;
+        }
+        // Not necessarily this one: a song put at the front does not wait for
+        // the hundreds that were queued before.
+        let Ok(Some(song)) = next_queued(&db, &failed).await else {
+            return;
+        };
+        analyze_song(&db, song, &music_dir, &mut failed).await;
+    }
+}
+
+/// Fire-and-forget entry point used at every place songs are added to a
+/// station queue. Only analyzes for stations that need it: to level the
+/// loudness, or for the `autocue` transition mode. Never holds up the queue;
+/// a song that airs before its turn is played as it is.
 pub fn spawn_analysis(db: &PgPool, song_id: Uuid, station_id: Uuid, music_dir: &str) {
     tokio::spawn(ensure_analyzed(db.clone(), song_id, station_id, music_dir.to_string()));
+}
+
+/// Hands new results to running stations, and analyzes what
+/// [`spawn_analysis`] did not see: queues from before a restart or a changed
+/// setting, and then the rest of the library.
+pub fn spawn(db: PgPool, streamers: StreamersMap, lifecycle: Arc<StationLifecycleLocks>, music_dir: String) {
+    let (sender, mut analyzed) = mpsc::unbounded_channel();
+    let _ = ANALYZED.set(sender);
+    tokio::spawn({
+        let (db, music_dir) = (db.clone(), music_dir.clone());
+        async move {
+            while let Some(song_id) = analyzed.recv().await {
+                if let Err(error) = refresh_stations(&db, &streamers, &lifecycle, &music_dir, song_id).await {
+                    tracing::warn!(%song_id, %error, "running stations do not know the new analysis yet");
+                }
+            }
+        }
+    });
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(analyze_next(&db, &music_dir).await).await;
+        }
+    });
+}
+
+/// Analyzes one song, if there is any. Returns how long to rest.
+async fn analyze_next(db: &PgPool, music_dir: &str) -> Duration {
+    let mut failed = TURN.lock().await;
+    if let Ok(Some(song)) = next_queued(db, &failed).await {
+        analyze_song(db, song, music_dir, &mut failed).await;
+        return Duration::ZERO;
+    }
+    let Ok(Some(song)) = next_in_library(db, &failed).await else {
+        return IDLE;
+    };
+    let started = Instant::now();
+    analyze_song(db, song, music_dir, &mut failed).await;
+    // A big library keeps this busy for hours: half of one core at most.
+    started.elapsed()
+}
+
+/// Reloads the queues that hold the song. The queue itself is unchanged, so
+/// clients are not told.
+async fn refresh_stations(
+    db: &PgPool,
+    streamers: &StreamersMap,
+    lifecycle: &StationLifecycleLocks,
+    music_dir: &str,
+    song_id: Uuid,
+) -> Result<(), AppError> {
+    let stations: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT station_id FROM station_queue WHERE song_id = $1")
+        .bind(song_id)
+        .fetch_all(db)
+        .await
+        .db_error("failed to find the stations of a song")?;
+    for station_id in stations {
+        // A station that is starting may have read the queue already.
+        let _guard = lifecycle.lock(station_id).await;
+        let streamer = streamers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(&station_id)
+            .cloned();
+        if let Some(streamer) = streamer {
+            let songs = crate::stations::repository::find_station_song_info(db, station_id, music_dir).await?;
+            if let Err(error) = streamer.reload_songs(songs, false).await {
+                tracing::warn!(%station_id, %error, "the station did not take the new analysis");
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -395,5 +544,133 @@ mod tests {
         assert_eq!(media.artist.as_deref(), Some("GStreamer Artist"));
         assert_eq!(media.album.as_deref(), Some("GStreamer Album"));
         assert_eq!(media.cover_data, Some((cover_bytes(), "image/png".to_string())));
+    }
+
+    async fn insert_song(db: &PgPool, file: &std::path::Path) -> Uuid {
+        sqlx::query_scalar("INSERT INTO songs (title, file_path) VALUES ('Song', $1) RETURNING id")
+            .bind(file.to_str().unwrap())
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    async fn insert_station(db: &PgPool, name: &str) -> Uuid {
+        sqlx::query_scalar(
+            "WITH owner AS (INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id)
+             INSERT INTO stations (name, slug, created_by, is_started) SELECT $1, $1, id, true FROM owner RETURNING id",
+        )
+        .bind(name)
+        .fetch_one(db)
+        .await
+        .unwrap()
+    }
+
+    async fn enqueue(db: &PgPool, station: Uuid, songs: &[Uuid]) {
+        for (position, song) in songs.iter().enumerate() {
+            sqlx::query("INSERT INTO station_queue (station_id, song_id, position) VALUES ($1, $2, $3)")
+                .bind(station)
+                .bind(song)
+                .bind(position as i32)
+                .execute(db)
+                .await
+                .unwrap();
+        }
+    }
+
+    async fn loudness(db: &PgPool, song: Uuid) -> Option<f32> {
+        sqlx::query_scalar("SELECT loudness FROM songs WHERE id = $1")
+            .bind(song)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn queued_songs_are_analyzed_in_the_order_they_air() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("song.wav");
+            write_wav(&file, 2);
+            let broken_file = dir.path().join("broken.wav");
+            std::fs::write(&broken_file, "no audio").unwrap();
+            let mut songs = Vec::new();
+            for _ in 0..5 {
+                songs.push(insert_song(db, &file).await);
+            }
+            let broken = insert_song(db, &broken_file).await;
+            let [played, first, second, third, other] = songs[..] else {
+                unreachable!()
+            };
+            let busy = insert_station(db, "busy").await;
+            enqueue(db, busy, &[played, broken, first, second, third]).await;
+            sqlx::query("UPDATE stations SET consumed_queue_item_ids = ARRAY(SELECT id FROM station_queue WHERE song_id = $1)")
+                .bind(played)
+                .execute(db)
+                .await
+                .unwrap();
+            let calm = insert_station(db, "calm").await;
+            let on_air = insert_song(db, &file).await;
+            enqueue(db, calm, &[on_air, other]).await;
+            sqlx::query("UPDATE stations SET current_queue_item_id = (SELECT id FROM station_queue WHERE song_id = $1) WHERE id = $2")
+                .bind(on_air)
+                .bind(calm)
+                .execute(db)
+                .await
+                .unwrap();
+
+            // Asked for the third: whatever airs before it goes first.
+            ensure_analyzed(db.clone(), second, busy, String::new()).await;
+            for song in [first, second, other] {
+                assert!(loudness(db, song).await.is_some());
+            }
+            for song in [played, on_air, broken, third] {
+                assert_eq!(loudness(db, song).await, None);
+            }
+            // The broken file is not tried again and again.
+            assert_eq!(next_queued(db, &*TURN.lock().await).await.unwrap().unwrap().id, third);
+            tokio::time::timeout(Duration::from_secs(5), ensure_analyzed(db.clone(), broken, busy, String::new()))
+                .await
+                .unwrap();
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn songs_are_only_analyzed_for_stations_that_need_it() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+            write_wav(file.path(), 1);
+            let queued = insert_song(db, file.path()).await;
+            let unused = insert_song(db, file.path()).await;
+            let station = insert_station(db, "plain").await;
+            enqueue(db, station, &[queued]).await;
+            sqlx::query("UPDATE stations SET loudness_enabled = false, transition_mode = 'crossfade'")
+                .execute(db)
+                .await
+                .unwrap();
+            ensure_analyzed(db.clone(), queued, station, String::new()).await;
+            assert_eq!(analyze_next(db, "").await, IDLE);
+            assert_eq!(loudness(db, queued).await, None);
+
+            // Cue points are needed for the queue, not for the library.
+            sqlx::query("UPDATE stations SET transition_mode = 'autocue'")
+                .execute(db)
+                .await
+                .unwrap();
+            assert_eq!(analyze_next(db, "").await, Duration::ZERO);
+            assert!(loudness(db, queued).await.is_some());
+            assert_eq!(analyze_next(db, "").await, IDLE);
+
+            sqlx::query("UPDATE stations SET loudness_enabled = true")
+                .execute(db)
+                .await
+                .unwrap();
+            assert_ne!(analyze_next(db, "").await, IDLE);
+            assert!(loudness(db, unused).await.is_some());
+            assert_eq!(analyze_next(db, "").await, IDLE);
+        })
+        .await;
     }
 }

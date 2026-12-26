@@ -430,6 +430,16 @@
             "type": "string",
             "description": "Path of the default mount, e.g. `/radio.mp3`"
           },
+          "loudness_enabled": {
+            "type": "boolean",
+            "description": "Whether songs, speech and jingles are brought to `loudness_target`. DJs are not adjusted"
+          },
+          "loudness_target": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": -8,
+            "description": "LUFS. An item gets at most +12 dB and is kept below a true peak of -1 dBTP"
+          },
           "created_by": {
             "type": "string",
             "format": "uuid"
@@ -470,6 +480,16 @@
           },
           "description": {
             "type": "string"
+          },
+          "loudness_enabled": {
+            "type": "boolean",
+            "description": "Whether songs, speech and jingles are brought to `loudness_target`. DJs are not adjusted"
+          },
+          "loudness_target": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": -8,
+            "description": "LUFS. An item gets at most +12 dB and is kept below a true peak of -1 dBTP. A running station applies a change from the next item on"
           }
         }
       },

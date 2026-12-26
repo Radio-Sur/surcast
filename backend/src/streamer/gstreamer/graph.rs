@@ -1,4 +1,6 @@
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use gst::prelude::*;
 use gstreamer as gst;
@@ -28,9 +30,41 @@ static GST_INIT: LazyLock<Result<(), String>> = LazyLock::new(|| gst::init().map
 pub(super) struct Backbone {
     pub(super) pipeline: gst::Pipeline,
     pub(super) mixer: gst::Element,
+    pub(super) mixed: MixPosition,
     pub(super) prebuffer: gst::Element,
     pub(super) clock_gate: gst::Element,
     pub(super) sink: AppSink,
+}
+
+/// Up to where the mixer has produced audio, in its running time. Listeners
+/// are behind this by the prebuffer and the sink, more than two seconds by
+/// default. Audio scheduled before this position is dropped by the mixer.
+#[derive(Clone, Default)]
+pub(super) struct MixPosition(Arc<AtomicU64>);
+
+impl MixPosition {
+    fn follow(&self, mixer: &gst::Element) -> Result<(), PipelineError> {
+        let position = self.0.clone();
+        mixer
+            .static_pad("src")
+            .ok_or_else(|| PipelineError::Pipeline("mixer has no source pad".into()))?
+            .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                if let Some(end) = info.buffer().and_then(|buffer| Some(buffer.pts()? + buffer.duration()?)) {
+                    position.store(end.nseconds(), Ordering::Release);
+                }
+                gst::PadProbeReturn::Ok
+            });
+        Ok(())
+    }
+
+    pub(super) fn get(&self) -> Duration {
+        Duration::from_nanos(self.0.load(Ordering::Acquire))
+    }
+
+    /// The running time starts again when a stopped pipeline is started.
+    pub(super) fn reset(&self) {
+        self.0.store(0, Ordering::Release);
+    }
 }
 
 pub(super) fn init() -> Result<(), PipelineError> {
@@ -60,6 +94,8 @@ pub(super) fn build_backbone(output: OutputConfig, paced_by_clock: bool) -> Resu
     let mixer = element("audiomixer")?;
     mixer.set_property("ignore-inactive-pads", true);
     mixer.set_property("output-buffer-duration", output::MIXER_BUFFER);
+    let mixed = MixPosition::default();
+    mixed.follow(&mixer)?;
     let prebuffer = element("queue")?;
     configure_prebuffer(&prebuffer, output);
     let convert = element("audioconvert")?;
@@ -80,6 +116,7 @@ pub(super) fn build_backbone(output: OutputConfig, paced_by_clock: bool) -> Resu
     Ok(Backbone {
         pipeline,
         mixer,
+        mixed,
         prebuffer,
         clock_gate,
         sink,

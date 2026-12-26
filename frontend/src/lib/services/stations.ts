@@ -18,6 +18,8 @@ export function createStationsService(client: HttpClient) {
         default_fade_ms?: number;
         transition_mode?: "crossfade" | "autocue" | "off";
         autocue_fade_max_ms?: number;
+        loudness_enabled?: boolean;
+        loudness_target?: number;
       },
     ) => client.put<Station>(`/stations/${id}`, data),
     delete: (id: string) => client.delete(`/stations/${id}`),
