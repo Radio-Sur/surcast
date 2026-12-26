@@ -107,6 +107,7 @@ describe("QueueSection", () => {
           title: "Test Song",
           artist: "Test Artist",
           duration: 200,
+          live: null,
         }}
         connected={true}
         playing={true}

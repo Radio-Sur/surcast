@@ -18,7 +18,7 @@ describe("SongCover", () => {
 
   it("shows auto-dj badge when autoDj is true", () => {
     render(<SongCover songId="1" hasCover={false} autoDj={true} />);
-    expect(screen.getByText("DJ")).toBeInTheDocument();
+    expect(screen.getByText("Auto")).toBeInTheDocument();
   });
 
   it("does not show auto-dj badge when autoDj is false", () => {

@@ -7,6 +7,8 @@ import enCommon from "./en/common.json";
 import enDashboard from "./en/dashboard.json";
 import enErrors from "./en/errors.json";
 import enFiles from "./en/files.json";
+import enLive from "./en/live.json";
+import enMounts from "./en/mounts.json";
 import enNav from "./en/nav.json";
 import enPlaylists from "./en/playlists.json";
 import enSchedule from "./en/schedule.json";
@@ -22,6 +24,8 @@ import plCommon from "./pl/common.json";
 import plDashboard from "./pl/dashboard.json";
 import plErrors from "./pl/errors.json";
 import plFiles from "./pl/files.json";
+import plLive from "./pl/live.json";
+import plMounts from "./pl/mounts.json";
 import plNav from "./pl/nav.json";
 import plPlaylists from "./pl/playlists.json";
 import plSchedule from "./pl/schedule.json";
@@ -40,6 +44,8 @@ const resources = {
     songs: enSongs,
     files: enFiles,
     stations: enStations,
+    mounts: enMounts,
+    live: enLive,
     schedule: enSchedule,
     settings: enSettings,
     playlists: enPlaylists,
@@ -57,6 +63,8 @@ const resources = {
     songs: plSongs,
     files: plFiles,
     stations: plStations,
+    mounts: plMounts,
+    live: plLive,
     schedule: plSchedule,
     settings: plSettings,
     playlists: plPlaylists,

@@ -20,8 +20,12 @@ export const stationsHandlers = [
   }),
 
   http.post("/api/stations", async ({ request }) => {
-    const body = (await request.json()) as { name: string; description?: string };
-    const station = fakeStation({ name: body.name, description: body.description || "" });
+    const body = (await request.json()) as { name: string; description?: string; mount?: string };
+    const station = fakeStation({
+      name: body.name,
+      description: body.description || "",
+      default_mount: body.mount || `/${body.name}.mp3`,
+    });
     stations.set(station.id, station);
     stationSongs.set(station.id, []);
     stationQueue.set(station.id, []);

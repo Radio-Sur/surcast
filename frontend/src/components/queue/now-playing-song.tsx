@@ -75,9 +75,11 @@ export function NowPlayingSong({
               bgcolor: connected ? "success.light" : "error.light",
             }}
           />
-          <IconButton size="small" onClick={() => onSkip?.()} disabled={isSkipping} sx={{ color: "inherit" }}>
-            {isSkipping ? <CircularProgress size={16} sx={{ color: "inherit" }} /> : <SkipNext />}
-          </IconButton>
+          {onSkip && (
+            <IconButton size="small" onClick={onSkip} disabled={isSkipping} sx={{ color: "inherit" }}>
+              {isSkipping ? <CircularProgress size={16} sx={{ color: "inherit" }} /> : <SkipNext />}
+            </IconButton>
+          )}
         </Box>
       </Box>
     </Box>

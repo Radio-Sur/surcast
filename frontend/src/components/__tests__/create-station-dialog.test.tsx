@@ -31,17 +31,17 @@ describe("CreateStationDialog", () => {
   });
 
   it("submits form on success", async () => {
-    let postCalled = false;
+    let body: unknown;
     server.use(
-      http.post("/api/stations", () => {
-        postCalled = true;
+      http.post("/api/stations", async ({ request }) => {
+        body = await request.json();
         return HttpResponse.json(
           {
             id: "new-1",
             name: "My Station",
             description: "",
             slug: "my-station",
-            stream_url: "main",
+            default_mount: "/main.mp3",
             current_song_index: 0,
             prebuffer_bytes: 0,
             played_limit: 100,
@@ -58,9 +58,9 @@ describe("CreateStationDialog", () => {
     render(<CreateStationDialog open={true} onClose={onClose} />);
     const user = userEvent.setup();
     await user.type(screen.getByLabelText(/station name/i), "My Station");
-    await user.type(screen.getByLabelText(/mount point/i), "live");
+    await user.type(screen.getByLabelText(/mount point/i), "/live.mp3");
     fireEvent.click(screen.getByRole("button", { name: /create station/i }));
-    await waitFor(() => expect(postCalled).toBe(true), { timeout: 5000 });
+    await waitFor(() => expect(body).toEqual({ name: "My Station", mount: "/live.mp3" }), { timeout: 5000 });
     await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 5000 });
   });
 

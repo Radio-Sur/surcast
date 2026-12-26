@@ -33,11 +33,11 @@ export function createStreamService(client: HttpClient, { timeoutMs = 30_000, po
               status.runtime_active === false &&
               status.source_connected === false &&
               status.broadcasting === false
-            : status.playing === true &&
-              status.is_started === true &&
+            : status.is_started === true &&
               status.runtime_active === true &&
               status.source_connected === true &&
-              status.broadcasting === true;
+              // With an empty queue the station waits for songs or a DJ.
+              (status.broadcasting === true || status.total === 0);
         if (complete) return status;
       } catch (error) {
         // Temporary Icecast/API failures are not proof of either state.

@@ -13,6 +13,8 @@ import type {
   StationSong,
   StreamStatus,
 } from "@/types";
+import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
+import type { Mount } from "@/types/mounts";
 
 let nextId = 1;
 export function resetIds() {
@@ -29,7 +31,7 @@ export function fakeStation(overrides?: Partial<Station>): Station {
     name: "Test Station",
     description: "A test station",
     slug: `test-station-${id}`,
-    stream_url: `http://localhost:8000/${id}`,
+    default_mount: "/test.mp3",
     current_song_index: 0,
     prebuffer_bytes: 0,
     played_limit: 100,
@@ -163,6 +165,77 @@ export function fakeStreamStatus(overrides?: Partial<StreamStatus>): StreamStatu
     title: "Test Song",
     artist: "Test Artist",
     duration: 180,
+    live: null,
+    ...overrides,
+  };
+}
+
+export function fakeLiveStatus(overrides?: Partial<LiveStatus>): LiveStatus {
+  return {
+    broadcast_id: "broadcast-1",
+    streamer_id: "streamer-1",
+    streamer_name: "DJ Nova",
+    title: "",
+    started_at: "2026-01-01T20:00:00Z",
+    ...overrides,
+  };
+}
+
+/** What the backend reports while a DJ is on air. */
+export function fakeLiveStreamStatus(live?: Partial<LiveStatus>, overrides?: Partial<StreamStatus>): StreamStatus {
+  const status = fakeLiveStatus(live);
+  return fakeStreamStatus({
+    title: status.title,
+    artist: status.streamer_name,
+    duration: 0,
+    live: status,
+    ...overrides,
+  });
+}
+
+export function fakeMount(overrides?: Partial<Mount>): Mount {
+  return {
+    id: genId(),
+    station_id: "1",
+    path: "/test.mp3",
+    name: "",
+    format: "mp3",
+    bitrate_kbps: 128,
+    sample_rate: 44100,
+    channels: 2,
+    enabled: true,
+    is_default: false,
+    is_public: false,
+    position: 0,
+    status: null,
+    listeners: null,
+    ...overrides,
+  };
+}
+
+export function fakeStreamer(overrides?: Partial<Streamer>): Streamer {
+  return {
+    id: genId(),
+    username: "nova",
+    display_name: "DJ Nova",
+    comments: "",
+    is_active: true,
+    enforce_schedule: false,
+    schedule: [],
+    last_broadcast_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+export function fakeBroadcast(overrides?: Partial<Broadcast>): Broadcast {
+  return {
+    id: genId(),
+    streamer_id: "streamer-1",
+    streamer_name: "DJ Nova",
+    started_at: "2026-01-01T20:00:00Z",
+    ended_at: "2026-01-01T21:30:00Z",
+    recording: { format: "mp3", bytes: 5 * 1024 * 1024, error: null, available: true },
     ...overrides,
   };
 }

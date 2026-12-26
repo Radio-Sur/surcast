@@ -27,6 +27,7 @@ const _playlistOpenCache = new Map<string, boolean>();
 export function PlaylistGroupCard({
   group,
   dimmed,
+  readOnly,
   selected,
   onToggleSelect,
   selectedSongIds,
@@ -44,6 +45,8 @@ export function PlaylistGroupCard({
 }: {
   group: PlaylistGroup;
   dimmed?: boolean;
+  /** Hides selection and actions. */
+  readOnly?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
   selectedSongIds?: Set<string>;
@@ -70,6 +73,7 @@ export function PlaylistGroupCard({
   }, [group.playlist_id]);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const editable = !dimmed && !readOnly;
 
   return (
     <Box
@@ -95,7 +99,7 @@ export function PlaylistGroupCard({
           "&:hover": { bgcolor: "action.hover" },
         }}
       >
-        {!dimmed && (
+        {editable && (
           <Checkbox
             size="small"
             checked={!!selected}
@@ -184,12 +188,12 @@ export function PlaylistGroupCard({
           sx={{
             color: "text.secondary",
             mr: "-4px",
-            display: { xs: dimmed ? "inline-flex" : "none", sm: "inline-flex" },
+            display: { xs: editable ? "none" : "inline-flex", sm: "inline-flex" },
           }}
         >
           {open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
         </IconButton>
-        {!dimmed && (
+        {editable && (
           <>
             <IconButton
               size="small"

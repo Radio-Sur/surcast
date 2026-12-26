@@ -20,7 +20,8 @@ export function PlayedQueue({
 }: {
   stationId: string;
   played: QueueItem[];
-  onReAddToQueue: (songId: string) => void;
+  /** Missing when the account may not change the queue. */
+  onReAddToQueue?: (songId: string) => void;
 }) {
   const { t } = useTranslation();
   const [playedOpen, setPlayedOpen] = useState(() => localStorage.getItem(`${PLAYED_KEY}${stationId}`) !== "false");
@@ -62,7 +63,15 @@ export function PlayedQueue({
             const number = numbers[gi];
             const songId = g.song_id;
             if (number === null || songId === null) return <TtsBlockRow key={g.id} block={g} dimmed />;
-            return <SongRow key={g.id} song={g} index={number - 1} dimmed onReAdd={() => onReAddToQueue(songId)} />;
+            return (
+              <SongRow
+                key={g.id}
+                song={g}
+                index={number - 1}
+                dimmed
+                onReAdd={onReAddToQueue && (() => onReAddToQueue(songId))}
+              />
+            );
           })}
         </Box>
       </Collapse>

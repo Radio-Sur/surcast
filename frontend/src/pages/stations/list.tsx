@@ -27,19 +27,39 @@ import { useNavigate } from "react-router-dom";
 import { CreateStationDialog } from "@/components/create-station-dialog";
 import { EditStationDialog } from "@/components/edit-station-dialog";
 import { ErrorDetails } from "@/components/error-details";
+import { LiveChip, LiveSummary } from "@/components/live-chip";
 import { MobileList } from "@/components/mobile-list";
 import { PageHeader } from "@/components/page-header";
 import { RowActionsMenu } from "@/components/row-actions-menu";
-import { useAuth } from "@/hooks/use-auth";
+import { useElapsedTimer } from "@/hooks/use-elapsed-timer";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useDeleteStation, useStations } from "@/hooks/use-stations";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
+import { useLiveStation } from "@/providers/live-provider";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import type { Station } from "@/types";
+import type { Station, StreamStatus } from "@/types";
+import type { LiveStatus } from "@/types/live";
+
+function OnAir({ status, live }: { status: StreamStatus; live: LiveStatus }) {
+  const elapsed = useElapsedTimer(status);
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mt: 0.5, color: "text.secondary" }}>
+      <LiveChip />
+      <LiveSummary live={live} elapsed={elapsed} />
+    </Box>
+  );
+}
+
+/** The DJ on air in a station of the list; nothing while the queue plays. */
+function StationOnAir({ stationId }: { stationId: string }) {
+  const { status } = useLiveStation(stationId);
+  return status?.live ? <OnAir status={status} live={status.live} /> : null;
+}
 
 export function StationsListPage() {
-  const isDemo = useAuth().user?.role === "demo";
+  const { can, isDemo } = usePermissions();
   const { t } = useTranslation();
   const { showError } = useSnackbar();
   const { data: stations, isLoading, isError, error } = useStations();
@@ -62,6 +82,9 @@ export function StationsListPage() {
       }
     }
   };
+
+  const canEdit = (station: Station) => can("station.settings", station.id) && !isDemo;
+  const canDelete = (station: Station) => can("station.delete", station.id);
 
   const openStation = (station: Station) => navigate(`/stations/${station.slug || station.id}`);
 
@@ -105,9 +128,11 @@ export function StationsListPage() {
         title={t("stations:title")}
         subtitle={t("stations:subtitle")}
         actions={
-          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-            {t("stations:add")}
-          </Button>
+          can("stations.create") && (
+            <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
+              {t("stations:add")}
+            </Button>
+          )
         }
       />
 
@@ -140,21 +165,23 @@ export function StationsListPage() {
                       {station.description || "\u2014"}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                      {station.stream_url || "\u2014"}
+                      {station.default_mount || "\u2014"}
                     </Typography>
+                    <StationOnAir stationId={station.id} />
                   </Box>
                   <RowActionsMenu
                     actions={[
                       {
                         label: t("common:edit"),
                         icon: <Edit fontSize="small" />,
-                        disabled: isDemo,
+                        disabled: !canEdit(station),
                         onClick: () => setEditingStation(station),
                       },
                       {
                         label: t("common:delete"),
                         icon: <Delete fontSize="small" />,
                         destructive: true,
+                        disabled: !canDelete(station),
                         onClick: () => setDeleteId(station.id),
                       },
                     ]}
@@ -171,7 +198,7 @@ export function StationsListPage() {
               <TableRow>
                 <TableCell sx={{ fontWeight: 600, pl: 6 }}>{t("stations:table_name")}</TableCell>
                 <TableCell sx={{ fontWeight: 600 }}>{t("stations:table_description")}</TableCell>
-                <TableCell sx={{ fontWeight: 600 }}>{t("stations:table_stream_url")}</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>{t("stations:table_mount")}</TableCell>
                 <TableCell sx={{ fontWeight: 600, width: 100, pr: 6 }}>{t("stations:table_actions")}</TableCell>
               </TableRow>
             </TableHead>
@@ -192,7 +219,10 @@ export function StationsListPage() {
                       }
                     }}
                   >
-                    <TableCell sx={{ fontWeight: 500, pl: 6 }}>{station.name}</TableCell>
+                    <TableCell sx={{ fontWeight: 500, pl: 6 }}>
+                      {station.name}
+                      <StationOnAir stationId={station.id} />
+                    </TableCell>
                     <TableCell
                       sx={{
                         color: "text.secondary",
@@ -204,12 +234,12 @@ export function StationsListPage() {
                     >
                       {station.description || "\u2014"}
                     </TableCell>
-                    <TableCell sx={{ color: "text.secondary" }}>{station.stream_url || "\u2014"}</TableCell>
+                    <TableCell sx={{ color: "text.secondary" }}>{station.default_mount || "\u2014"}</TableCell>
                     <TableCell sx={{ pr: 6 }}>
                       <Box sx={{ display: "flex", gap: 0.5 }}>
                         <IconButton
                           aria-label={t("common:edit")}
-                          disabled={isDemo}
+                          disabled={!canEdit(station)}
                           size="small"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -220,6 +250,7 @@ export function StationsListPage() {
                         </IconButton>
                         <IconButton
                           aria-label={t("common:delete")}
+                          disabled={!canDelete(station)}
                           size="small"
                           onClick={(e) => {
                             e.stopPropagation();

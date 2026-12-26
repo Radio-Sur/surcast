@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpClient } from "@/lib/http-client";
 import { createStreamService } from "@/lib/services/stream";
 
-const live = { playing: true, broadcasting: true, source_connected: true, is_started: true, runtime_active: true };
+const live = {
+  playing: true,
+  broadcasting: true,
+  source_connected: true,
+  is_started: true,
+  runtime_active: true,
+  total: 2,
+};
 const stopped = {
   playing: false,
   broadcasting: false,
@@ -34,6 +41,13 @@ describe("stream confirmation", () => {
     await result;
     expect(success).toHaveBeenCalledWith(live);
     expect(get).toHaveBeenCalledWith("/stations/s1/stream/status?verify_output=true");
+  });
+
+  it("starts a station without songs, which then waits for a DJ", async () => {
+    const { service, get } = fixture();
+    const idle = { ...live, playing: false, broadcasting: false, total: 0 };
+    get.mockResolvedValue(idle);
+    await expect(service.play("s1")).resolves.toEqual(idle);
   });
 
   it("waits for source removal and terminal runtime shutdown", async () => {

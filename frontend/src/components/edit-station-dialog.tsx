@@ -27,7 +27,6 @@ export function EditStationDialog({
   const updateStation = useUpdateStation();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [streamUrl, setStreamUrl] = useState("");
   const [error, setError] = useState<HttpErrorInfo | null>(null);
   const wasOpen = useRef(false);
 
@@ -37,7 +36,6 @@ export function EditStationDialog({
     if (open && !wasOpen.current && station) {
       setName(station.name);
       setDescription(station.description);
-      setStreamUrl(station.stream_url ?? "");
       setError(null);
     }
     wasOpen.current = open;
@@ -58,7 +56,6 @@ export function EditStationDialog({
         data: {
           name,
           description: description || undefined,
-          stream_url: streamUrl || undefined,
         },
       });
       handleClose();
@@ -107,15 +104,6 @@ export function EditStationDialog({
           fullWidth
           multiline
           rows={3}
-        />
-        <TextField
-          label={t("stations:mount_label")}
-          value={streamUrl}
-          onChange={(e) => setStreamUrl(e.target.value)}
-          placeholder={t("stations:mount_placeholder_edit")}
-          helperText={t("stations:mount_helper_edit")}
-          disabled={isDemo}
-          fullWidth
         />
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 3 }}>

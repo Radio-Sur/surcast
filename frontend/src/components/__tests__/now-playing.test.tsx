@@ -43,6 +43,7 @@ const mockStatus: StreamStatus = {
   title: "Bohemian Rhapsody",
   artist: "Queen",
   duration: 354,
+  live: null,
 };
 
 const defaultProps = {

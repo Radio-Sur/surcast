@@ -4,6 +4,8 @@ import { authHandlers } from "./handlers/auth";
 import { filesHandlers } from "./handlers/files";
 import { icecastHandlers } from "./handlers/icecast";
 import { listenersHandlers } from "./handlers/listeners";
+import { liveHandlers } from "./handlers/live";
+import { mountsHandlers } from "./handlers/mounts";
 import { playlistsHandlers } from "./handlers/playlists";
 import { rolesHandlers } from "./handlers/roles";
 import { scheduleHandlers } from "./handlers/schedule";
@@ -27,4 +29,6 @@ export const server = setupServer(
   ...listenersHandlers,
   ...streamHandlers,
   ...ttsHandlers,
+  ...mountsHandlers,
+  ...liveHandlers,
 );

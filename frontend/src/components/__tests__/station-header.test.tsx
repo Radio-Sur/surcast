@@ -20,7 +20,7 @@ it.each(["light", "dark"] as const)("keeps the status chip readable with a purpl
     onEdit: () => {},
   };
   const { rerender } = render(<StationHeader {...props} playing />);
-  const live = screen.getByText(i18n.t("stations:stream_status_live")).closest(".MuiChip-root");
+  const live = screen.getByText(i18n.t("stations:stream_status_on_air")).closest(".MuiChip-root");
   expect(live).toHaveClass("MuiChip-colorSuccess");
   expect(live).toHaveStyle({
     backgroundColor: palette.success.light,

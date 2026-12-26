@@ -135,6 +135,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
                     title: data.title ?? "",
                     artist: data.artist ?? "",
                     duration: data.duration ?? 0,
+                    live: data.live ?? null,
                   },
                   connected: true,
                 },
@@ -158,6 +159,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
             const listeners: LiveListeners = {
               station_id: stationId,
               listeners: (msg.listeners as number) ?? 0,
+              unique: msg.unique as number | undefined,
               updated_at: (msg.updated_at as string) ?? null,
               online: !!msg.online,
             };

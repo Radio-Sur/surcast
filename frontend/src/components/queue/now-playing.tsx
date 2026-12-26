@@ -24,6 +24,7 @@ export function NowPlaying({
   streamStatus: StreamStatus | null;
   connected: boolean;
   elapsed: number;
+  /** Missing when the account may not skip. */
   onSkip?: () => void;
   isSkipping?: boolean;
   listeners?: LiveListeners | null;

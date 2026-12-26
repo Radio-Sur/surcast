@@ -1,4 +1,5 @@
 import type { CurrentUser } from "./accounts";
+import type { LiveStatus } from "./live";
 import type { QueueTts } from "./tts";
 
 export interface Station {
@@ -6,8 +7,8 @@ export interface Station {
   name: string;
   description: string;
   slug: string;
-  stream_url: string | null;
-  output_mount?: string | null;
+  /** Path of the default mount, e.g. `/radio.mp3`. */
+  default_mount: string | null;
   current_song_index: number;
   prebuffer_bytes: number;
   played_limit: number;
@@ -229,6 +230,8 @@ export interface StreamStatus {
   title: string;
   artist: string;
   duration: number;
+  /** Set while a DJ is on air instead of the queue. */
+  live: LiveStatus | null;
 }
 
 export type ListenerRange = "24h" | "7d" | "30d";
@@ -236,6 +239,8 @@ export type ListenerRange = "24h" | "7d" | "30d";
 export interface LiveListeners {
   station_id: string;
   listeners: number;
+  /** Different listeners among the connections. */
+  unique?: number;
   updated_at: string | null;
   online: boolean;
 }

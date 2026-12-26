@@ -14,7 +14,7 @@ const mockStation = {
   name: "Pop Radio",
   description: "Top 40 hits",
   slug: "pop-radio",
-  stream_url: "main",
+  default_mount: "/main.mp3",
   current_song_index: 0,
   prebuffer_bytes: 16384,
   played_limit: 100,

@@ -44,6 +44,7 @@ export function UpcomingQueue({
   queueSections,
   selectedIds,
   reordering,
+  readOnly = false,
   onReorder,
   onInsertTts,
   removePlaylistFromQueue,
@@ -55,6 +56,7 @@ export function UpcomingQueue({
   queueSections: { played: QueueItem[]; nowPlaying: QueueItem | null; upcoming: QueueItem[] };
   selectedIds: Set<string>;
   reordering: boolean;
+  readOnly?: boolean;
   onReorder: (upcoming: QueueItem[]) => void;
   onInsertTts?: (song: QueueItem, placement: TtsPlacement) => void;
   removePlaylistFromQueue: {
@@ -71,6 +73,7 @@ export function UpcomingQueue({
   );
 
   const upcoming = queueSections.upcoming;
+  const fixed = reordering || readOnly;
   const upcomingGroups = useMemo(() => groupItems(upcoming), [upcoming]);
   const numbers = useMemo(() => rowNumbers(upcomingGroups), [upcomingGroups]);
   const units = useMemo(
@@ -126,6 +129,17 @@ export function UpcomingQueue({
   const renderItem = (g: PlaylistGroup | QueueItem, gi: number) => {
     if (isPlaylistGroup(g)) {
       const endsAt = computeGroupEndsAt(g, queueSections.nowPlaying, upcoming, 0);
+      if (readOnly) {
+        return (
+          <PlaylistGroupCard
+            key={g.playlist_id}
+            group={g}
+            readOnly
+            endsAt={endsAt}
+            playlistNumber={numbers[gi] ?? undefined}
+          />
+        );
+      }
       return reordering ? (
         <PlaylistGroupCard
           key={g.playlist_id}
@@ -169,8 +183,10 @@ export function UpcomingQueue({
       );
     }
     const number = numbers[gi];
-    if (reordering) {
-      if (number === null) return <TtsBlockRow key={g.id} block={g} onDelete={handleRemoveFromQueue} />;
+    if (fixed) {
+      if (number === null) {
+        return <TtsBlockRow key={g.id} block={g} onDelete={readOnly ? undefined : handleRemoveFromQueue} />;
+      }
       return (
         <Box key={g.id} sx={{ display: "flex", alignItems: "center", gap: 1, p: "6px 10px", borderRadius: 2 }}>
           <Typography variant="body2" sx={{ minWidth: 24, textAlign: "right", color: "text.secondary" }}>
@@ -200,16 +216,18 @@ export function UpcomingQueue({
           <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
             {g.duration > 0 ? fmt(g.duration) : "--:--"}
           </Typography>
-          <IconButton
-            size="small"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleRemoveFromQueue(g.id);
-            }}
-            sx={{ color: "error.main" }}
-          >
-            <Delete fontSize="small" />
-          </IconButton>
+          {!readOnly && (
+            <IconButton
+              size="small"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleRemoveFromQueue(g.id);
+              }}
+              sx={{ color: "error.main" }}
+            >
+              <Delete fontSize="small" />
+            </IconButton>
+          )}
         </Box>
       );
     }
@@ -244,7 +262,7 @@ export function UpcomingQueue({
     );
   };
 
-  const content = reordering ? (
+  const content = fixed ? (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
       {upcomingGroups.map((g, gi) => renderItem(g, gi))}
     </Box>

@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useElapsedTimer } from "@/hooks/use-elapsed-timer";
+import { fakeLiveStreamStatus } from "@/mocks/data";
 
 function makeStatus(overrides: Partial<import("@/types").StreamStatus> = {}): import("@/types").StreamStatus {
   return {
@@ -12,6 +13,7 @@ function makeStatus(overrides: Partial<import("@/types").StreamStatus> = {}): im
     title: "",
     artist: "",
     duration: 300,
+    live: null,
     ...overrides,
   };
 }
@@ -123,6 +125,33 @@ describe("useElapsedTimer", () => {
     // A stale duplicate claiming elapsed 40 must not fast-forward the clock.
     rerender({ status: makeStatus({ playing: true, elapsed: 40, song_index: 0 }) });
     expect(result.current).toBe(6);
+  });
+
+  it("follows the show while a DJ is on air and the next song after it", () => {
+    const live = fakeLiveStreamStatus({ broadcast_id: "b1" }, { elapsed: 3600 });
+    const { result, rerender } = renderHook(({ status }) => useElapsedTimer(status), {
+      initialProps: { status: makeStatus({ playing: true, elapsed: 100 }) },
+    });
+    rerender({ status: live });
+    expect(result.current).toBe(3600);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    // A new title is not a new show, and the show has no length to stop at.
+    rerender({ status: fakeLiveStreamStatus({ broadcast_id: "b1", title: "Next" }, { elapsed: 3604 }) });
+    expect(result.current).toBe(3605);
+    rerender({ status: makeStatus({ playing: true, elapsed: 0, queue_item_id: "next" }) });
+    expect(result.current).toBe(0);
+  });
+
+  it("catches up after the browser held back its timers", () => {
+    const status = fakeLiveStreamStatus({}, { elapsed: 10 });
+    const { result } = renderHook(() => useElapsedTimer(status));
+    vi.setSystemTime(Date.now() + 60_000);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(result.current).toBe(71);
   });
 
   it("stops incrementing when not playing", () => {

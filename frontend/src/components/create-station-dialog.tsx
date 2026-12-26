@@ -14,14 +14,14 @@ export function CreateStationDialog({ open, onClose }: { open: boolean; onClose:
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [streamUrl, setStreamUrl] = useState("");
+  const [mount, setMount] = useState("");
   const [error, setError] = useState<HttpErrorInfo | null>(null);
   const createStation = useCreateStation();
 
   const resetForm = () => {
     setName("");
     setDescription("");
-    setStreamUrl("");
+    setMount("");
     setError(null);
   };
 
@@ -37,7 +37,7 @@ export function CreateStationDialog({ open, onClose }: { open: boolean; onClose:
       await createStation.mutateAsync({
         name,
         description: description || undefined,
-        stream_url: streamUrl || undefined,
+        mount: mount.trim() || undefined,
       });
       handleClose();
     } catch (err: unknown) {
@@ -87,11 +87,10 @@ export function CreateStationDialog({ open, onClose }: { open: boolean; onClose:
         />
         <TextField
           label={t("stations:mount_label")}
-          value={streamUrl}
-          onChange={(e) => setStreamUrl(e.target.value)}
+          value={mount}
+          onChange={(e) => setMount(e.target.value)}
           placeholder={t("stations:mount_placeholder")}
           helperText={t("stations:mount_helper")}
-          required
           fullWidth
         />
       </DialogContent>

@@ -15,7 +15,7 @@ const mockStation = {
   name: "Test Station",
   description: "A test station",
   slug: "test-station",
-  stream_url: "main",
+  default_mount: "/main.mp3",
   current_song_index: 0,
   prebuffer_bytes: 16384,
   played_limit: 100,
@@ -108,6 +108,5 @@ describe("Station Detail Page", () => {
     expect(screen.getByRole("heading", { name: /edit station/i })).toBeInTheDocument();
     expect(screen.getByDisplayValue("Test Station")).toBeInTheDocument();
     expect(screen.getByDisplayValue("A test station")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("main")).toBeInTheDocument();
   });
 });

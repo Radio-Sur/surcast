@@ -4,6 +4,8 @@ import type enCommon from "./en/common.json";
 import type enDashboard from "./en/dashboard.json";
 import type enErrors from "./en/errors.json";
 import type enFiles from "./en/files.json";
+import type enLive from "./en/live.json";
+import type enMounts from "./en/mounts.json";
 import type enNav from "./en/nav.json";
 import type enPlaylists from "./en/playlists.json";
 import type enSchedule from "./en/schedule.json";
@@ -21,6 +23,8 @@ export type TranslationResources = {
   songs: typeof enSongs;
   files: typeof enFiles;
   stations: typeof enStations;
+  mounts: typeof enMounts;
+  live: typeof enLive;
   schedule: typeof enSchedule;
   settings: typeof enSettings;
   playlists: typeof enPlaylists;

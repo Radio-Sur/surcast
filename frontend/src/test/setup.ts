@@ -2,6 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { resetAuthState } from "@/mocks/handlers/auth";
 import { resetIcecastState } from "@/mocks/handlers/icecast";
+import { resetLiveState } from "@/mocks/handlers/live";
+import { resetMountsState } from "@/mocks/handlers/mounts";
 import { seedRoles } from "@/mocks/handlers/roles";
 import { resetTtsState } from "@/mocks/handlers/tts";
 import { seedUsers } from "@/mocks/handlers/users";
@@ -88,5 +90,7 @@ afterEach(() => {
   resetTtsState();
   seedUsers();
   seedRoles();
+  resetMountsState();
+  resetLiveState();
 });
 afterAll(() => server.close());

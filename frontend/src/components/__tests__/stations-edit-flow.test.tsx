@@ -15,7 +15,7 @@ const mockStation = {
   name: "Pop Radio",
   description: "Top 40 hits",
   slug: "pop-radio",
-  stream_url: "main",
+  default_mount: "/main.mp3",
   current_song_index: 0,
   prebuffer_bytes: 16384,
   played_limit: 100,
@@ -41,7 +41,6 @@ describe("Edit Station Dialog", () => {
     expect(screen.getByRole("heading", { name: /edit station/i })).toBeInTheDocument();
     expect(screen.getByDisplayValue("Pop Radio")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Top 40 hits")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("main")).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.clear(screen.getByLabelText(/station name/i));
@@ -74,7 +73,6 @@ describe("Edit Station Dialog", () => {
     await screen.findByText(/station name, description and mountpoint cannot be changed/i);
     expect(screen.getByDisplayValue("Pop Radio")).toBeDisabled();
     expect(screen.getByDisplayValue("Top 40 hits")).toBeDisabled();
-    expect(screen.getByDisplayValue("main")).toBeDisabled();
     expect(screen.getByRole("button", { name: /save changes/i })).toBeDisabled();
   });
 });

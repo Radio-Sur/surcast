@@ -28,7 +28,8 @@ export function SettingsTab({
   defaultFadeMs: number;
   transitionMode: TransitionMode;
   autocueFadeMaxMs: number;
-  streamUrl: string;
+  /** Address of the default mount. */
+  streamUrl: string | null;
   updateStation: (data: {
     prebuffer_bytes?: number;
     played_limit?: number;
@@ -88,7 +89,7 @@ export function SettingsTab({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
-      <StreamUrlCard streamUrl={streamUrl} />
+      {streamUrl && <StreamUrlCard streamUrl={streamUrl} />}
 
       <Card variant="outlined" sx={{ borderRadius: 3 }}>
         <CardContent sx={{ p: { xs: 2, sm: 4 }, "&:last-child": { pb: { xs: 2, sm: 4 } } }}>

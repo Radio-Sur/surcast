@@ -1,9 +1,12 @@
+import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
 import LibraryMusic from "@mui/icons-material/LibraryMusic";
+import Mic from "@mui/icons-material/Mic";
 import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
 import Podcasts from "@mui/icons-material/Podcasts";
 import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import SettingsIcon from "@mui/icons-material/Settings";
+import SpeakerGroup from "@mui/icons-material/SpeakerGroup";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -13,21 +16,25 @@ import Skeleton from "@mui/material/Skeleton";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { EditStationDialog } from "@/components/edit-station-dialog";
 import { ErrorDetails } from "@/components/error-details";
 import { countSongs } from "@/components/queue";
 import { ScheduleSection } from "@/components/schedule/schedule-section";
-import { useAuth } from "@/hooks/use-auth";
+import { usePermissions } from "@/hooks/use-permissions";
 import { type StationTab, useStationDetail } from "@/hooks/use-station-detail";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
+import type { StationPermission } from "@/types/accounts";
 import { AutoDJSection } from "./auto-dj-section";
 import { LibraryTab } from "./library-tab";
 import { ListenersTab } from "./listeners-tab";
+import { LiveTab } from "./live-tab";
+import { MountsTab } from "./mounts-tab";
 import { QueueAddDialog } from "./queue-add-dialog";
 import { QueueSection } from "./queue-section";
+import { RecordingsTab } from "./recordings-tab";
 import { SettingsTab } from "./settings-tab";
 import { StationHeader } from "./station-header";
 import { StreamConfirmDialog } from "./stream-confirm-dialog";
@@ -39,7 +46,7 @@ export function StationDetailPage() {
   const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
 
-  const isDemo = useAuth().user?.role === "demo";
+  const { can, isDemo } = usePermissions();
   const d = useStationDetail(id);
 
   if (!id) {
@@ -89,12 +96,63 @@ export function StationDetailPage() {
   }
 
   const station = d.station;
+  const allowed = (permission: StationPermission) => can(permission, station.id);
+  // Demo accounts may not generate speech.
+  const canUseTts = allowed("station.programming") && !isDemo;
+
+  const tabs: { value: StationTab; icon: ReactElement; label: string; visible: boolean }[] = [
+    {
+      value: "library",
+      icon: <LibraryMusic />,
+      label: t("stations:detail_tab_library", { count: d.librarySongTotal ?? d.librarySongs?.length ?? 0 }),
+      visible: true,
+    },
+    {
+      value: "queue",
+      icon: <PlaylistPlay />,
+      label: t("stations:detail_tab_queue", { count: countSongs(d.queueSections.upcoming) }),
+      visible: true,
+    },
+    {
+      value: "schedule",
+      icon: <ScheduleIcon />,
+      label: t("stations:detail_tab_schedule"),
+      visible: allowed("station.programming"),
+    },
+    { value: "tts", icon: <RecordVoiceOver />, label: t("tts-rules:tab"), visible: canUseTts },
+    { value: "live", icon: <Mic />, label: t("live:tab"), visible: allowed("station.streamers") },
+    {
+      value: "recordings",
+      icon: <FiberManualRecord />,
+      label: t("live:recordings_tab"),
+      visible: allowed("station.recordings"),
+    },
+    {
+      value: "listeners",
+      icon: <Podcasts />,
+      label: t("stations:detail_tab_listeners"),
+      visible: allowed("station.reports"),
+    },
+    // Anyone who sees the station may see its addresses.
+    { value: "mounts", icon: <SpeakerGroup />, label: t("mounts:tab"), visible: true },
+    {
+      value: "settings",
+      icon: <SettingsIcon />,
+      label: t("stations:detail_tab_settings"),
+      visible: allowed("station.settings"),
+    },
+  ];
+  const visibleTabs = tabs.filter((tab) => tab.visible);
+  // Permissions can change while the page is open.
+  const tab = visibleTabs.some(({ value }) => value === d.tab) ? d.tab : "library";
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
       <StationHeader
         station={station}
         playing={d.playing}
+        live={d.live}
+        elapsed={d.elapsed}
         operation={d.streamOperation}
         onBack={() => navigate("/stations")}
         onToggle={() => {
@@ -113,32 +171,19 @@ export function StationDetailPage() {
       />
 
       <Tabs
-        value={d.tab}
+        value={tab}
         onChange={(_, value: StationTab) => d.setTab(value)}
         variant="scrollable"
         scrollButtons="auto"
         allowScrollButtonsMobile
         sx={{ borderBottom: 1, borderColor: "divider", minWidth: 0 }}
       >
-        <Tab
-          value="library"
-          icon={<LibraryMusic />}
-          iconPosition="start"
-          label={t("stations:detail_tab_library", { count: d.librarySongTotal ?? d.librarySongs?.length ?? 0 })}
-        />
-        <Tab
-          value="queue"
-          icon={<PlaylistPlay />}
-          iconPosition="start"
-          label={t("stations:detail_tab_queue", { count: countSongs(d.queueSections.upcoming) })}
-        />
-        <Tab value="schedule" icon={<ScheduleIcon />} iconPosition="start" label={t("stations:detail_tab_schedule")} />
-        {!isDemo && <Tab value="tts" icon={<RecordVoiceOver />} iconPosition="start" label={t("tts-rules:tab")} />}
-        <Tab value="listeners" icon={<Podcasts />} iconPosition="start" label={t("stations:detail_tab_listeners")} />
-        <Tab value="settings" icon={<SettingsIcon />} iconPosition="start" label={t("stations:detail_tab_settings")} />
+        {visibleTabs.map(({ value, icon, label }) => (
+          <Tab key={value} value={value} icon={icon} iconPosition="start" label={label} />
+        ))}
       </Tabs>
 
-      {d.tab === "library" &&
+      {tab === "library" &&
         (d.libraryError ? (
           <Alert severity="error">
             {(() => {
@@ -163,10 +208,12 @@ export function StationDetailPage() {
             libraryLoading={d.libraryLoading}
             onRemove={d.handleRemoveFromStation}
             stationId={station.id}
+            readOnly={!allowed("station.programming")}
+            canBrowseLibrary={can("library.view")}
           />
         ))}
 
-      {d.tab === "queue" && (
+      {tab === "queue" && (
         <QueueSection
           stationId={station.id}
           queueSections={d.queueSections}
@@ -191,12 +238,20 @@ export function StationDetailPage() {
           handleRemoveFromQueue={d.handleRemoveFromQueue}
           handleReAddToQueue={d.handleReAddToQueue}
           setQueueAddOpen={d.setQueueAddOpen}
+          readOnly={!allowed("station.queue")}
+          onDisconnectLive={allowed("station.streamers") ? () => d.setConfirmAction("disconnect") : undefined}
         />
       )}
 
-      {d.tab === "listeners" && <ListenersTab stationId={station.id} />}
+      {tab === "live" && <LiveTab stationId={station.id} live={d.live} />}
 
-      {d.tab === "settings" && (
+      {tab === "recordings" && <RecordingsTab stationId={station.id} />}
+
+      {tab === "mounts" && <MountsTab stationId={station.id} readOnly={!allowed("station.mounts")} />}
+
+      {tab === "listeners" && <ListenersTab stationId={station.id} />}
+
+      {tab === "settings" && (
         <SettingsTab
           prebufferBytes={station.prebuffer_bytes}
           playedLimit={station.played_limit}
@@ -214,9 +269,9 @@ export function StationDetailPage() {
         />
       )}
 
-      {d.tab === "tts" && !isDemo && <TtsRulesTab stationId={station.id} playlists={d.playlists || []} />}
+      {tab === "tts" && <TtsRulesTab stationId={station.id} playlists={d.playlists || []} />}
 
-      {d.tab === "schedule" && (
+      {tab === "schedule" && (
         <Card variant="outlined" sx={{ borderRadius: 3 }}>
           <CardContent sx={{ p: { xs: 2, sm: 4 }, "&:last-child": { pb: { xs: 2, sm: 4 } } }}>
             <ScheduleSection
@@ -241,10 +296,17 @@ export function StationDetailPage() {
 
       <StreamConfirmDialog
         action={d.confirmAction}
-        isPending={d.streamOperation !== null}
+        djName={d.live?.streamer_name ?? null}
+        isPending={d.streamOperation !== null || d.disconnectLive.isPending}
         onConfirm={() => {
           if (d.streamOperation) return;
-          if (d.confirmAction === "stop") {
+          if (d.confirmAction === "disconnect") {
+            d.disconnectLive.mutate(undefined, {
+              onError: (err) => d.handleMutationError(err, "disconnect the DJ"),
+              // Also when the DJ left by themselves in the meantime.
+              onSettled: () => d.setConfirmAction(null),
+            });
+          } else if (d.confirmAction === "stop") {
             d.streamStop.mutate(undefined, {
               onSuccess: (status) => {
                 d.handleStreamStopSuccess(status);
@@ -263,7 +325,7 @@ export function StationDetailPage() {
           }
         }}
         onClose={() => {
-          if (!d.streamOperation) d.setConfirmAction(null);
+          if (!d.streamOperation && !d.disconnectLive.isPending) d.setConfirmAction(null);
         }}
       />
 

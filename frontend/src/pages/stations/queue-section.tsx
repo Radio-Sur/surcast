@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { ErrorDetails } from "@/components/error-details";
 import { isGroupId, playlistIdFromGroupId } from "@/components/queue";
 import { NowPlaying } from "@/components/queue/now-playing";
+import { NowPlayingLive } from "@/components/queue/now-playing-live";
 import { ScheduleInfoBanner } from "@/components/schedule/schedule-info-banner";
 import { useAuth } from "@/hooks/use-auth";
 import { useSchedules } from "@/hooks/use-schedules";
@@ -50,6 +51,10 @@ interface QueueSectionProps {
   handleRemoveFromQueue: (itemId: string) => void;
   handleReAddToQueue: (songId: string) => void;
   setQueueAddOpen: (open: boolean) => void;
+  /** Shows the queue without any way to change it. */
+  readOnly?: boolean;
+  /** Missing when the account may not disconnect DJs. */
+  onDisconnectLive?: () => void;
 }
 
 function useNowPlayingGroup(queueSections: {
@@ -108,7 +113,10 @@ export function QueueSection(props: QueueSectionProps) {
     handleRemoveFromQueue,
     handleReAddToQueue,
     setQueueAddOpen,
+    readOnly = false,
+    onDisconnectLive,
   } = props;
+  const live = streamStatus?.live;
 
   const {
     data: schedules,
@@ -118,7 +126,7 @@ export function QueueSection(props: QueueSectionProps) {
   } = useSchedules(stationId);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Demo accounts may not generate speech.
-  const canInsertTts = useAuth().user?.role !== "demo";
+  const canInsertTts = useAuth().user?.role !== "demo" && !readOnly;
   const [ttsTarget, setTtsTarget] = useState<TtsInsertTarget | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const removeItem = useRemoveFromQueue(stationId);
@@ -198,15 +206,27 @@ export function QueueSection(props: QueueSectionProps) {
                 {t("tts-rules:insert")}
               </Button>
             )}
-            <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setQueueAddOpen(true)}>
-              {t("stations:queue_add_library")}
-            </Button>
+            {!readOnly && (
+              <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setQueueAddOpen(true)}>
+                {t("stations:queue_add_library")}
+              </Button>
+            )}
           </Box>
         </Box>
 
+        {live && (
+          <>
+            <NowPlayingLive live={live} elapsed={elapsed} listeners={listeners} onDisconnect={onDisconnectLive} />
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {t("live:queue_continues")}
+            </Typography>
+          </>
+        )}
+
         {queueSections.nowPlaying || queueSections.upcoming.length > 0 || queueSections.played.length > 0 ? (
           <>
-            {schedulesError ? (
+            {/* It counts down to the end of the queue, which waits while a DJ is on air. */}
+            {live ? null : schedulesError ? (
               <Box sx={{ mb: 2 }}>
                 {(() => {
                   const info = isHttpError(schedulesLoadError);
@@ -233,24 +253,32 @@ export function QueueSection(props: QueueSectionProps) {
                 connected={connected}
                 elapsed={elapsed}
                 listeners={listeners}
-                onSkip={() =>
-                  httpSkip.mutate(undefined, {
-                    onError: (err: unknown) => {
-                      reportHttpError(showError, err, "Failed to skip track");
-                    },
-                  })
+                onSkip={
+                  readOnly
+                    ? undefined
+                    : () =>
+                        httpSkip.mutate(undefined, {
+                          onError: (err: unknown) => {
+                            reportHttpError(showError, err, "Failed to skip track");
+                          },
+                        })
                 }
                 isSkipping={httpSkip.isPending}
               />
             )}
 
-            <PlayedQueue stationId={stationId} played={queueSections.played} onReAddToQueue={handleReAddToQueue} />
+            <PlayedQueue
+              stationId={stationId}
+              played={queueSections.played}
+              onReAddToQueue={readOnly ? undefined : handleReAddToQueue}
+            />
 
             <UpcomingQueue
               stationId={stationId}
               queueSections={queueSections}
               selectedIds={selectedIds}
               reordering={reorderQueue.isPending}
+              readOnly={readOnly}
               onReorder={handleReorder}
               onInsertTts={canInsertTts ? (song, placement) => setTtsTarget({ song, placement }) : undefined}
               removePlaylistFromQueue={removePlaylistFromQueue}

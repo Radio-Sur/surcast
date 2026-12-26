@@ -28,7 +28,7 @@ const mockStations: Station[] = [
     name: "Station One",
     description: "",
     slug: "station-one",
-    stream_url: "",
+    default_mount: "/main.mp3",
     current_song_index: 0,
     prebuffer_bytes: 0,
     played_limit: 100,

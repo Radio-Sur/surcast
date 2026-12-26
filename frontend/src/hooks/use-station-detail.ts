@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { splitQueue } from "@/components/queue";
-import { useAppConfig } from "@/hooks/use-config";
 import { useElapsedTimer } from "@/hooks/use-elapsed-timer";
+import { useDisconnectLive } from "@/hooks/use-live";
+import { useMountUrl } from "@/hooks/use-mounts";
 import { usePlaylists } from "@/hooks/use-playlists";
 import { useRemoveStationSong, useStationSongs, useStationSongsAll } from "@/hooks/use-station-library";
 import {
@@ -18,7 +19,18 @@ import { useLiveStation, useLiveStatusUpdater } from "@/providers/live-provider"
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { StreamStatus } from "@/types";
 
-export type StationTab = "library" | "queue" | "schedule" | "tts" | "listeners" | "settings";
+export type StationTab =
+  | "library"
+  | "queue"
+  | "schedule"
+  | "tts"
+  | "live"
+  | "recordings"
+  | "listeners"
+  | "mounts"
+  | "settings";
+
+export type StreamConfirmAction = "stop" | "restart" | "disconnect";
 
 export function useStationDetail(id: string | undefined) {
   const { t } = useTranslation();
@@ -54,31 +66,38 @@ export function useStationDetail(id: string | undefined) {
   const streamPlay = useStreamPlay(safeId);
   const streamStop = useStreamStop(safeId);
   const streamRestart = useStreamRestart(safeId);
+  const disconnectLive = useDisconnectLive(safeId);
   const httpSkip = useStreamSkip(safeId);
   const updateStation = useUpdateStation();
 
   const [tab, setTab] = useState<StationTab>("library");
   const [queueAddOpen, setQueueAddOpen] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<"stop" | "restart" | null>(null);
+  const [confirmAction, setConfirmAction] = useState<StreamConfirmAction | null>(null);
 
   const { status: streamStatus, queue: wsQueue, connected, listeners: liveListeners } = useLiveStation(station?.id);
   const updateStatus = useLiveStatusUpdater();
 
-  const icecastHost =
-    useAppConfig().data?.icecast_public_url || import.meta.env.VITE_ICECAST_HOST || "http://localhost:8000";
-  const mount = station?.output_mount || station?.stream_url || (station ? `${station.name}.mp3` : "");
-  const streamUrl = station
-    ? `${icecastHost}/${encodeURIComponent(mount.endsWith(".mp3") ? mount : `${mount}.mp3`)}`
-    : "";
+  const mountUrl = useMountUrl();
+  const streamUrl = station?.default_mount ? mountUrl(station.default_mount) : null;
 
   const elapsed = useElapsedTimer(streamStatus);
 
   const liveQueue = wsQueue;
 
-  const queueSections = useMemo(() => splitQueue(liveQueue ?? [], streamStatus), [liveQueue, streamStatus]);
+  const live = streamStatus?.live ?? null;
+
+  const queueSections = useMemo(() => {
+    const queue = liveQueue ?? [];
+    if (!streamStatus?.live) return splitQueue(queue, streamStatus);
+    // Nothing of the queue is current while a DJ is on air: `song_index` is
+    // the first row to play after the show.
+    const next = streamStatus.song_index;
+    return { played: queue.slice(0, next), nowPlaying: null, upcoming: queue.slice(next) };
+  }, [liveQueue, streamStatus]);
 
   const queueEndEstimate = useMemo(() => {
-    if (!queueSections) return null;
+    // Nobody knows when the show will end.
+    if (live) return null;
     const upcomingTotal = queueSections.upcoming.reduce((sum: number, s: { duration: number }) => sum + s.duration, 0);
     const currentRemaining = queueSections.nowPlaying ? queueSections.nowPlaying.duration : 0;
     const totalSec = upcomingTotal + currentRemaining;
@@ -88,7 +107,7 @@ export function useStationDetail(id: string | undefined) {
     const h = now.getHours().toString().padStart(2, "0");
     const m = now.getMinutes().toString().padStart(2, "0");
     return `${h}:${m}`;
-  }, [queueSections]);
+  }, [queueSections, live]);
 
   const playing = streamStatus?.playing ?? false;
   const streamOperation: "starting" | "stopping" | "restarting" | null = streamPlay.isPending
@@ -171,6 +190,7 @@ export function useStationDetail(id: string | undefined) {
     streamStop,
     streamRestart,
     httpSkip,
+    disconnectLive,
     updateStation,
     tab,
     setTab,
@@ -179,6 +199,7 @@ export function useStationDetail(id: string | undefined) {
     confirmAction,
     setConfirmAction,
     streamStatus,
+    live,
     playing,
     streamOperation,
     handleStreamPlaySuccess,

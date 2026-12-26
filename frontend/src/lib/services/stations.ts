@@ -6,14 +6,13 @@ export function createStationsService(client: HttpClient) {
   return {
     list: () => client.get<Station[]>("/stations"),
     get: (id: string) => client.get<Station>(`/stations/${id}`),
-    create: (data: { name: string; description?: string; stream_url?: string; played_limit?: number }) =>
+    create: (data: { name: string; description?: string; mount?: string; played_limit?: number }) =>
       client.post<Station>("/stations", data),
     update: (
       id: string,
       data: {
         name?: string;
         description?: string;
-        stream_url?: string;
         prebuffer_bytes?: number;
         played_limit?: number;
         default_fade_ms?: number;

@@ -32,6 +32,8 @@ export function LibraryTab({
   libraryLoading,
   onRemove,
   stationId,
+  readOnly = false,
+  canBrowseLibrary = true,
 }: {
   librarySongs: StationSong[] | undefined;
   librarySongTotal: number;
@@ -42,6 +44,9 @@ export function LibraryTab({
   libraryLoading: boolean;
   onRemove: (songId: string) => void;
   stationId: string;
+  readOnly?: boolean;
+  /** Adding means choosing from the main library. */
+  canBrowseLibrary?: boolean;
 }) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
@@ -61,9 +66,11 @@ export function LibraryTab({
         }}
       >
         <Typography variant="h6">{t("stations:library_title")}</Typography>
-        <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setDialogOpen(true)}>
-          {t("stations:library_add")}
-        </Button>
+        {!readOnly && canBrowseLibrary && (
+          <Button size="small" startIcon={<Add />} variant="contained" onClick={() => setDialogOpen(true)}>
+            {t("stations:library_add")}
+          </Button>
+        )}
       </Box>
 
       {libraryLoading ? (
@@ -97,9 +104,11 @@ export function LibraryTab({
                       {song.duration > 0 ? fmt(song.duration) : t("common:duration_unknown")}
                     </Typography>
                   </Box>
-                  <IconButton aria-label={t("common:delete")} onClick={() => onRemove(song.song_id)} color="error">
-                    <Delete fontSize="small" />
-                  </IconButton>
+                  {!readOnly && (
+                    <IconButton aria-label={t("common:delete")} onClick={() => onRemove(song.song_id)} color="error">
+                      <Delete fontSize="small" />
+                    </IconButton>
+                  )}
                 </Box>
               ))}
             </Box>
@@ -130,9 +139,16 @@ export function LibraryTab({
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ pr: 6 }}>
-                      <IconButton size="small" onClick={() => onRemove(song.song_id)} color="error">
-                        <Delete fontSize="small" />
-                      </IconButton>
+                      {!readOnly && (
+                        <IconButton
+                          size="small"
+                          aria-label={t("common:delete")}
+                          onClick={() => onRemove(song.song_id)}
+                          color="error"
+                        >
+                          <Delete fontSize="small" />
+                        </IconButton>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

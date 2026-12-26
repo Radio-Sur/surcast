@@ -82,7 +82,7 @@ describe("Dashboard Page", () => {
             name: "My Station",
             description: "Test",
             slug: "my-station",
-            stream_url: null,
+            default_mount: "/main.mp3",
             current_song_index: 0,
             prebuffer_bytes: 0,
             played_limit: 100,

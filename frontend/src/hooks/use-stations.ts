@@ -20,9 +20,11 @@ export function useCreateStation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name: string; description?: string; stream_url?: string; played_limit?: number }) =>
+    mutationFn: (data: { name: string; description?: string; mount?: string; played_limit?: number }) =>
       stationsService.create(data),
     onSuccess: () => {
+      // The creator receives every permission on the new station.
+      queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
       queryClient.invalidateQueries({ queryKey: ["stations"] });
     },
   });
@@ -40,7 +42,6 @@ export function useUpdateStation() {
       data: {
         name?: string;
         description?: string;
-        stream_url?: string;
         prebuffer_bytes?: number;
         played_limit?: number;
         default_fade_ms?: number;
