@@ -77,7 +77,8 @@ jobs:
             gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad \
             gstreamer1.0-plugins-ugly \
-            gstreamer1.0-libav
+            gstreamer1.0-libav \
+            ffmpeg
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           cache-workspaces: ./backend
@@ -125,7 +126,8 @@ jobs:
             gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad \
             gstreamer1.0-plugins-ugly \
-            gstreamer1.0-libav
+            gstreamer1.0-libav \
+            ffmpeg
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           cache-workspaces: ./backend
@@ -173,7 +175,8 @@ jobs:
             gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad \
             gstreamer1.0-plugins-ugly \
-            gstreamer1.0-libav
+            gstreamer1.0-libav \
+            ffmpeg
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           cache-workspaces: ./backend
