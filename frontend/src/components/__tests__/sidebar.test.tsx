@@ -22,8 +22,8 @@ describe("Sidebar", () => {
 
   it("renders nav items", async () => {
     render(<Sidebar />, { route: "/" });
-    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Stations")).toBeInTheDocument();
+    expect(await screen.findByText("Stations")).toBeInTheDocument();
+    expect(screen.getByText("Dashboard")).toBeInTheDocument();
     expect(screen.getByText("Music")).toBeInTheDocument();
     expect(screen.getByText("Playlists")).toBeInTheDocument();
     expect(screen.getByText("API Keys")).toBeInTheDocument();

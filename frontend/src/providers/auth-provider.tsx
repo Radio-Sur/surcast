@@ -1,12 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { httpClient } from "@/lib/api";
 import { STORAGE_KEYS } from "@/lib/constants";
+import { isHttpError } from "@/lib/is-http-error";
+import { CURRENT_USER_KEY, storeSession } from "@/lib/session";
 import { localTokenStorage, subscribeToken } from "@/lib/token-storage";
-import type { AuthResponse, User } from "@/types";
+import type { AuthResponse } from "@/types";
+import type { CurrentUser } from "@/types/accounts";
 
 interface AuthContextType {
-  user: User | null;
+  user: CurrentUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   setupComplete: boolean | null;
@@ -21,12 +24,10 @@ export const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const token = useSyncExternalStore(subscribeToken, localTokenStorage.getAccessToken);
-  const [loginUser, setLoginUser] = useState<User | null>(null);
 
   useEffect(() => {
     const changedInAnotherTab = (event: StorageEvent) => {
       if (event.key === STORAGE_KEYS.ACCESS_TOKEN || event.key === null) {
-        setLoginUser(null);
         void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
       }
     };
@@ -42,10 +43,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const meQuery = useQuery({
-    queryKey: ["auth", "me"],
-    queryFn: () => httpClient.get<User>("/auth/me"),
+    queryKey: CURRENT_USER_KEY,
+    queryFn: () => httpClient.get<CurrentUser>("/auth/me"),
     enabled: !!token,
     staleTime: 30_000,
+    // Picks up roles an administrator changed in the meantime.
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -53,19 +56,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isInitializing = setupQuery.isPending || (!!token && meQuery.isLoading);
 
-  const user = token ? (loginUser ?? meQuery.data ?? null) : null;
+  const user = token ? (meQuery.data ?? null) : null;
 
+  // A failed refresh of a known account ends the session only when the server rejects it, not on a lost connection.
+  const sessionLost = meQuery.isLoadingError || (meQuery.isRefetchError && isHttpError(meQuery.error).status === 401);
   useEffect(() => {
-    if (meQuery.isError) {
+    if (sessionLost) {
       console.warn("Failed to fetch current user, clearing session");
       localTokenStorage.clear();
     }
-  }, [meQuery.isError]);
+  }, [sessionLost]);
 
   useEffect(() => {
     if (!token) {
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
-      setLoginUser(null);
     }
   }, [token, queryClient]);
 
@@ -78,20 +82,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setupComplete,
         token,
         login: async (username: string, password: string) => {
-          const authResponse = await httpClient.post<AuthResponse>("/auth/login", {
+          const session = await httpClient.post<AuthResponse>("/auth/login", {
             username,
             password,
           });
           queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
-          localTokenStorage.setRefreshToken(authResponse.refresh_token);
-          localTokenStorage.setAccessToken(authResponse.access_token);
-          setLoginUser(authResponse.user);
-          queryClient.setQueryData(["auth", "me"], authResponse.user);
+          storeSession(queryClient, session);
         },
         logout: () => {
           localTokenStorage.clear();
           queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
-          setLoginUser(null);
         },
         refreshSetupStatus: () => queryClient.invalidateQueries({ queryKey: ["setup", "status"] }),
       }}

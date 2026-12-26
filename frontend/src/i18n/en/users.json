@@ -1,8 +1,6 @@
 {
-  "title": "Users",
   "add": "Add account",
   "password": "Password",
-  "create_failed": "Could not create account",
   "demo_not_ready": "After creating this account, choose Configure sandbox from its user menu. Demo sign-in is enabled only after provisioning.",
   "sandbox_title": "Configure sandbox",
   "sandbox_help": "Assign an existing shared station. Playback, queue and station settings are shared with the main account. Its entire library and the selected playlists are copied for the demo account, including audio files. Playlist copies can be edited independently.",
@@ -17,17 +15,157 @@
   "sandbox_reset_confirm": "Discard guest changes and restore the saved initial state?",
   "sandbox_replace_warning": "Preparing again replaces the demo library and playlists. Reset restores their saved state and removes guest-created playlists, including their references in the shared station. Neither operation resets station settings, clears its queue or stops playback.",
   "sandbox_failed": "Could not configure the sandbox",
-  "subtitle": "Manage user accounts and roles.",
   "table_username": "Username",
-  "table_role": "Role",
   "table_created": "Created",
   "empty": "No users found.",
   "edit": "Edit",
   "delete": "Delete",
-  "edit_title": "Edit User",
-  "role_label": "Role",
   "role_admin": "Admin",
   "role_demo": "Demo",
-  "delete_title": "Delete User",
-  "delete_message": "This action cannot be undone. The user will lose access immediately."
+  "title": "Users",
+  "subtitle": "Accounts and what they may do.",
+  "tab_accounts": "Accounts",
+  "tab_roles": "Roles",
+  "accounts_intro": "Everyone who can sign in to the panel.",
+  "table_access": "Type and roles",
+  "table_last_login": "Last sign-in",
+  "last_login_never": "Never",
+  "own_account": "You",
+  "disabled": "Disabled",
+  "without_roles": "No roles",
+  "username_help": "Used to sign in. It cannot be changed later.",
+  "display_name": "Display name",
+  "display_name_help": "Optional, shown in the panel instead of the username.",
+  "type_label": "Account type",
+  "role_user": "User",
+  "type_help_admin": "May do everything, including managing accounts and roles.",
+  "type_help_user": "May do what the assigned roles allow.",
+  "type_help_demo": "Works in a sandbox with its own copy of the library.",
+  "roles_label": "Roles",
+  "no_roles_yet": "There are no roles yet. Create one in the Roles tab. Without a role this account will see nothing.",
+  "no_roles_chosen": "Without a role this account will see nothing.",
+  "password_help": "At least 8 characters",
+  "new_password": "New password",
+  "new_password_help": "Leave empty to keep the current one. A change signs the account out everywhere.",
+  "own_password": "You can change your own password on the page",
+  "own_password_link": "My account",
+  "active_label": "Active account",
+  "active_help": "A disabled account is signed out at once and cannot sign in.",
+  "protected_own": "This is your account, so you cannot change its type or disable it here.",
+  "protected_last_admin": "This is the last active administrator, so its type and state cannot be changed.",
+  "demo_leaves_sandbox": "Changing the type deletes the sandbox of this account, along with its copy of the library.",
+  "edit_title": "Edit account {{name}}",
+  "delete_title": "Delete account?",
+  "delete_message": "The account “{{name}}” will lose access immediately. This action cannot be undone.",
+  "roles_intro": "A role is a set of permissions you can give to many accounts at once.",
+  "roles_empty": "There are no roles yet. Create the first one to give accounts access to stations and music.",
+  "role_new": "New role",
+  "role_edit_named": "Edit role {{name}}",
+  "role_delete_named": "Delete role {{name}}",
+  "role_edit_title": "Edit role {{name}}",
+  "role_name": "Role name",
+  "role_description": "Description",
+  "role_description_help": "Optional, helps to pick the right role for an account.",
+  "role_user_count_one": "{{count}} account",
+  "role_user_count_other": "{{count}} accounts",
+  "role_station_count_one": "{{count}} station",
+  "role_station_count_other": "{{count}} stations",
+  "role_delete_title": "Delete role “{{name}}”?",
+  "role_delete_unused": "No account has this role.",
+  "role_delete_message_one": "{{count}} account will lose this role and the access it gives.",
+  "role_delete_message_other": "{{count}} accounts will lose this role and the access it gives.",
+  "all_stations": "All stations",
+  "section_global": "Library and system",
+  "section_all_stations_help": "Applies to every station, including ones created later.",
+  "section_stations": "Selected stations",
+  "section_stations_help": "Add a station to give permissions on it alone.",
+  "section_station_inherits": "Locked permissions come from the “All stations” section.",
+  "station_add": "Add a station",
+  "station_choose": "Choose a station",
+  "station_remove": "Remove station from the role",
+  "permission_count_one": "{{count}} permission",
+  "permission_count_other": "{{count}} permissions",
+  "permission_groups": {
+    "library": "Library",
+    "system": "System",
+    "on_air": "Programme and broadcast",
+    "live": "DJs and recordings",
+    "management": "Settings and statistics"
+  },
+  "permissions": {
+    "library": {
+      "view": {
+        "label": "Browse the library",
+        "help": "Music, files and playlists, without changing anything."
+      },
+      "edit": {
+        "label": "Add and edit music",
+        "help": "Upload songs, edit their details, create folders and move files."
+      },
+      "delete": {
+        "label": "Delete music",
+        "help": "Permanently remove songs, files and folders from the disk."
+      }
+    },
+    "playlists": {
+      "edit": {
+        "label": "Manage playlists",
+        "help": "Create, change and delete playlists."
+      }
+    },
+    "stations": {
+      "create": {
+        "label": "Create stations",
+        "help": "Whoever creates a station has every permission on it."
+      }
+    },
+    "system": {
+      "settings": {
+        "label": "System settings",
+        "help": "The Icecast server and how long statistics and recordings are kept."
+      }
+    },
+    "station": {
+      "view": {
+        "label": "View the station",
+        "help": "Its queue, library, schedule and what is on air."
+      },
+      "broadcast": {
+        "label": "Start and stop the broadcast",
+        "help": "Play, pause, stop and restart the station."
+      },
+      "queue": {
+        "label": "Manage the queue",
+        "help": "Add, move, remove and skip songs. Picking songs also needs “Browse the library”."
+      },
+      "programming": {
+        "label": "Plan the programme",
+        "help": "The station's library, schedule, AutoDJ and TTS rules."
+      },
+      "settings": {
+        "label": "Station settings",
+        "help": "Name, description, transitions between songs and other options."
+      },
+      "mounts": {
+        "label": "Mountpoints",
+        "help": "Stream addresses, formats and quality."
+      },
+      "streamers": {
+        "label": "DJs",
+        "help": "DJ accounts, live settings and disconnecting a DJ."
+      },
+      "recordings": {
+        "label": "Recordings",
+        "help": "Listen to, download and delete recorded shows."
+      },
+      "reports": {
+        "label": "Statistics",
+        "help": "Listeners, play history and reports."
+      },
+      "delete": {
+        "label": "Delete the station",
+        "help": "For good, with its queue, schedule and history."
+      }
+    }
+  }
 }

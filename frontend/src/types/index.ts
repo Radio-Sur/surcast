@@ -1,11 +1,5 @@
+import type { CurrentUser } from "./accounts";
 import type { QueueTts } from "./tts";
-
-export interface User {
-  id: string;
-  username: string;
-  role: "admin" | "demo";
-  created_at: string;
-}
 
 export interface Station {
   id: string;
@@ -28,7 +22,7 @@ export interface Station {
 export interface AuthResponse {
   access_token: string;
   refresh_token: string;
-  user: User;
+  user: CurrentUser;
 }
 
 export interface ApiKey {

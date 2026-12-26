@@ -1,0 +1,47 @@
+import type { AuthResponse } from "@/types";
+import type { CurrentUser, Role, User } from "@/types/accounts";
+
+export function fakeUser(overrides?: Partial<User>): User {
+  return {
+    id: "1",
+    username: "admin",
+    display_name: "",
+    role: "admin",
+    is_active: true,
+    last_login_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    role_ids: [],
+    ...overrides,
+  };
+}
+
+export function fakeCurrentUser(overrides?: Partial<CurrentUser>): CurrentUser {
+  const user = fakeUser(overrides);
+  return {
+    ...user,
+    // Like the backend, which restricts demo accounts by other means.
+    permissions: { all: user.role !== "user", global: [], every_station: [], stations: {} },
+    ...overrides,
+  };
+}
+
+export function fakeAuthResponse(overrides?: Partial<CurrentUser>): AuthResponse {
+  return {
+    access_token: "mock-access-token",
+    refresh_token: "mock-refresh-token",
+    user: fakeCurrentUser(overrides),
+  };
+}
+
+export function fakeRole(overrides?: Partial<Role>): Role {
+  return {
+    id: "role-1",
+    name: "Presenter",
+    description: "",
+    permissions: [],
+    all_stations_permissions: [],
+    stations: [],
+    user_count: 0,
+    ...overrides,
+  };
+}

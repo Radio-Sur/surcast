@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usersService } from "@/lib/services/users";
+import { CURRENT_USER_KEY } from "@/lib/session";
+import type { UpdateUser } from "@/types/accounts";
 
 export function useUsers() {
   return useQuery({
@@ -8,34 +10,41 @@ export function useUsers() {
   });
 }
 
-export function useCreateUser() {
+/** Roles count their accounts, so both lists change together. */
+function useInvalidateAccounts() {
   const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: ["users"] });
+    queryClient.invalidateQueries({ queryKey: ["roles"] });
+  };
+}
+
+export function useCreateUser() {
+  const invalidate = useInvalidateAccounts();
   return useMutation({
     mutationFn: usersService.create,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
-    },
+    onSuccess: invalidate,
   });
 }
 
 export function useUpdateUser() {
   const queryClient = useQueryClient();
+  const invalidate = useInvalidateAccounts();
 
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { role?: string } }) => usersService.update(id, data),
+    mutationFn: ({ id, data }: { id: string; data: UpdateUser }) => usersService.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: CURRENT_USER_KEY });
     },
   });
 }
 
 export function useDeleteUser() {
-  const queryClient = useQueryClient();
+  const invalidate = useInvalidateAccounts();
 
   return useMutation({
     mutationFn: (id: string) => usersService.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["users"] });
-    },
+    onSuccess: invalidate,
   });
 }

@@ -1,8 +1,6 @@
 {
-  "title": "Użytkownicy",
   "add": "Dodaj konto",
   "password": "Hasło",
-  "create_failed": "Nie udało się utworzyć konta",
   "demo_not_ready": "Po utworzeniu konta wybierz „Konfiguruj sandbox” w menu użytkownika. Logowanie Demo jest dostępne dopiero po przygotowaniu sandboxu.",
   "sandbox_title": "Konfiguruj sandbox",
   "sandbox_help": "Przypisz istniejącą, współdzieloną stację. Odtwarzanie, kolejka i ustawienia stacji są wspólne z kontem głównym. Cała jej biblioteka i wybrane playlisty zostaną skopiowane dla konta demo, łącznie z plikami audio. Kopie playlist można edytować niezależnie.",
@@ -17,17 +15,165 @@
   "sandbox_reset_confirm": "Usunąć zmiany gości i przywrócić zapisany stan początkowy?",
   "sandbox_replace_warning": "Ponowne przygotowanie zastępuje bibliotekę i playlisty demo. Reset przywraca ich zapisany stan i usuwa playlisty utworzone przez gości, wraz z ich powiązaniami we wspólnej stacji. Żadna z tych operacji nie resetuje ustawień stacji, nie czyści kolejki ani nie zatrzymuje odtwarzania.",
   "sandbox_failed": "Nie udało się skonfigurować sandboxu",
-  "subtitle": "Zarządzaj kontami i rolami użytkowników.",
   "table_username": "Nazwa użytkownika",
-  "table_role": "Rola",
   "table_created": "Utworzono",
   "empty": "Nie znaleziono użytkowników.",
   "edit": "Edytuj",
   "delete": "Usuń",
-  "edit_title": "Edytuj użytkownika",
-  "role_label": "Rola",
   "role_admin": "Admin",
   "role_demo": "Demo",
-  "delete_title": "Usuń użytkownika",
-  "delete_message": "Tej operacji nie można cofnąć. Użytkownik natychmiast straci dostęp."
+  "title": "Użytkownicy",
+  "subtitle": "Konta i to, co mogą robić.",
+  "tab_accounts": "Konta",
+  "tab_roles": "Role",
+  "accounts_intro": "Wszyscy, którzy mogą zalogować się do panelu.",
+  "table_access": "Typ i role",
+  "table_last_login": "Ostatnie logowanie",
+  "last_login_never": "Nigdy",
+  "own_account": "Ty",
+  "disabled": "Wyłączone",
+  "without_roles": "Bez ról",
+  "username_help": "Służy do logowania. Później nie można jej zmienić.",
+  "display_name": "Nazwa wyświetlana",
+  "display_name_help": "Opcjonalna, widoczna w panelu zamiast nazwy użytkownika.",
+  "type_label": "Typ konta",
+  "role_user": "Użytkownik",
+  "type_help_admin": "Może wszystko, także zarządzać kontami i rolami.",
+  "type_help_user": "Może to, na co pozwalają przypisane role.",
+  "type_help_demo": "Działa w sandboxie z własną kopią biblioteki.",
+  "roles_label": "Role",
+  "no_roles_yet": "Nie ma jeszcze żadnej roli. Utwórz ją w zakładce Role. Bez roli to konto nic nie zobaczy.",
+  "no_roles_chosen": "Bez roli to konto nic nie zobaczy.",
+  "password_help": "Co najmniej 8 znaków",
+  "new_password": "Nowe hasło",
+  "new_password_help": "Zostaw puste, aby nie zmieniać hasła. Zmiana wyloguje konto ze wszystkich urządzeń.",
+  "own_password": "Swoje hasło zmienisz na stronie",
+  "own_password_link": "Moje konto",
+  "active_label": "Konto aktywne",
+  "active_help": "Wyłączone konto zostaje od razu wylogowane i nie może się zalogować.",
+  "protected_own": "To Twoje konto, dlatego nie możesz tu zmienić jego typu ani go wyłączyć.",
+  "protected_last_admin": "To ostatni aktywny administrator, dlatego nie można zmienić typu tego konta ani go wyłączyć.",
+  "demo_leaves_sandbox": "Zmiana typu usunie sandbox tego konta razem z jego kopią biblioteki.",
+  "edit_title": "Edycja konta {{name}}",
+  "delete_title": "Usunąć konto?",
+  "delete_message": "Konto „{{name}}” natychmiast straci dostęp. Tej operacji nie można cofnąć.",
+  "roles_intro": "Rola to zestaw uprawnień, który możesz nadać wielu kontom naraz.",
+  "roles_empty": "Nie ma jeszcze żadnej roli. Utwórz pierwszą, aby dać kontom dostęp do stacji i muzyki.",
+  "role_new": "Nowa rola",
+  "role_edit_named": "Edytuj rolę {{name}}",
+  "role_delete_named": "Usuń rolę {{name}}",
+  "role_edit_title": "Edycja roli {{name}}",
+  "role_name": "Nazwa roli",
+  "role_description": "Opis",
+  "role_description_help": "Opcjonalny, ułatwia wybór roli dla konta.",
+  "role_user_count_one": "{{count}} konto",
+  "role_user_count_few": "{{count}} konta",
+  "role_user_count_many": "{{count}} kont",
+  "role_user_count_other": "{{count}} konta",
+  "role_station_count_one": "{{count}} stacja",
+  "role_station_count_few": "{{count}} stacje",
+  "role_station_count_many": "{{count}} stacji",
+  "role_station_count_other": "{{count}} stacji",
+  "role_delete_title": "Usunąć rolę „{{name}}”?",
+  "role_delete_unused": "Żadne konto nie ma tej roli.",
+  "role_delete_message_one": "{{count}} konto straci tę rolę i dostęp, który ona daje.",
+  "role_delete_message_few": "{{count}} konta stracą tę rolę i dostęp, który ona daje.",
+  "role_delete_message_many": "{{count}} kont straci tę rolę i dostęp, który ona daje.",
+  "role_delete_message_other": "{{count}} konta straci tę rolę i dostęp, który ona daje.",
+  "all_stations": "Wszystkie stacje",
+  "section_global": "Biblioteka i system",
+  "section_all_stations_help": "Obowiązują na każdej stacji, także na utworzonych później.",
+  "section_stations": "Wybrane stacje",
+  "section_stations_help": "Dodaj stację, aby nadać uprawnienia tylko na niej.",
+  "section_station_inherits": "Zablokowane uprawnienia pochodzą z sekcji „Wszystkie stacje”.",
+  "station_add": "Dodaj stację",
+  "station_choose": "Wybierz stację",
+  "station_remove": "Usuń stację z roli",
+  "permission_count_one": "{{count}} uprawnienie",
+  "permission_count_few": "{{count}} uprawnienia",
+  "permission_count_many": "{{count}} uprawnień",
+  "permission_count_other": "{{count}} uprawnienia",
+  "permission_groups": {
+    "library": "Biblioteka",
+    "system": "System",
+    "on_air": "Program i nadawanie",
+    "live": "DJ-e i nagrania",
+    "management": "Ustawienia i statystyki"
+  },
+  "permissions": {
+    "library": {
+      "view": {
+        "label": "Przeglądanie biblioteki",
+        "help": "Muzyka, pliki i playlisty, bez możliwości zmian."
+      },
+      "edit": {
+        "label": "Dodawanie i edycja muzyki",
+        "help": "Przesyłanie utworów, zmiana ich opisów, tworzenie folderów i przenoszenie plików."
+      },
+      "delete": {
+        "label": "Usuwanie muzyki",
+        "help": "Trwałe usuwanie utworów, plików i folderów z dysku."
+      }
+    },
+    "playlists": {
+      "edit": {
+        "label": "Zarządzanie playlistami",
+        "help": "Tworzenie, zmienianie i usuwanie playlist."
+      }
+    },
+    "stations": {
+      "create": {
+        "label": "Tworzenie stacji",
+        "help": "Kto utworzy stację, ma na niej wszystkie uprawnienia."
+      }
+    },
+    "system": {
+      "settings": {
+        "label": "Ustawienia systemu",
+        "help": "Serwer Icecast oraz czas przechowywania statystyk i nagrań."
+      }
+    },
+    "station": {
+      "view": {
+        "label": "Podgląd stacji",
+        "help": "Kolejka, biblioteka, harmonogram i to, co jest na antenie."
+      },
+      "broadcast": {
+        "label": "Włączanie i wyłączanie nadawania",
+        "help": "Odtwarzanie, pauza, zatrzymanie i restart stacji."
+      },
+      "queue": {
+        "label": "Zarządzanie kolejką",
+        "help": "Dodawanie, przesuwanie, usuwanie i pomijanie utworów. Do wybierania utworów potrzebne jest też „Przeglądanie biblioteki”."
+      },
+      "programming": {
+        "label": "Układanie programu",
+        "help": "Biblioteka stacji, harmonogram, AutoDJ i reguły TTS."
+      },
+      "settings": {
+        "label": "Ustawienia stacji",
+        "help": "Nazwa, opis, przejścia między utworami i inne opcje."
+      },
+      "mounts": {
+        "label": "Mountpointy",
+        "help": "Adresy strumieni, formaty i jakość."
+      },
+      "streamers": {
+        "label": "DJ-e",
+        "help": "Konta DJ-ów, ustawienia wejścia na żywo i rozłączanie DJ-a."
+      },
+      "recordings": {
+        "label": "Nagrania",
+        "help": "Odsłuchiwanie, pobieranie i usuwanie nagranych audycji."
+      },
+      "reports": {
+        "label": "Statystyki",
+        "help": "Słuchacze, historia odtwarzania i raporty."
+      },
+      "delete": {
+        "label": "Usuwanie stacji",
+        "help": "Na stałe, razem z kolejką, harmonogramem i historią."
+      }
+    }
+  }
 }

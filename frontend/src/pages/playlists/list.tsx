@@ -30,6 +30,7 @@ import { MobileList } from "@/components/mobile-list";
 import { PageHeader } from "@/components/page-header";
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useCreatePlaylist, useDeletePlaylist, usePlaylists } from "@/hooks/use-playlists";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
@@ -40,6 +41,7 @@ import { ChartChip, PlaylistModeField } from "./playlist-mode";
 export function PlaylistsListPage() {
   const { t } = useTranslation();
   const { showError } = useSnackbar();
+  const canEdit = usePermissions().can("playlists.edit");
   const { data: playlists, isLoading, isError, error } = usePlaylists();
   const createPlaylist = useCreatePlaylist();
   const deletePlaylist = useDeletePlaylist();
@@ -115,9 +117,11 @@ export function PlaylistsListPage() {
         title={t("playlists:title")}
         subtitle={t("playlists:subtitle")}
         actions={
-          <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
-            {t("playlists:new")}
-          </Button>
+          canEdit && (
+            <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
+              {t("playlists:new")}
+            </Button>
+          )
         }
       />
 
@@ -125,9 +129,11 @@ export function PlaylistsListPage() {
         <Paper variant="outlined" sx={{ p: 6, textAlign: "center", borderRadius: 3 }}>
           <PlaylistPlay sx={{ fontSize: 48, mb: 1, opacity: 0.3 }} />
           <Typography>{t("playlists:empty")}</Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t("playlists:empty_hint")}
-          </Typography>
+          {canEdit && (
+            <Typography variant="body2" color="text.secondary">
+              {t("playlists:empty_hint")}
+            </Typography>
+          )}
         </Paper>
       ) : isMobile ? (
         <MobileList>
@@ -168,12 +174,16 @@ export function PlaylistsListPage() {
                       icon: <Visibility fontSize="small" />,
                       onClick: () => navigate(`/playlists/${p.slug || p.id}`),
                     },
-                    {
-                      label: t("common:delete"),
-                      icon: <Delete fontSize="small" />,
-                      destructive: true,
-                      onClick: () => setDeleteId(p.id),
-                    },
+                    ...(canEdit
+                      ? [
+                          {
+                            label: t("common:delete"),
+                            icon: <Delete fontSize="small" />,
+                            destructive: true,
+                            onClick: () => setDeleteId(p.id),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </CardContent>
@@ -240,16 +250,18 @@ export function PlaylistsListPage() {
                     >
                       <Visibility fontSize="small" />
                     </IconButton>
-                    <IconButton
-                      size="small"
-                      color="error"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteId(p.id);
-                      }}
-                    >
-                      <Delete fontSize="small" />
-                    </IconButton>
+                    {canEdit && (
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteId(p.id);
+                        }}
+                      >
+                        <Delete fontSize="small" />
+                      </IconButton>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

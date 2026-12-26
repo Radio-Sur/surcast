@@ -13,9 +13,11 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useAuth } from "@/hooks/use-auth";
+import { usePermissions } from "@/hooks/use-permissions";
+import { ACCOUNT_PAGE } from "./pages";
 
 const LANGUAGES = [
   { code: "en", label: "English", flag: "🇬🇧" },
@@ -25,11 +27,13 @@ const LANGUAGES = [
 export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
   const { t, i18n } = useTranslation("nav");
   const { user, logout } = useAuth();
+  const access = usePermissions();
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [langAnchorEl, setLangAnchorEl] = useState<HTMLElement | null>(null);
 
-  const initials = user?.username?.slice(0, 2).toUpperCase() ?? "U";
+  const name = user?.display_name || user?.username;
+  const initials = name?.slice(0, 2).toUpperCase() ?? "U";
 
   const handleLangChange = (code: string) => {
     i18n.changeLanguage(code);
@@ -128,7 +132,7 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
       <IconButton
         onClick={(e) => setAnchorEl(e.currentTarget)}
         size="small"
-        aria-label={user?.username}
+        aria-label={name}
         sx={{
           borderRadius: { xs: "50%", sm: 3 },
           width: { xs: 38, sm: "auto" },
@@ -143,7 +147,7 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
         }}
       >
         <Typography variant="body2" sx={{ fontWeight: 600, display: { xs: "none", sm: "block" } }}>
-          {user?.username}
+          {name}
         </Typography>
         <Avatar
           sx={{
@@ -169,11 +173,22 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
         }}
       >
         <Box sx={{ px: 2, py: 1.5 }}>
+          {user?.display_name && <Typography variant="body2">{user.display_name}</Typography>}
           <Typography variant="body2" sx={{ fontWeight: 700 }}>
             @{user?.username}
           </Typography>
         </Box>
         <Divider />
+        {ACCOUNT_PAGE.allowed(access) && (
+          <MenuItem
+            component={Link}
+            to={ACCOUNT_PAGE.path}
+            onClick={() => setAnchorEl(null)}
+            sx={{ borderRadius: 2, my: 0.5, px: 2, py: 1 }}
+          >
+            {t("account")}
+          </MenuItem>
+        )}
         <MenuItem onClick={handleLogout} sx={{ borderRadius: 2, my: 0.5, px: 2, py: 1 }}>
           {t("log_out")}
         </MenuItem>

@@ -47,6 +47,7 @@ import { SongDetailsDialog } from "@/components/song-details-dialog";
 import { UploadSongDialog } from "@/components/upload-song-dialog";
 import { useFolders } from "@/hooks/use-files";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { usePermissions } from "@/hooks/use-permissions";
 import {
   useDeleteSong,
   useDeleteSongsBatch,
@@ -71,6 +72,9 @@ function matchesFolder(song: Song, folder: string) {
 export function SongsPage() {
   const { t } = useTranslation();
   const { showSnackbar, showError } = useSnackbar();
+  const { can } = usePermissions();
+  const canEdit = can("library.edit");
+  const canDelete = can("library.delete");
   const { data: stations } = useStations();
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
@@ -137,7 +141,7 @@ export function SongsPage() {
   const { mutate: scanOnMount } = useScanLibrary();
   const scannedRef = useRef(false);
   useEffect(() => {
-    if (scannedRef.current) return;
+    if (!canEdit || scannedRef.current) return;
     scannedRef.current = true;
     scanOnMount(undefined, {
       onSuccess: (report) => {
@@ -149,7 +153,7 @@ export function SongsPage() {
         reportHttpError(showError, err, "Failed to scan music library");
       },
     });
-  }, [scanOnMount, showSnackbar, showError, t]);
+  }, [canEdit, scanOnMount, showSnackbar, showError, t]);
 
   const handleDelete = async () => {
     if (deleteId) {
@@ -245,7 +249,7 @@ export function SongsPage() {
               color={missingOnly ? "primary" : "default"}
               variant={missingOnly ? "filled" : "outlined"}
             />
-            {isMobile && filtered && filtered.length > 0 && (
+            {canDelete && isMobile && filtered && filtered.length > 0 && (
               <Button size="small" variant="text" onClick={handleSelectAll}>
                 {selectedIds.size === filtered.length ? t("common:clear") : t("common:select_all")}
               </Button>
@@ -266,14 +270,16 @@ export function SongsPage() {
                 </Button>
               </>
             )}
-            {missingCount > 0 && (
+            {canDelete && missingCount > 0 && (
               <Button variant="outlined" color="error" startIcon={<Delete />} onClick={() => setPurgeOpen(true)}>
                 {t("songs:delete_all_missing")}
               </Button>
             )}
-            <Button variant="contained" startIcon={<Add />} onClick={() => setUploadOpen(true)}>
-              {t("songs:upload")}
-            </Button>
+            {canEdit && (
+              <Button variant="contained" startIcon={<Add />} onClick={() => setUploadOpen(true)}>
+                {t("songs:upload")}
+              </Button>
+            )}
           </>
         }
       />
@@ -356,12 +362,14 @@ export function SongsPage() {
                 <CardContent
                   sx={{ p: 1.5, "&:last-child": { pb: 1.5 }, display: "flex", alignItems: "center", gap: 1 }}
                 >
-                  <Checkbox
-                    size="small"
-                    checked={selectedIds.has(song.id)}
-                    onChange={() => handleSelectOne(song.id)}
-                    slotProps={{ input: { "aria-label": song.title } }}
-                  />
+                  {canDelete && (
+                    <Checkbox
+                      size="small"
+                      checked={selectedIds.has(song.id)}
+                      onChange={() => handleSelectOne(song.id)}
+                      slotProps={{ input: { "aria-label": song.title } }}
+                    />
+                  )}
                   <SongCover songId={song.id} hasCover={song.has_cover} />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
@@ -393,18 +401,26 @@ export function SongsPage() {
                         icon: <InfoOutlined fontSize="small" />,
                         onClick: () => setDetailsSongId(song.id),
                       },
-                      {
-                        label: t("common:edit"),
-                        icon: <Edit fontSize="small" />,
-                        onClick: () =>
-                          setEditSong({ id: song.id, title: song.title, artist: song.artist, album: song.album }),
-                      },
-                      {
-                        label: t("common:delete"),
-                        icon: <Delete fontSize="small" />,
-                        onClick: () => setDeleteId(song.id),
-                        destructive: true,
-                      },
+                      ...(canEdit
+                        ? [
+                            {
+                              label: t("common:edit"),
+                              icon: <Edit fontSize="small" />,
+                              onClick: () =>
+                                setEditSong({ id: song.id, title: song.title, artist: song.artist, album: song.album }),
+                            },
+                          ]
+                        : []),
+                      ...(canDelete
+                        ? [
+                            {
+                              label: t("common:delete"),
+                              icon: <Delete fontSize="small" />,
+                              onClick: () => setDeleteId(song.id),
+                              destructive: true,
+                            },
+                          ]
+                        : []),
                     ]}
                   />
                 </CardContent>
@@ -432,14 +448,16 @@ export function SongsPage() {
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 600, width: 50 }}>
-                  <Checkbox
-                    size="small"
-                    indeterminate={selectedIds.size > 0 && selectedIds.size < (filtered?.length ?? 0)}
-                    checked={filtered ? selectedIds.size === filtered.length : false}
-                    onChange={handleSelectAll}
-                  />
-                </TableCell>
+                {canDelete && (
+                  <TableCell sx={{ fontWeight: 600, width: 50 }}>
+                    <Checkbox
+                      size="small"
+                      indeterminate={selectedIds.size > 0 && selectedIds.size < (filtered?.length ?? 0)}
+                      checked={filtered ? selectedIds.size === filtered.length : false}
+                      onChange={handleSelectAll}
+                    />
+                  </TableCell>
+                )}
                 <TableCell sx={{ fontWeight: 600, width: 50 }} />
                 <TableCell sortDirection={sortKey === "title" ? sortOrder : false}>
                   <TableSortLabel
@@ -485,13 +503,15 @@ export function SongsPage() {
               {filtered && filtered.length > 0 ? (
                 filtered.map((song) => (
                   <TableRow key={song.id} hover>
-                    <TableCell>
-                      <Checkbox
-                        size="small"
-                        checked={selectedIds.has(song.id)}
-                        onChange={() => handleSelectOne(song.id)}
-                      />
-                    </TableCell>
+                    {canDelete && (
+                      <TableCell>
+                        <Checkbox
+                          size="small"
+                          checked={selectedIds.has(song.id)}
+                          onChange={() => handleSelectOne(song.id)}
+                        />
+                      </TableCell>
+                    )}
                     <TableCell>
                       <SongCover songId={song.id} hasCover={song.has_cover} />
                     </TableCell>
@@ -537,35 +557,39 @@ export function SongsPage() {
                         >
                           <InfoOutlined fontSize="small" />
                         </IconButton>
-                        <IconButton
-                          size="small"
-                          aria-label={t("common:edit")}
-                          onClick={() =>
-                            setEditSong({
-                              id: song.id,
-                              title: song.title,
-                              artist: song.artist,
-                              album: song.album,
-                            })
-                          }
-                        >
-                          <Edit fontSize="small" />
-                        </IconButton>
-                        <IconButton
-                          size="small"
-                          aria-label={t("common:delete")}
-                          onClick={() => setDeleteId(song.id)}
-                          color="error"
-                        >
-                          <Delete fontSize="small" />
-                        </IconButton>
+                        {canEdit && (
+                          <IconButton
+                            size="small"
+                            aria-label={t("common:edit")}
+                            onClick={() =>
+                              setEditSong({
+                                id: song.id,
+                                title: song.title,
+                                artist: song.artist,
+                                album: song.album,
+                              })
+                            }
+                          >
+                            <Edit fontSize="small" />
+                          </IconButton>
+                        )}
+                        {canDelete && (
+                          <IconButton
+                            size="small"
+                            aria-label={t("common:delete")}
+                            onClick={() => setDeleteId(song.id)}
+                            color="error"
+                          >
+                            <Delete fontSize="small" />
+                          </IconButton>
+                        )}
                       </Box>
                     </TableCell>
                   </TableRow>
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={8} align="center" sx={{ py: 6, color: "text.secondary" }}>
+                  <TableCell colSpan={canDelete ? 8 : 7} align="center" sx={{ py: 6, color: "text.secondary" }}>
                     {emptyText}
                   </TableCell>
                 </TableRow>
@@ -577,7 +601,7 @@ export function SongsPage() {
 
       <UploadSongDialog
         open={uploadOpen}
-        stations={stations}
+        stations={stations?.filter((station) => can("station.programming", station.id))}
         onFinished={({ created, failed, skipped }) => {
           queryClient.invalidateQueries({ queryKey: ["songs"] });
           if (created > 0) {

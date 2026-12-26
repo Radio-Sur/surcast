@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { localTokenStorage } from "@/lib/token-storage";
+import { fakeCurrentUser } from "@/mocks/accounts";
 import { server } from "@/mocks/server";
 import { AuthContext, AuthProvider } from "@/providers/auth-provider";
 import { setupAuth } from "@/test/test-utils";
@@ -150,5 +151,28 @@ describe("AuthProvider", () => {
     status = true;
     screen.getByTestId("refreshStatus").click();
     await waitFor(() => expect(screen.getByTestId("setupComplete")).toHaveTextContent("true"));
+  });
+
+  it("keeps the session when refreshing the account fails for another reason than a rejection", async () => {
+    setupAuth();
+    const { queryClient } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("isAuthenticated")).toHaveTextContent("true"));
+    server.use(http.get("/api/auth/me", () => HttpResponse.json(null, { status: 503 })));
+    await act(() => queryClient.refetchQueries({ queryKey: ["auth", "me"] }));
+    expect(queryClient.getQueryState(["auth", "me"])?.status).toBe("error");
+    expect(screen.getByTestId("isAuthenticated")).toHaveTextContent("true");
+  });
+
+  it("picks up changed permissions after signing in", async () => {
+    server.use(
+      http.get("/api/setup/status", () => HttpResponse.json({ setup_complete: true })),
+      http.get("/api/auth/me", () => HttpResponse.json(fakeCurrentUser({ username: "renamed" }))),
+    );
+    const { queryClient } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("isLoading")).toHaveTextContent("false"));
+    screen.getByTestId("login").click();
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("admin"));
+    await act(() => queryClient.refetchQueries({ queryKey: ["auth", "me"] }));
+    await waitFor(() => expect(screen.getByTestId("user")).toHaveTextContent("renamed"));
   });
 });

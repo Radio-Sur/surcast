@@ -5,6 +5,7 @@ import { filesHandlers } from "./handlers/files";
 import { icecastHandlers } from "./handlers/icecast";
 import { listenersHandlers } from "./handlers/listeners";
 import { playlistsHandlers } from "./handlers/playlists";
+import { rolesHandlers } from "./handlers/roles";
 import { scheduleHandlers } from "./handlers/schedule";
 import { songsHandlers } from "./handlers/songs";
 import { stationsHandlers } from "./handlers/stations";
@@ -20,6 +21,7 @@ export const server = setupServer(
   ...playlistsHandlers,
   ...scheduleHandlers,
   ...usersHandlers,
+  ...rolesHandlers,
   ...apiKeysHandlers,
   ...icecastHandlers,
   ...listenersHandlers,

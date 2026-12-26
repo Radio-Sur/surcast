@@ -2,7 +2,6 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { server } from "@/mocks/server";
 import { ApiKeysPage } from "@/pages/api-keys";
-import { UsersPage } from "@/pages/users";
 import { render, screen, setupAuth, waitFor } from "@/test/test-utils";
 
 beforeEach(() => {
@@ -12,32 +11,6 @@ beforeEach(() => {
 function setupAuthenticated() {
   setupAuth();
 }
-
-describe("Users Page", () => {
-  it("renders user list", async () => {
-    setupAuthenticated();
-    server.use(
-      http.get("/api/users", () =>
-        HttpResponse.json([
-          {
-            id: "1",
-            username: "admin",
-            role: "admin" as const,
-            created_at: "2026-01-01T00:00:00Z",
-          },
-          { id: "2", username: "jdoe", role: "demo" as const, created_at: "2026-01-01T00:00:00Z" },
-        ]),
-      ),
-    );
-    render(<UsersPage />, { route: "/users" });
-    await waitFor(
-      () => {
-        expect(screen.getByText("jdoe")).toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
-  });
-});
 
 describe("API Keys Page", () => {
   it("renders API keys list", async () => {

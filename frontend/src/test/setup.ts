@@ -2,7 +2,9 @@ import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { resetAuthState } from "@/mocks/handlers/auth";
 import { resetIcecastState } from "@/mocks/handlers/icecast";
+import { seedRoles } from "@/mocks/handlers/roles";
 import { resetTtsState } from "@/mocks/handlers/tts";
+import { seedUsers } from "@/mocks/handlers/users";
 import { server } from "@/mocks/server";
 
 Object.defineProperty(window, "matchMedia", {
@@ -84,5 +86,7 @@ afterEach(() => {
   resetAuthState();
   resetIcecastState();
   resetTtsState();
+  seedUsers();
+  seedRoles();
 });
 afterAll(() => server.close());

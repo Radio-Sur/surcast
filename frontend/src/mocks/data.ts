@@ -12,7 +12,6 @@ import type {
   Station,
   StationSong,
   StreamStatus,
-  User,
 } from "@/types";
 
 let nextId = 1;
@@ -21,16 +20,6 @@ export function resetIds() {
 }
 function genId() {
   return String(nextId++);
-}
-
-export function fakeUser(overrides?: Partial<User>): User {
-  return {
-    id: genId(),
-    username: "admin",
-    role: "admin",
-    created_at: "2026-01-01T00:00:00Z",
-    ...overrides,
-  };
 }
 
 export function fakeStation(overrides?: Partial<Station>): Station {
@@ -175,14 +164,6 @@ export function fakeStreamStatus(overrides?: Partial<StreamStatus>): StreamStatu
     artist: "Test Artist",
     duration: 180,
     ...overrides,
-  };
-}
-
-export function fakeAuthResponse(overrides?: { user?: Partial<User>; access_token?: string; refresh_token?: string }) {
-  return {
-    access_token: "mock-access-token",
-    refresh_token: "mock-refresh-token",
-    user: fakeUser(overrides?.user),
   };
 }
 

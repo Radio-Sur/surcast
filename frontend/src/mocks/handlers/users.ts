@@ -1,14 +1,12 @@
 import { HttpResponse, http } from "msw";
-import { fakeUser } from "@/mocks/data";
+import { fakeUser } from "@/mocks/accounts";
+import type { CreateUser, UpdateUser, User } from "@/types/accounts";
 
-const users = new Map<string, ReturnType<typeof fakeUser>>();
+const users = new Map<string, User>();
 
-export function seedUsers() {
+export function seedUsers(...seed: User[]) {
   users.clear();
-  const admin = fakeUser({ id: "1", username: "admin", role: "admin" });
-  users.set(admin.id, admin);
-  const demo = fakeUser({ id: "2", username: "demo", role: "demo" });
-  users.set(demo.id, demo);
+  for (const user of seed) users.set(user.id, user);
 }
 
 export const usersHandlers = [
@@ -16,17 +14,30 @@ export const usersHandlers = [
     return HttpResponse.json(Array.from(users.values()));
   }),
 
+  http.post("/api/users", async ({ request }) => {
+    const { password: _password, ...body } = (await request.json()) as CreateUser;
+    if (Array.from(users.values()).some((user) => user.username === body.username)) {
+      return HttpResponse.json(
+        { code: "USERNAME_TAKEN", error: "Username already exists", category: "conflict" },
+        { status: 409 },
+      );
+    }
+    const user = fakeUser({ id: `user-${users.size + 1}`, ...body });
+    users.set(user.id, user);
+    return HttpResponse.json(user, { status: 201 });
+  }),
+
   http.put("/api/users/:id", async ({ params, request }) => {
-    const body = (await request.json()) as { role?: "admin" | "demo" };
+    const { password: _password, ...body } = (await request.json()) as UpdateUser;
     const user = users.get(params.id as string);
     if (!user) return HttpResponse.json({ error: "Not found" }, { status: 404 });
-    const updated: typeof user = { ...user, ...body };
-    users.set(params.id as string, updated);
+    const updated = { ...user, ...body };
+    users.set(user.id, updated);
     return HttpResponse.json(updated);
   }),
 
   http.delete("/api/users/:id", ({ params }) => {
     users.delete(params.id as string);
-    return HttpResponse.json({ success: true });
+    return new HttpResponse(null, { status: 204 });
   }),
 ];

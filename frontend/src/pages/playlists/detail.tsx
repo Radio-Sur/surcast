@@ -44,6 +44,7 @@ import { MobileList } from "@/components/mobile-list";
 import { fmt, GripDots } from "@/components/queue";
 import { SongCover } from "@/components/song-cover";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { usePermissions } from "@/hooks/use-permissions";
 import {
   useAddPlaylistToQueue,
   usePlaylist,
@@ -67,12 +68,14 @@ import { SortSongsDialog } from "./sort-songs-dialog";
 
 function SortablePlaylistSongRow({
   song,
+  canEdit,
   selected,
   onToggleSelect,
   onRemove,
   removeDisabled,
 }: {
   song: PlaylistSong;
+  canEdit: boolean;
   selected: boolean;
   onToggleSelect: () => void;
   onRemove: () => void;
@@ -80,7 +83,10 @@ function SortablePlaylistSongRow({
 }) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: song.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: song.id,
+    disabled: !canEdit,
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -94,10 +100,18 @@ function SortablePlaylistSongRow({
     return (
       <Card ref={setNodeRef} style={style} variant="outlined" sx={{ borderRadius: 3 }}>
         <CardContent sx={{ p: 1, "&:last-child": { pb: 1 }, display: "flex", alignItems: "center", gap: 0.5 }}>
-          <IconButton {...attributes} {...listeners} sx={{ touchAction: "none", cursor: "grab" }}>
-            <GripDots />
-          </IconButton>
-          <Checkbox checked={selected} onChange={onToggleSelect} slotProps={{ input: { "aria-label": song.title } }} />
+          {canEdit && (
+            <>
+              <IconButton {...attributes} {...listeners} sx={{ touchAction: "none", cursor: "grab" }}>
+                <GripDots />
+              </IconButton>
+              <Checkbox
+                checked={selected}
+                onChange={onToggleSelect}
+                slotProps={{ input: { "aria-label": song.title } }}
+              />
+            </>
+          )}
           <SongCover songId={song.song_id} hasCover={song.has_cover} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
@@ -113,9 +127,11 @@ function SortablePlaylistSongRow({
               {song.file_name}
             </Typography>
           </Box>
-          <IconButton aria-label={t("common:delete")} color="error" disabled={removeDisabled} onClick={onRemove}>
-            <Delete fontSize="small" />
-          </IconButton>
+          {canEdit && (
+            <IconButton aria-label={t("common:delete")} color="error" disabled={removeDisabled} onClick={onRemove}>
+              <Delete fontSize="small" />
+            </IconButton>
+          )}
         </CardContent>
       </Card>
     );
@@ -123,25 +139,29 @@ function SortablePlaylistSongRow({
 
   return (
     <TableRow ref={setNodeRef} style={style} hover>
-      <TableCell>
-        <Checkbox size="small" checked={selected} onChange={onToggleSelect} />
-      </TableCell>
+      {canEdit && (
+        <TableCell>
+          <Checkbox size="small" checked={selected} onChange={onToggleSelect} />
+        </TableCell>
+      )}
       <TableCell sx={{ color: "text.secondary" }}>{song.position + 1}</TableCell>
-      <TableCell>
-        <Box
-          {...attributes}
-          {...listeners}
-          sx={{
-            cursor: "grab",
-            touchAction: "none",
-            display: "flex",
-            color: "text.secondary",
-            "&:hover": { color: "text.primary" },
-          }}
-        >
-          <GripDots />
-        </Box>
-      </TableCell>
+      {canEdit && (
+        <TableCell>
+          <Box
+            {...attributes}
+            {...listeners}
+            sx={{
+              cursor: "grab",
+              touchAction: "none",
+              display: "flex",
+              color: "text.secondary",
+              "&:hover": { color: "text.primary" },
+            }}
+          >
+            <GripDots />
+          </Box>
+        </TableCell>
+      )}
       <TableCell>
         <SongCover songId={song.song_id} hasCover={song.has_cover} />
       </TableCell>
@@ -160,11 +180,13 @@ function SortablePlaylistSongRow({
           {song.duration > 0 ? fmt(song.duration) : t("common:duration_unknown")}
         </Typography>
       </TableCell>
-      <TableCell sx={{ pr: 4 }}>
-        <IconButton size="small" color="error" disabled={removeDisabled} onClick={onRemove}>
-          <Delete fontSize="small" />
-        </IconButton>
-      </TableCell>
+      {canEdit && (
+        <TableCell sx={{ pr: 4 }}>
+          <IconButton size="small" color="error" disabled={removeDisabled} onClick={onRemove}>
+            <Delete fontSize="small" />
+          </IconButton>
+        </TableCell>
+      )}
     </TableRow>
   );
 }
@@ -206,6 +228,8 @@ export function PlaylistDetailPage() {
   } = usePlaylistSongs(id, page + 1, perPage);
   const songs = songsData?.songs;
   const songTotal = songsData?.total ?? 0;
+  const { can } = usePermissions();
+  const canEdit = can("playlists.edit");
   const { data: stations } = useStations();
   const removeSong = useRemovePlaylistSong(id);
   const updatePlaylist = useUpdatePlaylist(id);
@@ -349,9 +373,11 @@ export function PlaylistDetailPage() {
                 {playlist.name}
               </Typography>
               {playlist.mode === "chart" && <ChartChip />}
-              <Button size="small" variant="outlined" onClick={() => setEditOpen(true)}>
-                {t("common:edit")}
-              </Button>
+              {canEdit && (
+                <Button size="small" variant="outlined" onClick={() => setEditOpen(true)}>
+                  {t("common:edit")}
+                </Button>
+              )}
             </Box>
             {playlist.description && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -387,25 +413,31 @@ export function PlaylistDetailPage() {
               </Button>
             </>
           )}
-          <Button
-            variant="outlined"
-            startIcon={<SortByAlpha />}
-            onClick={() => setSortOpen(true)}
-            disabled={playlist.song_count === 0}
-          >
-            {t("playlists:sort_by_file_name")}
-          </Button>
-          <Button variant="outlined" startIcon={<Add />} onClick={() => setAddOpen(true)}>
-            {t("playlists:add_songs")}
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<QueueMusic />}
-            onClick={() => setQueueDialogOpen(true)}
-            disabled={playlist.song_count === 0}
-          >
-            {t("playlists:add_to_queue")}
-          </Button>
+          {canEdit && (
+            <>
+              <Button
+                variant="outlined"
+                startIcon={<SortByAlpha />}
+                onClick={() => setSortOpen(true)}
+                disabled={playlist.song_count === 0}
+              >
+                {t("playlists:sort_by_file_name")}
+              </Button>
+              <Button variant="outlined" startIcon={<Add />} onClick={() => setAddOpen(true)}>
+                {t("playlists:add_songs")}
+              </Button>
+            </>
+          )}
+          {can("station.queue") && (
+            <Button
+              variant="contained"
+              startIcon={<QueueMusic />}
+              onClick={() => setQueueDialogOpen(true)}
+              disabled={playlist.song_count === 0}
+            >
+              {t("playlists:add_to_queue")}
+            </Button>
+          )}
         </Box>
       </Box>
 
@@ -413,9 +445,11 @@ export function PlaylistDetailPage() {
         <Paper variant="outlined" sx={{ p: 6, textAlign: "center", borderRadius: 3 }}>
           <MusicNote sx={{ fontSize: 48, mb: 1, opacity: 0.3 }} />
           <Typography>{t("playlists:empty_detail")}</Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t("playlists:empty_detail_hint")}
-          </Typography>
+          {canEdit && (
+            <Typography variant="body2" color="text.secondary">
+              {t("playlists:empty_detail_hint")}
+            </Typography>
+          )}
         </Paper>
       ) : (
         <>
@@ -436,7 +470,7 @@ export function PlaylistDetailPage() {
           />
           {isMobile ? (
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-              <Button onClick={handleSelectAll}>{t("common:select_all")}</Button>
+              {canEdit && <Button onClick={handleSelectAll}>{t("common:select_all")}</Button>}
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                 <SortableContext items={filteredSongs.map((s) => s.id)} strategy={verticalListSortingStrategy}>
                   <MobileList>
@@ -445,6 +479,7 @@ export function PlaylistDetailPage() {
                         <SortablePlaylistSongRow
                           key={s.id}
                           song={s}
+                          canEdit={canEdit}
                           selected={selectedIds.has(s.song_id)}
                           onToggleSelect={() => handleSelectOne(s.song_id)}
                           removeDisabled={removeSong.isPending}
@@ -488,22 +523,24 @@ export function PlaylistDetailPage() {
                   <Table>
                     <TableHead>
                       <TableRow>
-                        <TableCell sx={{ fontWeight: 600, width: 50 }}>
-                          <Checkbox
-                            size="small"
-                            indeterminate={selectedIds.size > 0 && selectedIds.size < filteredSongs.length}
-                            checked={filteredSongs.length > 0 && selectedIds.size === filteredSongs.length}
-                            onChange={handleSelectAll}
-                          />
-                        </TableCell>
+                        {canEdit && (
+                          <TableCell sx={{ fontWeight: 600, width: 50 }}>
+                            <Checkbox
+                              size="small"
+                              indeterminate={selectedIds.size > 0 && selectedIds.size < filteredSongs.length}
+                              checked={filteredSongs.length > 0 && selectedIds.size === filteredSongs.length}
+                              onChange={handleSelectAll}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell sx={{ fontWeight: 600, width: 50 }}>{t("playlists:table_hash")}</TableCell>
-                        <TableCell sx={{ fontWeight: 600, width: 40 }} />
+                        {canEdit && <TableCell sx={{ fontWeight: 600, width: 40 }} />}
                         <TableCell sx={{ fontWeight: 600, width: 50 }} />
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_title")}</TableCell>
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_artist")}</TableCell>
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_album")}</TableCell>
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_duration")}</TableCell>
-                        <TableCell sx={{ fontWeight: 600, width: 50, pr: 4 }} />
+                        {canEdit && <TableCell sx={{ fontWeight: 600, width: 50, pr: 4 }} />}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -512,6 +549,7 @@ export function PlaylistDetailPage() {
                           <SortablePlaylistSongRow
                             key={s.id}
                             song={s}
+                            canEdit={canEdit}
                             selected={selectedIds.has(s.song_id)}
                             onToggleSelect={() => handleSelectOne(s.song_id)}
                             onRemove={() =>
@@ -526,7 +564,11 @@ export function PlaylistDetailPage() {
                         ))
                       ) : (
                         <TableRow>
-                          <TableCell colSpan={9} align="center" sx={{ py: 6, color: "text.secondary", pr: 4 }}>
+                          <TableCell
+                            colSpan={canEdit ? 9 : 6}
+                            align="center"
+                            sx={{ py: 6, color: "text.secondary", pr: 4 }}
+                          >
                             {t("songs:empty_search")}
                           </TableCell>
                         </TableRow>
@@ -593,7 +635,7 @@ export function PlaylistDetailPage() {
 
       <AddPlaylistToQueueDialog
         open={queueDialogOpen}
-        stations={stations}
+        stations={stations?.filter((station) => can("station.queue", station.id))}
         isPending={addToQueue.isPending}
         onAddToQueue={handleAddToQueue}
         onClose={() => setQueueDialogOpen(false)}

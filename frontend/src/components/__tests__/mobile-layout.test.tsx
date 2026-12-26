@@ -2,7 +2,9 @@ import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "@/components/layout/app-layout";
+import { fakeUser } from "@/mocks/accounts";
 import { fakeSong, fakeStation } from "@/mocks/data";
+import { seedUsers } from "@/mocks/handlers/users";
 import { server } from "@/mocks/server";
 import { SongsPage } from "@/pages/songs";
 import { StationsListPage } from "@/pages/stations/list";
@@ -46,19 +48,12 @@ describe("Mobile layout", () => {
   });
 
   it("renders compact user rows rather than a wide table and preserves account actions", async () => {
-    server.use(
-      http.get("/api/users", () =>
-        HttpResponse.json([
-          { id: "1", username: "admin", role: "admin", created_at: "2026-01-01T00:00:00Z" },
-          { id: "2", username: "demo", role: "demo", created_at: "2026-01-01T00:00:00Z" },
-        ]),
-      ),
-    );
+    seedUsers(fakeUser(), fakeUser({ id: "2", username: "demo", role: "demo" }));
     render(<UsersPage />, { route: "/users" });
     expect(await screen.findByText("demo")).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(screen.getAllByRole("button", { name: "Edit" })[1]);
+    await user.click(screen.getAllByRole("button", { name: "Actions" })[1]);
     expect(await screen.findByText("Configure sandbox")).toBeVisible();
   });
 

@@ -61,6 +61,7 @@ import {
   useMoveEntry,
 } from "@/hooks/use-files";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { usePermissions } from "@/hooks/use-permissions";
 import { usePurgeMissingSongs, useSongs } from "@/hooks/use-songs";
 import { formatBytes } from "@/lib/format-bytes";
 import { isHttpError } from "@/lib/is-http-error";
@@ -124,12 +125,21 @@ function FolderRow({
 }: {
   entry: FolderEntry;
   onOpen: () => void;
-  onMove: () => void;
-  onDelete: () => void;
+  /** Missing without the permission to move or delete. */
+  onMove?: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation("files");
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({ id: entry.path });
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    isDragging,
+  } = useDraggable({
+    id: entry.path,
+    disabled: !onMove,
+  });
   const { setNodeRef: setDropRef, isOver } = useDroppable({ id: `folder:${entry.path}` });
 
   return (
@@ -144,12 +154,14 @@ function FolderRow({
       onClick={onOpen}
     >
       <TableCell sx={{ width: 44 }}>
-        <DragHandle
-          setNodeRef={setDragRef}
-          attributes={attributes}
-          listeners={listeners}
-          onClick={(e) => e.stopPropagation()}
-        />
+        {onMove && (
+          <DragHandle
+            setNodeRef={setDragRef}
+            attributes={attributes}
+            listeners={listeners}
+            onClick={(e) => e.stopPropagation()}
+          />
+        )}
       </TableCell>
       <TableCell sx={{ width: 56 }}>
         <FolderCoverStack covers={entry.covers} />
@@ -181,25 +193,29 @@ function FolderRow({
             <FolderOpen fontSize="small" sx={{ mr: 1 }} />
             {t("open")}
           </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onMove();
-            }}
-          >
-            <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
-            {t("move")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onDelete();
-            }}
-            sx={{ color: "error.main" }}
-          >
-            <Delete fontSize="small" sx={{ mr: 1 }} />
-            {t("delete")}
-          </MenuItem>
+          {onMove && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onMove();
+              }}
+            >
+              <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
+              {t("move")}
+            </MenuItem>
+          )}
+          {onDelete && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onDelete();
+              }}
+              sx={{ color: "error.main" }}
+            >
+              <Delete fontSize="small" sx={{ mr: 1 }} />
+              {t("delete")}
+            </MenuItem>
+          )}
         </Menu>
       </TableCell>
     </TableRow>
@@ -213,19 +229,22 @@ function FileRow({
   onDetails,
 }: {
   entry: FileEntry;
-  onMove: () => void;
-  onDelete: () => void;
+  /** Missing without the permission to move or delete. */
+  onMove?: () => void;
+  onDelete?: () => void;
   onDetails: () => void;
 }) {
   const { t } = useTranslation("files");
   const { t: ts } = useTranslation("songs");
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: entry.path });
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: entry.path, disabled: !onMove });
 
   return (
     <TableRow hover sx={{ opacity: isDragging ? 0.5 : 1 }}>
       <TableCell sx={{ width: 44 }}>
-        <DragHandle setNodeRef={setNodeRef} attributes={attributes} listeners={listeners} onClick={() => {}} />
+        {onMove && (
+          <DragHandle setNodeRef={setNodeRef} attributes={attributes} listeners={listeners} onClick={() => {}} />
+        )}
       </TableCell>
       <TableCell sx={{ width: 56 }}>
         {entry.song ? (
@@ -269,7 +288,11 @@ function FileRow({
         </Typography>
       </TableCell>
       <TableCell align="right">
-        <IconButton size="small" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+        <IconButton
+          size="small"
+          disabled={!entry.song && !onMove && !onDelete}
+          onClick={(e) => setMenuAnchor(e.currentTarget)}
+        >
           <MoreVert fontSize="small" />
         </IconButton>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
@@ -284,25 +307,29 @@ function FileRow({
               {t("details")}
             </MenuItem>
           )}
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onMove();
-            }}
-          >
-            <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
-            {t("move")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onDelete();
-            }}
-            sx={{ color: "error.main" }}
-          >
-            <Delete fontSize="small" sx={{ mr: 1 }} />
-            {t("delete")}
-          </MenuItem>
+          {onMove && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onMove();
+              }}
+            >
+              <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
+              {t("move")}
+            </MenuItem>
+          )}
+          {onDelete && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onDelete();
+              }}
+              sx={{ color: "error.main" }}
+            >
+              <Delete fontSize="small" sx={{ mr: 1 }} />
+              {t("delete")}
+            </MenuItem>
+          )}
         </Menu>
       </TableCell>
     </TableRow>
@@ -317,8 +344,9 @@ function FolderCard({
 }: {
   entry: FolderEntry;
   onOpen: () => void;
-  onMove: () => void;
-  onDelete: () => void;
+  /** Missing without the permission to move or delete. */
+  onMove?: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation("files");
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -369,25 +397,29 @@ function FolderCard({
             <FolderOpen fontSize="small" sx={{ mr: 1 }} />
             {t("open")}
           </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onMove();
-            }}
-          >
-            <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
-            {t("move")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onDelete();
-            }}
-            sx={{ color: "error.main" }}
-          >
-            <Delete fontSize="small" sx={{ mr: 1 }} />
-            {t("delete")}
-          </MenuItem>
+          {onMove && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onMove();
+              }}
+            >
+              <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
+              {t("move")}
+            </MenuItem>
+          )}
+          {onDelete && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onDelete();
+              }}
+              sx={{ color: "error.main" }}
+            >
+              <Delete fontSize="small" sx={{ mr: 1 }} />
+              {t("delete")}
+            </MenuItem>
+          )}
         </Menu>
       </CardContent>
     </Card>
@@ -401,8 +433,9 @@ function FileCard({
   onDetails,
 }: {
   entry: FileEntry;
-  onMove: () => void;
-  onDelete: () => void;
+  /** Missing without the permission to move or delete. */
+  onMove?: () => void;
+  onDelete?: () => void;
   onDetails: () => void;
 }) {
   const { t } = useTranslation("files");
@@ -441,7 +474,11 @@ function FileCard({
             {formatBytes(entry.size)} · {formatDate(entry.modified_at)} · {fileType(entry.name)}
           </Typography>
         </Box>
-        <IconButton aria-label={t("action")} onClick={(e) => setMenuAnchor(e.currentTarget)}>
+        <IconButton
+          aria-label={t("action")}
+          disabled={!entry.song && !onMove && !onDelete}
+          onClick={(e) => setMenuAnchor(e.currentTarget)}
+        >
           <MoreVert fontSize="small" />
         </IconButton>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
@@ -456,25 +493,29 @@ function FileCard({
               {t("details")}
             </MenuItem>
           )}
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onMove();
-            }}
-          >
-            <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
-            {t("move")}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setMenuAnchor(null);
-              onDelete();
-            }}
-            sx={{ color: "error.main" }}
-          >
-            <Delete fontSize="small" sx={{ mr: 1 }} />
-            {t("delete")}
-          </MenuItem>
+          {onMove && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onMove();
+              }}
+            >
+              <DriveFileMove fontSize="small" sx={{ mr: 1 }} />
+              {t("move")}
+            </MenuItem>
+          )}
+          {onDelete && (
+            <MenuItem
+              onClick={() => {
+                setMenuAnchor(null);
+                onDelete();
+              }}
+              sx={{ color: "error.main" }}
+            >
+              <Delete fontSize="small" sx={{ mr: 1 }} />
+              {t("delete")}
+            </MenuItem>
+          )}
         </Menu>
       </CardContent>
     </Card>
@@ -486,6 +527,9 @@ export function FilesPage() {
   const { t: ts } = useTranslation("songs");
   const { t: tc } = useTranslation("common");
   const { showSnackbar, showError } = useSnackbar();
+  const { can } = usePermissions();
+  const canEdit = can("library.edit");
+  const canDelete = can("library.delete");
 
   const [path, setPath] = useState("");
   const [sort, setSort] = useState<FileSortKey>("name");
@@ -599,6 +643,11 @@ export function FilesPage() {
     }
   };
 
+  const startMove = (from: string) => {
+    setMoveFrom(from);
+    setMoveDest(parentPath(from));
+  };
+
   const moveOptions = (folders ?? []).filter(
     (folder) => folder !== moveFrom && !(moveFrom && folder.startsWith(`${moveFrom}/`)),
   );
@@ -617,14 +666,16 @@ export function FilesPage() {
               color={missingMode ? "primary" : "default"}
               variant={missingMode ? "filled" : "outlined"}
             />
-            {missingSongs.length > 0 && (
+            {canDelete && missingSongs.length > 0 && (
               <Button variant="outlined" color="error" startIcon={<Delete />} onClick={() => setPurgeOpen(true)}>
                 {t("delete_all_missing")}
               </Button>
             )}
-            <Button variant="contained" startIcon={<CreateNewFolder />} onClick={() => setNewFolderOpen(true)}>
-              {t("new_folder")}
-            </Button>
+            {canEdit && (
+              <Button variant="contained" startIcon={<CreateNewFolder />} onClick={() => setNewFolderOpen(true)}>
+                {t("new_folder")}
+              </Button>
+            )}
           </>
         }
       />
@@ -758,22 +809,24 @@ export function FilesPage() {
                       key={folder.path}
                       entry={folder}
                       onOpen={() => setPath(folder.path)}
-                      onMove={() => {
-                        setMoveFrom(folder.path);
-                        setMoveDest(parentPath(folder.path));
-                      }}
-                      onDelete={() => setDeleteTarget({ kind: "folder", path: folder.path, name: folder.name })}
+                      onMove={canEdit ? () => startMove(folder.path) : undefined}
+                      onDelete={
+                        canDelete
+                          ? () => setDeleteTarget({ kind: "folder", path: folder.path, name: folder.name })
+                          : undefined
+                      }
                     />
                   ))}
                   {listing.files.map((file) => (
                     <FileCard
                       key={file.path}
                       entry={file}
-                      onMove={() => {
-                        setMoveFrom(file.path);
-                        setMoveDest(parentPath(file.path));
-                      }}
-                      onDelete={() => setDeleteTarget({ kind: "file", path: file.path, name: file.name })}
+                      onMove={canEdit ? () => startMove(file.path) : undefined}
+                      onDelete={
+                        canDelete
+                          ? () => setDeleteTarget({ kind: "file", path: file.path, name: file.name })
+                          : undefined
+                      }
                       onDetails={() => file.song && setDetailsSongId(file.song.id)}
                     />
                   ))}
@@ -831,22 +884,24 @@ export function FilesPage() {
                             key={folder.path}
                             entry={folder}
                             onOpen={() => setPath(folder.path)}
-                            onMove={() => {
-                              setMoveFrom(folder.path);
-                              setMoveDest(parentPath(folder.path));
-                            }}
-                            onDelete={() => setDeleteTarget({ kind: "folder", path: folder.path, name: folder.name })}
+                            onMove={canEdit ? () => startMove(folder.path) : undefined}
+                            onDelete={
+                              canDelete
+                                ? () => setDeleteTarget({ kind: "folder", path: folder.path, name: folder.name })
+                                : undefined
+                            }
                           />
                         ))}
                         {listing.files.map((file) => (
                           <FileRow
                             key={file.path}
                             entry={file}
-                            onMove={() => {
-                              setMoveFrom(file.path);
-                              setMoveDest(parentPath(file.path));
-                            }}
-                            onDelete={() => setDeleteTarget({ kind: "file", path: file.path, name: file.name })}
+                            onMove={canEdit ? () => startMove(file.path) : undefined}
+                            onDelete={
+                              canDelete
+                                ? () => setDeleteTarget({ kind: "file", path: file.path, name: file.name })
+                                : undefined
+                            }
                             onDetails={() => file.song && setDetailsSongId(file.song.id)}
                           />
                         ))}

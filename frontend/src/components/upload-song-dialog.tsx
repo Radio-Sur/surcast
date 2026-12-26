@@ -432,10 +432,12 @@ export function UploadSongDialog({
         </Box>
 
         <Box sx={{ mt: 3 }}>
-          <FormControlLabel
-            control={<Checkbox checked={assignToAll} onChange={(e) => setAssignToAll(e.target.checked)} />}
-            label={t("songs:assign_to_all")}
-          />
+          {stations?.length !== 0 && (
+            <FormControlLabel
+              control={<Checkbox checked={assignToAll} onChange={(e) => setAssignToAll(e.target.checked)} />}
+              label={t("songs:assign_to_all")}
+            />
+          )}
           {!assignToAll && stations && stations.length > 0 && (
             <FormGroup sx={{ ml: 2, mt: 1 }}>
               {stations.map((s) => (

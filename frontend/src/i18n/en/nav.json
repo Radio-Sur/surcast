@@ -1,5 +1,4 @@
 {
-  "demo_unavailable": "This feature is unavailable in the demo version",
   "dashboard": "Dashboard",
   "stations": "Stations",
   "music": "Music",
@@ -15,5 +14,7 @@
   "brand_full": "Surcast",
   "log_out": "Log out",
   "language": "Language",
-  "open_menu": "Open menu"
+  "open_menu": "Open menu",
+  "system": "System",
+  "account": "My account"
 }

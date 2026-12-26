@@ -1,7 +1,10 @@
 import Chip from "@mui/material/Chip";
+import { useTranslation } from "react-i18next";
+import type { AccountType } from "@/types/accounts";
 
-export function RoleChip({ roleName }: { roleName: string }) {
-  const color = roleName === "admin" ? "error" : "warning";
-  const label = roleName.charAt(0).toUpperCase() + roleName.slice(1);
-  return <Chip label={label} color={color} size="small" variant="outlined" />;
+const COLORS = { admin: "error", user: "primary", demo: "warning" } as const;
+
+export function RoleChip({ role }: { role: AccountType }) {
+  const { t } = useTranslation("users");
+  return <Chip label={t(`role_${role}`)} color={COLORS[role]} size="small" variant="outlined" />;
 }

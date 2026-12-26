@@ -2,11 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { AppLayout } from "@/components/layout/app-layout";
+import { RequireAccess } from "@/components/layout/require-access";
+import { AccountPage } from "@/pages/account";
 import { AdminIcecastPage } from "@/pages/admin/icecast";
 import { AdminTtsPage } from "@/pages/admin/tts";
 import { ApiKeysPage } from "@/pages/api-keys";
-import { DashboardPage } from "@/pages/dashboard";
 import { FilesPage } from "@/pages/files";
+import { HomePage } from "@/pages/home";
 import { LoginPage } from "@/pages/login";
 import { PlaylistDetailPage } from "@/pages/playlists/detail";
 import { PlaylistsListPage } from "@/pages/playlists/list";
@@ -51,17 +53,20 @@ function App() {
                       <Route path="/login" element={<LoginPage />} />
                       <Route path="/setup" element={<SetupPage />} />
                       <Route element={<AppLayout />}>
-                        <Route path="/" element={<DashboardPage />} />
-                        <Route path="/stations" element={<StationsListPage />} />
-                        <Route path="/stations/:id" element={<StationDetailPage />} />
-                        <Route path="/songs" element={<SongsPage />} />
-                        <Route path="/files" element={<FilesPage />} />
-                        <Route path="/playlists" element={<PlaylistsListPage />} />
-                        <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
-                        <Route path="/api-keys" element={<ApiKeysPage />} />
-                        <Route path="/users" element={<UsersPage />} />
-                        <Route path="/admin/icecast" element={<AdminIcecastPage />} />
-                        <Route path="/admin/tts" element={<AdminTtsPage />} />
+                        <Route element={<RequireAccess />}>
+                          <Route path="/" element={<HomePage />} />
+                          <Route path="/stations" element={<StationsListPage />} />
+                          <Route path="/stations/:id" element={<StationDetailPage />} />
+                          <Route path="/songs" element={<SongsPage />} />
+                          <Route path="/files" element={<FilesPage />} />
+                          <Route path="/playlists" element={<PlaylistsListPage />} />
+                          <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
+                          <Route path="/api-keys" element={<ApiKeysPage />} />
+                          <Route path="/account" element={<AccountPage />} />
+                          <Route path="/users" element={<UsersPage />} />
+                          <Route path="/admin/icecast" element={<AdminIcecastPage />} />
+                          <Route path="/admin/tts" element={<AdminTtsPage />} />
+                        </Route>
                       </Route>
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
