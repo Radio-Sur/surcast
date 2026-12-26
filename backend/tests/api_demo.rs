@@ -612,6 +612,15 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
         .execute(&pool)
         .await
         .unwrap();
+    // Seeds prepared before playlist modes existed must still install.
+    sqlx::query(
+        "UPDATE demo_sandboxes SET seed=jsonb_set(seed, '{playlists}', \
+         (SELECT jsonb_agg(p - 'mode') FROM jsonb_array_elements(seed->'playlists') p)) WHERE user_id=$1",
+    )
+    .bind(user.parse::<Uuid>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
     let response = server
         .post(&format!("/api/users/{user}/sandbox/reset"))
         .add_header("Authorization", &auth)
@@ -620,6 +629,12 @@ async fn sandbox_shares_the_station_but_keeps_private_playlists_and_audio(pool: 
     let playlists: Vec<Value> = server.get("/api/playlists").add_header("Authorization", demo).await.json();
     assert_eq!(playlists.len(), 1);
     assert_eq!(playlists[0]["name"], "Demo");
+    let mode: String = sqlx::query_scalar("SELECT mode FROM playlists WHERE id=$1")
+        .bind(playlists[0]["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(mode, "standard");
     let restored: Value = server
         .get(&format!("/api/stations/{demo_station}"))
         .add_header("Authorization", demo)

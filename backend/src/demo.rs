@@ -605,9 +605,15 @@ pub async fn retire(state: &AppState, user: Uuid) -> Result<(), AppError> {
 fn install(
     state: &AppState,
     user: Uuid,
-    seed: Value,
+    mut seed: Value,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AppError>> + Send + '_>> {
     Box::pin(async move {
+        // Seeds stored before playlist modes existed do not name one.
+        for playlist in seed["playlists"].as_array_mut().into_iter().flatten() {
+            if playlist["mode"].is_null() {
+                playlist["mode"] = json!("standard");
+            }
+        }
         let slot = state.demos.slot(user).await;
         let mut guard = slot.write().await;
         let generation = Uuid::new_v4();
@@ -641,10 +647,9 @@ fn install(
             .execute(format!("CREATE SCHEMA {schema}; SET LOCAL search_path TO {schema}, public").as_str())
             .await
             .db_error("create sandbox schema")?;
-        (&mut *tx)
-            .execute(include_str!("../migrations/0001_initial.sql"))
-            .await
-            .db_error("initialize sandbox schema")?;
+        for migration in sqlx::migrate!("./migrations").iter() {
+            (&mut *tx).execute(&*migration.sql).await.db_error("initialize sandbox schema")?;
+        }
         for table in ["users", "songs"] {
             sqlx::query(&format!(
                 "INSERT INTO {schema}.{table} SELECT * FROM jsonb_populate_recordset(NULL::{schema}.{table}, $1)"
@@ -676,7 +681,7 @@ fn install(
             .db_error("restore demo playlist songs")?;
         for table in ["playlists", "playlist_songs"] {
             let conflict = if table == "playlists" {
-                "ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, slug=EXCLUDED.slug, updated_at=EXCLUDED.updated_at"
+                "ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, slug=EXCLUDED.slug, mode=EXCLUDED.mode, updated_at=EXCLUDED.updated_at"
             } else {
                 ""
             };
