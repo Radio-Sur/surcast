@@ -249,6 +249,7 @@ async fn start_session(db: &PgPool, config: &Config, user: &User) -> Result<Auth
     let auth_user = AuthUser {
         id: user.id,
         role: user.role,
+        token: None,
     };
     Ok(AuthResponse {
         access_token,

@@ -165,6 +165,10 @@
       "delete": {
         "label": "Delete the station",
         "help": "For good, with its queue, schedule and history."
+      },
+      "webhooks": {
+        "label": "Webhooks",
+        "help": "Where events of the station are sent, including addresses and keys."
       }
     }
   }

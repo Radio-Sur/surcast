@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::State;
 use axum::http::Request;
 use axum::http::StatusCode;
@@ -13,7 +15,7 @@ use uuid::Uuid;
 use crate::api::AppState;
 use crate::auth::models::{Claims, Role, TokenPurpose, User};
 use crate::auth::repository;
-use crate::errors::AppError;
+use crate::errors::{AppError, DbResult};
 
 #[derive(Debug)]
 pub struct TokenVerificationFailed;
@@ -70,6 +72,55 @@ fn session_expired() -> AppError {
 pub struct AuthUser {
     pub id: Uuid,
     pub role: Role,
+    /// Set when the request came with an API token instead of a session.
+    pub token: Option<Arc<TokenGrant>>,
+}
+
+/// An API token and what it is limited to, within what its account may do.
+#[derive(Debug, Clone)]
+pub struct TokenGrant {
+    pub id: Uuid,
+    pub name: String,
+    /// Permission names; `None` means everything.
+    pub scopes: Option<Vec<String>>,
+    pub station_ids: Option<Vec<Uuid>>,
+}
+
+/// The account behind an API token (`sur_...`).
+pub async fn authenticate_api_token(db: &PgPool, token: &str) -> Result<AuthUser, AppError> {
+    type Row = (Uuid, Role, Uuid, String, Option<Vec<String>>, Option<Vec<Uuid>>);
+    let hash = hex::encode(Sha256::digest(token.as_bytes()));
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT u.id, u.role, ak.id, ak.name, ak.scopes, ak.station_ids FROM api_keys ak JOIN users u ON u.id = ak.user_id \
+         WHERE ak.key_hash = $1 AND ak.is_active AND u.is_active AND (ak.expires_at IS NULL OR ak.expires_at > NOW())",
+    )
+    .bind(&hash)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to check an API token")?;
+    let Some((id, role, token_id, name, scopes, station_ids)) = row else {
+        return Err(AppError::unauthorized("Invalid or inactive API key".into()).with_code("AUTH_INVALID_KEY"));
+    };
+    if role == Role::Demo {
+        return Err(crate::demo::unavailable());
+    }
+    if let Err(error) = sqlx::query("UPDATE api_keys SET last_used_at = NOW() WHERE id = $1")
+        .bind(token_id)
+        .execute(db)
+        .await
+    {
+        tracing::warn!(%error, "failed to update when an API token was last used");
+    }
+    Ok(AuthUser {
+        id,
+        role,
+        token: Some(Arc::new(TokenGrant {
+            id: token_id,
+            name,
+            scopes,
+            station_ids,
+        })),
+    })
 }
 
 /// Error response in the shared `{error, code, category}` envelope so the
@@ -88,35 +139,11 @@ pub async fn auth_middleware(State(state): State<AppState>, mut req: Request<axu
     };
 
     if token.starts_with("sur_") {
-        let hash = hex::encode(Sha256::digest(token.as_bytes()));
-
-        let Ok(key_row) = sqlx::query_as::<_, (Uuid, Role)>(
-            "SELECT u.id, u.role FROM api_keys ak JOIN users u ON u.id = ak.user_id \
-             WHERE ak.key_hash = $1 AND ak.is_active AND u.is_active AND (ak.expires_at IS NULL OR ak.expires_at > NOW())",
-        )
-        .bind(&hash)
-        .fetch_optional(&state.auth_db)
-        .await
-        else {
-            return auth_error(StatusCode::INTERNAL_SERVER_ERROR, "DB_ERROR", "Database error");
+        let user = match authenticate_api_token(&state.auth_db, token).await {
+            Ok(user) => user,
+            Err(error) => return error.into_response(),
         };
-
-        let Some((id, role)) = key_row else {
-            return auth_error(StatusCode::UNAUTHORIZED, "AUTH_INVALID_KEY", "Invalid or inactive API key");
-        };
-
-        if let Err(e) = sqlx::query("UPDATE api_keys SET last_used_at = NOW() WHERE key_hash = $1")
-            .bind(&hash)
-            .execute(&state.auth_db)
-            .await
-        {
-            tracing::warn!("Failed to update API key last_used_at: {e}");
-        }
-
-        if role == Role::Demo {
-            return crate::demo::unavailable().into_response();
-        }
-        req.extensions_mut().insert(AuthUser { id, role });
+        req.extensions_mut().insert(user);
         next.run(req).await
     } else {
         let user = match authenticate(&state.auth_db, token, &state.config.jwt_secret).await {
@@ -129,6 +156,7 @@ pub async fn auth_middleware(State(state): State<AppState>, mut req: Request<axu
         req.extensions_mut().insert(AuthUser {
             id: user.id,
             role: user.role,
+            token: None,
         });
         next.run(req).await
     }

@@ -1,10 +1,15 @@
 import type enApiKeys from "./en/api-keys.json";
 import type enAuth from "./en/auth.json";
+import type enAutoDj from "./en/auto-dj.json";
+import type enBackups from "./en/backups.json";
 import type enCommon from "./en/common.json";
 import type enDashboard from "./en/dashboard.json";
 import type enErrors from "./en/errors.json";
 import type enFiles from "./en/files.json";
+import type enHttps from "./en/https.json";
+import type enJingles from "./en/jingles.json";
 import type enLive from "./en/live.json";
+import type enLogs from "./en/logs.json";
 import type enMounts from "./en/mounts.json";
 import type enNav from "./en/nav.json";
 import type enPlaylists from "./en/playlists.json";
@@ -13,10 +18,13 @@ import type enSettings from "./en/settings.json";
 import type enSongs from "./en/songs.json";
 import type enStations from "./en/stations.json";
 import type enStats from "./en/stats.json";
+import type enStereoTool from "./en/stereo-tool.json";
 import type enSystem from "./en/system.json";
 import type enTts from "./en/tts.json";
 import type enTtsRules from "./en/tts-rules.json";
+import type enTwoFactor from "./en/two-factor.json";
 import type enUsers from "./en/users.json";
+import type enWebhooks from "./en/webhooks.json";
 
 export type TranslationResources = {
   common: typeof enCommon;
@@ -38,6 +46,14 @@ export type TranslationResources = {
   system: typeof enSystem;
   tts: typeof enTts;
   "tts-rules": typeof enTtsRules;
+  "auto-dj": typeof enAutoDj;
+  backups: typeof enBackups;
+  https: typeof enHttps;
+  jingles: typeof enJingles;
+  logs: typeof enLogs;
+  "stereo-tool": typeof enStereoTool;
+  "two-factor": typeof enTwoFactor;
+  webhooks: typeof enWebhooks;
 };
 
 declare module "i18next" {

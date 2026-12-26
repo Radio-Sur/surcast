@@ -4,10 +4,14 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { AppLayout } from "@/components/layout/app-layout";
 import { RequireAccess } from "@/components/layout/require-access";
 import { AccountPage } from "@/pages/account";
+import { AdminBackupsPage } from "@/pages/admin/backups";
+import { AdminHttpsPage } from "@/pages/admin/https";
 import { AdminIcecastPage } from "@/pages/admin/icecast";
+import { AdminLogsPage } from "@/pages/admin/logs";
 import { AdminSettingsPage } from "@/pages/admin/settings";
+import { AdminStereoToolPage } from "@/pages/admin/stereo-tool";
 import { AdminTtsPage } from "@/pages/admin/tts";
-import { ApiKeysPage } from "@/pages/api-keys";
+import { AdminWebhooksPage } from "@/pages/admin/webhooks";
 import { FilesPage } from "@/pages/files";
 import { HomePage } from "@/pages/home";
 import { LoginPage } from "@/pages/login";
@@ -62,12 +66,17 @@ function App() {
                           <Route path="/files" element={<FilesPage />} />
                           <Route path="/playlists" element={<PlaylistsListPage />} />
                           <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
-                          <Route path="/api-keys" element={<ApiKeysPage />} />
+                          <Route path="/api-keys" element={<Navigate to="/account" replace />} />
                           <Route path="/account" element={<AccountPage />} />
                           <Route path="/users" element={<UsersPage />} />
                           <Route path="/admin/icecast" element={<AdminIcecastPage />} />
                           <Route path="/admin/settings" element={<AdminSettingsPage />} />
                           <Route path="/admin/tts" element={<AdminTtsPage />} />
+                          <Route path="/admin/logs" element={<AdminLogsPage />} />
+                          <Route path="/admin/stereo-tool" element={<AdminStereoToolPage />} />
+                          <Route path="/admin/backups" element={<AdminBackupsPage />} />
+                          <Route path="/admin/webhooks" element={<AdminWebhooksPage />} />
+                          <Route path="/admin/https" element={<AdminHttpsPage />} />
                         </Route>
                       </Route>
                       <Route path="*" element={<Navigate to="/" replace />} />

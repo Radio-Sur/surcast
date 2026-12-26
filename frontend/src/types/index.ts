@@ -1,4 +1,5 @@
 import type { CurrentUser } from "./accounts";
+import type { QueueJingle } from "./jingles";
 import type { LiveStatus } from "./live";
 import type { QueueTts } from "./tts";
 
@@ -147,8 +148,8 @@ export interface SongSelections {
 export interface QueueItem {
   id: string;
   station_id: string;
-  kind: "song" | "tts";
-  /** `null` for TTS blocks. */
+  kind: "song" | "tts" | "jingle";
+  /** `null` for TTS blocks and jingles. */
   song_id: string | null;
   position: number;
   title: string;
@@ -161,6 +162,7 @@ export interface QueueItem {
   playlist_name: string | null;
   is_auto_dj: boolean;
   tts: QueueTts | null;
+  jingle: QueueJingle | null;
 }
 
 export interface PlaylistGroup {

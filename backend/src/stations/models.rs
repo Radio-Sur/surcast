@@ -112,6 +112,14 @@ pub struct StationSongResponse {
 pub enum QueueItemKind {
     Song,
     Tts,
+    Jingle,
+}
+
+impl QueueItemKind {
+    /// Songs come from the library; everything else is a block without one.
+    pub fn is_song(self) -> bool {
+        self == Self::Song
+    }
 }
 
 /// The queue row as every client sees it (REST and WebSocket).
@@ -131,8 +139,20 @@ pub struct QueueItemResponse {
     pub origin_playlist_id: Option<Uuid>,
     pub playlist_name: Option<String>,
     pub is_auto_dj: bool,
-    /// `None` for songs.
+    /// Set for `tts` only.
     pub tts: Option<Json<QueueBlockResponse>>,
+    /// Set for `jingle` only.
+    pub jingle: Option<Json<QueueJingleResponse>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct QueueJingleResponse {
+    pub jingle_id: Uuid,
+    pub set_id: Uuid,
+    pub set_name: String,
+    pub rule_id: Option<Uuid>,
+    pub anchor_item_id: Option<Uuid>,
+    pub placement: Placement,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

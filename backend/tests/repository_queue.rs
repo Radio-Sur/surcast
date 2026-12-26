@@ -434,7 +434,10 @@ async fn playback_loads_every_row_and_plays_only_ready_blocks(db: PgPool) {
 
     let items = stations_repo::find_station_song_info(&db, station_id, "/srv/music").await.unwrap();
 
-    let rows: Vec<_> = items.iter().map(|item| (item.queue_item_id, item.is_tts, item.playable)).collect();
+    let rows: Vec<_> = items
+        .iter()
+        .map(|item| (item.queue_item_id, !item.kind.is_song(), item.playable))
+        .collect();
     assert_eq!(rows, vec![(song, false, true), (pending, true, false), (ready, true, true)]);
     let block = &items[2];
     assert_eq!(block.song_id, ready);

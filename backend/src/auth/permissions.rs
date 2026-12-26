@@ -69,6 +69,7 @@ permissions! {
         Streamers = "station.streamers",
         Recordings = "station.recordings",
         Reports = "station.reports",
+        Webhooks = "station.webhooks",
         Delete = "station.delete",
     }
 }
@@ -254,7 +255,12 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
         ["stations", _, area, rest @ ..] => match (*area, rest) {
             ("songs" | "schedules" | "schedule-events" | "auto-fill", _) if read => Station(S::View),
             ("songs" | "schedules" | "schedule-events" | "auto-fill", _) => Station(S::Programming),
-            ("tts", ["blocks", ..]) => Station(S::Queue),
+            ("tts", ["blocks", ..]) | ("jingles", ["queue"]) => Station(S::Queue),
+            ("jingles" | "clocks" | "rotations", _) if read => Station(S::View),
+            ("jingles" | "clocks" | "rotations", _) => Station(S::Programming),
+            // Their addresses and keys are secrets.
+            ("webhooks", _) => Station(S::Webhooks),
+            ("stereo-tool", _) => Station(S::Settings),
             ("tts", _) if read => Station(S::View),
             ("tts", _) => Station(S::Programming),
             ("queue" | "playlist" | "mounts", _) if read => Station(S::View),
@@ -272,7 +278,7 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
             _ => Admin,
         },
 
-        ["admin", "icecast", ..] | ["admin", "settings", ..] => Global(G::SystemSettings),
+        ["admin", "icecast" | "settings" | "web" | "webhooks", ..] => Global(G::SystemSettings),
         _ => Admin,
     }
 }
@@ -344,11 +350,19 @@ mod tests {
 
     /// Everything else in the API documentation must be listed in
     /// [`requirement`]; a forgotten route would be closed to all but admins.
-    const ADMIN_ONLY: &[&str] = &["/users", "/roles", "/admin/tts/"];
+    const ADMIN_ONLY: &[&str] = &[
+        "/users",
+        "/roles",
+        "/admin/tts/",
+        "/admin/backups",
+        "/admin/logs",
+        "/admin/audit",
+        "/admin/stereo-tool",
+    ];
 
     #[test]
     fn every_documented_route_has_a_requirement() {
-        let docs: serde_json::Value = serde_json::from_str(include_str!("../../static/openapi.json")).unwrap();
+        let docs = crate::api::openapi::document();
         let mut protected = 0;
         for (path, operations) in docs["paths"].as_object().unwrap() {
             for (method, operation) in operations.as_object().unwrap() {

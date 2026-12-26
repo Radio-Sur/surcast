@@ -1,6 +1,10 @@
 import type { SvgIconComponent } from "@mui/icons-material";
+import ArticleIcon from "@mui/icons-material/Article";
+import BackupIcon from "@mui/icons-material/Backup";
 import Dashboard from "@mui/icons-material/Dashboard";
 import Folder from "@mui/icons-material/Folder";
+import GraphicEqIcon from "@mui/icons-material/GraphicEq";
+import HttpsIcon from "@mui/icons-material/Https";
 import LibraryMusic from "@mui/icons-material/LibraryMusic";
 import People from "@mui/icons-material/People";
 import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
@@ -8,7 +12,7 @@ import Radio from "@mui/icons-material/Radio";
 import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import Settings from "@mui/icons-material/Settings";
 import Tune from "@mui/icons-material/Tune";
-import VpnKey from "@mui/icons-material/VpnKey";
+import WebhookIcon from "@mui/icons-material/Webhook";
 import { matchPath } from "react-router-dom";
 import type { AccountAccess } from "@/hooks/use-permissions";
 import type enNav from "@/i18n/en/nav.json";
@@ -37,7 +41,6 @@ export const MAIN_NAV: NavItem[] = [
   { path: "/songs", icon: LibraryMusic, label: "music", allowed: ({ can }) => can("library.view") },
   { path: "/files", icon: Folder, label: "files", allowed: ({ can }) => can("library.view") },
   { path: "/playlists", icon: PlaylistPlay, label: "playlists", allowed: ({ can }) => can("library.view") },
-  { path: "/api-keys", icon: VpnKey, label: "api_keys", allowed: ({ isDemo }) => !isDemo },
   { path: "/users", icon: People, label: "users", allowed: ({ isAdmin }) => isAdmin },
 ];
 
@@ -51,6 +54,11 @@ export const ADMIN_NAV: NavItem[] = [
   },
   { path: "/admin/settings", icon: Tune, label: "system", allowed: ({ can }) => can("system.settings") },
   { path: "/admin/tts", icon: RecordVoiceOver, label: "tts", allowed: ({ isAdmin }) => isAdmin },
+  { path: "/admin/https", icon: HttpsIcon, label: "https", allowed: ({ can }) => can("system.settings") },
+  { path: "/admin/webhooks", icon: WebhookIcon, label: "webhooks", allowed: ({ can }) => can("system.settings") },
+  { path: "/admin/backups", icon: BackupIcon, label: "backups", allowed: ({ isAdmin }) => isAdmin },
+  { path: "/admin/stereo-tool", icon: GraphicEqIcon, label: "stereo_tool", allowed: ({ isAdmin }) => isAdmin },
+  { path: "/admin/logs", icon: ArticleIcon, label: "logs", allowed: ({ isAdmin }) => isAdmin },
 ];
 
 export const ACCOUNT_PAGE: Page = { path: "/account", allowed: ({ isDemo }) => !isDemo };

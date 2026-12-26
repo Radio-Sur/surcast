@@ -29,17 +29,18 @@ use self::runtime::StationRuntime;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
 use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
 use crate::live::LiveStatus;
+use crate::stations::models::QueueItemKind;
 use crate::stats::history::PlayHistory;
 
 /// The DJ on air. Written by [`on_air`], read wherever a status is
 /// published.
 pub(crate) type SharedLive = Arc<RwLock<Option<LiveStatus>>>;
 
-/// One row of the station queue: a song or a TTS block.
+/// One row of the station queue: a song, a TTS block or a jingle.
 #[derive(Clone, Serialize, Debug, sqlx::FromRow)]
 pub struct SongInfo {
     pub queue_item_id: Uuid,
-    /// The queue item id for TTS blocks, which have no song.
+    /// The queue item id for blocks, which have no song.
     pub song_id: Uuid,
     pub title: String,
     pub artist: String,
@@ -50,7 +51,12 @@ pub struct SongInfo {
     pub cue_out: f64,
     pub cross_start_next: f64,
     pub analyzed: bool,
-    pub is_tts: bool,
+    pub kind: QueueItemKind,
+    /// False for jingles that leave the title of the song before in place.
+    pub show_title: bool,
+    /// LUFS and dBTP; `None` until analyzed.
+    pub loudness: Option<f32>,
+    pub true_peak_db: Option<f32>,
     /// False while a TTS block has no audio. Such rows stay in the queue
     /// state (clients address the current item by index), but playback
     /// passes over them.

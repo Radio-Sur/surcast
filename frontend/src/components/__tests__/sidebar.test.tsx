@@ -26,7 +26,6 @@ describe("Sidebar", () => {
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
     expect(screen.getByText("Music")).toBeInTheDocument();
     expect(screen.getByText("Playlists")).toBeInTheDocument();
-    expect(screen.getByText("API Keys")).toBeInTheDocument();
     expect(screen.getByText("Users")).toBeInTheDocument();
   });
 

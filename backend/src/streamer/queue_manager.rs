@@ -275,6 +275,7 @@ fn release_refill(attempted_for: &mut Option<TrackKey>, target: &TrackKey) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stations::models::QueueItemKind;
 
     fn song(queue_item_id: Uuid, song_id: Uuid, position: i32) -> SongInfo {
         SongInfo {
@@ -289,7 +290,10 @@ mod tests {
             cue_out: 0.0,
             cross_start_next: 0.0,
             analyzed: false,
-            is_tts: false,
+            kind: QueueItemKind::Song,
+            show_title: true,
+            loudness: None,
+            true_peak_db: None,
             playable: true,
         }
     }

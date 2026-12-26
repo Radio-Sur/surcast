@@ -127,6 +127,7 @@ impl Session {
                 let user = AuthUser {
                     id: user.id,
                     role: user.role,
+                    token: None,
                 };
                 Access::load(&self.auth_db, &user).await.ok()?
             }

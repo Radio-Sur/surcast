@@ -13,6 +13,8 @@ use tower_http::trace::TraceLayer;
 
 use uuid::Uuid;
 
+use super::openapi;
+use super::Services;
 use crate::api_keys;
 use crate::auth;
 use crate::auth::throttle::LoginThrottle;
@@ -33,7 +35,6 @@ use crate::stations::handlers::stream::StationLifecycleLocks;
 use crate::stats;
 use crate::streamer::StationStreamer;
 use crate::tts;
-use crate::tts::TtsService;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -50,7 +51,7 @@ pub struct AppState {
     pub lifecycle: Arc<StationLifecycleLocks>,
     pub icecast_manager: IcecastManager,
     pub listeners: Arc<ListenersState>,
-    pub tts: Arc<TtsService>,
+    pub services: Services,
 }
 
 use axum::extract::FromRef;
@@ -85,12 +86,6 @@ impl FromRef<AppState> for IcecastManager {
     }
 }
 
-impl FromRef<AppState> for Arc<TtsService> {
-    fn from_ref(state: &AppState) -> Self {
-        state.tts.clone()
-    }
-}
-
 impl FromRef<AppState> for Arc<ListenersState> {
     fn from_ref(state: &AppState) -> Self {
         state.listeners.clone()
@@ -105,8 +100,8 @@ pub fn create_router(
     icecast_manager: IcecastManager,
     listeners: Arc<ListenersState>,
 ) -> Router {
-    let tts = TtsService::new(&config.tts_dir);
-    create_router_with_demos(
+    let services = Services::new(&config);
+    create_router_with(
         db,
         config,
         streamers,
@@ -114,11 +109,12 @@ pub fn create_router(
         icecast_manager,
         listeners,
         Arc::new(crate::demo::Registry::default()),
-        tts,
+        services,
     )
 }
 
-pub fn create_router_with_demos(
+#[allow(clippy::too_many_arguments)]
+pub fn create_router_with(
     db: PgPool,
     config: Config,
     streamers: StreamersMap,
@@ -126,7 +122,7 @@ pub fn create_router_with_demos(
     icecast_manager: IcecastManager,
     listeners: Arc<ListenersState>,
     demos: Arc<crate::demo::Registry>,
-    tts: Arc<TtsService>,
+    services: Services,
 ) -> Router {
     let state = AppState {
         auth_db: db.clone(),
@@ -138,7 +134,7 @@ pub fn create_router_with_demos(
         lifecycle,
         icecast_manager,
         listeners,
-        tts,
+        services,
     };
 
     router_for_state(state.clone())
@@ -409,7 +405,15 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/admin/tts/python/setup", post(tts::handlers::setup_python))
         .route("/api/admin/tts/python/packages", post(tts::handlers::install_package))
         .route("/api/admin/tts/python/packages/{name}", delete(tts::handlers::uninstall_package))
+        .merge(auth::two_factor::routes())
+        .merge(crate::backups::routes())
+        .merge(crate::jingles::routes())
+        .merge(crate::logs::routes())
+        .merge(crate::stereo_tool::routes())
+        .merge(crate::web::routes())
+        .merge(crate::webhooks::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::permissions::enforce))
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::logs::audit::record))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::middleware::auth_middleware));
 
     Router::new()
@@ -423,6 +427,9 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/auth/login", axum::routing::post(auth::handlers::login))
         .route("/api/auth/refresh", axum::routing::post(auth::handlers::refresh))
         .route("/api/ws", get(stations::handlers::global_ws))
+        .merge(auth::two_factor::login_routes())
+        .merge(crate::events::gateway::routes())
+        .merge(icecast::proxy::routes())
         .merge(protected_routes)
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs", get(docs_page))
@@ -447,8 +454,8 @@ async fn docs_page() -> Html<&'static str> {
     Html(include_str!("../../static/docs.html"))
 }
 
-async fn openapi_json() -> axum::Json<serde_json::Value> {
-    axum::Json(serde_json::from_str(include_str!("../../static/openapi.json")).expect("Invalid openapi.json"))
+async fn openapi_json() -> axum::Json<&'static serde_json::Value> {
+    axum::Json(openapi::document())
 }
 
 async fn fallback_handler(uri: Uri) -> impl axum::response::IntoResponse {

@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::stations::models::QueueItemKind;
 use crate::streamer::driver::{PipelineDriver, PipelineOperation};
 use crate::streamer::runtime::{StationCommand, StationRuntime};
 use crate::streamer::testsupport::{self, queued_song, queued_songs, Call, ExpectedPipelineOperations, Gate, RecordingPipeline};
@@ -1884,7 +1885,7 @@ async fn reload_realigns_staged_next_to_reordered_head() {
 #[tokio::test]
 async fn reload_stages_a_block_that_became_ready() {
     let mut songs = queued_songs(&["A", "Block", "B"]);
-    songs[1].is_tts = true;
+    songs[1].kind = QueueItemKind::Tts;
     songs[1].playable = false;
     let mut harness = Harness::playing(songs.clone()).await;
     harness.assert_staged_next("B");

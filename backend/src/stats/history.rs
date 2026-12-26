@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::models::EntryKind;
 use crate::errors::{AppError, DbResult};
 use crate::live::LiveStatus;
+use crate::stations::models::QueueItemKind;
 use crate::streamer::SongInfo;
 
 /// Stations whose history just changed.
@@ -85,9 +86,13 @@ impl PlayHistory {
     /// repeated call for the item already on air changes nothing.
     pub async fn begin_item(&self, item: &SongInfo) {
         self.begin(NewEntry {
-            kind: if item.is_tts { EntryKind::Tts } else { EntryKind::Song },
+            kind: match item.kind {
+                QueueItemKind::Song => EntryKind::Song,
+                QueueItemKind::Tts => EntryKind::Tts,
+                QueueItemKind::Jingle => EntryKind::Jingle,
+            },
             subject: item.queue_item_id,
-            song_id: (!item.is_tts).then_some(item.song_id),
+            song_id: item.kind.is_song().then_some(item.song_id),
             queue_item_id: Some(item.queue_item_id),
             broadcast_id: None,
             title: &item.title,
@@ -265,7 +270,10 @@ mod tests {
             cue_out: 0.0,
             cross_start_next: 0.0,
             analyzed: true,
-            is_tts,
+            kind: if is_tts { QueueItemKind::Tts } else { QueueItemKind::Song },
+            show_title: true,
+            loudness: None,
+            true_peak_db: None,
             playable: true,
         }
     }

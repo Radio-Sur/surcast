@@ -97,6 +97,7 @@ describe("groupItems", () => {
         is_auto_dj: false,
         kind: "song" as const,
         tts: null,
+        jingle: null,
       },
       {
         id: "2",
@@ -111,6 +112,7 @@ describe("groupItems", () => {
         is_auto_dj: false,
         kind: "song" as const,
         tts: null,
+        jingle: null,
       },
       {
         id: "3",
@@ -125,6 +127,7 @@ describe("groupItems", () => {
         is_auto_dj: false,
         kind: "song" as const,
         tts: null,
+        jingle: null,
       },
     ] as any;
 

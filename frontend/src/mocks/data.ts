@@ -97,6 +97,7 @@ export function fakeQueueItem(overrides?: Partial<QueueItem>): QueueItem {
     playlist_name: null,
     is_auto_dj: false,
     tts: null,
+    jingle: null,
     ...overrides,
   };
 }

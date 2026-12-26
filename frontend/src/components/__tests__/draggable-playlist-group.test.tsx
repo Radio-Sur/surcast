@@ -35,6 +35,7 @@ const baseGroup = {
       is_auto_dj: false,
       kind: "song" as const,
       tts: null,
+      jingle: null,
     },
   ],
   total_duration: 200,

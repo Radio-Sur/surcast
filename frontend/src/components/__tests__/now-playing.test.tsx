@@ -20,6 +20,7 @@ const mockSong: QueueItem = {
   is_auto_dj: false,
   kind: "song" as const,
   tts: null,
+  jingle: null,
 };
 
 const mockPlaylistGroup: PlaylistGroup = {

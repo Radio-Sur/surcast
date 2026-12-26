@@ -1,3 +1,4 @@
+import Campaign from "@mui/icons-material/Campaign";
 import FiberManualRecord from "@mui/icons-material/FiberManualRecord";
 import LibraryMusic from "@mui/icons-material/LibraryMusic";
 import Mic from "@mui/icons-material/Mic";
@@ -7,6 +8,7 @@ import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import SettingsIcon from "@mui/icons-material/Settings";
 import SpeakerGroup from "@mui/icons-material/SpeakerGroup";
+import Webhook from "@mui/icons-material/Webhook";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -28,17 +30,21 @@ import { type StationTab, useStationDetail } from "@/hooks/use-station-detail";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import type { StationPermission } from "@/types/accounts";
 import { AutoDJSection } from "./auto-dj-section";
+import { JinglesTab } from "./jingles-tab";
 import { LibraryTab } from "./library-tab";
 import { ListenersTab } from "./listeners-tab";
 import { LiveTab } from "./live-tab";
+import { LoudnessCard } from "./loudness-card";
 import { MountsTab } from "./mounts-tab";
 import { QueueAddDialog } from "./queue-add-dialog";
 import { QueueSection } from "./queue-section";
 import { RecordingsTab } from "./recordings-tab";
 import { SettingsTab } from "./settings-tab";
 import { StationHeader } from "./station-header";
+import { StereoToolCard } from "./stereo-tool-card";
 import { StreamConfirmDialog } from "./stream-confirm-dialog";
 import { TtsRulesTab } from "./tts-rules-tab";
+import { WebhooksTab } from "./webhooks-tab";
 
 export function StationDetailPage() {
   const { t } = useTranslation();
@@ -120,6 +126,12 @@ export function StationDetailPage() {
       visible: allowed("station.programming"),
     },
     { value: "tts", icon: <RecordVoiceOver />, label: t("tts-rules:tab"), visible: canUseTts },
+    {
+      value: "jingles",
+      icon: <Campaign />,
+      label: t("jingles:title"),
+      visible: allowed("station.programming") && !isDemo,
+    },
     { value: "live", icon: <Mic />, label: t("live:tab"), visible: allowed("station.streamers") },
     {
       value: "recordings",
@@ -135,6 +147,12 @@ export function StationDetailPage() {
     },
     // Anyone who sees the station may see its addresses.
     { value: "mounts", icon: <SpeakerGroup />, label: t("mounts:tab"), visible: true },
+    {
+      value: "webhooks",
+      icon: <Webhook />,
+      label: t("webhooks:title"),
+      visible: allowed("station.webhooks") && !isDemo,
+    },
     {
       value: "settings",
       icon: <SettingsIcon />,
@@ -268,6 +286,17 @@ export function StationDetailPage() {
           updatePending={d.updateStation.isPending}
         />
       )}
+
+      {tab === "settings" && !isDemo && (
+        <>
+          <LoudnessCard station={station} />
+          <StereoToolCard stationId={station.id} />
+        </>
+      )}
+
+      {tab === "jingles" && <JinglesTab stationId={station.id} playlists={d.playlists || []} />}
+
+      {tab === "webhooks" && <WebhooksTab stationId={station.id} />}
 
       {tab === "tts" && <TtsRulesTab stationId={station.id} playlists={d.playlists || []} />}
 

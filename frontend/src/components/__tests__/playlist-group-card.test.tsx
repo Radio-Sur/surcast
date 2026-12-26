@@ -23,6 +23,7 @@ const baseGroup = {
       is_auto_dj: false,
       kind: "song" as const,
       tts: null,
+      jingle: null,
     },
     {
       id: "q2",
@@ -40,6 +41,7 @@ const baseGroup = {
       is_auto_dj: false,
       kind: "song" as const,
       tts: null,
+      jingle: null,
     },
   ],
   total_duration: 400,

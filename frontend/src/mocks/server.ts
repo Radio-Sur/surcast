@@ -1,10 +1,14 @@
 import { setupServer } from "msw/node";
 import { apiKeysHandlers } from "./handlers/api-keys";
 import { authHandlers } from "./handlers/auth";
+import { autoDjHandlers } from "./handlers/auto-dj";
+import { backupsHandlers } from "./handlers/backups";
 import { filesHandlers } from "./handlers/files";
 import { icecastHandlers } from "./handlers/icecast";
+import { jinglesHandlers } from "./handlers/jingles";
 import { listenersHandlers } from "./handlers/listeners";
 import { liveHandlers } from "./handlers/live";
+import { logsHandlers } from "./handlers/logs";
 import { mountsHandlers } from "./handlers/mounts";
 import { playlistsHandlers } from "./handlers/playlists";
 import { rolesHandlers } from "./handlers/roles";
@@ -12,9 +16,13 @@ import { scheduleHandlers } from "./handlers/schedule";
 import { songsHandlers } from "./handlers/songs";
 import { stationsHandlers } from "./handlers/stations";
 import { statsHandlers } from "./handlers/stats";
+import { stereoToolHandlers } from "./handlers/stereo-tool";
 import { streamHandlers } from "./handlers/stream";
 import { ttsHandlers } from "./handlers/tts";
+import { twoFactorHandlers } from "./handlers/two-factor";
 import { usersHandlers } from "./handlers/users";
+import { webHandlers } from "./handlers/web";
+import { webhooksHandlers } from "./handlers/webhooks";
 
 export const server = setupServer(
   ...authHandlers,
@@ -33,4 +41,12 @@ export const server = setupServer(
   ...ttsHandlers,
   ...mountsHandlers,
   ...liveHandlers,
+  ...webhooksHandlers,
+  ...webHandlers,
+  ...twoFactorHandlers,
+  ...stereoToolHandlers,
+  ...logsHandlers,
+  ...jinglesHandlers,
+  ...backupsHandlers,
+  ...autoDjHandlers,
 );

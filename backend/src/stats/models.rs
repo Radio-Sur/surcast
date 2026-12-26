@@ -9,6 +9,7 @@ pub enum EntryKind {
     Song,
     Tts,
     Live,
+    Jingle,
 }
 
 /// Something that was on air.

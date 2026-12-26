@@ -73,7 +73,7 @@ impl QueueState {
             match row {
                 // The pipeline plays the clip it was started with, even when
                 // the block is rendered again or loses its audio meanwhile.
-                Some(row) if retain_missing_current && current.is_tts => Some(SongInfo {
+                Some(row) if retain_missing_current && !current.kind.is_song() => Some(SongInfo {
                     position: row.position,
                     ..current
                 }),
@@ -185,7 +185,7 @@ impl QueueState {
             .map_or(0, |index| index + 1)
     }
 
-    /// Searches from row `start`; TTS blocks count only from row
+    /// Searches from row `start`; blocks (speech, jingles) count only from row
     /// `blocks_from`, because an earlier one has missed its slot.
     fn first_unconsumed(&self, start: usize, blocks_from: usize) -> Option<SongInfo> {
         let current = self.current.as_ref().map(|song| song.queue_item_id);
@@ -195,7 +195,7 @@ impl QueueState {
             .skip(start)
             .find(|(index, item)| {
                 item.playable
-                    && (!item.is_tts || *index >= blocks_from)
+                    && (item.kind.is_song() || *index >= blocks_from)
                     && !self.consumed.contains(&item.queue_item_id)
                     && Some(item.queue_item_id) != current
             })
@@ -206,6 +206,7 @@ impl QueueState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stations::models::QueueItemKind;
 
     fn song(queue_item_id: Uuid, position: i32) -> SongInfo {
         SongInfo {
@@ -220,14 +221,17 @@ mod tests {
             cue_out: 0.0,
             cross_start_next: 0.0,
             analyzed: false,
-            is_tts: false,
+            kind: QueueItemKind::Song,
+            show_title: true,
+            loudness: None,
+            true_peak_db: None,
             playable: true,
         }
     }
 
     fn block(position: i32, playable: bool) -> SongInfo {
         SongInfo {
-            is_tts: true,
+            kind: QueueItemKind::Tts,
             playable,
             ..song(Uuid::new_v4(), position)
         }

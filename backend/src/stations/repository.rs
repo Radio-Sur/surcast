@@ -280,21 +280,30 @@ pub async fn verify_station_exists(db: &PgPool, station_id: Uuid) -> Result<(), 
 pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &str) -> Result<Vec<SongInfo>, AppError> {
     let mut items = sqlx::query_as::<_, SongInfo>(
         r#"SELECT sq.id AS queue_item_id, COALESCE(sq.song_id, sq.id) AS song_id, sq.position,
-                  COALESCE(s.title, t.name, '') AS title,
+                  COALESCE(s.title, t.name, j.name, '') AS title,
                   COALESCE(s.artist, '') AS artist,
-                  COALESCE(s.duration, CEIL(c.duration_ms / 1000.0)::int, 0) AS duration,
-                  COALESCE(s.file_path, c.file_path, '') AS file_path,
-                  COALESCE(s.cue_in, 0) AS cue_in,
-                  COALESCE(s.cue_out, c.duration_ms / 1000.0::float8, 0) AS cue_out,
-                  COALESCE(s.cross_start_next, GREATEST(c.duration_ms / 1000.0::float8 - 0.25, 0), 0) AS cross_start_next,
+                  COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) AS duration,
+                  COALESCE(s.file_path, c.file_path, j.file_path, '') AS file_path,
+                  COALESCE(s.cue_in, j.cue_in, 0) AS cue_in,
+                  COALESCE(s.cue_out, clip.ends_at, 0) AS cue_out,
+                  COALESCE(s.cross_start_next, GREATEST(clip.ends_at - 0.25, 0), 0) AS cross_start_next,
                   (sq.song_id IS NULL OR s.analyzed_at IS NOT NULL) AS analyzed,
-                  sq.song_id IS NULL AS is_tts,
-                  (sq.song_id IS NOT NULL OR COALESCE(b.status = 'ready' AND c.id IS NOT NULL, false)) AS playable
+                  CASE WHEN sq.song_id IS NOT NULL THEN 'song' WHEN jb.queue_item_id IS NOT NULL THEN 'jingle' ELSE 'tts' END AS kind,
+                  COALESCE(js.show_title, true) AS show_title,
+                  COALESCE(s.loudness, c.loudness, j.loudness) AS loudness,
+                  COALESCE(s.true_peak_db, c.true_peak_db, j.true_peak_db) AS true_peak_db,
+                  (sq.song_id IS NOT NULL OR j.id IS NOT NULL OR COALESCE(b.status = 'ready' AND c.id IS NOT NULL, false)) AS playable
            FROM station_queue sq
            LEFT JOIN songs s ON s.id = sq.song_id
            LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
            LEFT JOIN tts_templates t ON t.id = b.template_id
            LEFT JOIN tts_clips c ON c.id = b.clip_id
+           LEFT JOIN jingle_blocks jb ON jb.queue_item_id = sq.id
+           LEFT JOIN station_jingles j ON j.id = jb.jingle_id
+           LEFT JOIN station_jingle_sets js ON js.id = j.set_id
+           CROSS JOIN LATERAL (
+               SELECT COALESCE(c.duration_ms / 1000.0::float8, NULLIF(j.cue_out, 0), j.duration_ms / 1000.0::float8) AS ends_at
+           ) clip
            WHERE sq.station_id = $1
            ORDER BY sq.position"#,
     )

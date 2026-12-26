@@ -6,19 +6,23 @@ use std::time::Duration;
 
 use surcast_backend::api;
 use surcast_backend::api::router::StreamersMap;
+use surcast_backend::api::Services;
+use surcast_backend::backups;
 use surcast_backend::config::Config;
 use surcast_backend::db;
+use surcast_backend::events;
 use surcast_backend::icecast;
 use surcast_backend::listeners;
 use surcast_backend::live;
+use surcast_backend::logs;
+use surcast_backend::scheduling;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
 use surcast_backend::stats;
 use surcast_backend::tts::worker::{self, WorkerContext};
-use surcast_backend::tts::TtsService;
+use surcast_backend::webhooks;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::oneshot;
-use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() {
@@ -26,12 +30,9 @@ async fn main() {
     // exported JWT_SECRET silently wins and fails validation.
     let _ = dotenvy::dotenv_override();
 
-    // Console shows info+ by default; debug stays opt-in via RUST_LOG
-    // (e.g. RUST_LOG=surcast_backend=debug,tower_http=debug).
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("surcast_backend=info,tower_http=warn"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
-
     let config = Config::from_env();
+    let logs = logs::init(&config);
+    backups::restore_pending(&config).await;
     let pool = db::create_pool(&config.database_url).await;
     db::run_migrations(&pool).await;
 
@@ -54,8 +55,8 @@ async fn main() {
     let streamers: StreamersMap = Arc::new(Mutex::new(HashMap::new()));
     let lifecycle = Arc::new(StationLifecycleLocks::default());
     let demos = Arc::new(surcast_backend::demo::Registry::default());
-    let tts = TtsService::new(&config.tts_dir);
-    let app = api::router::create_router_with_demos(
+    let services = Services::with_logs(&config, logs);
+    let app = api::router::create_router_with(
         pool.clone(),
         config.clone(),
         streamers.clone(),
@@ -63,7 +64,7 @@ async fn main() {
         icecast_manager.clone(),
         listeners_state.clone(),
         demos.clone(),
-        tts.clone(),
+        services.clone(),
     );
 
     let settings = icecast::models::get_settings(&pool).await;
@@ -76,6 +77,18 @@ async fn main() {
         }
     }
 
+    // Before any station starts, so that no event is missed.
+    webhooks::spawn(pool.clone(), services.events.clone());
+    events::spawn_publishers(
+        events::Sources {
+            db: pool.clone(),
+            streamers: streamers.clone(),
+            lifecycle: lifecycle.clone(),
+            listeners: listeners_state.clone(),
+        },
+        services.events.clone(),
+    );
+
     // Startup restore: every station persisted as started is started again,
     // after the managed Icecast had its chance to come up. A single failing
     // station is logged and skipped — it must not block the boot.
@@ -83,13 +96,16 @@ async fn main() {
 
     let live_server = live::start(pool.clone(), streamers.clone(), &config).await;
 
+    scheduling::boundary::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
+    backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
+
     worker::spawn(WorkerContext {
         db: pool.clone(),
         streamers: streamers.clone(),
         lifecycle: lifecycle.clone(),
         listeners: listeners_state,
         music_dir: config.music_dir.clone(),
-        tts,
+        tts: services.tts.clone(),
     });
 
     let addr = SocketAddr::new(config.server_host.parse().expect("Invalid server host"), config.server_port);

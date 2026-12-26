@@ -173,6 +173,10 @@
       "delete": {
         "label": "Usuwanie stacji",
         "help": "Na stałe, razem z kolejką, harmonogramem i historią."
+      },
+      "webhooks": {
+        "label": "Webhooki",
+        "help": "Dokąd trafiają zdarzenia stacji, razem z adresami i kluczami."
       }
     }
   }

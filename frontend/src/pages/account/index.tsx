@@ -15,6 +15,8 @@ import { reportHttpError } from "@/lib/report-error";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { CurrentUser } from "@/types/accounts";
+import { ApiTokensSection } from "./api-tokens-section";
+import { TwoFactorSection } from "./two-factor-section";
 
 function Section({
   title,
@@ -212,6 +214,8 @@ export function AccountPage() {
       <PageHeader title={t("account_title")} subtitle={t("account_subtitle")} />
       <ProfileSection user={user} />
       <PasswordSection user={user} />
+      <TwoFactorSection />
+      <ApiTokensSection />
       <SessionsSection />
     </Box>
   );

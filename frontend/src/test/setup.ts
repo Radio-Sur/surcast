@@ -1,12 +1,20 @@
 import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { resetAuthState } from "@/mocks/handlers/auth";
+import { resetAutoDjState } from "@/mocks/handlers/auto-dj";
+import { resetBackupsState } from "@/mocks/handlers/backups";
 import { resetIcecastState } from "@/mocks/handlers/icecast";
+import { resetJinglesState } from "@/mocks/handlers/jingles";
 import { resetLiveState } from "@/mocks/handlers/live";
+import { resetLogsState } from "@/mocks/handlers/logs";
 import { resetMountsState } from "@/mocks/handlers/mounts";
 import { seedRoles } from "@/mocks/handlers/roles";
+import { resetStereoToolState } from "@/mocks/handlers/stereo-tool";
 import { resetTtsState } from "@/mocks/handlers/tts";
+import { resetTwoFactorState } from "@/mocks/handlers/two-factor";
 import { seedUsers } from "@/mocks/handlers/users";
+import { resetWebState } from "@/mocks/handlers/web";
+import { resetWebhooksState } from "@/mocks/handlers/webhooks";
 import { server } from "@/mocks/server";
 
 Object.defineProperty(window, "matchMedia", {
@@ -92,5 +100,13 @@ afterEach(() => {
   seedRoles();
   resetMountsState();
   resetLiveState();
+  resetWebhooksState();
+  resetWebState();
+  resetTwoFactorState();
+  resetStereoToolState();
+  resetLogsState();
+  resetJinglesState();
+  resetBackupsState();
+  resetAutoDjState();
 });
 afterAll(() => server.close());

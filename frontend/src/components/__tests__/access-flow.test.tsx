@@ -37,31 +37,44 @@ afterEach(() => act(() => localTokenStorage.clear()));
 describe("Navigation", () => {
   it("shows everything to administrators", async () => {
     setupAuth();
-    openApp("/api-keys");
+    openApp("/");
     expect(await navigation()).toEqual([
       "Dashboard",
       "Stations",
       "Music",
       "Files",
       "Playlists",
-      "API Keys",
       "Users",
       "Icecast",
       "System",
       "TTS",
+      "HTTPS",
+      "Webhooks",
+      "Backups",
+      "Stereo Tool",
+      "Logs",
     ]);
   });
 
   it("shows only the pages the roles open", async () => {
     setupAuth({ role: "user", permissions: permissions({ stations: { s1: ["station.queue"] } }) });
-    openApp("/api-keys");
-    expect(await navigation()).toEqual(["Dashboard", "Stations", "API Keys"]);
+    openApp("/");
+    expect(await navigation()).toEqual(["Dashboard", "Stations"]);
   });
 
   it("opens the server settings without making the account an administrator", async () => {
     setupAuth({ role: "user", permissions: permissions({ global: ["library.view", "system.settings"] }) });
-    openApp("/api-keys");
-    expect(await navigation()).toEqual(["Dashboard", "Music", "Files", "Playlists", "API Keys", "Icecast", "System"]);
+    openApp("/");
+    expect(await navigation()).toEqual([
+      "Dashboard",
+      "Music",
+      "Files",
+      "Playlists",
+      "Icecast",
+      "System",
+      "HTTPS",
+      "Webhooks",
+    ]);
   });
 
   it("offers demo accounts what they can use", async () => {

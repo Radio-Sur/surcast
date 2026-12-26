@@ -10,7 +10,7 @@ export const STATION_PERMISSION_GROUPS = [
   { name: "live", permissions: ["station.streamers", "station.recordings"] },
   {
     name: "management",
-    permissions: ["station.settings", "station.mounts", "station.reports", "station.delete"],
+    permissions: ["station.settings", "station.mounts", "station.reports", "station.webhooks", "station.delete"],
   },
 ] as const satisfies { name: string; permissions: StationPermission[] }[];
 

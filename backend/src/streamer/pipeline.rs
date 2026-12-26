@@ -7,6 +7,7 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::broadcast::mixer::PcmSource;
+use crate::stations::models::QueueItemKind;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TrackKey {
@@ -29,7 +30,9 @@ pub(crate) struct PipelineTrack {
     pub cue_out: Duration,
     pub cross_start_next: Duration,
     pub analyzed: bool,
-    pub is_tts: bool,
+    pub kind: QueueItemKind,
+    /// Linear factor that brings the file to the loudness of the station.
+    pub gain: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,7 +270,7 @@ impl TransitionPlanner {
             return TransitionPlan::Cut;
         }
 
-        let (autocue_cap, requested_fade) = if current.is_tts || next.is_tts {
+        let (autocue_cap, requested_fade) = if !current.kind.is_song() || !next.kind.is_song() {
             (config.autocue_cap.min(SPEECH_OVERLAP), Duration::ZERO)
         } else {
             (config.autocue_cap, config.requested_fade)
@@ -383,7 +386,8 @@ mod tests {
             cue_out: Duration::from_secs(cue_out),
             cross_start_next: Duration::from_secs(cross_start_next),
             analyzed,
-            is_tts: false,
+            kind: QueueItemKind::Song,
+            gain: 1.0,
         }
     }
 
@@ -391,7 +395,7 @@ mod tests {
     fn speech(seconds: u64) -> PipelineTrack {
         let mut track = track(true, 0, seconds, 0);
         track.cross_start_next = track.cue_out - Duration::from_millis(250);
-        track.is_tts = true;
+        track.kind = QueueItemKind::Tts;
         track
     }
 

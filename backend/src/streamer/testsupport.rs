@@ -12,6 +12,7 @@
 //! they need access to private state; this module only holds what can be
 //! expressed through public (crate-test) interfaces.
 
+use crate::stations::models::QueueItemKind;
 use crate::streamer::pipeline::{
     OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
     StationPlaybackConfig, TrackKey, TrackMetadata,
@@ -41,7 +42,10 @@ pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
         cue_out: 0.0,
         cross_start_next: 0.0,
         analyzed: false,
-        is_tts: false,
+        kind: QueueItemKind::Song,
+        show_title: true,
+        loudness: None,
+        true_peak_db: None,
         playable: true,
     }
 }
@@ -76,7 +80,8 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
         cue_out: Duration::ZERO,
         cross_start_next: Duration::ZERO,
         analyzed: false,
-        is_tts: false,
+        kind: QueueItemKind::Song,
+        gain: 1.0,
     }
 }
 

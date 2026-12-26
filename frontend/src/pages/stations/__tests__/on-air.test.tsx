@@ -159,11 +159,12 @@ describe("station permissions", () => {
   });
 
   it.each<[StationPermission, string[]]>([
-    ["station.programming", ["Library", "Queue", "Schedule", "TTS", "Mount points"]],
+    ["station.programming", ["Library", "Queue", "Schedule", "TTS", "Jingles", "Mount points"]],
     ["station.streamers", ["Library", "Queue", "DJ", "Mount points"]],
     ["station.recordings", ["Library", "Queue", "Recordings", "Mount points"]],
     ["station.reports", ["Library", "Queue", "Statistics", "Mount points"]],
     ["station.settings", ["Library", "Queue", "Mount points", "Settings"]],
+    ["station.webhooks", ["Library", "Queue", "Mount points", "Webhooks"]],
   ])("opens the tabs of %s", async (permission, expected) => {
     signIn(permission);
     openStation();

@@ -4,7 +4,6 @@
   "music": "Muzyka",
   "files": "Pliki",
   "playlists": "Playlisty",
-  "api_keys": "Klucze API",
   "users": "Użytkownicy",
   "admin": "ADMIN",
   "icecast": "Icecast",
@@ -16,5 +15,10 @@
   "language": "Język",
   "open_menu": "Otwórz menu",
   "system": "System",
-  "account": "Moje konto"
+  "account": "Moje konto",
+  "https": "HTTPS",
+  "webhooks": "Webhooki",
+  "backups": "Kopie zapasowe",
+  "stereo_tool": "Stereo Tool",
+  "logs": "Logi"
 }

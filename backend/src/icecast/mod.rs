@@ -1,5 +1,6 @@
 pub mod handlers;
 pub mod models;
+pub mod proxy;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

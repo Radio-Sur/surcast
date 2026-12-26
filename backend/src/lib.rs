@@ -1,14 +1,18 @@
 pub mod api;
 pub mod api_keys;
 pub mod auth;
+pub mod backups;
 pub mod broadcast;
 pub mod config;
 pub mod db;
 pub mod demo;
 pub mod errors;
+pub mod events;
 pub mod icecast;
+pub mod jingles;
 pub mod listeners;
 pub mod live;
+pub mod logs;
 pub mod metadata;
 pub mod mounts;
 pub mod playlists;
@@ -17,6 +21,7 @@ pub mod settings;
 pub mod songs;
 pub mod stations;
 pub mod stats;
+pub mod stereo_tool;
 pub mod streamer;
 /// Test-database provisioner shared by lib unit tests and the integration
 /// suite. Compiled only when a test target builds (`cfg(test)` or the
@@ -27,3 +32,5 @@ pub mod streamer;
 pub mod test_db;
 pub mod tts;
 pub mod util;
+pub mod web;
+pub mod webhooks;

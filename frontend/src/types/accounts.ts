@@ -18,6 +18,7 @@ export type StationPermission =
   | "station.streamers"
   | "station.recordings"
   | "station.reports"
+  | "station.webhooks"
   | "station.delete";
 
 export interface User {

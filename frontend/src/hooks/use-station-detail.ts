@@ -24,10 +24,12 @@ export type StationTab =
   | "queue"
   | "schedule"
   | "tts"
+  | "jingles"
   | "live"
   | "recordings"
   | "listeners"
   | "mounts"
+  | "webhooks"
   | "settings";
 
 export type StreamConfirmAction = "stop" | "restart" | "disconnect";

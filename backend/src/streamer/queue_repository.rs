@@ -204,7 +204,7 @@ impl QueueRepository {
         // can all renumber them while a live track is playing. Only durable
         // cursor identities establish that a row has been played.
         let played_items: Vec<PlayedItem> = sqlx::query_as(
-            "SELECT id, origin_playlist_id, playlist_first, song_id IS NULL AS is_tts
+            "SELECT id, origin_playlist_id, playlist_first, song_id IS NULL AS is_block
                  FROM station_queue
                  WHERE station_id = $1 AND id = ANY($2)
                  ORDER BY position",
@@ -296,7 +296,7 @@ struct PlayedItem {
     id: Uuid,
     origin_playlist_id: Option<Uuid>,
     playlist_first: bool,
-    is_tts: bool,
+    is_block: bool,
 }
 
 /// Start indices of the items the panel shows: a playlist run collapses into
@@ -308,8 +308,8 @@ fn visible_item_starts(rows: &[PlayedItem]) -> Vec<usize> {
     let mut run_has_song = false;
     for (index, row) in rows.iter().enumerate() {
         let continues = run.is_some()
-            && if row.is_tts && row.origin_playlist_id != run {
-                let next_song = rows[index + 1..].iter().find(|next| !next.is_tts);
+            && if row.is_block && row.origin_playlist_id != run {
+                let next_song = rows[index + 1..].iter().find(|next| !next.is_block);
                 next_song.is_some_and(|next| next.origin_playlist_id == run && !next.playlist_first)
             } else {
                 // Blocks introducing the run precede its first song.
@@ -320,7 +320,7 @@ fn visible_item_starts(rows: &[PlayedItem]) -> Vec<usize> {
             run = row.origin_playlist_id;
             run_has_song = false;
         }
-        run_has_song |= !row.is_tts;
+        run_has_song |= !row.is_block;
     }
     starts
 }
@@ -329,12 +329,12 @@ fn visible_item_starts(rows: &[PlayedItem]) -> Vec<usize> {
 mod tests {
     use super::*;
 
-    fn played(origin: Option<Uuid>, playlist_first: bool, is_tts: bool) -> PlayedItem {
+    fn played(origin: Option<Uuid>, playlist_first: bool, is_block: bool) -> PlayedItem {
         PlayedItem {
             id: Uuid::new_v4(),
             origin_playlist_id: origin,
             playlist_first,
-            is_tts,
+            is_block,
         }
     }
 

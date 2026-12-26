@@ -648,7 +648,8 @@ impl StationController {
             cue_out: Duration::from_secs_f64(song.cue_out.max(0.0)),
             cross_start_next: Duration::from_secs_f64(song.cross_start_next.max(0.0)),
             analyzed: song.analyzed,
-            is_tts: song.is_tts,
+            kind: song.kind,
+            gain: 1.0,
         }
     }
 

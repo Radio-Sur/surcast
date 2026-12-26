@@ -17,6 +17,7 @@ pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
         EntryKind::Song => "song",
         EntryKind::Tts => "tts",
         EntryKind::Live => "live",
+        EntryKind::Jingle => "jingle",
     });
     for text in [&entry.title, &entry.artist, &entry.album, &entry.playlist_name] {
         out.push(',');

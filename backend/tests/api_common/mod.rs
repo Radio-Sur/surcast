@@ -12,23 +12,8 @@ pub fn test_config() -> Config {
     // Keep each app's files isolated for its full lifetime.
     let music_base = tempfile::tempdir().expect("test music dir");
     let music_dir = music_base.path().join("music").to_string_lossy().to_string();
-    let tts_dir = music_base.path().join("tts").to_string_lossy().to_string();
-    let recordings_dir = music_base.path().join("recordings").to_string_lossy().to_string();
     std::mem::forget(music_base);
-    Config {
-        database_url: String::new(),
-        jwt_secret: "test-secret-thirtytwo-chars-minimum!!".into(),
-        jwt_access_expiry: 3600,
-        jwt_refresh_expiry: 86400,
-        server_host: "0.0.0.0".into(),
-        server_port: 0,
-        music_dir,
-        tts_dir,
-        lastfm_api_key: None,
-        icecast_public_url: String::new(),
-        recordings_dir,
-        live_port: 0,
-    }
+    Config::for_tests(music_dir)
 }
 
 #[allow(dead_code)]

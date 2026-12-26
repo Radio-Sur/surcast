@@ -176,12 +176,12 @@ pub async fn sync_current_song_index_after_renumber(conn: &mut PgConnection, sta
 pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[Uuid]>) -> Result<Vec<QueueItemResponse>, AppError> {
     sqlx::query_as(
         r#"SELECT sq.id, sq.station_id, sq.song_id, sq.position,
-                  CASE WHEN sq.song_id IS NULL THEN 'tts' ELSE 'song' END AS kind,
-                  COALESCE(s.title, t.name, '') AS title,
+                  CASE WHEN sq.song_id IS NOT NULL THEN 'song' WHEN jb.queue_item_id IS NOT NULL THEN 'jingle' ELSE 'tts' END AS kind,
+                  COALESCE(s.title, t.name, j.name, '') AS title,
                   COALESCE(s.artist, '') AS artist,
                   COALESCE(s.album, '') AS album,
-                  COALESCE(s.duration, CEIL(c.duration_ms / 1000.0)::int, 0) AS duration,
-                  COALESCE(s.mime_type, 'audio/mpeg') AS mime_type,
+                  COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) AS duration,
+                  COALESCE(s.mime_type, j.mime_type, 'audio/mpeg') AS mime_type,
                   COALESCE(s.has_cover, false) AS has_cover,
                   sq.origin_playlist_id, p.name AS playlist_name, sq.is_auto_dj,
                   CASE WHEN b.queue_item_id IS NOT NULL THEN jsonb_build_object(
@@ -193,12 +193,23 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'text', b.text,
                       'provider', c.provider,
                       'error', b.error
-                  ) END AS tts
+                  ) END AS tts,
+                  CASE WHEN jb.queue_item_id IS NOT NULL THEN jsonb_build_object(
+                      'jingle_id', j.id,
+                      'set_id', js.id,
+                      'set_name', js.name,
+                      'rule_id', jb.rule_id,
+                      'anchor_item_id', jb.anchor_item_id,
+                      'placement', jb.placement
+                  ) END AS jingle
            FROM station_queue sq
            LEFT JOIN songs s ON s.id = sq.song_id
            LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
            LEFT JOIN tts_templates t ON t.id = b.template_id
            LEFT JOIN tts_clips c ON c.id = b.clip_id
+           LEFT JOIN jingle_blocks jb ON jb.queue_item_id = sq.id
+           LEFT JOIN station_jingles j ON j.id = jb.jingle_id
+           LEFT JOIN station_jingle_sets js ON js.id = j.set_id
            LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
            WHERE sq.station_id = $1 AND ($2::uuid[] IS NULL OR sq.song_id = ANY($2))
            ORDER BY sq.position"#,

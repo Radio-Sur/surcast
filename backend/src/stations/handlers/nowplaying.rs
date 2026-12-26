@@ -456,7 +456,7 @@ async fn find_songs(db: &PgPool, on_air: &[OnAir]) -> Result<Vec<SongDetails>, A
     let (items, songs): (Vec<Uuid>, Vec<Uuid>) = on_air
         .iter()
         .filter_map(|on_air| on_air.song.as_ref())
-        .filter(|song| !song.is_tts)
+        .filter(|song| song.kind.is_song())
         .map(|song| (song.queue_item_id, song.song_id))
         .unzip();
     if items.is_empty() {
@@ -519,6 +519,7 @@ fn zone_name(value: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use crate::listeners::{ListenerUpdate, ListenersState};
+    use crate::stations::models::QueueItemKind;
 
     #[test]
     fn event_matches_surradio_nowplaying_envelope() {
@@ -529,30 +530,21 @@ mod tests {
     }
 
     fn app_state(db: &PgPool, icecast_public_url: &str) -> AppState {
+        let config = crate::config::Config {
+            icecast_public_url: icecast_public_url.into(),
+            ..crate::config::Config::for_tests("/tmp/nowplaying-test/music")
+        };
         AppState {
+            services: crate::api::Services::new(&config),
             db: db.clone(),
             auth_db: db.clone(),
             demos: Arc::new(crate::demo::Registry::default()),
             sandbox: None,
-            config: crate::config::Config {
-                database_url: String::new(),
-                jwt_secret: "test-secret-thirtytwo-chars-minimum!!".into(),
-                jwt_access_expiry: 3600,
-                jwt_refresh_expiry: 86400,
-                server_host: "127.0.0.1".into(),
-                server_port: 3001,
-                lastfm_api_key: None,
-                music_dir: "/tmp/music".into(),
-                tts_dir: "/tmp/music.tts".into(),
-                icecast_public_url: icecast_public_url.into(),
-                recordings_dir: "/tmp/music.recordings".into(),
-                live_port: 0,
-            },
+            config,
             streamers: Arc::new(std::sync::Mutex::new(HashMap::new())),
             lifecycle: Arc::new(Default::default()),
             icecast_manager: crate::icecast::IcecastManager::new(std::path::PathBuf::from("/tmp/nowplaying-test")),
             listeners: ListenersState::new(),
-            tts: crate::tts::TtsService::new("/tmp/music.tts"),
         }
     }
 
@@ -623,7 +615,10 @@ mod tests {
             cue_out: 0.0,
             cross_start_next: 0.0,
             analyzed: true,
-            is_tts,
+            kind: if is_tts { QueueItemKind::Tts } else { QueueItemKind::Song },
+            show_title: true,
+            loudness: None,
+            true_peak_db: None,
             playable: true,
         }
     }
