@@ -2,7 +2,7 @@
   "paths": {
     "/stations/{id}/auto-fill": {
       "get": {
-        "operationId": "getAutoFill",
+        "operationId": "getAutoDj",
         "summary": "AutoDJ settings of a station",
         "tags": [
           "AutoDJ"
@@ -41,7 +41,7 @@
         }
       },
       "put": {
-        "operationId": "updateAutoFill",
+        "operationId": "updateAutoDj",
         "summary": "Change AutoDJ settings",
         "description": "Absent fields keep their value, null clears it.",
         "tags": [
@@ -96,7 +96,7 @@
     },
     "/stations/{id}/auto-fill/trigger": {
       "post": {
-        "operationId": "triggerAutoFill",
+        "operationId": "runAutoDj",
         "summary": "Fill the queue now",
         "tags": [
           "AutoDJ"
@@ -130,7 +130,7 @@
     },
     "/stations/{id}/auto-fill/playlists": {
       "post": {
-        "operationId": "addAutoFillPlaylist",
+        "operationId": "addAutoDjPlaylist",
         "summary": "Add a weighted playlist, or change its weight",
         "tags": [
           "AutoDJ"
@@ -184,7 +184,7 @@
     },
     "/stations/{id}/auto-fill/playlists/{playlist_id}": {
       "put": {
-        "operationId": "updateAutoFillPlaylist",
+        "operationId": "updateAutoDjPlaylist",
         "summary": "Change the weight of a playlist",
         "tags": [
           "AutoDJ"
@@ -246,7 +246,7 @@
         }
       },
       "delete": {
-        "operationId": "deleteAutoFillPlaylist",
+        "operationId": "removeAutoDjPlaylist",
         "summary": "Remove a weighted playlist",
         "tags": [
           "AutoDJ"

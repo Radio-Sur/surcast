@@ -4,20 +4,40 @@
       "get": {
         "summary": "Whether the Stereo Tool command line version is installed",
         "description": "Stereo Tool is a proprietary program for sound processing and not part of Surcast. Administrators only.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "The program; the licence key itself is never returned",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StereoToolSoftware" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StereoToolSoftware"
+                }
+              }
+            }
           }
-        }
+        },
+        "operationId": "getAdminStereoTool",
+        "x-internal": true
       },
       "put": {
         "summary": "Change the licence key",
         "description": "An installed program is asked whether it accepts the key. Stations that use it switch over at once. Administrators only.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -25,7 +45,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "license_key": { "type": "string", "description": "Absent keeps the current one, empty removes it", "example": "<1f8a653de4>" }
+                  "license_key": {
+                    "type": "string",
+                    "description": "Absent keeps the current one, empty removes it",
+                    "example": "<1f8a653de4>"
+                  }
                 }
               }
             }
@@ -34,108 +58,261 @@
         "responses": {
           "200": {
             "description": "Saved",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StereoToolSoftware" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StereoToolSoftware"
+                }
+              }
+            }
           },
-          "400": { "description": "`STEREO_TOOL_KEY_INVALID`" }
-        }
+          "400": {
+            "description": "`STEREO_TOOL_KEY_INVALID`"
+          }
+        },
+        "operationId": "updateAdminStereoTool",
+        "x-internal": true
       }
     },
     "/admin/stereo-tool/software": {
       "post": {
         "summary": "Install or update the program",
         "description": "Takes the Linux command line version for the processor of the server as it is offered by the vendor, at most 150 MB. It replaces the old one after it has answered a version check. Administrators only.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
-          "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
         },
         "responses": {
           "200": {
             "description": "Installed",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StereoToolSoftware" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StereoToolSoftware"
+                }
+              }
+            }
           },
-          "400": { "description": "`STEREO_TOOL_FILE_INVALID`, `STEREO_TOOL_CHECK_FAILED` or `PAYLOAD_TOO_LARGE`" }
-        }
+          "400": {
+            "description": "`STEREO_TOOL_FILE_INVALID`, `STEREO_TOOL_CHECK_FAILED` or `PAYLOAD_TOO_LARGE`"
+          }
+        },
+        "operationId": "postAdminStereoToolSoftware",
+        "x-internal": true
       },
       "delete": {
         "summary": "Remove the program",
         "description": "Stations that use it continue with the unprocessed signal. The licence key stays. Administrators only.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
-        "responses": { "204": { "description": "Removed" } }
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        },
+        "operationId": "deleteAdminStereoToolSoftware",
+        "x-internal": true
       }
     },
     "/stations/{id}/stereo-tool": {
       "parameters": [
-        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Station ID or slug" }
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Station ID or slug"
+        }
       ],
       "get": {
         "summary": "Sound processing of a station",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
+        "tags": [
+          "Stereo Tool"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Settings and current state",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StationStereoTool" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationStereoTool"
+                }
+              }
+            }
           },
-          "404": { "description": "Not found" }
-        }
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "operationId": "getStereoTool"
       },
       "put": {
         "summary": "Turn the sound processing on or off",
         "description": "Applies to a running station without interrupting it. Turning it on again also starts a program that was given up after repeated failures.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
+        "tags": [
+          "Stereo Tool"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "type": "object", "required": ["enabled"], "properties": { "enabled": { "type": "boolean" } } }
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
             }
           }
         },
         "responses": {
           "200": {
             "description": "Saved",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StationStereoTool" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationStereoTool"
+                }
+              }
+            }
           },
-          "404": { "description": "Not found" }
-        }
+          "400": {
+            "description": "Invalid body"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "operationId": "updateStereoTool"
       }
     },
     "/stations/{id}/stereo-tool/preset": {
       "parameters": [
-        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Station ID or slug" }
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Station ID or slug"
+        }
       ],
       "put": {
         "summary": "Upload a preset",
         "description": "An `.sts` file of at most 2 MB. Only the sound settings are kept; settings of the machine, such as the web interface of the program, are left out.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
+        "tags": [
+          "Stereo Tool"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
         "parameters": [
-          { "name": "file_name", "in": "query", "required": true, "schema": { "type": "string", "maxLength": 200 }, "description": "Shown as the name of the preset" }
+          {
+            "name": "file_name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Shown as the name of the preset"
+          }
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
         },
         "responses": {
           "200": {
             "description": "Saved; a running station uses it at once",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StationStereoTool" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationStereoTool"
+                }
+              }
+            }
           },
-          "400": { "description": "`STEREO_TOOL_PRESET_INVALID`" },
-          "404": { "description": "Not found" },
-          "413": { "description": "`PAYLOAD_TOO_LARGE`" }
-        }
+          "400": {
+            "description": "`STEREO_TOOL_PRESET_INVALID`"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`"
+          }
+        },
+        "operationId": "uploadStereoToolPreset"
       },
       "delete": {
         "summary": "Remove the preset",
         "description": "The program then uses its default settings.",
-        "tags": ["Stereo Tool"],
-        "security": [{ "BearerAuth": [] }],
-        "responses": { "204": { "description": "Removed" }, "404": { "description": "Not found" } }
+        "tags": [
+          "Stereo Tool"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "operationId": "deleteStereoToolPreset"
       }
     }
   },
@@ -143,36 +320,82 @@
     "schemas": {
       "StereoToolSoftware": {
         "type": "object",
-        "required": ["installed", "version", "has_license_key", "error"],
+        "required": [
+          "installed",
+          "version",
+          "has_license_key",
+          "error"
+        ],
         "properties": {
-          "installed": { "type": "boolean" },
-          "version": { "type": "string", "nullable": true, "example": "11.08" },
-          "has_license_key": { "type": "boolean" },
+          "installed": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "11.08"
+          },
+          "has_license_key": {
+            "type": "boolean"
+          },
           "error": {
-            "type": "string",
-            "nullable": true,
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "`missing: ...` when the file disappeared, `license_key: ...` when the program rejects the key"
           }
         }
       },
       "StationStereoTool": {
         "type": "object",
-        "required": ["installed", "enabled", "preset_name", "state", "error", "delay_ms"],
+        "required": [
+          "installed",
+          "enabled",
+          "preset_name",
+          "state",
+          "error",
+          "delay_ms"
+        ],
         "properties": {
-          "installed": { "type": "boolean" },
-          "enabled": { "type": "boolean" },
-          "preset_name": { "type": "string", "nullable": true },
+          "installed": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "preset_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "type": "string",
-            "enum": ["off", "starting", "running", "bypassed"],
+            "enum": [
+              "off",
+              "starting",
+              "running",
+              "bypassed"
+            ],
             "description": "`off` also while the station is stopped; `bypassed`: listeners hear the unprocessed signal because of `error`"
           },
           "error": {
-            "type": "string",
-            "nullable": true,
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "`<code>: <detail in English>` with the code `start`, `ended`, `stalled`, `too_slow`, `output` or `license_key`"
           },
-          "delay_ms": { "type": "integer", "nullable": true, "description": "How far listeners are behind because of the processing" }
+          "delay_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How far listeners are behind because of the processing"
+          }
         }
       }
     }

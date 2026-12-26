@@ -1,37 +1,44 @@
 import { HttpResponse, http } from "msw";
+import { SCOPE_AREAS, scopeOf } from "@/lib/token-scopes";
 import { fakeApiKey } from "@/mocks/data";
+import type { ApiKey, CreateApiKey, Scope, UpdateApiKey } from "@/types/api-keys";
 
-const apiKeys = new Map<string, ReturnType<typeof fakeApiKey>>();
+export const ALL_SCOPES: Scope[] = [
+  "metadata:read",
+  ...SCOPE_AREAS.flatMap(({ name, levels }) => levels.flatMap((level) => scopeOf(name, level) ?? [])),
+  "library:delete",
+];
 
-export function seedApiKeys() {
+const apiKeys = new Map<string, ApiKey>();
+
+export function seedApiKeys(...seed: ApiKey[]) {
   apiKeys.clear();
-  const key = fakeApiKey({ id: "1", name: "Production Key" });
-  apiKeys.set(key.id, key);
+  for (const key of seed) apiKeys.set(key.id, key);
 }
 
+const notFound = () =>
+  HttpResponse.json({ code: "NOT_FOUND", error: "API token not found", category: "not_found" }, { status: 404 });
+
 export const apiKeysHandlers = [
-  http.get("/api/api-keys", () => {
-    return HttpResponse.json(Array.from(apiKeys.values()));
-  }),
+  http.get("/api/api-keys", () => HttpResponse.json(Array.from(apiKeys.values()))),
+
+  http.get("/api/api-keys/scopes", () => HttpResponse.json(ALL_SCOPES)),
 
   http.post("/api/api-keys", async ({ request }) => {
-    const body = (await request.json()) as { name: string; expires_at?: string | null };
-    const key = fakeApiKey({ name: body.name, expires_at: body.expires_at ?? null });
+    const key = fakeApiKey((await request.json()) as CreateApiKey);
     apiKeys.set(key.id, key);
-    return HttpResponse.json({ ...key, key: `sk_${key.id}_secret` }, { status: 201 });
+    return HttpResponse.json({ ...key, key: `sur_secret_${key.id}` }, { status: 201 });
   }),
 
   http.put("/api/api-keys/:id", async ({ params, request }) => {
-    const body = (await request.json()) as { name?: string; is_active?: boolean };
     const existing = apiKeys.get(params.id as string);
-    if (!existing) return HttpResponse.json({ error: "Not found" }, { status: 404 });
-    const updated = { ...existing, ...body };
-    apiKeys.set(params.id as string, updated);
+    if (!existing) return notFound();
+    const updated = { ...existing, ...((await request.json()) as UpdateApiKey) };
+    apiKeys.set(existing.id, updated);
     return HttpResponse.json(updated);
   }),
 
-  http.delete("/api/api-keys/:id", ({ params }) => {
-    apiKeys.delete(params.id as string);
-    return HttpResponse.json({ success: true });
-  }),
+  http.delete("/api/api-keys/:id", ({ params }) =>
+    apiKeys.delete(params.id as string) ? new HttpResponse(null, { status: 204 }) : notFound(),
+  ),
 ];

@@ -13,8 +13,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::AppState;
-use crate::auth::middleware::AuthUser;
+use crate::auth::middleware::{AuthUser, TokenGrant};
 use crate::auth::models::Role;
+use crate::auth::scopes::{required_scope, Scope};
 use crate::errors::{AppError, DbResult};
 
 macro_rules! permissions {
@@ -163,7 +164,74 @@ impl Access {
         }
     }
 
+    /// Whether the account meets the requirement, on any station if it is about one.
+    pub fn meets_somewhere(&self, requirement: Requirement) -> bool {
+        match requirement {
+            Requirement::SignedIn => true,
+            Requirement::Admin => self.unrestricted,
+            Requirement::Global(permission) => self.allows(permission),
+            Requirement::Station(permission) => {
+                self.unrestricted
+                    || !self.owned.is_empty()
+                    || includes(&self.every_station, permission)
+                    || self.stations.values().any(|granted| includes(granted, permission))
+            }
+        }
+    }
+
+    /// What is left of the account's access with one of its API tokens.
+    fn narrow(self, grant: &TokenGrant) -> Self {
+        if grant.scopes.is_none() && grant.station_ids.is_none() {
+            return self;
+        }
+        // Scopes are checked by route, which does not see that an upload may
+        // also assign its songs to stations.
+        let assigns = grant.allows(Scope::ProgrammingWrite);
+        let usable = |granted: &dyn Fn(StationPermission) -> bool| -> HashSet<StationPermission> {
+            let permissions = StationPermission::ALL.iter().copied();
+            permissions
+                .filter(|permission| granted(*permission) && (assigns || *permission != StationPermission::Programming))
+                .collect()
+        };
+        let global = if self.unrestricted {
+            GlobalPermission::ALL.iter().copied().collect()
+        } else {
+            self.global.clone()
+        };
+        let (every_station, stations) = match &grant.station_ids {
+            Some(ids) => {
+                let on_station = |id: &Uuid| usable(&|permission| self.allows_station(*id, permission));
+                (HashSet::new(), ids.iter().map(|id| (*id, on_station(id))).collect())
+            }
+            None => (
+                usable(&|permission| self.unrestricted || includes(&self.every_station, permission)),
+                self.stations
+                    .keys()
+                    .chain(&self.owned)
+                    .map(|id| (*id, usable(&|permission| self.allows_station(*id, permission))))
+                    .collect(),
+            ),
+        };
+        Self {
+            unrestricted: false,
+            global,
+            every_station,
+            stations,
+            owned: HashSet::new(),
+        }
+    }
+
+    /// What a request may do: the access of the account, within the limits of
+    /// the API token it came with.
     pub async fn load(db: &PgPool, user: &AuthUser) -> Result<Self, AppError> {
+        let account = Self::of_account(db, user).await?;
+        Ok(match &user.token {
+            Some(grant) => account.narrow(grant),
+            None => account,
+        })
+    }
+
+    async fn of_account(db: &PgPool, user: &AuthUser) -> Result<Self, AppError> {
         if user.role != Role::User {
             return Ok(Self::unrestricted());
         }
@@ -203,6 +271,19 @@ impl Access {
 
 pub fn forbidden() -> AppError {
     AppError::forbidden("Your account lacks the permission for this".into()).with_code("PERMISSION_DENIED")
+}
+
+/// Whether the API token of a request, if any, may use the route.
+fn check_scope(user: &AuthUser, method: &Method, route: &str) -> Result<(), AppError> {
+    let Some(grant) = user.token.as_ref().filter(|grant| grant.scopes.is_some()) else {
+        return Ok(());
+    };
+    let message = match required_scope(method, route) {
+        Some(scope) if grant.allows(scope) => return Ok(()),
+        Some(scope) => format!("The API token needs the scope {}", scope.as_str()),
+        None => "Only API tokens that are not limited to scopes can do this".into(),
+    };
+    Err(AppError::forbidden(message).with_code("TOKEN_SCOPE_MISSING"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,13 +374,16 @@ pub async fn enforce(State(state): State<AppState>, params: RawPathParams, mut r
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_owned())
         .unwrap_or_default();
+    if let Err(error) = check_scope(&user, req.method(), &route) {
+        return error.into_response();
+    }
     let access = match Access::load(&state.auth_db, &user).await {
         Ok(access) => Arc::new(access),
         Err(error) => return error.into_response(),
     };
     let verdict = match requirement(req.method(), &route) {
         Requirement::SignedIn => Ok(()),
-        Requirement::Admin if user.role == Role::Admin => Ok(()),
+        Requirement::Admin if user.role == Role::Admin && access.unrestricted => Ok(()),
         Requirement::Admin => Err(AppError::forbidden("Admin access required".into())),
         Requirement::Global(permission) if access.allows(permission) => Ok(()),
         Requirement::Global(_) => Err(forbidden()),
@@ -437,6 +521,51 @@ mod tests {
             access.require_station(mine, StationPermission::Broadcast).unwrap_err().code(),
             "PERMISSION_DENIED"
         );
+    }
+
+    fn grant(scopes: Option<&[Scope]>, station_ids: Option<&[Uuid]>) -> TokenGrant {
+        TokenGrant {
+            id: Uuid::nil(),
+            name: String::new(),
+            scopes: scopes.map(<[_]>::to_vec),
+            station_ids: station_ids.map(<[_]>::to_vec),
+        }
+    }
+
+    #[test]
+    fn a_token_never_has_more_than_its_account() {
+        use StationPermission as S;
+        let (viewed, owned, other) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let account = Access {
+            stations: HashMap::from([(viewed, HashSet::from([S::Queue]))]),
+            owned: HashSet::from([owned]),
+            ..Access::default()
+        };
+        // Naming a station does not open it.
+        let token = account.clone().narrow(&grant(None, Some(&[viewed, other])));
+        assert!(token.allows_station(viewed, S::Queue) && !token.allows_station(viewed, S::Broadcast));
+        assert!(!token.sees(other));
+        assert!(!token.sees(owned), "the token is not for this station");
+
+        let token = account.narrow(&grant(Some(&[Scope::LibraryWrite]), None));
+        assert!(token.allows_station(owned, S::Settings) && token.sees(viewed));
+        assert!(
+            !token.allows_station(owned, S::Programming),
+            "uploads must not assign songs to stations"
+        );
+        assert!(!token.allows(GlobalPermission::LibraryEdit));
+    }
+
+    #[test]
+    fn a_limited_token_of_an_administrator_is_not_an_administrator() {
+        let station = Uuid::from_u128(1);
+        let everything = Access::unrestricted().narrow(&grant(None, None));
+        assert!(everything.unrestricted);
+        let one_station = Access::unrestricted().narrow(&grant(None, Some(&[station])));
+        assert!(!one_station.unrestricted && one_station.allows_station(station, StationPermission::Delete));
+        assert!(!one_station.sees(Uuid::from_u128(2)));
+        let scoped = Access::unrestricted().narrow(&grant(Some(&[Scope::ProgrammingWrite]), None));
+        assert!(!scoped.unrestricted && scoped.allows_station(station, StationPermission::Programming));
     }
 
     #[test]

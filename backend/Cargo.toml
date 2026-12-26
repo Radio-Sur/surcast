@@ -36,6 +36,8 @@ base64 = "0.23"
 async-trait = "0.1"
 quick-xml = "0.37"
 mime_guess = "2"
+# The version axum routes with, so that both match paths alike.
+matchit = "0.8"
 libc = "0.2"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 hyper = { version = "1", features = ["server", "http1", "http2"] }
@@ -70,3 +72,4 @@ id3 = "1"
 tokio-tungstenite = "0.24"
 hyper = { version = "1", features = ["client"] }
 parking_lot = "0.12"
+jsonschema = { version = "0.33", default-features = false }

@@ -89,36 +89,41 @@ pub struct TokenGrant {
 
 impl TokenGrant {
     pub fn allows(&self, needed: Scope) -> bool {
-        self.scopes
-            .as_ref()
-            .is_none_or(|scopes| scopes.iter().any(|scope| scope.includes(needed)))
+        match &self.scopes {
+            Some(scopes) => scopes.iter().any(|scope| scope.includes(needed)),
+            None => true,
+        }
     }
 }
 
 /// The account behind an API token (`sur_...`).
 pub async fn authenticate_api_token(db: &PgPool, token: &str) -> Result<AuthUser, AppError> {
-    type Row = (Uuid, Role, Uuid, String, Option<Vec<String>>, Option<Vec<Uuid>>);
+    type Row = (Uuid, Role, Uuid, String, Option<Vec<String>>, Option<Vec<Uuid>>, bool);
     let hash = hex::encode(Sha256::digest(token.as_bytes()));
     let row: Option<Row> = sqlx::query_as(
-        "SELECT u.id, u.role, ak.id, ak.name, ak.scopes, ak.station_ids FROM api_keys ak JOIN users u ON u.id = ak.user_id \
+        "SELECT u.id, u.role, ak.id, ak.name, ak.scopes, ak.station_ids, \
+                ak.last_used_at IS NULL OR ak.last_used_at < NOW() - INTERVAL '1 minute' \
+         FROM api_keys ak JOIN users u ON u.id = ak.user_id \
          WHERE ak.key_hash = $1 AND ak.is_active AND u.is_active AND (ak.expires_at IS NULL OR ak.expires_at > NOW())",
     )
     .bind(&hash)
     .fetch_optional(db)
     .await
     .db_error("failed to check an API token")?;
-    let Some((id, role, token_id, name, scopes, station_ids)) = row else {
+    let Some((id, role, token_id, name, scopes, station_ids, last_use_outdated)) = row else {
         return Err(AppError::unauthorized("Invalid or inactive API key".into()).with_code("AUTH_INVALID_KEY"));
     };
     if role == Role::Demo {
         return Err(crate::demo::unavailable());
     }
-    if let Err(error) = sqlx::query("UPDATE api_keys SET last_used_at = NOW() WHERE id = $1")
-        .bind(token_id)
-        .execute(db)
-        .await
-    {
-        tracing::warn!(%error, "failed to update when an API token was last used");
+    if last_use_outdated {
+        if let Err(error) = sqlx::query("UPDATE api_keys SET last_used_at = NOW() WHERE id = $1")
+            .bind(token_id)
+            .execute(db)
+            .await
+        {
+            tracing::warn!(%error, "failed to update when an API token was last used");
+        }
     }
     Ok(AuthUser {
         id,
@@ -140,6 +145,10 @@ fn auth_error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 pub async fn auth_middleware(State(state): State<AppState>, mut req: Request<axum::body::Body>, next: Next) -> Response {
+    // Came with an API token, which `api::public` checked before routing.
+    if req.extensions().get::<AuthUser>().is_some() {
+        return next.run(req).await;
+    }
     let Some(auth_header) = req.headers().get("Authorization").and_then(|v| v.to_str().ok()) else {
         return auth_error(StatusCode::UNAUTHORIZED, "AUTH_MISSING", "Missing Authorization header");
     };
@@ -148,28 +157,19 @@ pub async fn auth_middleware(State(state): State<AppState>, mut req: Request<axu
         return auth_error(StatusCode::UNAUTHORIZED, "AUTH_MALFORMED", "Invalid Authorization header format");
     };
 
-    if token.starts_with("sur_") {
-        let user = match authenticate_api_token(&state.auth_db, token).await {
-            Ok(user) => user,
-            Err(error) => return error.into_response(),
-        };
-        req.extensions_mut().insert(user);
-        next.run(req).await
-    } else {
-        let user = match authenticate(&state.auth_db, token, &state.config.jwt_secret).await {
-            Ok(user) => user,
-            Err(error) => return error.into_response(),
-        };
-        if user.role == Role::Demo && state.sandbox != Some(user.id) && req.uri().path() != "/api/auth/me" {
-            return auth_error(StatusCode::FORBIDDEN, "DEMO_NOT_READY", "Demo sandbox is not yet configured");
-        }
-        req.extensions_mut().insert(AuthUser {
-            id: user.id,
-            role: user.role,
-            token: None,
-        });
-        next.run(req).await
+    let user = match authenticate(&state.auth_db, token, &state.config.jwt_secret).await {
+        Ok(user) => user,
+        Err(error) => return error.into_response(),
+    };
+    if user.role == Role::Demo && state.sandbox != Some(user.id) && req.uri().path() != "/api/auth/me" {
+        return auth_error(StatusCode::FORBIDDEN, "DEMO_NOT_READY", "Demo sandbox is not yet configured");
     }
+    req.extensions_mut().insert(AuthUser {
+        id: user.id,
+        role: user.role,
+        token: None,
+    });
+    next.run(req).await
 }
 
 #[cfg(test)]

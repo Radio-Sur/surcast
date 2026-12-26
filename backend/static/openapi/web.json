@@ -26,7 +26,9 @@
           "403": {
             "description": "Permission `system.settings` missing"
           }
-        }
+        },
+        "operationId": "getAdminWeb",
+        "x-internal": true
       },
       "put": {
         "summary": "Change address and HTTPS settings",
@@ -66,7 +68,9 @@
           "403": {
             "description": "Permission `system.settings` missing"
           }
-        }
+        },
+        "operationId": "updateAdminWeb",
+        "x-internal": true
       }
     },
     "/admin/web/certificate": {
@@ -108,7 +112,9 @@
           "403": {
             "description": "Permission `system.settings` missing"
           }
-        }
+        },
+        "operationId": "updateAdminWebCertificate",
+        "x-internal": true
       }
     },
     "/admin/web/certificate/self-signed": {
@@ -150,7 +156,9 @@
           "403": {
             "description": "Permission `system.settings` missing"
           }
-        }
+        },
+        "operationId": "postAdminWebCertificateSelfSigned",
+        "x-internal": true
       }
     }
   },
@@ -210,16 +218,21 @@
             "description": "Set with `HTTPS_PORT`."
           },
           "certificate": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/WebCertificate"
+              },
+              {
+                "type": "null"
               }
             ],
-            "nullable": true,
             "description": "The certificate in use."
           },
           "error": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "certificate_unreadable",
               "key_unreadable",
@@ -229,9 +242,9 @@
               "names_missing",
               "expired",
               "not_yet_valid",
-              "port_unavailable"
+              "port_unavailable",
+              null
             ],
-            "nullable": true,
             "description": "Why HTTPS does not work, or why the configured certificate is not used. The last working certificate stays in use."
           }
         }

@@ -7,14 +7,16 @@ use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};
 use sqlx::PgPool;
 use std::path::Path;
+use tower::Layer;
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowHeaders, Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use uuid::Uuid;
 
-use super::openapi;
+use super::public::{self, Gate};
 use super::Services;
+use super::{openapi, rate_limit};
 use crate::api_keys;
 use crate::auth;
 use crate::auth::throttle::LoginThrottle;
@@ -140,14 +142,29 @@ pub fn create_router_with(
         services,
     };
 
-    router_for_state(state.clone())
+    let gate = Gate::new(state.auth_db.clone(), state.config.jwt_secret.clone());
+    let routes = router_for_state(state.clone())
         .layer(middleware::from_fn_with_state(state, crate::demo::dispatch))
-        .layer(Extension(Arc::new(LoginThrottle::default())))
+        .layer(Extension(Arc::new(LoginThrottle::default())));
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        // `*` does not include `Authorization`.
+        .allow_headers(AllowHeaders::mirror_request())
+        .expose_headers([
+            rate_limit::LIMIT_HEADER,
+            rate_limit::REMAINING_HEADER,
+            rate_limit::RESET_HEADER,
+            header::RETRY_AFTER,
+            header::CONTENT_DISPOSITION,
+        ]);
+    // A layer of the router itself would run after a route was chosen.
+    Router::new()
+        .fallback_service(middleware::from_fn_with_state(gate, public::enter).layer(routes))
+        .layer(cors)
 }
 
 pub(crate) fn router_for_state(state: AppState) -> Router {
-    let cors = CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any);
-
     let protected_routes = Router::new()
         .route("/api/admin/icecast", get(icecast::handlers::get_settings))
         .route("/api/songs/{id}/file", get(songs::handlers::serve_song_file))
@@ -166,6 +183,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             "/api/api-keys",
             get(api_keys::handlers::list_api_keys).post(api_keys::handlers::create_api_key),
         )
+        .route("/api/api-keys/scopes", get(api_keys::handlers::list_scopes))
         .route(
             "/api/api-keys/{id}",
             put(api_keys::handlers::update_api_key).delete(api_keys::handlers::delete_api_key),
@@ -435,13 +453,12 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .merge(crate::events::gateway::routes())
         .merge(icecast::proxy::routes())
         .merge(protected_routes)
-        .route("/api/docs/openapi.json", get(openapi_json))
+        .route("/api/v1/openapi.json", get(openapi_json))
         .route("/api/docs", get(docs_page))
         .fallback(fallback_handler)
         .layer(CatchPanicLayer::new())
         .layer(middleware::from_fn(crate::errors::normalize_errors))
         .layer(TraceLayer::new_for_http())
-        .layer(cors)
         .with_state(state)
 }
 
@@ -459,7 +476,7 @@ async fn docs_page() -> Html<&'static str> {
 }
 
 async fn openapi_json() -> axum::Json<&'static serde_json::Value> {
-    axum::Json(openapi::document())
+    axum::Json(openapi::public_document())
 }
 
 async fn fallback_handler(uri: Uri) -> impl axum::response::IntoResponse {

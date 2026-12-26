@@ -39,7 +39,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "listJingleSets"
       },
       "post": {
         "summary": "Create a jingle set",
@@ -86,13 +87,14 @@
           "400": {
             "description": "Invalid name"
           },
-          "409": {
-            "description": "`JINGLE_SET_NAME_TAKEN`"
-          },
           "404": {
             "description": "Not found"
+          },
+          "409": {
+            "description": "`JINGLE_SET_NAME_TAKEN`"
           }
-        }
+        },
+        "operationId": "createJingleSet"
       }
     },
     "/stations/{id}/jingles/sets/{set_id}": {
@@ -150,13 +152,14 @@
           "400": {
             "description": "Invalid name"
           },
-          "409": {
-            "description": "`JINGLE_SET_NAME_TAKEN`"
-          },
           "404": {
             "description": "Not found"
+          },
+          "409": {
+            "description": "`JINGLE_SET_NAME_TAKEN`"
           }
-        }
+        },
+        "operationId": "updateJingleSet"
       },
       "delete": {
         "summary": "Delete a jingle set with its jingles, files and rules; its queued jingles disappear",
@@ -195,7 +198,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "deleteJingleSet"
       }
     },
     "/stations/{id}/jingles/sets/{set_id}/jingles": {
@@ -270,7 +274,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "uploadJingles"
       }
     },
     "/stations/{id}/jingles/sets/{set_id}/order": {
@@ -331,7 +336,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "reorderJingles"
       }
     },
     "/stations/{id}/jingles/items/{jingle_id}": {
@@ -392,7 +398,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "updateJingle"
       },
       "delete": {
         "summary": "Delete a jingle and its file; one that is on air plays to its end",
@@ -431,7 +438,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "deleteJingle"
       }
     },
     "/stations/{id}/jingles/items/{jingle_id}/file": {
@@ -491,7 +499,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "downloadJingle"
       }
     },
     "/stations/{id}/jingles/rules": {
@@ -533,7 +542,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "listJingleRules"
       },
       "post": {
         "summary": "Create a jingle rule",
@@ -583,7 +593,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "createJingleRule"
       }
     },
     "/stations/{id}/jingles/rules/{rule_id}": {
@@ -644,7 +655,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "updateJingleRule"
       },
       "delete": {
         "summary": "Delete a jingle rule and its queued jingles",
@@ -683,7 +695,8 @@
           "404": {
             "description": "Not found"
           }
-        }
+        },
+        "operationId": "deleteJingleRule"
       }
     },
     "/stations/{id}/jingles/queue": {
@@ -732,13 +745,14 @@
           "400": {
             "description": "Not exactly one of `jingle_id` and `set_id`"
           },
-          "409": {
-            "description": "`JINGLE_SET_EMPTY`"
-          },
           "404": {
             "description": "Not found"
+          },
+          "409": {
+            "description": "`JINGLE_SET_EMPTY`"
           }
-        }
+        },
+        "operationId": "queueJingle"
       }
     }
   },
@@ -847,14 +861,18 @@
             "type": "integer"
           },
           "loudness": {
-            "type": "number",
-            "nullable": true,
+            "type": [
+              "number",
+              "null"
+            ],
             "description": "LUFS"
           },
           "last_queued_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "created_at": {
             "type": "string",
@@ -965,9 +983,11 @@
             ]
           },
           "playlist_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
           },
           "match_title": {
@@ -1013,16 +1033,20 @@
             "description": "Required for the `schedule` trigger"
           },
           "window_start": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "08:30",
-            "description": "Set together with `window_end`",
-            "nullable": true
+            "description": "Set together with `window_end`"
           },
           "window_end": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "08:30",
-            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
-            "nullable": true
+            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
           },
           "created_at": {
             "type": "string",
@@ -1073,9 +1097,11 @@
             ]
           },
           "playlist_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Required for `playlist_start` and `playlist_end`, not accepted for `schedule` and `interval`"
           },
           "match_title": {
@@ -1126,16 +1152,20 @@
             "description": "Required for the `schedule` trigger"
           },
           "window_start": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "08:30",
-            "description": "Set together with `window_end`",
-            "nullable": true
+            "description": "Set together with `window_end`"
           },
           "window_end": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "08:30",
-            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`",
-            "nullable": true
+            "description": "`HH:MM` or `HH:MM:SS`; returned as `HH:MM:SS`"
           }
         }
       },
@@ -1144,29 +1174,38 @@
         "description": "Exactly one of `jingle_id` and `set_id`",
         "properties": {
           "jingle_id": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "set_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Plays the next jingle of this set"
           },
           "queue_item_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Neighbouring queue item; without it the jingle goes to the end of the queue"
           },
           "placement": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "before",
-              "after"
-            ],
-            "nullable": true
+              "after",
+              null
+            ]
           }
         }
       },
@@ -1195,15 +1234,19 @@
             "type": "string"
           },
           "rule_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "`null` for jingles inserted by hand or by a clock"
           },
           "anchor_item_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Queue item an automatic jingle is attached to"
           },
           "placement": {

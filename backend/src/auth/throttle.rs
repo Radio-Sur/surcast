@@ -31,16 +31,21 @@ pub struct ThrottleKey([u8; 32]);
 
 impl ThrottleKey {
     pub fn new(username: &str, address: Option<IpAddr>) -> Self {
-        // One IPv6 client owns a whole /64 and could change addresses at will.
-        let address = address.map(|address| match address {
-            IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() >> 64 << 64)),
-            v4 => v4,
-        });
+        let address = address.map(network);
         let mut hasher = Sha256::new();
         hasher.update(username.to_lowercase());
         hasher.update([0]);
         hasher.update(address.map(|address| address.to_string()).unwrap_or_default());
         Self(hasher.finalize().into())
+    }
+}
+
+/// What counts as one client: an IPv6 client owns a whole /64 and could change
+/// addresses at will.
+pub fn network(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() >> 64 << 64)),
+        v4 => v4,
     }
 }
 

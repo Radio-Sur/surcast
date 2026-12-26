@@ -1,24 +1,113 @@
 {
-  "title": "Klucze API",
-  "subtitle": "Zarządzaj kluczami API do dostępu programistycznego.",
-  "new": "Nowy klucz API",
-  "created_alert": "Klucz API utworzony — skopiuj go teraz. Nie zobaczysz go ponownie!",
-  "table_name": "Nazwa",
-  "table_key": "Klucz",
-  "table_status": "Status",
-  "table_last_used": "Ostatnio użyty",
-  "table_expires": "Wygasa",
-  "status_active": "Aktywny",
-  "status_inactive": "Nieaktywny",
-  "status_expired": "Wygasł",
-  "never": "Nigdy",
-  "empty": "Brak kluczy API. Utwórz pierwszy, aby rozpocząć.",
-  "create_title": "Nowy klucz API",
-  "create_body": "Nadaj swojemu kluczowi API opisową nazwę.",
-  "name_label": "Nazwa klucza",
-  "name_placeholder": "np. CI/CD, Monitoring",
-  "expires_label": "Data wygaśnięcia",
-  "expires_helper": "Opcjonalnie. Pozostaw puste, jeśli klucz ma nigdy nie wygasać.",
-  "delete_title": "Usuń klucz API",
-  "delete_message": "Tej operacji nie można cofnąć. Wszystkie usługi używające tego klucza stracą dostęp."
+  "title": "Tokeny API",
+  "help": "Klucze dla Twoich programów i stron. Daj każdemu programowi osobny token, tylko z potrzebnymi uprawnieniami.",
+  "docs": "Jak korzystać z API",
+  "empty": "Nie masz jeszcze żadnych tokenów.",
+  "new": "Nowy token",
+  "edit_title": "Edycja tokenu {{name}}",
+  "name": "Nazwa",
+  "name_help": "Na przykład nazwa programu, który będzie go używać.",
+  "expiry": "Ważny do",
+  "expiry_help": "Zostaw puste, jeśli token ma nie wygasać.",
+  "rights": "Co może robić",
+  "limit_stations": "Tylko wybrane stacje",
+  "limit_stations_help": "Token nie widzi pozostałych. Wspólna biblioteka muzyki nie należy do żadnej stacji i pozostaje dostępna.",
+  "stations": "Stacje",
+  "no_stations": "Nie znaleziono stacji",
+  "only_station": "Tylko {{name}}",
+  "no_stations_left": "Jego stacje już nie istnieją",
+  "presets": {
+    "metadata": {
+      "label": "Tylko metadane",
+      "help": "Stacje, co jest na antenie i kto prowadzi audycję. Dobre dla strony internetowej."
+    },
+    "read": {
+      "label": "Tylko odczyt",
+      "help": "Wszystko, co widzisz, ale bez zmian."
+    },
+    "everything": {
+      "label": "Wszystko, co może moje konto",
+      "help": "Dla programów, którym ufasz jak sobie. Nie zarządza kontami, hasłami ani tokenami."
+    },
+    "custom": {
+      "label": "Własny wybór",
+      "help": "Wybierz osobno dla każdego obszaru. Metadane można odczytać zawsze."
+    }
+  },
+  "areas_label": "Uprawnienia według obszaru",
+  "levels": {
+    "none": "Brak",
+    "read": "Odczyt",
+    "write": "Odczyt i zmiany",
+    "control": "Sterowanie"
+  },
+  "unavailable": "Twoje konto samo nie może tego robić.",
+  "library_delete": "Usuwanie utworów i plików",
+  "areas": {
+    "playback": {
+      "label": "Odtwarzanie",
+      "help": "Uruchamianie, zatrzymywanie, pauza i pomijanie."
+    },
+    "queue": {
+      "label": "Kolejka",
+      "help": "Odczyt: co będzie grane. Zmiany: dodawanie, przesuwanie i usuwanie pozycji."
+    },
+    "stations": {
+      "label": "Stacje",
+      "help": "Odczyt: obróbka dźwięku. Zmiany: ustawienia stacji, tworzenie i usuwanie stacji."
+    },
+    "programming": {
+      "label": "Program",
+      "help": "Harmonogram, AutoDJ, dżingle, zapowiedzi i utwory, które może grać stacja."
+    },
+    "library": {
+      "label": "Biblioteka muzyki",
+      "help": "Odczyt: wyszukiwanie i pobieranie utworów. Zmiany: przesyłanie, edycja i przenoszenie."
+    },
+    "playlists": {
+      "label": "Playlisty",
+      "help": "Odczyt playlist. Zmiany: tworzenie, edycja i usuwanie."
+    },
+    "mounts": {
+      "label": "Mountpointy",
+      "help": "Adresy i formaty, z których wybierają słuchacze."
+    },
+    "live": {
+      "label": "Na żywo",
+      "help": "Konta DJ-ów i ustawienia audycji. Zmiany obejmują też rozłączenie DJ-a na antenie."
+    },
+    "recordings": {
+      "label": "Nagrania",
+      "help": "Odczyt: pobieranie nagranych audycji. Zmiany: usuwanie nagrań."
+    },
+    "reports": {
+      "label": "Raporty",
+      "help": "Liczba słuchaczy, historia odtwarzania i raporty."
+    },
+    "webhooks": {
+      "label": "Webhooki",
+      "help": "Adresy wywoływane, gdy coś się wydarzy."
+    },
+    "system": {
+      "label": "Serwer",
+      "help": "Ustawienia serwera, w tym hasła Icecasta."
+    }
+  },
+  "last_used": "Ostatnio użyty: {{date}}",
+  "expires": "Ważny do: {{date}}",
+  "expired_at": "Wygasł: {{date}}",
+  "never_used": "Jeszcze nieużywany",
+  "never_expires": "Nie wygasa",
+  "expired": "Wygasł",
+  "active_named": "{{name}} jest aktywny",
+  "edit_named": "Edytuj {{name}}",
+  "delete_named": "Usuń {{name}}",
+  "created_title": "Twój nowy token",
+  "created_help": "Skopiuj go teraz. Ze względów bezpieczeństwa nie pokażemy go ponownie.",
+  "created_close": "Token skopiowany",
+  "delete_title": "Usunąć token {{name}}?",
+  "delete_message": "Programy, które go używają, od razu stracą dostęp. Tej operacji nie można cofnąć.",
+  "create_failed": "Nie udało się utworzyć tokenu",
+  "save_failed": "Nie udało się zapisać tokenu",
+  "delete_failed": "Nie udało się usunąć tokenu"
 }

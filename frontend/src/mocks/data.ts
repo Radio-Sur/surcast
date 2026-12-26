@@ -1,5 +1,4 @@
 import type {
-  ApiKey,
   DirectoryListing,
   FileEntry,
   FileSongRef,
@@ -13,6 +12,7 @@ import type {
   StationSong,
   StreamStatus,
 } from "@/types";
+import type { ApiKey } from "@/types/api-keys";
 import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
 import type { Mount } from "@/types/mounts";
 import type { Webhook, WebhookDelivery } from "@/types/webhooks";
@@ -125,11 +125,13 @@ export function fakeApiKey(overrides?: Partial<ApiKey>): ApiKey {
   return {
     id: genId(),
     name: "Test Key",
-    key_prefix: "sk_test",
+    key_prefix: "sur_test",
     is_active: true,
     last_used_at: null,
     expires_at: null,
     created_at: "2026-01-01T00:00:00Z",
+    scopes: null,
+    station_ids: null,
     ...overrides,
   };
 }

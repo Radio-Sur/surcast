@@ -1,4 +1,6 @@
 {
   "paths": {},
-  "components": { "schemas": {} }
+  "components": {
+    "schemas": {}
+  }
 }

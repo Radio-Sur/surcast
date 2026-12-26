@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiKeysService } from "@/lib/services/api-keys";
+import type { CreateApiKey, UpdateApiKey } from "@/types/api-keys";
 
 export function useApiKeys() {
   return useQuery({
@@ -8,11 +9,18 @@ export function useApiKeys() {
   });
 }
 
+export function useUsableScopes() {
+  return useQuery({
+    queryKey: ["api-keys", "scopes"],
+    queryFn: () => apiKeysService.usableScopes(),
+  });
+}
+
 export function useCreateApiKey() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name: string; expires_at?: string }) => apiKeysService.create(data),
+    mutationFn: (data: CreateApiKey) => apiKeysService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["api-keys"] });
     },
@@ -23,8 +31,7 @@ export function useUpdateApiKey() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { name?: string; is_active?: boolean } }) =>
-      apiKeysService.update(id, data),
+    mutationFn: ({ id, data }: { id: string; data: UpdateApiKey }) => apiKeysService.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["api-keys"] });
     },

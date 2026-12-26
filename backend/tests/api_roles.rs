@@ -12,6 +12,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use surcast_backend::api::router;
+use surcast_backend::auth::permissions::StationPermission;
 use surcast_backend::icecast::IcecastManager;
 use surcast_backend::listeners::{ListenerUpdate, ListenersState};
 use uuid::Uuid;
@@ -307,7 +308,10 @@ async fn the_creator_of_a_station_keeps_every_permission(pool: PgPool) {
     assert_eq!(removed.status_code(), 204);
     let me: Value = panel.get(&token, "/auth/me").await.json();
     assert_eq!(me["permissions"]["global"], json!([]));
-    assert_eq!(me["permissions"]["stations"][station.to_string()].as_array().unwrap().len(), 11);
+    assert_eq!(
+        me["permissions"]["stations"][station.to_string()].as_array().unwrap().len(),
+        StationPermission::ALL.len()
+    );
     let path = format!("/stations/{station}");
     let updated = panel.call(&token, Method::PUT, &path, Some(json!({"name": "Renamed"}))).await;
     assert_eq!(updated.status_code(), 200, "{}", updated.text());

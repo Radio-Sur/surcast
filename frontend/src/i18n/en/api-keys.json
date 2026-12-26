@@ -1,24 +1,113 @@
 {
-  "title": "API Keys",
-  "subtitle": "Manage API keys for programmatic access.",
-  "new": "New API Key",
-  "created_alert": "API key created — copy it now. You won't see it again!",
-  "table_name": "Name",
-  "table_key": "Key",
-  "table_status": "Status",
-  "table_last_used": "Last used",
-  "table_expires": "Expires",
-  "status_active": "Active",
-  "status_inactive": "Inactive",
-  "status_expired": "Expired",
-  "never": "Never",
-  "empty": "No API keys yet. Create one to get started.",
-  "create_title": "New API Key",
-  "create_body": "Give your API key a descriptive name.",
-  "name_label": "Key name",
-  "name_placeholder": "e.g. CI/CD, Monitoring",
-  "expires_label": "Expiration date",
-  "expires_helper": "Optional. Leave blank for a key that never expires.",
-  "delete_title": "Delete API Key",
-  "delete_message": "This action cannot be undone. Any services using this key will lose access."
+  "title": "API tokens",
+  "help": "Keys for your own programs and websites. Give every program its own token with only the rights it needs.",
+  "docs": "How to use the API",
+  "empty": "You have no tokens yet.",
+  "new": "New token",
+  "edit_title": "Edit token {{name}}",
+  "name": "Name",
+  "name_help": "For example the program that will use it.",
+  "expiry": "Valid until",
+  "expiry_help": "Leave empty for a token that does not expire.",
+  "rights": "What it may do",
+  "limit_stations": "Only some stations",
+  "limit_stations_help": "The token does not see any others. The shared music library does not belong to a station and stays available.",
+  "stations": "Stations",
+  "no_stations": "No stations found",
+  "only_station": "Only {{name}}",
+  "no_stations_left": "Its stations are gone",
+  "presets": {
+    "metadata": {
+      "label": "Only metadata",
+      "help": "Stations, what is on air and who is live. Right for a website."
+    },
+    "read": {
+      "label": "Read only",
+      "help": "Everything you can see, but no changes."
+    },
+    "everything": {
+      "label": "Everything my account may do",
+      "help": "For programs you trust like yourself. It cannot manage accounts, passwords and tokens."
+    },
+    "custom": {
+      "label": "Custom",
+      "help": "Choose for every area. Metadata can always be read."
+    }
+  },
+  "areas_label": "Rights by area",
+  "levels": {
+    "none": "None",
+    "read": "Read",
+    "write": "Read and change",
+    "control": "Control"
+  },
+  "unavailable": "Your account cannot do this itself.",
+  "library_delete": "Delete songs and files",
+  "areas": {
+    "playback": {
+      "label": "Playback",
+      "help": "Start, stop, pause and skip."
+    },
+    "queue": {
+      "label": "Queue",
+      "help": "Read what comes next. Change: add, move and remove items."
+    },
+    "stations": {
+      "label": "Stations",
+      "help": "Read the sound processing. Change: station settings, new stations and deleting them."
+    },
+    "programming": {
+      "label": "Program",
+      "help": "Schedules, AutoDJ, jingles, announcements and the songs a station may play."
+    },
+    "library": {
+      "label": "Music library",
+      "help": "Read: search and download songs. Change: upload, edit and move them."
+    },
+    "playlists": {
+      "label": "Playlists",
+      "help": "Read playlists. Change: create, edit and delete them."
+    },
+    "mounts": {
+      "label": "Mounts",
+      "help": "The addresses and formats listeners can choose from."
+    },
+    "live": {
+      "label": "Live",
+      "help": "DJ accounts and live settings. Change also disconnects the DJ on air."
+    },
+    "recordings": {
+      "label": "Recordings",
+      "help": "Read: download recorded shows. Change: delete them."
+    },
+    "reports": {
+      "label": "Reports",
+      "help": "Listener numbers, play history and reports."
+    },
+    "webhooks": {
+      "label": "Webhooks",
+      "help": "Addresses that are called when something happens."
+    },
+    "system": {
+      "label": "Server",
+      "help": "Settings of the server, including the passwords of Icecast."
+    }
+  },
+  "last_used": "Last used: {{date}}",
+  "expires": "Valid until: {{date}}",
+  "expired_at": "Expired: {{date}}",
+  "never_used": "Never used",
+  "never_expires": "Does not expire",
+  "expired": "Expired",
+  "active_named": "{{name}} is active",
+  "edit_named": "Edit {{name}}",
+  "delete_named": "Delete {{name}}",
+  "created_title": "Your new token",
+  "created_help": "Copy it now. For safety it is not shown again.",
+  "created_close": "I have copied it",
+  "delete_title": "Delete token {{name}}?",
+  "delete_message": "Programs using it lose access at once. This cannot be undone.",
+  "create_failed": "The token could not be created",
+  "save_failed": "The token could not be saved",
+  "delete_failed": "The token could not be deleted"
 }

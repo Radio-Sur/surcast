@@ -475,7 +475,7 @@
         "summary": "List the webhooks of the server",
         "operationId": "listServerWebhooks",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -496,13 +496,14 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       },
       "post": {
         "summary": "Add a webhook to the server",
         "operationId": "createServerWebhook",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -551,7 +552,8 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/admin/webhooks/preview": {
@@ -559,7 +561,7 @@
         "summary": "Show what a chat message will look like",
         "operationId": "previewServerWebhookMessage",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -597,7 +599,8 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/admin/webhooks/{webhook_id}": {
@@ -605,7 +608,7 @@
         "summary": "Change a webhook",
         "operationId": "updateServerWebhook",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -665,13 +668,14 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       },
       "delete": {
         "summary": "Delete a webhook and its history",
         "operationId": "deleteServerWebhook",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -703,7 +707,8 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/admin/webhooks/{webhook_id}/test": {
@@ -711,7 +716,7 @@
         "summary": "Send a made-up event right away",
         "operationId": "testServerWebhook",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -771,7 +776,8 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/admin/webhooks/{webhook_id}/deliveries": {
@@ -779,7 +785,7 @@
         "summary": "List what was sent",
         "operationId": "listServerWebhookDeliveries",
         "tags": [
-          "Webhooks"
+          "Administration"
         ],
         "security": [
           {
@@ -838,7 +844,8 @@
               }
             }
           }
-        }
+        },
+        "x-internal": true
       }
     }
   },

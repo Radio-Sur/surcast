@@ -6,7 +6,7 @@
         "summary": "Finish a login with a code",
         "description": "The second step for accounts with two-factor sign-in, after `POST /auth/login` returned a `challenge`.",
         "tags": [
-          "Auth"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [],
@@ -69,7 +69,7 @@
         "operationId": "getTwoFactor",
         "summary": "Two-factor sign-in of your account",
         "tags": [
-          "Account"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [
@@ -97,7 +97,7 @@
         "summary": "Start setting up two-factor sign-in",
         "description": "Nothing changes until the first code is confirmed. Calling it again replaces the key.",
         "tags": [
-          "Account"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [
@@ -165,7 +165,7 @@
         "summary": "Turn on two-factor sign-in",
         "description": "Confirms the key with a code from the app. Signs out every other session.",
         "tags": [
-          "Account"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [
@@ -232,7 +232,7 @@
         "operationId": "disableTwoFactor",
         "summary": "Turn off two-factor sign-in",
         "tags": [
-          "Account"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [
@@ -292,7 +292,7 @@
         "operationId": "renewRecoveryCodes",
         "summary": "Replace the recovery codes",
         "tags": [
-          "Account"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [
@@ -360,7 +360,7 @@
         "summary": "Reset two-factor sign-in of an account",
         "description": "Administrators only, for someone who lost the app and the recovery codes. Signs the account out everywhere.",
         "tags": [
-          "Users"
+          "Accounts"
         ],
         "x-internal": true,
         "security": [

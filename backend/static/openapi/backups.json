@@ -4,7 +4,7 @@
       "get": {
         "summary": "Backups, schedule and free space",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -25,12 +25,14 @@
           "403": {
             "description": "Administrators only"
           }
-        }
+        },
+        "operationId": "getAdminBackups",
+        "x-internal": true
       },
       "post": {
         "summary": "Make a backup now",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -62,20 +64,25 @@
           "202": {
             "description": "Started; follow `running` and `last_run`"
           },
-          "409": {
-            "description": "`BACKUP_RUNNING`"
+          "400": {
+            "description": "Invalid body"
           },
           "403": {
             "description": "Administrators only"
+          },
+          "409": {
+            "description": "`BACKUP_RUNNING`"
           }
-        }
+        },
+        "operationId": "postAdminBackups",
+        "x-internal": true
       }
     },
     "/admin/backups/settings": {
       "put": {
         "summary": "Change the schedule",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -110,14 +117,16 @@
           "403": {
             "description": "Administrators only"
           }
-        }
+        },
+        "operationId": "updateAdminBackupsSettings",
+        "x-internal": true
       }
     },
     "/admin/backups/upload": {
       "post": {
         "summary": "Upload a backup",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -161,20 +170,22 @@
           "400": {
             "description": "`BACKUP_NAME_INVALID`, `BACKUP_INVALID` or `BACKUP_TOO_NEW`"
           },
-          "409": {
-            "description": "`BACKUP_NAME_TAKEN` or `BACKUP_NO_SPACE`"
-          },
           "403": {
             "description": "Administrators only"
+          },
+          "409": {
+            "description": "`BACKUP_NAME_TAKEN` or `BACKUP_NO_SPACE`"
           }
-        }
+        },
+        "operationId": "postAdminBackupsUpload",
+        "x-internal": true
       }
     },
     "/admin/backups/{file_name}": {
       "get": {
         "summary": "Download a backup",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -215,18 +226,20 @@
           "206": {
             "description": "The part asked for with a `Range` header"
           },
-          "404": {
-            "description": "`BACKUP_NOT_FOUND`"
-          },
           "403": {
             "description": "Administrators only"
+          },
+          "404": {
+            "description": "`BACKUP_NOT_FOUND`"
           }
-        }
+        },
+        "operationId": "getAdminBackupsItem",
+        "x-internal": true
       },
       "delete": {
         "summary": "Delete a backup",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -247,23 +260,25 @@
           "204": {
             "description": "Deleted"
           },
+          "403": {
+            "description": "Administrators only"
+          },
           "404": {
             "description": "`BACKUP_NOT_FOUND`"
           },
           "409": {
             "description": "`BACKUP_RUNNING`: a restore was requested"
-          },
-          "403": {
-            "description": "Administrators only"
           }
-        }
+        },
+        "operationId": "deleteAdminBackupsItem",
+        "x-internal": true
       }
     },
     "/admin/backups/{file_name}/restore": {
       "post": {
         "summary": "Restore a backup",
         "tags": [
-          "Backups"
+          "Administration"
         ],
         "security": [
           {
@@ -305,16 +320,18 @@
           "400": {
             "description": "`BACKUP_INVALID` or `BACKUP_TOO_NEW`"
           },
+          "403": {
+            "description": "Administrators only"
+          },
           "404": {
             "description": "`BACKUP_NOT_FOUND`"
           },
           "409": {
             "description": "`BACKUP_RUNNING` or `BACKUP_NO_SPACE`"
-          },
-          "403": {
-            "description": "Administrators only"
           }
-        }
+        },
+        "operationId": "postAdminBackupsRestore",
+        "x-internal": true
       }
     }
   },
@@ -389,13 +406,16 @@
             "format": "int64"
           },
           "trigger": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "manual",
-              "schedule"
+              "schedule",
+              null
             ],
-            "description": "`null` when the file is not readable as a backup",
-            "nullable": true
+            "description": "`null` when the file is not readable as a backup"
           },
           "app_version": {
             "type": "string"
@@ -441,18 +461,24 @@
             ]
           },
           "file_name": {
-            "type": "string",
-            "description": "`null` when it failed or was deleted since",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when it failed or was deleted since"
           },
           "error": {
-            "type": "string",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "error_code": {
-            "type": "string",
-            "example": "BACKUP_NO_SPACE",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "BACKUP_NO_SPACE"
           },
           "finished_at": {
             "type": "string",
@@ -477,13 +503,14 @@
             "$ref": "#/components/schemas/BackupSettings"
           },
           "next_run_at": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "running": {
-            "nullable": true,
-            "allOf": [
+            "anyOf": [
               {
                 "type": "object",
                 "required": [
@@ -501,22 +528,29 @@
                     "description": "Written so far"
                   }
                 }
+              },
+              {
+                "type": "null"
               }
             ]
           },
           "last_run": {
-            "nullable": true,
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/BackupRun"
+              },
+              {
+                "type": "null"
               }
             ]
           },
           "last_restore": {
-            "nullable": true,
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/BackupRun"
+              },
+              {
+                "type": "null"
               }
             ]
           },

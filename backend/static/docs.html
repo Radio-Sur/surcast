@@ -3,14 +3,49 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Surcast API Docs</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.17.14/swagger-ui.min.css" />
+  <title>Surcast API</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.36.0/swagger-ui.css" integrity="sha512-n/a4hpxB1BFVpVzatvtdYNnkP7z4senSzAIXEyRlhnozlDX6k1Ta36O9AB0ats1v8XZrJf/kOvi1mlmdkO667Q==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <style>
+    body { margin: 0; }
+    nav { display: flex; gap: 24px; max-width: 1460px; margin: 0 auto; padding: 16px 20px 0; box-sizing: border-box; font: 14px sans-serif; }
+    nav a { color: #1f69c0; }
+    html.dark-mode nav a { color: #7ab8ff; }
+  </style>
+  <script>
+    // Swagger UI has dark colors, but leaves choosing them to the page.
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    const applyScheme = () => document.documentElement.classList.toggle("dark-mode", dark.matches);
+    dark.addEventListener("change", applyScheme);
+    applyScheme();
+  </script>
 </head>
 <body>
+  <nav>
+    <a href="#/Gateway">WebSocket gateway</a>
+    <a href="#/Webhooks">Webhooks</a>
+    <a href="/api/v1/openapi.json">openapi.json</a>
+  </nav>
   <div id="swagger-ui"></div>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.17.14/swagger-ui-bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.36.0/swagger-ui-bundle.js" integrity="sha512-/FvO40UAfzmcuWyOkdzqrrej8SGuAZBvWdc1tJgXoqxxeYn+FbwJXj5FnRjXDo1A9WqrdqjmYXri22ZMf0/UnA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
-    SwaggerUIBundle({ url: '/api/docs/openapi.json', dom_id: '#swagger-ui' })
+    const show = () =>
+      SwaggerUIBundle({
+        url: "/api/v1/openapi.json",
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        docExpansion: "none",
+        defaultModelsExpandDepth: 0,
+        filter: true,
+      });
+    show();
+    // Swagger UI looks at the address only while it starts.
+    document.querySelectorAll('nav a[href^="#"]').forEach((link) =>
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        history.replaceState(null, "", link.getAttribute("href"));
+        show();
+      }),
+    );
   </script>
 </body>
 </html>

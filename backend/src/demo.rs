@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
-use axum::http::{Method, Request};
+use axum::extract::{Path, State};
+use axum::http::Request;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -241,18 +241,6 @@ fn allowed(method: &str, path: &str) -> bool {
 
 pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path().to_owned();
-    let media = (path.starts_with("/api/songs/") && (path.ends_with("/cover") || path.ends_with("/file")))
-        || (path.starts_with("/api/stations/") && (path.ends_with("/recording") || path.ends_with("/file")))
-        || (req.method() == Method::GET && path.starts_with("/api/admin/backups/"));
-    if media && !req.headers().contains_key("Authorization") {
-        if let Ok(Query(params)) = Query::<HashMap<String, String>>::try_from_uri(req.uri()) {
-            if let Some(token) = params.get("token") {
-                if let Ok(header) = format!("Bearer {token}").parse() {
-                    req.headers_mut().insert("Authorization", header);
-                }
-            }
-        }
-    }
     // WebSockets authenticate their first frame and select their own scope.
     if !path.starts_with("/api/")
         || matches!(

@@ -46,7 +46,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "openGateway"
       }
     }
   },
@@ -143,15 +144,19 @@
             "description": "`tts` is speech, `live` a DJ"
           },
           "queue_item_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Row of the queue; `null` for a DJ"
           },
           "song_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "`null` unless `kind` is `song`"
           },
           "title": {
@@ -827,8 +832,10 @@
                 "description": "For example `/rock.mp3`"
               },
               "error": {
-                "type": "string",
-                "nullable": true,
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "`<code>: <detail>`, or `null` when it was disconnected on purpose"
               }
             }
@@ -863,9 +870,11 @@
             "format": "date-time"
           },
           "station_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Always `null`: the event belongs to the server"
           },
           "type": {
@@ -920,9 +929,11 @@
             "format": "date-time"
           },
           "station_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "nullable": true,
             "description": "Always `null`: the event belongs to the server"
           },
           "type": {
@@ -1227,10 +1238,12 @@
             "type": "boolean"
           },
           "now_playing": {
-            "nullable": true,
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EventSongChangedData"
+              },
+              {
+                "type": "null"
               }
             ],
             "description": "`null` while nothing can be heard"
@@ -1403,12 +1416,14 @@
                 "description": "The types you receive now"
               },
               "station_ids": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "type": "string",
                   "format": "uuid"
                 },
-                "nullable": true,
                 "description": "The filter you sent, or `null`"
               }
             }
