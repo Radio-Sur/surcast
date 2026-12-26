@@ -105,7 +105,11 @@
     "JINGLE_SET_EMPTY": "W zestawie nie ma włączonego dżingla",
     "JINGLE_RULE_INVALID": "Reguła dżingli ma nieprawidłowe ustawienia",
     "JINGLE_FILE_INVALID": "Plik jest uszkodzony albo nie zawiera dźwięku",
-    "JINGLE_FILE_TOO_LARGE": "Plik jest większy niż 100 MB"
+    "JINGLE_FILE_TOO_LARGE": "Plik jest większy niż 100 MB",
+    "PUBLIC_URL_INVALID": "Adres publiczny musi wyglądać jak https://radio.example.com, bez niczego po nazwie.",
+    "HTTPS_REDIRECT_UNSAFE": "Serwer nie może potwierdzić, że korzystasz z HTTPS. Otwórz panel pod adresem HTTPS i spróbuj ponownie. Serwer proxy przed Surcastem musi wysyłać nagłówek X-Forwarded-Proto.",
+    "CERTIFICATE_INVALID": "Tego certyfikatu nie można użyć.",
+    "CERTIFICATE_NAME_INVALID": "Wpisz nazwy, np. radio.example.com, lub adresy IP, bez https:// i portu."
   },
   "boundary_title": "Coś poszło nie tak",
   "items_failed": "Nie udało się usunąć elementów: {{count}}.",

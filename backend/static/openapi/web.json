@@ -1,4 +1,360 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/admin/web": {
+      "get": {
+        "summary": "Get address and HTTPS settings",
+        "description": "Private keys are never returned.",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
+          }
+        }
+      },
+      "put": {
+        "summary": "Change address and HTTPS settings",
+        "description": "Absent fields stay as they are. Changes take effect at once and keep open connections. Turning HTTPS on without a certificate creates a self-signed one. The redirect can only be turned on over HTTPS, at the address it leads to; it is turned off when the address or HTTPS changes and the request does not prove that the new address works.",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebSettingsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Settings in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PUBLIC_URL_INVALID`, `HTTPS_REDIRECT_UNSAFE`, or `CERTIFICATE_INVALID` when `uploaded` is chosen before a certificate was uploaded"
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
+          }
+        }
+      }
+    },
+    "/admin/web/certificate": {
+      "put": {
+        "summary": "Upload a certificate",
+        "description": "Used for new connections at once. Sets `certificate_source` to `uploaded`.",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Settings in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CERTIFICATE_INVALID`. `details` is one of the values of `WebSettings.error`."
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
+          }
+        }
+      }
+    },
+    "/admin/web/certificate/self-signed": {
+      "post": {
+        "summary": "Create a self-signed certificate",
+        "description": "Used for new connections at once. Sets `certificate_source` to `self_signed`.",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfSignedCertificateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Settings in effect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CERTIFICATE_NAME_INVALID`"
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WebSettings": {
+        "type": "object",
+        "required": [
+          "public_url",
+          "proxy_streams",
+          "https_enabled",
+          "certificate_source",
+          "certificate_path",
+          "private_key_path",
+          "redirect_to_https",
+          "https_port",
+          "certificate",
+          "error"
+        ],
+        "properties": {
+          "public_url": {
+            "type": "string",
+            "description": "Address visitors use: scheme, host and port. Empty when unknown.",
+            "example": "https://radio.example.com"
+          },
+          "proxy_streams": {
+            "type": "boolean",
+            "description": "Advertise streams as `<public_url>/listen/<mount>`. Needs `public_url`."
+          },
+          "https_enabled": {
+            "type": "boolean"
+          },
+          "certificate_source": {
+            "type": "string",
+            "enum": [
+              "self_signed",
+              "uploaded",
+              "files"
+            ],
+            "description": "Where the certificate comes from. Each source keeps its own certificate."
+          },
+          "certificate_path": {
+            "type": "string",
+            "description": "For `files`: certificate with its chain, in PEM format. Read again whenever it changes.",
+            "example": "/etc/letsencrypt/live/radio.example.com/fullchain.pem"
+          },
+          "private_key_path": {
+            "type": "string",
+            "example": "/etc/letsencrypt/live/radio.example.com/privkey.pem"
+          },
+          "redirect_to_https": {
+            "type": "boolean",
+            "description": "Send visitors of the panel from HTTP to HTTPS. Never applies to `/api` and `/listen`."
+          },
+          "https_port": {
+            "type": "integer",
+            "description": "Set with `HTTPS_PORT`."
+          },
+          "certificate": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebCertificate"
+              }
+            ],
+            "nullable": true,
+            "description": "The certificate in use."
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "certificate_unreadable",
+              "key_unreadable",
+              "certificate_invalid",
+              "key_invalid",
+              "key_mismatch",
+              "names_missing",
+              "expired",
+              "not_yet_valid",
+              "port_unavailable"
+            ],
+            "nullable": true,
+            "description": "Why HTTPS does not work, or why the configured certificate is not used. The last working certificate stays in use."
+          }
+        }
+      },
+      "WebSettingsUpdate": {
+        "type": "object",
+        "properties": {
+          "public_url": {
+            "type": "string",
+            "description": "Address visitors use: scheme, host and port. Empty when unknown.",
+            "example": "https://radio.example.com"
+          },
+          "proxy_streams": {
+            "type": "boolean",
+            "description": "Advertise streams as `<public_url>/listen/<mount>`. Needs `public_url`."
+          },
+          "https_enabled": {
+            "type": "boolean"
+          },
+          "certificate_source": {
+            "type": "string",
+            "enum": [
+              "self_signed",
+              "uploaded",
+              "files"
+            ],
+            "description": "Where the certificate comes from. Each source keeps its own certificate."
+          },
+          "certificate_path": {
+            "type": "string",
+            "description": "For `files`: certificate with its chain, in PEM format. Read again whenever it changes.",
+            "example": "/etc/letsencrypt/live/radio.example.com/fullchain.pem"
+          },
+          "private_key_path": {
+            "type": "string",
+            "example": "/etc/letsencrypt/live/radio.example.com/privkey.pem"
+          },
+          "redirect_to_https": {
+            "type": "boolean",
+            "description": "Send visitors of the panel from HTTP to HTTPS. Never applies to `/api` and `/listen`."
+          }
+        }
+      },
+      "WebCertificate": {
+        "type": "object",
+        "required": [
+          "subject",
+          "issuer",
+          "names",
+          "not_before",
+          "not_after",
+          "self_signed",
+          "fingerprint_sha256"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Host names and IP addresses."
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "not_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "self_signed": {
+            "type": "boolean"
+          },
+          "fingerprint_sha256": {
+            "type": "string",
+            "description": "Hexadecimal, without colons."
+          }
+        }
+      },
+      "CertificateUpload": {
+        "type": "object",
+        "required": [
+          "certificate_pem",
+          "private_key_pem"
+        ],
+        "properties": {
+          "certificate_pem": {
+            "type": "string",
+            "description": "The certificate of this server first, then its chain."
+          },
+          "private_key_pem": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "PKCS#8, PKCS#1 or SEC1, without a password."
+          }
+        }
+      },
+      "SelfSignedCertificateRequest": {
+        "type": "object",
+        "required": [
+          "names"
+        ],
+        "properties": {
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "radio.example.com",
+              "192.168.1.5"
+            ]
+          }
+        }
+      }
+    }
+  }
 }

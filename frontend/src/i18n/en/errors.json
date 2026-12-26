@@ -105,7 +105,11 @@
     "JINGLE_SET_EMPTY": "The set has no enabled jingle",
     "JINGLE_RULE_INVALID": "The jingle rule has invalid settings",
     "JINGLE_FILE_INVALID": "The file is damaged or is not audio",
-    "JINGLE_FILE_TOO_LARGE": "The file is larger than 100 MB"
+    "JINGLE_FILE_TOO_LARGE": "The file is larger than 100 MB",
+    "PUBLIC_URL_INVALID": "The public address must look like https://radio.example.com, without anything after the name.",
+    "HTTPS_REDIRECT_UNSAFE": "The server cannot confirm that you are using HTTPS. Open the panel at its HTTPS address and try again. A proxy server in front of Surcast must send the X-Forwarded-Proto header.",
+    "CERTIFICATE_INVALID": "This certificate cannot be used.",
+    "CERTIFICATE_NAME_INVALID": "Enter names such as radio.example.com or IP addresses, without https:// and port."
   },
   "boundary_title": "Something went wrong",
   "items_failed": "Could not delete {{count}} item(s).",

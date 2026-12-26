@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::FutureExt;
 use surcast_backend::api;
 use surcast_backend::api::router::StreamersMap;
 use surcast_backend::api::Services;
@@ -20,6 +21,7 @@ use surcast_backend::scheduling;
 use surcast_backend::stations::handlers::stream as stream_handlers;
 use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
 use surcast_backend::stats;
+use surcast_backend::web;
 use surcast_backend::webhooks;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::oneshot;
@@ -94,7 +96,12 @@ async fn main() {
     // station is logged and skipped — it must not block the boot.
     stream_handlers::restore_started_stations(&pool, &streamers, &lifecycle, &config.music_dir).await;
 
-    let live_server = live::start(pool.clone(), streamers.clone(), &config).await;
+    if let Err(error) = services.tls.start(&pool, app.clone(), &config.server_host, config.https_port).await {
+        tracing::error!("HTTPS is not available: {error}");
+    }
+    let app = app.layer(axum::middleware::from_fn_with_state(services.tls.clone(), web::redirect_to_https));
+
+    let live_server = live::start(pool.clone(), streamers.clone(), services.tls.clone(), &config).await;
 
     scheduling::boundary::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
@@ -119,6 +126,7 @@ async fn main() {
     let im = icecast_manager.clone();
     let shutdown_streamers = streamers.clone();
     let (cleaning, cleaned) = oneshot::channel::<()>();
+    let cleaned = cleaned.map(|_| ()).shared();
     let shutdown = async move {
         let mut terminate = signal(SignalKind::terminate()).expect("SIGTERM handler can be installed");
         tokio::select! {
@@ -143,11 +151,12 @@ async fn main() {
     };
 
     let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown);
+    let https = cleaned.clone().then(|()| services.tls.shutdown());
     tokio::select! {
-        result = server.into_future() => result.expect("Server exited with error"),
+        (result, ()) = async { tokio::join!(server.into_future(), https) } => result.expect("Server exited with error"),
         // Open WebSocket and event streams would hold the process up.
         () = async {
-            let _ = cleaned.await;
+            cleaned.await;
             tokio::time::sleep(Duration::from_secs(1)).await;
         } => {}
     }

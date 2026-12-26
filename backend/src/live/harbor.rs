@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use chrono::Local;
 use sqlx::PgPool;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{watch, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
+use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 
 use super::credentials;
@@ -25,14 +26,22 @@ use super::session::Session;
 use crate::api::StreamersMap;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession};
 use crate::errors::AppError;
+use crate::web::{starts_with_tls, TlsService};
 
-/// How long a client may take to send its request, or to read a refusal.
+/// How long a client may take to send its request, with the TLS handshake.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long shows may take to end when the server stops.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Password checks at a time. Each keeps a core busy for a moment, which must
 /// not be noticed by the stations.
 const PASSWORD_CHECKS: usize = 2;
+
+/// Either plain or encrypted.
+pub(super) type Connection = Box<dyn Transport>;
+
+pub(super) trait Transport: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Transport for T {}
 
 /// The stations as seen from here.
 #[async_trait]
@@ -155,12 +164,19 @@ pub struct LiveServer {
 }
 
 impl LiveServer {
-    pub(super) fn start(listener: TcpListener, db: PgPool, stations: Arc<dyn Stations>, recordings_dir: PathBuf) -> Self {
+    pub(super) fn start(
+        listener: TcpListener,
+        db: PgPool,
+        stations: Arc<dyn Stations>,
+        recordings_dir: PathBuf,
+        tls: Arc<TlsService>,
+    ) -> Self {
         let (stop, stopped) = watch::channel(false);
         let harbor = Arc::new(Harbor {
             db,
             stations,
             recordings_dir,
+            tls,
             gate: Arc::default(),
             password_checks: Semaphore::new(PASSWORD_CHECKS),
             on_air: Mutex::default(),
@@ -218,6 +234,7 @@ pub(super) struct Harbor {
     pub db: PgPool,
     pub stations: Arc<dyn Stations>,
     pub recordings_dir: PathBuf,
+    tls: Arc<TlsService>,
     gate: Arc<Gate>,
     password_checks: Semaphore,
     on_air: Mutex<HashMap<Uuid, Current>>,
@@ -234,15 +251,32 @@ impl Harbor {
         let _ = self.stopped.clone().wait_for(|stopped| *stopped).await;
     }
 
-    async fn serve(self: Arc<Self>, mut stream: TcpStream, address: SocketAddr, waiting: Waiting) {
-        let read = tokio::select! {
-            read = tokio::time::timeout(REQUEST_TIMEOUT, read_head(&mut stream)) => read,
+    /// Takes plain and encrypted connections alike, once there is a
+    /// certificate.
+    async fn negotiate(&self, stream: TcpStream) -> std::io::Result<Connection> {
+        match self.tls.live_config() {
+            Some(config) if starts_with_tls(&stream).await? => Ok(Box::new(TlsAcceptor::from(config).accept(stream).await?)),
+            _ => Ok(Box::new(stream)),
+        }
+    }
+
+    async fn serve(self: Arc<Self>, stream: TcpStream, address: SocketAddr, waiting: Waiting) {
+        let request = async {
+            let mut stream = self.negotiate(stream).await.inspect_err(|error| {
+                tracing::debug!(%address, %error, "no TLS connection to DJ software");
+            })?;
+            let read = read_head(&mut stream).await;
+            std::io::Result::Ok((stream, read))
+        };
+        let request = tokio::select! {
+            request = tokio::time::timeout(REQUEST_TIMEOUT, request) => request,
             () = self.stopped() => return,
         };
+        let Ok(Ok((stream, read))) = request else { return };
         let (head, rest) = match read {
-            Ok(Ok(request)) => request,
-            Ok(Err(HeadError::Closed)) | Err(_) => return,
-            Ok(Err(error @ (HeadError::TooLarge | HeadError::Malformed))) => {
+            Ok(request) => request,
+            Err(HeadError::Closed) => return,
+            Err(error @ (HeadError::TooLarge | HeadError::Malformed)) => {
                 tracing::debug!(%address, ?error, "refused a live connection");
                 let answer = "HTTP/1.0 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
                 return finish(stream, answer).await;
@@ -341,9 +375,9 @@ impl Harbor {
         }
     }
 
-    async fn broadcast(&self, session: Session, mut stream: TcpStream, head: Head, rest: Vec<u8>) {
+    async fn broadcast(&self, session: Session, mut stream: Connection, head: Head, rest: Vec<u8>) {
         // A client that is gone already is noticed when reading.
-        let _ = stream.write_all(head.go_ahead().as_bytes()).await;
+        let _ = send(&mut stream, &head.go_ahead()).await;
         session.run(stream, &head, rest).await;
     }
 
@@ -399,9 +433,15 @@ fn station_of(mount: &str) -> String {
     name.split_once('.').map_or(name, |(name, _)| name).to_ascii_lowercase()
 }
 
+/// Encrypted data may stay in a buffer until it is flushed.
+pub(super) async fn send(stream: &mut Connection, answer: &str) -> std::io::Result<()> {
+    stream.write_all(answer.as_bytes()).await?;
+    stream.flush().await
+}
+
 /// Sends the last answer. Closing with unread data would discard it on the
 /// client's side, so whatever is still coming is read for a moment.
-async fn finish(mut stream: TcpStream, answer: &str) {
+async fn finish(mut stream: Connection, answer: &str) {
     let sent = async {
         stream.write_all(answer.as_bytes()).await?;
         stream.shutdown().await?;

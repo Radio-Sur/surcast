@@ -33,13 +33,17 @@ async-trait = "0.1"
 quick-xml = "0.37"
 mime_guess = "2"
 libc = "0.2"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "service", "tokio"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+x509-parser = "0.18"
 lofty = "0.25"
 autocue-rs = { path = "../autocue-rs" }
 gstreamer = { version = "0.25.3", features = ["v1_20"] }
 gstreamer-app = { version = "0.25", features = ["v1_20"] }
 gstreamer-controller = { version = "0.25.2", features = ["v1_20"] }
 gstreamer-pbutils = { version = "0.25.2", features = ["v1_20"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "1"
 
 [features]
@@ -60,5 +64,5 @@ uuid = { version = "1", features = ["v4"] }
 serial_test = "4"
 id3 = "1"
 tokio-tungstenite = "0.24"
+hyper = { version = "1", features = ["client"] }
 parking_lot = "0.12"
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

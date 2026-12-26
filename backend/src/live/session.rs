@@ -5,14 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use chrono::{Local, Utc};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::io::AsyncReadExt;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::decoder::{Decoded, DecodedStream, DecoderInput};
-use super::harbor::{admit, Harbor, OnAir};
+use super::harbor::{admit, send, Connection, Harbor, OnAir};
 use super::models::slot_end;
 use super::protocol::{Body, Head};
 use super::recorder::Recorder;
@@ -39,7 +38,7 @@ pub(super) struct Session {
 
 impl Session {
     /// `rest` is audio that arrived together with the request.
-    pub async fn run(self, stream: TcpStream, head: &Head, rest: Vec<u8>) {
+    pub async fn run(self, stream: Connection, head: &Head, rest: Vec<u8>) {
         let Self {
             harbor,
             broadcast_id,
@@ -81,7 +80,7 @@ impl Session {
 
 /// Passes the audio on to the decoder until the sender stops. Returns why it
 /// did.
-async fn receive(mut stream: TcpStream, head: &Head, rest: Vec<u8>, input: &DecoderInput, received: &AtomicBool) -> &'static str {
+async fn receive(mut stream: Connection, head: &Head, rest: Vec<u8>, input: &DecoderInput, received: &AtomicBool) -> &'static str {
     let mut body = head.body();
     let mut data = rest;
     let reason = loop {
@@ -99,7 +98,7 @@ async fn receive(mut stream: TcpStream, head: &Head, rest: Vec<u8>, input: &Deco
         }
         if body.is_complete() {
             if head.expects_continue() || matches!(body, Body::Sized(_)) {
-                let _ = stream.write_all(head.response(200, "OK", "", "").as_bytes()).await;
+                let _ = send(&mut stream, &head.response(200, "OK", "", "")).await;
             }
             break "the DJ finished";
         }

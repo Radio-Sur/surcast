@@ -3540,6 +3540,8 @@ dependencies = [
  "handlebars",
  "hex",
  "hmac 0.13.0",
+ "hyper",
+ "hyper-util",
  "iana-time-zone",
  "id3",
  "jsonwebtoken",
@@ -3568,6 +3570,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webpki-roots 1.0.9",
+ "x509-parser",
  "zip",
 ]
 

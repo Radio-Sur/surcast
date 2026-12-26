@@ -9,9 +9,13 @@ use async_trait::async_trait;
 use base64::prelude::{Engine, BASE64_STANDARD};
 use chrono::{Datelike, Local, TimeDelta, Utc};
 use sqlx::PgPool;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
+use tokio_rustls::rustls::pki_types::pem::PemObject;
+use tokio_rustls::rustls::pki_types::CertificateDer;
+use tokio_rustls::rustls::{ClientConfig, RootCertStore};
+use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
 use super::harbor::{LiveServer, OnAir, Refusal, Stations};
@@ -19,6 +23,8 @@ use super::recordings;
 use super::testsupport::{duration_of, encode};
 use crate::broadcast::engine::LiveSession;
 use crate::test_db::run_with_test_db;
+use crate::web::certificate::self_signed;
+use crate::web::TlsService;
 
 const PASSWORD: &str = "pa:ss wörd";
 
@@ -128,6 +134,7 @@ struct Harness {
     station_id: Uuid,
     dj: Uuid,
     port: u16,
+    tls: Arc<TlsService>,
     server: LiveServer,
     recordings: tempfile::TempDir,
 }
@@ -153,13 +160,21 @@ impl Harness {
         let port = listener.local_addr().unwrap().port();
         let recordings = tempfile::tempdir().unwrap();
         let station = FakeStation::new();
-        let server = LiveServer::start(listener, db.clone(), Arc::new(station.clone()), recordings.path().to_owned());
+        let tls = TlsService::new();
+        let server = LiveServer::start(
+            listener,
+            db.clone(),
+            Arc::new(station.clone()),
+            recordings.path().to_owned(),
+            tls.clone(),
+        );
         Self {
             db: db.clone(),
             station,
             station_id,
             dj,
             port,
+            tls,
             server,
             recordings,
         }
@@ -192,6 +207,19 @@ impl Harness {
         let (stream, answer) = self.open(&source("/radio", "dj", PASSWORD)).await;
         assert_eq!(answer, "HTTP/1.0 200 OK\r\nServer: Surcast\r\n\r\n");
         stream
+    }
+
+    /// Gives the server a certificate for `radio.test` and returns it.
+    async fn set_certificate(&self) -> String {
+        let pair = self_signed(vec!["radio.test".into()], Utc::now()).unwrap();
+        sqlx::query("UPDATE web_settings SET self_signed_certificate = $1, self_signed_key = $2")
+            .bind(&pair.certificate)
+            .bind(&pair.key)
+            .execute(&self.db)
+            .await
+            .unwrap();
+        self.tls.reload(&self.db).await.unwrap();
+        pair.certificate
     }
 
     async fn execute(&self, query: &str) {
@@ -240,7 +268,7 @@ async fn add_dj(db: &PgPool, station_id: Uuid, username: &str) -> Uuid {
         .unwrap()
 }
 
-async fn read_answer(stream: &mut TcpStream) -> String {
+async fn read_answer(stream: &mut (impl AsyncRead + Unpin)) -> String {
     let mut answer = Vec::new();
     while !answer.ends_with(b"\r\n\r\n") {
         let byte = tokio::time::timeout(Duration::from_secs(20), stream.read_u8())
@@ -439,6 +467,66 @@ async fn an_account_deactivated_while_connecting_is_refused() {
         assert!(answer.starts_with("HTTP/1.0 403 This DJ account is inactive"), "{answer}");
         assert_eq!(harness.station.state().current, None);
         assert!(harness.broadcasts().await.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn encrypted_and_plain_software_share_the_port() {
+    run_with_test_db(async |db| {
+        let harness = Harness::new(db).await;
+        let hello = b"\x16\x03\x01\x02\n\n";
+        let mut early = harness.connect().await;
+        early.write_all(hello).await.unwrap();
+        // Without a certificate TLS is only a malformed request.
+        assert!(read_answer(&mut early).await.starts_with("HTTP/1.0 400 "));
+
+        let certificate = harness.set_certificate().await;
+
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from_pem_slice(certificate.as_bytes()).unwrap()).unwrap();
+        let config = ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+        let connector = TlsConnector::from(Arc::new(config));
+        let connect = async || {
+            let stream = harness.connect().await;
+            connector.connect("radio.test".try_into().unwrap(), stream).await.unwrap()
+        };
+
+        let mut dj = connect().await;
+        dj.write_all(source("/radio", "dj", PASSWORD).as_bytes()).await.unwrap();
+        assert!(read_answer(&mut dj).await.starts_with("HTTP/1.0 200 OK"));
+        dj.write_all(&mp3(3.0)).await.unwrap();
+        harness.station.heard(2.9).await;
+        let mut title = connect().await;
+        title
+            .write_all(metadata("mount=/radio&song=Secret", "dj").as_bytes())
+            .await
+            .unwrap();
+        // Ends properly, not like a cut connection.
+        let mut answer = String::new();
+        title.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.contains("Metadata update successful"), "{answer}");
+        assert_eq!(harness.station.state().titles, ["Secret"]);
+        dj.shutdown().await.unwrap();
+        harness.station.empty().await;
+
+        let mut plain = harness.go_live().await;
+        plain.write_all(&mp3(1.0)).await.unwrap();
+        harness.station.heard(0.9).await;
+    })
+    .await;
+}
+
+/// Connections that never get to a request, encrypted or not, may not keep
+/// their place.
+#[tokio::test]
+async fn an_unfinished_handshake_ends_like_an_unfinished_request() {
+    run_with_test_db(async |db| {
+        let harness = Harness::new(db).await;
+        harness.set_certificate().await;
+        let mut unfinished = harness.connect().await;
+        unfinished.write_all(b"\x16\x03\x01\x02\x00\x01").await.unwrap();
+        hung_up(&mut unfinished, Duration::from_secs(12)).await;
     })
     .await;
 }

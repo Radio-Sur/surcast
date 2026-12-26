@@ -7,9 +7,12 @@ CREATE TABLE web_settings (
     proxy_streams BOOLEAN NOT NULL DEFAULT true,
     https_enabled BOOLEAN NOT NULL DEFAULT false,
     certificate_source TEXT NOT NULL DEFAULT 'self_signed' CHECK (certificate_source IN ('self_signed', 'uploaded', 'files')),
-    -- 'self_signed' and 'uploaded'.
-    certificate_pem TEXT,
-    private_key_pem TEXT,
+    -- PEM. Each source keeps its own, so that switching between them loses
+    -- nothing.
+    self_signed_certificate TEXT,
+    self_signed_key TEXT,
+    uploaded_certificate TEXT,
+    uploaded_key TEXT,
     -- 'files': read again whenever they change.
     certificate_path TEXT NOT NULL DEFAULT '',
     private_key_path TEXT NOT NULL DEFAULT '',
