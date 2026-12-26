@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::{Multipart, Query, State};
 use axum::http::StatusCode;
 use axum::Extension;
@@ -6,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::assign::assign_song_to_stations;
+use super::assign::{assign_song_to_stations, assignable_stations};
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::songs::import::{store_upload_bytes, DuplicateInfo, ImportOrigin, ImportOutcome, ImportRequest};
@@ -92,6 +95,7 @@ async fn import_stored_file(
 
 pub async fn upload_song(
     Extension(auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(config): State<Config>,
     Query(flags): Query<UploadFlags>,
@@ -139,13 +143,7 @@ pub async fn upload_song(
 
     let bytes = file_bytes.ok_or_else(|| AppError::bad_request("No file provided".into()))?;
 
-    if assign_to_all {
-        station_ids = crate::stations::repository::find_all_station_ids(&db)
-            .await?
-            .into_iter()
-            .map(|r| r.0)
-            .collect();
-    }
+    let station_ids = assignable_stations(&db, &access, station_ids, assign_to_all).await?;
 
     let relative_path = store_upload_bytes(&config.music_dir, &original_name, &bytes).await?;
     let (title_override, artist_override, album_override) = overrides(&title, &artist, &album);
@@ -168,6 +166,7 @@ pub async fn upload_song(
 
 pub async fn upload_zip(
     Extension(auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(config): State<Config>,
     Query(flags): Query<UploadFlags>,
@@ -207,13 +206,7 @@ pub async fn upload_zip(
 
     let bytes = zip_bytes.ok_or_else(|| AppError::bad_request("No zip file provided".into()))?;
 
-    if assign_to_all {
-        station_ids = crate::stations::repository::find_all_station_ids(&db)
-            .await?
-            .into_iter()
-            .map(|r| r.0)
-            .collect();
-    }
+    let station_ids = assignable_stations(&db, &access, station_ids, assign_to_all).await?;
 
     let entries = tokio::task::spawn_blocking(move || super::upload_helper::expand_files(vec![("upload.zip".into(), bytes)]))
         .await

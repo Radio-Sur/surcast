@@ -866,3 +866,66 @@ async fn demo_copies_more_than_1000_station_songs_without_cloning_the_station(po
         "provisioning must not populate or otherwise change the shared queue"
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn turning_a_demo_account_into_a_user_retires_its_sandbox(pool: PgPool) {
+    let config = api_common::test_config();
+    tokio::fs::create_dir_all(&config.music_dir).await.unwrap();
+    let server = TestServer::new(api_common::create_test_app_with_config(pool.clone(), config));
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username":"admin","password":"password123"}))
+        .await;
+    let login = async |username: &str| -> String {
+        let response = server
+            .post("/api/auth/login")
+            .json(&json!({"username":username,"password":"password123"}))
+            .await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+        format!("Bearer {}", response.json::<Value>()["access_token"].as_str().unwrap())
+    };
+    let auth = login("admin").await;
+    let station: Value = server
+        .post("/api/stations")
+        .add_header("Authorization", &auth)
+        .json(&json!({"name":"Shared"}))
+        .await
+        .json();
+    let user: Value = server
+        .post("/api/users")
+        .add_header("Authorization", &auth)
+        .json(&json!({"username":"demo","password":"password123","role":"demo"}))
+        .await
+        .json();
+    let user = user["id"].as_str().unwrap();
+    let prepared = server
+        .post(&format!("/api/users/{user}/sandbox"))
+        .add_header("Authorization", &auth)
+        .json(&json!({"station_id":station["id"]}))
+        .await;
+    assert_eq!(prepared.status_code(), 200, "{}", prepared.text());
+    let demo = login("demo").await;
+    let stations: Vec<Value> = server.get("/api/stations").add_header("Authorization", &demo).await.json();
+    assert_eq!(stations.len(), 1);
+    // The allowlist keeps accounts of their own out of reach for visitors.
+    let refused = server
+        .post("/api/account/sign-out-everywhere")
+        .add_header("Authorization", &demo)
+        .await;
+    assert_eq!(refused.json::<Value>()["code"], "DEMO_RESTRICTED");
+
+    server
+        .put(&format!("/api/users/{user}"))
+        .add_header("Authorization", &auth)
+        .json(&json!({"role":"user"}))
+        .await
+        .assert_status_ok();
+    let left: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM demo_sandboxes) + (SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'demo_%') + (SELECT count(*) FROM playlists)")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "sandbox, schema and playlist copies are gone");
+    // The same session now has the rights of a user without roles.
+    let stations: Vec<Value> = server.get("/api/stations").add_header("Authorization", &demo).await.json();
+    assert!(stations.is_empty());
+}

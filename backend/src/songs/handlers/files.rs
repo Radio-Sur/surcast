@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::songs::details::{self, TrackDetails};
@@ -181,7 +182,7 @@ pub async fn purge_missing(
 }
 
 pub async fn get_song_details(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(config): State<Config>,
     axum::extract::Path(id): axum::extract::Path<Uuid>,
@@ -190,11 +191,7 @@ pub async fn get_song_details(
         .await?
         .ok_or_else(|| AppError::not_found("Song not found".into()))?;
 
-    let station_ids: Vec<Uuid> = repository::find_station_ids_for_song(&db, song.id)
-        .await?
-        .into_iter()
-        .map(|row| row.0)
-        .collect();
+    let station_ids = super::crud::visible_station_ids(&db, &access, song.id).await?;
 
     let extension = std::path::Path::new(&song.file_path)
         .extension()

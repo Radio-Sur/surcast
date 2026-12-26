@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::Extension;
@@ -6,9 +8,10 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::assign::assign_song_to_stations;
+use super::assign::{assign_song_to_stations, assignable_stations};
 use super::upload_helper::expand_files;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 use crate::songs::import::{import_song_file, store_upload_bytes, DuplicateInfo, ImportOrigin, ImportOutcome, ImportRequest};
@@ -35,6 +38,7 @@ pub struct UploadJobStatus {
 
 pub async fn start_upload(
     Extension(auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(config): State<Config>,
     mut multipart: Multipart,
@@ -90,13 +94,7 @@ pub async fn start_upload(
         return Err(AppError::bad_request("No audio files found".into()));
     }
 
-    if assign_to_all {
-        station_ids = crate::stations::repository::find_all_station_ids(&db)
-            .await?
-            .into_iter()
-            .map(|r| r.0)
-            .collect();
-    }
+    let station_ids = assignable_stations(&db, &access, station_ids, assign_to_all).await?;
 
     let single_meta = if single_override(entries.len(), &title_override, &artist_override, &album_override) {
         Some((title_override, artist_override, album_override))

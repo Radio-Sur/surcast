@@ -1,7 +1,10 @@
 mod api_common;
 
-use axum_test::TestServer;
-use serde_json::json;
+use std::net::SocketAddr;
+
+use axum::extract::connect_info::MockConnectInfo;
+use axum_test::{TestResponse, TestServer};
+use serde_json::{json, Value};
 use sqlx::PgPool;
 
 async fn setup_auth_token(server: &TestServer) -> String {
@@ -246,4 +249,171 @@ async fn concurrent_setup_creates_only_one_admin(pool: PgPool) {
     statuses.sort();
     assert_eq!(statuses, [201, 400]);
     assert_eq!(surcast_backend::auth::repository::count_users(&pool).await.unwrap(), 1);
+}
+
+/// A server with the account `admin` and its tokens.
+async fn signed_in(pool: PgPool) -> (TestServer, Value) {
+    let server = TestServer::new(api_common::create_test_app(pool));
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username": "admin", "password": "admin123"}))
+        .await;
+    let session = login(&server, "admin", "admin123").await.json();
+    (server, session)
+}
+
+async fn login(server: &TestServer, username: &str, password: &str) -> TestResponse {
+    server
+        .post("/api/auth/login")
+        .json(&json!({"username": username, "password": password}))
+        .await
+}
+
+fn bearer(session: &Value) -> String {
+    format!("Bearer {}", session["access_token"].as_str().unwrap())
+}
+
+/// Neither the access nor the refresh token of the session works.
+async fn assert_signed_out(server: &TestServer, session: &Value) {
+    for path in ["/api/auth/me", "/api/stations"] {
+        let response = server.get(path).add_header("Authorization", bearer(session)).await;
+        assert_eq!(response.status_code(), 401, "{path}");
+    }
+    let refreshed = server
+        .post("/api/auth/refresh")
+        .json(&json!({"refresh_token": session["refresh_token"]}))
+        .await;
+    assert_eq!(refreshed.status_code(), 401);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn login_returns_the_account_with_its_permissions(pool: PgPool) {
+    let (server, session) = signed_in(pool).await;
+    let user = &session["user"];
+    assert_eq!(
+        user["permissions"],
+        json!({"all": true, "global": [], "every_station": [], "stations": {}})
+    );
+    assert_eq!(user["is_active"], true);
+    assert_eq!(user["role_ids"], json!([]));
+    assert!(user["last_login_at"].is_string());
+    let me: Value = server
+        .get("/api/auth/me")
+        .add_header("Authorization", bearer(&session))
+        .await
+        .json();
+    assert_eq!(&me, user);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn changing_the_password_ends_every_other_session(pool: PgPool) {
+    let (server, session) = signed_in(pool).await;
+    let other: Value = login(&server, "admin", "admin123").await.json();
+    let change = |current: &str, new: &str| {
+        server
+            .put("/api/account/password")
+            .add_header("Authorization", bearer(&session))
+            .json(&json!({"current_password": current, "new_password": new}))
+    };
+    let wrong = change("not-this-one", "new-password").await;
+    assert_eq!(wrong.status_code(), 400);
+    assert_eq!(wrong.json::<Value>()["code"], "PASSWORD_WRONG");
+    let short = change("admin123", "short").await;
+    assert_eq!(short.json::<Value>()["code"], "PASSWORD_INVALID");
+    server
+        .get("/api/auth/me")
+        .add_header("Authorization", bearer(&other))
+        .await
+        .assert_status_ok();
+
+    let changed = change("admin123", "new-password").await;
+    assert_eq!(changed.status_code(), 200, "{}", changed.text());
+    assert_signed_out(&server, &session).await;
+    assert_signed_out(&server, &other).await;
+    server
+        .get("/api/auth/me")
+        .add_header("Authorization", bearer(&changed.json()))
+        .await
+        .assert_status_ok();
+    assert_eq!(login(&server, "admin", "admin123").await.status_code(), 401);
+    assert_eq!(login(&server, "admin", "new-password").await.status_code(), 200);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn signing_out_everywhere_ends_this_session_too(pool: PgPool) {
+    let (server, session) = signed_in(pool).await;
+    let response = server
+        .post("/api/account/sign-out-everywhere")
+        .add_header("Authorization", bearer(&session))
+        .await;
+    assert_eq!(response.status_code(), 204);
+    assert_signed_out(&server, &session).await;
+    let fresh: Value = login(&server, "admin", "admin123").await.json();
+    server
+        .get("/api/auth/me")
+        .add_header("Authorization", bearer(&fresh))
+        .await
+        .assert_status_ok();
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_own_display_name_can_be_changed(pool: PgPool) {
+    let (server, session) = signed_in(pool).await;
+    let update = |body: Value| server.put("/api/account").add_header("Authorization", bearer(&session)).json(&body);
+    let updated: Value = update(json!({"display_name": "  Ada Lovelace "})).await.json();
+    assert_eq!(updated["display_name"], "Ada Lovelace");
+    assert_eq!(updated["permissions"]["all"], true);
+    let kept: Value = update(json!({})).await.json();
+    assert_eq!(kept["display_name"], "Ada Lovelace");
+    let refused = update(json!({"display_name": "x".repeat(256)})).await;
+    assert_eq!(refused.json::<Value>()["code"], "DISPLAY_NAME_INVALID");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn disabled_accounts_cannot_sign_in(pool: PgPool) {
+    let (server, session) = signed_in(pool.clone()).await;
+    sqlx::query("UPDATE users SET is_active = false").execute(&pool).await.unwrap();
+    let refused = login(&server, "admin", "admin123").await;
+    assert_eq!(refused.status_code(), 403);
+    assert_eq!(refused.json::<Value>()["code"], "ACCOUNT_DISABLED");
+    // Someone who does not know the password learns nothing.
+    let guess = login(&server, "admin", "guess-guess").await;
+    assert_eq!(guess.json::<Value>()["code"], "AUTH_INVALID_CREDENTIALS");
+    assert_signed_out(&server, &session).await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn repeated_failures_are_throttled_per_username_and_address(pool: PgPool) {
+    // As behind a reverse proxy on the same host.
+    let app = api_common::create_test_app(pool).layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 9))));
+    let server = TestServer::new(app);
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username": "admin", "password": "admin123"}))
+        .await;
+    let attempt = |username: &str, password: &str, address: &str| {
+        server
+            .post("/api/auth/login")
+            .add_header("X-Forwarded-For", address)
+            .json(&json!({"username": username, "password": password}))
+    };
+    // A login in between starts the count again.
+    for _ in 0..3 {
+        assert_eq!(attempt("admin", "wrong", "203.0.113.1").await.status_code(), 401);
+    }
+    assert_eq!(attempt("admin", "admin123", "203.0.113.1").await.status_code(), 200);
+
+    // Unknown accounts behave the same, or the limit would reveal which exist.
+    for username in ["admin", "nobody"] {
+        for number in 0..10 {
+            let response = attempt(username, "wrong", "203.0.113.1").await;
+            assert_eq!(response.status_code(), 401, "{username} {number}");
+            assert_eq!(response.json::<Value>()["code"], "AUTH_INVALID_CREDENTIALS");
+        }
+        let refused = attempt(username, "admin123", "203.0.113.1").await;
+        assert_eq!(refused.status_code(), 429);
+        assert_eq!(refused.json::<Value>()["code"], "LOGIN_THROTTLED");
+    }
+    assert_eq!(attempt("ADMIN", "admin123", "203.0.113.1").await.status_code(), 429);
+    assert_eq!(attempt("admin", "admin123", "203.0.113.2").await.status_code(), 200);
 }

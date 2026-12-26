@@ -29,8 +29,18 @@
           }
         }
       },
-      "UserResponse": {
+      "User": {
         "type": "object",
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "role",
+          "is_active",
+          "last_login_at",
+          "created_at",
+          "role_ids"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -39,20 +49,325 @@
           "username": {
             "type": "string"
           },
-          "name": {
+          "display_name": {
             "type": "string"
           },
           "role": {
             "type": "string",
             "enum": [
               "admin",
-              "manager",
-              "viewer"
-            ]
+              "user",
+              "demo"
+            ],
+            "description": "`admin` may do everything, `user` gets its permissions from roles, `demo` works in a sandbox."
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "last_login_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "role_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "CurrentUser": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/User"
+          },
+          {
+            "type": "object",
+            "required": [
+              "permissions"
+            ],
+            "properties": {
+              "permissions": {
+                "$ref": "#/components/schemas/Permissions"
+              }
+            }
+          }
+        ]
+      },
+      "GlobalPermission": {
+        "type": "string",
+        "enum": [
+          "library.view",
+          "library.edit",
+          "library.delete",
+          "playlists.edit",
+          "stations.create",
+          "system.settings"
+        ]
+      },
+      "StationPermission": {
+        "type": "string",
+        "enum": [
+          "station.view",
+          "station.broadcast",
+          "station.queue",
+          "station.programming",
+          "station.settings",
+          "station.mounts",
+          "station.streamers",
+          "station.recordings",
+          "station.reports",
+          "station.delete"
+        ],
+        "description": "Any of them implies `station.view`."
+      },
+      "Permissions": {
+        "type": "object",
+        "required": [
+          "all",
+          "global",
+          "every_station",
+          "stations"
+        ],
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "description": "Not limited by roles (administrators; demo accounts have limits of their own)."
+          },
+          "global": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GlobalPermission"
+            }
+          },
+          "every_station": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StationPermission"
+            }
+          },
+          "stations": {
+            "type": "object",
+            "description": "Permissions by station id. Stations the account created are listed with every permission.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/StationPermission"
+              }
+            }
+          }
+        }
+      },
+      "SaveRoleRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "permissions",
+          "all_stations_permissions",
+          "stations"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GlobalPermission"
+            }
+          },
+          "all_stations_permissions": {
+            "type": "array",
+            "description": "Hold on every station, including ones created later.",
+            "items": {
+              "$ref": "#/components/schemas/StationPermission"
+            }
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "station_id",
+                "permissions"
+              ],
+              "properties": {
+                "station_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StationPermission"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Role": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "permissions",
+          "all_stations_permissions",
+          "stations",
+          "user_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GlobalPermission"
+            }
+          },
+          "all_stations_permissions": {
+            "type": "array",
+            "description": "Hold on every station, including ones created later.",
+            "items": {
+              "$ref": "#/components/schemas/StationPermission"
+            }
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "station_id",
+                "permissions"
+              ],
+              "properties": {
+                "station_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StationPermission"
+                  }
+                }
+              }
+            }
+          },
+          "user_count": {
+            "type": "integer"
+          }
+        }
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "role"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "8-72 bytes."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user",
+              "demo"
+            ],
+            "description": "`admin` may do everything, `user` gets its permissions from roles, `demo` works in a sandbox."
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "role_ids": {
+            "type": "array",
+            "description": "Ignored unless `role` is `user`.",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user",
+              "demo"
+            ],
+            "description": "`admin` may do everything, `user` gets its permissions from roles, `demo` works in a sandbox."
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "role_ids": {
+            "type": "array",
+            "description": "Ignored unless the account is of the type `user`; changing to another type removes all roles.",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "description": "8-72 bytes."
+          }
+        }
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "new_password": {
+            "type": "string",
+            "format": "password",
+            "description": "8-72 bytes."
           }
         }
       },
@@ -66,7 +381,7 @@
             "type": "string"
           },
           "user": {
-            "$ref": "#/components/schemas/UserResponse"
+            "$ref": "#/components/schemas/CurrentUser"
           }
         }
       },
@@ -1370,6 +1685,7 @@
         "tags": [
           "System"
         ],
+        "security": [],
         "responses": {
           "200": {
             "description": "Server is healthy",
@@ -1427,6 +1743,7 @@
         "tags": [
           "Setup"
         ],
+        "security": [],
         "responses": {
           "200": {
             "description": "Setup status",
@@ -1447,6 +1764,7 @@
         "tags": [
           "Setup"
         ],
+        "security": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -1480,6 +1798,7 @@
         "tags": [
           "Auth"
         ],
+        "security": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -1510,6 +1829,26 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "`ACCOUNT_DISABLED`, or `DEMO_NOT_READY` for a demo account without a sandbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LOGIN_THROTTLED`: 10 failed logins for this username and address within 5 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1520,6 +1859,7 @@
         "tags": [
           "Auth"
         ],
+        "security": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -1550,7 +1890,7 @@
             }
           },
           "401": {
-            "description": "Invalid refresh token"
+            "description": "Invalid refresh token, or the account was signed out or disabled"
           }
         }
       }
@@ -1572,13 +1912,564 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
+                  "$ref": "#/components/schemas/CurrentUser"
                 }
               }
             }
           },
           "401": {
             "description": "Unauthorized"
+          }
+        }
+      }
+    },
+    "/account": {
+      "put": {
+        "summary": "Update your own account",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`DISPLAY_NAME_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/password": {
+      "put": {
+        "summary": "Change your own password",
+        "description": "Signs out every other session. Wrong passwords count towards the login limit.",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens for this session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PASSWORD_WRONG`, `PASSWORD_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LOGIN_THROTTLED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/sign-out-everywhere": {
+      "post": {
+        "summary": "End all sessions of your account",
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "All tokens are invalid, including the one used here. API keys keep working."
+          }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "summary": "List accounts",
+        "description": "Administrators only.",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accounts, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an account",
+        "description": "Administrators only.",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`USERNAME_INVALID`, `PASSWORD_INVALID`, `ROLE_INVALID`, `DISPLAY_NAME_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown role id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`USERNAME_TAKEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}": {
+      "put": {
+        "summary": "Update an account",
+        "description": "Administrators only. A password or `is_active: false` signs the account out everywhere.",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PASSWORD_INVALID`, `ROLE_INVALID`, `DISPLAY_NAME_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown account or role id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`LAST_ADMIN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an account",
+        "description": "Administrators only. Stations and playlists of the account pass to another administrator.",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`LAST_ADMIN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/roles": {
+      "get": {
+        "summary": "List roles",
+        "description": "Administrators only.",
+        "tags": [
+          "Roles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Roles by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Role"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a role",
+        "description": "Administrators only.",
+        "tags": [
+          "Roles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PERMISSION_UNKNOWN`, `ROLE_NAME_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown station id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ROLE_NAME_TAKEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/roles/{id}": {
+      "put": {
+        "summary": "Replace a role",
+        "description": "Administrators only. Applies at once to everyone who has the role.",
+        "tags": [
+          "Roles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PERMISSION_UNKNOWN`, `ROLE_NAME_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown role or station id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ROLE_NAME_TAKEN`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a role",
+        "description": "Administrators only.",
+        "tags": [
+          "Roles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted; accounts lose its permissions"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1608,7 +2499,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Only the stations your account may see."
       },
       "post": {
         "summary": "Create a station",

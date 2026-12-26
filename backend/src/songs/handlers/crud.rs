@@ -23,6 +23,7 @@ async fn unlink_song_files(db: &PgPool, config: &Config, song: &crate::songs::mo
 }
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::errors::DbResult;
@@ -31,19 +32,26 @@ use crate::songs::repository;
 use crate::stations::handlers::{sync_station_queues, StationLifecycleLocks};
 use std::sync::Arc;
 
-pub async fn list_songs(Extension(_auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<Json<Vec<SongResponse>>, AppError> {
+pub async fn list_songs(Extension(access): Extension<Arc<Access>>, State(db): State<PgPool>) -> Result<Json<Vec<SongResponse>>, AppError> {
     let songs = repository::find_all_songs(&db).await?;
 
-    Ok(Json(with_stations(&db, songs).await?))
+    Ok(Json(with_stations(&db, &access, songs).await?))
 }
 
-async fn with_stations(db: &PgPool, songs: Vec<Song>) -> Result<Vec<SongResponse>, AppError> {
+/// The stations with the song in their library, as far as the account may see them.
+pub(super) async fn visible_station_ids(db: &PgPool, access: &Access, song_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    let stations = repository::find_station_ids_for_song(db, song_id).await?;
+    Ok(stations.into_iter().map(|(id,)| id).filter(|id| access.sees(*id)).collect())
+}
+
+async fn with_stations(db: &PgPool, access: &Access, songs: Vec<Song>) -> Result<Vec<SongResponse>, AppError> {
     let ids: Vec<Uuid> = songs.iter().map(|song| song.id).collect();
     let mut stations = repository::find_station_ids_for_songs(db, &ids).await?;
     Ok(songs
         .into_iter()
         .map(|song| {
-            let ids = stations.remove(&song.id).unwrap_or_default();
+            let mut ids = stations.remove(&song.id).unwrap_or_default();
+            ids.retain(|id| access.sees(*id));
             SongResponse::from((song, ids))
         })
         .collect())
@@ -63,7 +71,7 @@ pub async fn scan_library_endpoint(
 }
 
 pub async fn search_songs(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Query(params): Query<SongSearchParams>,
 ) -> Result<Json<PaginatedSongs>, AppError> {
@@ -83,7 +91,7 @@ pub async fn search_songs(
 
     let total = repository::count_songs_search(&db, params.q.as_deref(), params.artist.as_deref(), params.album.as_deref()).await?;
 
-    let results = with_stations(&db, songs).await?;
+    let results = with_stations(&db, &access, songs).await?;
 
     Ok(Json(PaginatedSongs {
         songs: results,
@@ -127,7 +135,7 @@ pub async fn count_songs(
 }
 
 pub async fn get_song(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<SongResponse>, AppError> {
@@ -135,17 +143,13 @@ pub async fn get_song(
         .await?
         .ok_or_else(|| AppError::not_found("Song not found".into()))?;
 
-    let station_ids: Vec<Uuid> = repository::find_station_ids_for_song(&db, song.id)
-        .await?
-        .into_iter()
-        .map(|r| r.0)
-        .collect();
+    let station_ids = visible_station_ids(&db, &access, song.id).await?;
 
     Ok(Json(SongResponse::from((song, station_ids))))
 }
 
 pub async fn update_song(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateSongRequest>,
@@ -166,11 +170,7 @@ pub async fn update_song(
         AppError::internal("".into())
     })?;
 
-    let station_ids: Vec<Uuid> = repository::find_station_ids_for_song(&db, updated.id)
-        .await?
-        .into_iter()
-        .map(|r| r.0)
-        .collect();
+    let station_ids = visible_station_ids(&db, &access, updated.id).await?;
 
     Ok(Json(SongResponse::from((updated, station_ids))))
 }

@@ -4,10 +4,15 @@ use sqlx::postgres::{PgTypeInfo, PgValueRef};
 use sqlx::{Decode, Encode, Postgres, Type};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+use crate::auth::permissions::PermissionSummary;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
     #[serde(rename = "admin")]
     Admin,
+    /// Permissions come from the roles assigned to the account.
+    #[serde(rename = "user")]
+    User,
     #[serde(rename = "demo")]
     Demo,
 }
@@ -42,6 +47,7 @@ impl std::fmt::Display for Role {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Role::Admin => write!(f, "admin"),
+            Role::User => write!(f, "user"),
             Role::Demo => write!(f, "demo"),
         }
     }
@@ -52,20 +58,22 @@ impl std::str::FromStr for Role {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "admin" => Ok(Role::Admin),
+            "user" => Ok(Role::User),
             "demo" => Ok(Role::Demo),
             _ => Err(()),
         }
     }
 }
 
-#[derive(Debug, sqlx::FromRow, Serialize)]
+#[derive(Debug, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
     pub username: String,
     pub password_hash: String,
     pub role: Role,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub is_active: bool,
+    /// Raised to sign the account out everywhere; part of every token.
+    pub token_version: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,35 +93,31 @@ pub struct SetupStatus {
     pub setup_complete: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct UserResponse {
     pub id: Uuid,
     pub username: String,
+    pub display_name: String,
     pub role: Role,
+    pub is_active: bool,
+    pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    pub role_ids: Vec<Uuid>,
 }
 
-impl From<User> for UserResponse {
-    fn from(u: User) -> Self {
-        Self {
-            id: u.id,
-            username: u.username,
-            role: u.role,
-            created_at: u.created_at,
-        }
-    }
+/// The signed-in account with everything it may do.
+#[derive(Debug, Serialize)]
+pub struct CurrentUserResponse {
+    #[serde(flatten)]
+    pub user: UserResponse,
+    pub permissions: PermissionSummary,
 }
 
 #[derive(Debug, Serialize)]
 pub struct AuthResponse {
     pub access_token: String,
     pub refresh_token: String,
-    pub user: UserResponse,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateUserRequest {
-    pub role: Option<String>,
+    pub user: CurrentUserResponse,
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,6 +126,31 @@ pub struct CreateUserRequest {
     pub username: String,
     pub password: String,
     pub role: String,
+    #[serde(default)]
+    pub display_name: String,
+    /// Only accounts of the type `user` have roles; ignored for the others.
+    #[serde(default)]
+    pub role_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateUserRequest {
+    pub role: Option<String>,
+    pub display_name: Option<String>,
+    pub is_active: Option<bool>,
+    pub role_ids: Option<Vec<Uuid>>,
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateAccountRequest {
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -130,6 +159,9 @@ pub struct Claims {
     pub exp: usize,
     pub iat: usize,
     pub purpose: TokenPurpose,
+    /// Missing in tokens issued before versions existed.
+    #[serde(default)]
+    pub token_version: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

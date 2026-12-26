@@ -114,3 +114,75 @@ async fn test_use_api_key_for_auth(pool: PgPool) {
         .await;
     assert_eq!(resp.status_code(), 200);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_key_acts_with_the_permissions_of_its_account(pool: PgPool) {
+    let (server, admin) = setup_auth(pool.clone()).await;
+    let as_admin = format!("Bearer {admin}");
+    for name in ["Mine", "Other"] {
+        server
+            .post("/api/stations")
+            .add_header("Authorization", &as_admin)
+            .json(&json!({"name": name}))
+            .await
+            .assert_status(axum::http::StatusCode::CREATED);
+    }
+    let station: Uuid = sqlx::query_scalar("SELECT id FROM stations WHERE slug='mine'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let role: serde_json::Value = server
+        .post("/api/roles")
+        .add_header("Authorization", &as_admin)
+        .json(&json!({
+            "name": "Viewer",
+            "permissions": [],
+            "all_stations_permissions": [],
+            "stations": [{"station_id": station, "permissions": ["station.view"]}],
+        }))
+        .await
+        .json();
+    let user: serde_json::Value = server
+        .post("/api/users")
+        .add_header("Authorization", &as_admin)
+        .json(&json!({"username": "viewer", "password": "safe-password", "role": "user", "role_ids": [role["id"]]}))
+        .await
+        .json();
+    let login: serde_json::Value = server
+        .post("/api/auth/login")
+        .json(&json!({"username": "viewer", "password": "safe-password"}))
+        .await
+        .json();
+    let key: serde_json::Value = server
+        .post("/api/api-keys")
+        .add_header("Authorization", format!("Bearer {}", login["access_token"].as_str().unwrap()))
+        .json(&json!({"name": "Script"}))
+        .await
+        .json();
+    let key = format!("Bearer {}", key["key"].as_str().unwrap());
+
+    let stations: Vec<serde_json::Value> = server.get("/api/stations").add_header("Authorization", &key).await.json();
+    assert_eq!(stations.len(), 1);
+    assert_eq!(stations[0]["id"], station.to_string());
+    for (path, status) in [
+        ("/api/stations/mine", 200),
+        ("/api/stations/other", 404),
+        ("/api/songs", 403),
+        ("/api/users", 403),
+    ] {
+        let response = server.get(path).add_header("Authorization", &key).await;
+        assert_eq!(response.status_code(), status, "{path}");
+    }
+
+    let path = format!("/api/users/{}", user["id"].as_str().unwrap());
+    for (is_active, status) in [(false, 401), (true, 200)] {
+        server
+            .put(&path)
+            .add_header("Authorization", &as_admin)
+            .json(&json!({"is_active": is_active}))
+            .await
+            .assert_status_ok();
+        let response = server.get("/api/stations").add_header("Authorization", &key).await;
+        assert_eq!(response.status_code(), status, "active: {is_active}");
+    }
+}

@@ -4,7 +4,7 @@ use axum::http::{StatusCode, Uri};
 use axum::middleware;
 use axum::response::{Html, IntoResponse};
 use axum::routing::{delete, get, post, put};
-use axum::Router;
+use axum::{Extension, Router};
 use sqlx::PgPool;
 use std::path::Path;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::api_keys;
 use crate::auth;
+use crate::auth::throttle::LoginThrottle;
 use crate::config::Config;
 use crate::icecast;
 use crate::icecast::IcecastManager;
@@ -135,7 +136,9 @@ pub fn create_router_with_demos(
         tts,
     };
 
-    router_for_state(state.clone()).layer(middleware::from_fn_with_state(state, crate::demo::dispatch))
+    router_for_state(state.clone())
+        .layer(middleware::from_fn_with_state(state, crate::demo::dispatch))
+        .layer(Extension(Arc::new(LoginThrottle::default())))
 }
 
 pub(crate) fn router_for_state(state: AppState) -> Router {
@@ -322,9 +325,17 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             "/api/stations/{id}/tts/blocks/{item_id}/regenerate",
             post(tts::handlers::regenerate_block),
         )
-        .route_layer(middleware::from_fn_with_state(state.clone(), auth::middleware::auth_middleware));
-
-    let admin_routes = Router::new()
+        .route("/api/account", put(auth::handlers::update_account))
+        .route("/api/account/password", put(auth::handlers::change_password))
+        .route("/api/account/sign-out-everywhere", post(auth::handlers::sign_out_everywhere))
+        .route(
+            "/api/roles",
+            get(auth::roles::handlers::list_roles).post(auth::roles::handlers::create_role),
+        )
+        .route(
+            "/api/roles/{id}",
+            put(auth::roles::handlers::update_role).delete(auth::roles::handlers::delete_role),
+        )
         .route("/api/users/{id}/sandbox", get(crate::demo::status).post(crate::demo::configure))
         .route("/api/users/{id}/sandbox/reset", post(crate::demo::reset))
         .route("/api/users", get(auth::handlers::list_users).post(auth::handlers::create_user))
@@ -356,7 +367,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/admin/tts/python/setup", post(tts::handlers::setup_python))
         .route("/api/admin/tts/python/packages", post(tts::handlers::install_package))
         .route("/api/admin/tts/python/packages/{name}", delete(tts::handlers::uninstall_package))
-        .route_layer(middleware::from_fn(auth::middleware::require_admin))
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth::permissions::enforce))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::middleware::auth_middleware));
 
     Router::new()
@@ -371,7 +382,6 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/auth/refresh", axum::routing::post(auth::handlers::refresh))
         .route("/api/ws", get(stations::handlers::global_ws))
         .merge(protected_routes)
-        .merge(admin_routes)
         .route("/api/docs/openapi.json", get(openapi_json))
         .route("/api/docs", get(docs_page))
         .fallback(fallback_handler)

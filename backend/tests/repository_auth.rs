@@ -39,7 +39,7 @@ async fn test_find_all_users(db: PgPool) {
     repository::insert_user(&db, id1, "user_a", "hash", &Role::Admin).await.unwrap();
     repository::insert_user(&db, id2, "user_b", "hash", &Role::Demo).await.unwrap();
 
-    let users = repository::find_all_users(&db).await.expect("find_all failed");
+    let users = repository::list_users(&db).await.expect("list failed");
     assert!(users.len() >= 2);
     let usernames: Vec<&str> = users.iter().map(|u| u.username.as_str()).collect();
     assert!(usernames.contains(&"user_a"));
@@ -51,7 +51,12 @@ async fn test_update_user(db: PgPool) {
     let id = Uuid::new_v4();
     repository::insert_user(&db, id, "update_me", "hash", &Role::Demo).await.unwrap();
 
-    repository::update_user(&db, id, &Role::Admin).await.expect("update failed");
+    let changes = repository::UserChanges {
+        role: Some(Role::Admin),
+        ..Default::default()
+    };
+    let previous = repository::update_user(&db, id, &changes).await.expect("update failed");
+    assert_eq!(previous, Role::Demo);
 
     let user = repository::find_user_by_id(&db, id).await.expect("find failed").expect("not found");
 

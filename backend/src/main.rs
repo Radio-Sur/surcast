@@ -111,7 +111,7 @@ async fn main() {
         let _ = im.stop().await;
     };
 
-    axum::serve(listener, app)
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(shutdown)
         .await
         .expect("Server exited with error");

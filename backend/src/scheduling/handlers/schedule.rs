@@ -161,15 +161,21 @@ pub async fn create_schedule(
     Ok((StatusCode::CREATED, Json(build_schedule_response(&db, row).await?)))
 }
 
+/// Permissions are checked for the station in the path, so the schedule must be its own.
+async fn find_station_schedule(db: &PgPool, station_id: Uuid, schedule_id: Uuid) -> Result<StationSchedule, AppError> {
+    repository::find_schedule_by_id(db, schedule_id)
+        .await?
+        .filter(|schedule| schedule.station_id == station_id)
+        .ok_or_else(|| AppError::not_found("Schedule not found".into()))
+}
+
 pub async fn update_schedule(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((_station_id, schedule_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, schedule_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<UpdateScheduleRequest>,
 ) -> Result<Json<ScheduleResponse>, AppError> {
-    let existing = repository::find_schedule_by_id(&db, schedule_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("Schedule not found".into()))?;
+    let existing = find_station_schedule(&db, station_id, schedule_id).await?;
 
     let day_of_week = req.day_of_week.unwrap_or(existing.day_of_week);
     let start_time = match req.start_time {
@@ -230,13 +236,10 @@ pub async fn update_schedule(
 pub async fn delete_schedule(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((_station_id, schedule_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, schedule_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let affected = repository::delete_schedule(&db, schedule_id).await?;
-
-    if affected == 0 {
-        return Err(AppError::not_found("Schedule not found".into()));
-    }
+    find_station_schedule(&db, station_id, schedule_id).await?;
+    repository::delete_schedule(&db, schedule_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

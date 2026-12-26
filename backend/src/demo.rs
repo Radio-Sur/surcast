@@ -16,7 +16,7 @@ use tower::Service;
 use uuid::Uuid;
 
 use crate::api::router::{router_for_state, AppState};
-use crate::auth::{middleware::verify_token, models::Role, repository};
+use crate::auth::{middleware::authenticate, models::Role, repository};
 use crate::errors::{AppError, DbResult};
 
 type Slot = Arc<RwLock<Option<Arc<Workspace>>>>;
@@ -185,17 +185,15 @@ pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, nex
         .get("Authorization")
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "));
-    let Some(verified) = token.and_then(|t| verify_token(t, &state.config.jwt_secret).ok()) else {
+    let Some(token) = token else {
         return next.run(req).await;
     };
-    let user = match repository::find_user_by_id(&state.auth_db, verified.id).await {
-        Ok(Some(user)) => user,
-        Ok(None) => return AppError::unauthorized("User not found".into()).into_response(),
-        Err(error) => return error.into_response(),
+    // Whatever is wrong with the token, `auth_middleware` refuses it on every
+    // route that needs one.
+    let user = match authenticate(&state.auth_db, token, &state.config.jwt_secret).await {
+        Ok(user) if user.role == Role::Demo => user,
+        _ => return next.run(req).await,
     };
-    if user.role != Role::Demo {
-        return next.run(req).await;
-    }
     if !allowed(req.method().as_str(), &path) {
         return unavailable().into_response();
     }

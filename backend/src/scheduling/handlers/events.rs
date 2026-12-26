@@ -243,15 +243,21 @@ pub async fn create_schedule_event(
     Ok((StatusCode::CREATED, Json(build_event_response(&db, row).await?)))
 }
 
+/// Permissions are checked for the station in the path, so the event must be its own.
+async fn find_station_event(db: &PgPool, station_id: Uuid, event_id: Uuid) -> Result<StationScheduleEvent, AppError> {
+    repository::find_event_by_id(db, event_id)
+        .await?
+        .filter(|event| event.station_id == station_id)
+        .ok_or_else(|| AppError::not_found("Schedule event not found".into()))
+}
+
 pub async fn update_schedule_event(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((_station_id, event_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, event_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<UpdateScheduleEventRequest>,
 ) -> Result<Json<ScheduleEventResponse>, AppError> {
-    let existing = repository::find_event_by_id(&db, event_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("Schedule event not found".into()))?;
+    let existing = find_station_event(&db, station_id, event_id).await?;
 
     let start_date = match req.start_date {
         Some(ref d) => NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| AppError::bad_request("Invalid start_date format".into()))?,
@@ -333,13 +339,10 @@ pub async fn update_schedule_event(
 pub async fn delete_schedule_event(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((_station_id, event_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, event_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let affected = repository::delete_event(&db, event_id).await?;
-
-    if affected == 0 {
-        return Err(AppError::not_found("Schedule event not found".into()));
-    }
+    find_station_event(&db, station_id, event_id).await?;
+    repository::delete_event(&db, event_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

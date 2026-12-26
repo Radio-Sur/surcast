@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::Json;
+use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
 
 use crate::api::StreamersMap;
+use crate::auth::permissions::Access;
 use crate::errors::AppError;
 use crate::listeners::ListenersState;
 use crate::stations::repository;
@@ -84,10 +85,12 @@ pub async fn station_listeners_history(
 pub async fn listeners_overview(
     State(db): State<PgPool>,
     State(state): State<Arc<ListenersState>>,
+    Extension(access): Extension<Arc<Access>>,
     Query(query): Query<RangeQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (days, bucket) = query.range.unwrap_or_default().window();
-    let stations = repository::find_all_stations(&db).await?;
+    let mut stations = repository::find_all_stations(&db).await?;
+    stations.retain(|station| access.sees(station.id));
     let live_map = state.live_all().await;
 
     let mut total_now = 0i32;

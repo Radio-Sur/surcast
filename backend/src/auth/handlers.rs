@@ -1,18 +1,27 @@
-use axum::extract::State;
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Utc;
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{encode, EncodingKey, Header};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::auth::middleware::AuthUser;
+use crate::api::AppState;
+use crate::auth::middleware::{current_account, decode_token, AuthUser};
 use crate::auth::models::*;
-use crate::auth::repository;
+use crate::auth::permissions::Access;
+use crate::auth::repository::{self, user_not_found, NewUser, UserChanges};
+use crate::auth::throttle::{ClientAddress, LoginThrottle, ThrottleKey};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
+
+/// Checked when the username is unknown, so that the answer takes as long as
+/// for a wrong password. The hash of a random, discarded password.
+const UNKNOWN_USER_HASH: &str = "$2y$12$fPPzIGnRTlNxYumI.WiSkeq4b8h5Q.uxXb1GxGeMyxfB6//YV/CvS";
 
 pub async fn setup_status(State(db): State<PgPool>) -> Result<Json<SetupStatus>, AppError> {
     let count = repository::count_users(&db).await?;
@@ -56,36 +65,34 @@ pub async fn setup_init(
     ))
 }
 
+fn invalid_credentials() -> AppError {
+    AppError::unauthorized("Invalid username or password".into()).with_code("AUTH_INVALID_CREDENTIALS")
+}
+
 pub async fn login(
     State(db): State<PgPool>,
     State(config): State<Config>,
+    Extension(throttle): Extension<Arc<LoginThrottle>>,
+    ClientAddress(address): ClientAddress,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
-    let user = repository::find_user_by_username(&db, &req.username)
-        .await?
-        .ok_or_else(|| AppError::unauthorized("Invalid username or password".into()).with_code("AUTH_INVALID_CREDENTIALS"))?;
+    let attempt = ThrottleKey::new(&req.username, address);
+    throttle.attempt(attempt)?;
 
-    let password_hash = user.password_hash.clone();
-    let valid = tokio::task::spawn_blocking(move || verify(req.password, &password_hash))
-        .await
-        .map_err(|_| AppError::internal("Password verification task failed".into()))?
-        .db_error("failed to verify password")?;
+    let user = repository::find_user_by_username(&db, &req.username).await?;
+    let password_hash = user
+        .as_ref()
+        .map_or_else(|| UNKNOWN_USER_HASH.to_owned(), |user| user.password_hash.clone());
+    let valid = verify_password(req.password, password_hash).await?;
+    let user = user.filter(|_| valid).ok_or_else(invalid_credentials)?;
+    throttle.succeeded(attempt);
 
-    if !valid {
-        return Err(AppError::unauthorized("Invalid username or password".into()).with_code("AUTH_INVALID_CREDENTIALS"));
+    if !user.is_active {
+        return Err(AppError::forbidden("This account is disabled".into()).with_code("ACCOUNT_DISABLED"));
     }
-
-    if user.role == Role::Demo && !crate::demo::ready(&db, user.id).await? {
-        return Err(AppError::forbidden("Demo sandbox is not yet configured".into()).with_code("DEMO_NOT_READY"));
-    }
-
-    let (access_token, refresh_token) = generate_tokens(&user, &config)?;
-
-    Ok(Json(AuthResponse {
-        access_token,
-        refresh_token,
-        user: user.into(),
-    }))
+    require_demo_ready(&db, &user).await?;
+    let user = repository::record_login(&db, &user).await?.ok_or_else(invalid_credentials)?;
+    Ok(Json(start_session(&db, &config, &user).await?))
 }
 
 pub async fn refresh(
@@ -98,47 +105,61 @@ pub async fn refresh(
         .and_then(|v| v.as_str())
         .ok_or_else(|| AppError::bad_request("refresh_token required".into()).with_code("AUTH_REFRESH_REQUIRED"))?;
 
-    let token_data = decode::<Claims>(
-        refresh_token,
-        &DecodingKey::from_secret(config.jwt_secret.as_bytes()),
-        &Validation::default(),
-    )
-    .map_err(|_| AppError::unauthorized("Invalid refresh token".into()).with_code("AUTH_REFRESH_INVALID"))?;
-    if token_data.claims.purpose != TokenPurpose::Refresh {
-        return Err(AppError::unauthorized("Refresh token required".into()).with_code("AUTH_REFRESH_INVALID"));
-    }
-
-    let user_id = Uuid::parse_str(&token_data.claims.sub).map_err(|_| AppError::unauthorized("Invalid token".into()))?;
-
-    let user = repository::find_user_by_id(&db, user_id)
-        .await?
-        .ok_or_else(|| AppError::unauthorized("User not found".into()))?;
-
-    if user.role == Role::Demo && !crate::demo::ready(&db, user.id).await? {
-        return Err(AppError::forbidden("Demo sandbox is not yet configured".into()).with_code("DEMO_NOT_READY"));
-    }
-
-    let (access_token, new_refresh_token) = generate_tokens(&user, &config)?;
-
-    Ok(Json(AuthResponse {
-        access_token,
-        refresh_token: new_refresh_token,
-        user: user.into(),
-    }))
+    let token = decode_token(refresh_token, &config.jwt_secret, TokenPurpose::Refresh)
+        .map_err(|_| AppError::unauthorized("Invalid refresh token".into()).with_code("AUTH_REFRESH_INVALID"))?;
+    let user = current_account(&db, token).await?;
+    require_demo_ready(&db, &user).await?;
+    Ok(Json(start_session(&db, &config, &user).await?))
 }
 
-pub async fn me(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<Json<UserResponse>, AppError> {
-    let user = repository::find_user_by_id(&db, auth_user.id)
-        .await?
-        .ok_or_else(|| AppError::not_found("User not found".into()))?;
+pub async fn me(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<Json<CurrentUserResponse>, AppError> {
+    Ok(Json(current_user(&db, &auth_user).await?))
+}
 
-    Ok(Json(user.into()))
+pub async fn update_account(
+    Extension(auth_user): Extension<AuthUser>,
+    State(db): State<PgPool>,
+    Json(req): Json<UpdateAccountRequest>,
+) -> Result<Json<CurrentUserResponse>, AppError> {
+    if let Some(display_name) = &req.display_name {
+        repository::set_display_name(&db, auth_user.id, valid_display_name(display_name)?).await?;
+    }
+    Ok(Json(current_user(&db, &auth_user).await?))
+}
+
+pub async fn change_password(
+    Extension(auth_user): Extension<AuthUser>,
+    State(db): State<PgPool>,
+    State(config): State<Config>,
+    Extension(throttle): Extension<Arc<LoginThrottle>>,
+    ClientAddress(address): ClientAddress,
+    Json(req): Json<ChangePasswordRequest>,
+) -> Result<Json<AuthResponse>, AppError> {
+    validate_password(&req.new_password)?;
+    let user = repository::find_user_by_id(&db, auth_user.id).await?.ok_or_else(user_not_found)?;
+
+    // Otherwise a stolen session could guess the password without a limit.
+    let attempt = ThrottleKey::new(&user.username, address);
+    throttle.attempt(attempt)?;
+    if !verify_password(req.current_password, user.password_hash.clone()).await? {
+        return Err(AppError::bad_request("The current password is wrong".into()).with_code("PASSWORD_WRONG"));
+    }
+    throttle.succeeded(attempt);
+
+    let password_hash = hash_password(req.new_password).await?;
+    let user = repository::change_password(&db, &user, &password_hash)
+        .await?
+        .ok_or_else(|| AppError::conflict("The account was changed in the meantime".into()))?;
+    Ok(Json(start_session(&db, &config, &user).await?))
+}
+
+pub async fn sign_out_everywhere(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<StatusCode, AppError> {
+    repository::sign_out_everywhere(&db, auth_user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_users(State(db): State<PgPool>) -> Result<Json<Vec<UserResponse>>, AppError> {
-    let users = repository::find_all_users(&db).await?;
-
-    Ok(Json(users.into_iter().map(|u| u.into()).collect()))
+    Ok(Json(repository::list_users(&db).await?))
 }
 
 pub async fn create_user(
@@ -147,110 +168,134 @@ pub async fn create_user(
 ) -> Result<(StatusCode, Json<UserResponse>), AppError> {
     let username = req.username.trim();
     validate_credentials(username, &req.password)?;
-    let role = req
-        .role
-        .parse::<Role>()
-        .map_err(|_| AppError::bad_request("Role must be administrator or demo".into()).with_code("ROLE_INVALID"))?;
+    let role = parse_role(&req.role)?;
+    let display_name = valid_display_name(&req.display_name)?;
     let password_hash = hash_password(req.password).await?;
     let id = Uuid::new_v4();
-    let result = sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1,$2,$3,$4)")
-        .bind(id)
-        .bind(username)
-        .bind(password_hash)
-        .bind(role)
-        .execute(&db)
-        .await;
-    if let Err(sqlx::Error::Database(ref error)) = result {
-        if error.is_unique_violation() {
-            return Err(AppError::conflict("Username already exists".into()).with_code("USERNAME_TAKEN"));
-        }
-    }
-    result.db_error("failed to create user")?;
-    let user = repository::find_user_by_id(&db, id)
-        .await?
-        .ok_or_else(|| AppError::internal("Created user not found".into()))?;
-    Ok((StatusCode::CREATED, Json(user.into())))
+    repository::create_user(
+        &db,
+        &NewUser {
+            id,
+            username,
+            password_hash: &password_hash,
+            role,
+            display_name,
+            role_ids: &req.role_ids,
+        },
+    )
+    .await?;
+    Ok((StatusCode::CREATED, user_response(&db, id).await?))
 }
 
 pub async fn update_user(
-    State(state): State<crate::api::router::AppState>,
+    State(state): State<AppState>,
     State(db): State<PgPool>,
-    axum::extract::Path(id): axum::extract::Path<Uuid>,
+    Path(id): Path<Uuid>,
     Json(req): Json<UpdateUserRequest>,
 ) -> Result<Json<UserResponse>, AppError> {
-    let user = repository::find_user_by_id(&db, id)
-        .await?
-        .ok_or_else(|| AppError::not_found("User not found".into()))?;
-
-    let role = match req.role {
-        Some(raw) => raw
-            .parse::<Role>()
-            .map_err(|_| AppError::bad_request("Role must be administrator or demo".into()).with_code("ROLE_INVALID"))?,
-        None => user.role.clone(),
+    let role = req.role.as_deref().map(parse_role).transpose()?;
+    let display_name = req.display_name.as_deref().map(valid_display_name).transpose()?.map(str::to_owned);
+    let password_hash = match req.password {
+        Some(password) => {
+            validate_password(&password)?;
+            Some(hash_password(password).await?)
+        }
+        None => None,
     };
-
-    let promoting_demo = user.role == Role::Demo && role == Role::Admin;
-    let updated = repository::update_user(&db, id, &role).await?;
-    if promoting_demo {
+    let changes = UserChanges {
+        role,
+        display_name,
+        is_active: req.is_active,
+        role_ids: req.role_ids,
+        password_hash,
+    };
+    let previous = repository::update_user(&db, id, &changes).await?;
+    if previous == Role::Demo && role.is_some_and(|role| role != Role::Demo) {
         crate::demo::retire(&state, id).await?;
     }
-
-    Ok(Json(updated.into()))
+    user_response(&db, id).await
 }
 
-pub async fn delete_user(
-    State(db): State<PgPool>,
-    State(state): State<crate::api::router::AppState>,
-    axum::extract::Path(id): axum::extract::Path<Uuid>,
-) -> Result<StatusCode, AppError> {
+pub async fn delete_user(State(db): State<PgPool>, State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<StatusCode, AppError> {
     crate::demo::retire(&state, id).await?;
-    let affected = repository::delete_user(&db, id).await?;
-
-    if affected == 0 {
-        return Err(AppError::not_found("User not found".into()));
+    if repository::delete_user(&db, id).await? == 0 {
+        return Err(user_not_found());
     }
-
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn user_response(db: &PgPool, id: Uuid) -> Result<Json<UserResponse>, AppError> {
+    repository::find_user_response(db, id).await?.map(Json).ok_or_else(user_not_found)
+}
+
+async fn current_user(db: &PgPool, user: &AuthUser) -> Result<CurrentUserResponse, AppError> {
+    let access = Access::load(db, user).await?;
+    Ok(CurrentUserResponse {
+        user: repository::find_user_response(db, user.id).await?.ok_or_else(user_not_found)?,
+        permissions: access.summary(),
+    })
+}
+
+async fn require_demo_ready(db: &PgPool, user: &User) -> Result<(), AppError> {
+    if user.role == Role::Demo && !crate::demo::ready(db, user.id).await? {
+        return Err(AppError::forbidden("Demo sandbox is not yet configured".into()).with_code("DEMO_NOT_READY"));
+    }
+    Ok(())
+}
+
+/// New tokens together with the account they belong to.
+async fn start_session(db: &PgPool, config: &Config, user: &User) -> Result<AuthResponse, AppError> {
+    let (access_token, refresh_token) = generate_tokens(user, config)?;
+    let auth_user = AuthUser {
+        id: user.id,
+        role: user.role,
+    };
+    Ok(AuthResponse {
+        access_token,
+        refresh_token,
+        user: current_user(db, &auth_user).await?,
+    })
 }
 
 fn generate_tokens(user: &User, config: &Config) -> Result<(String, String), AppError> {
     let now = Utc::now().timestamp() as usize;
-
-    let access_claims = Claims {
-        sub: user.id.to_string(),
-        exp: now + config.jwt_access_expiry as usize,
-        iat: now,
-        purpose: TokenPurpose::Access,
+    let sign = |purpose, lifetime| {
+        let claims = Claims {
+            sub: user.id.to_string(),
+            exp: now + lifetime,
+            iat: now,
+            purpose,
+            token_version: user.token_version,
+        };
+        encode(&Header::default(), &claims, &EncodingKey::from_secret(config.jwt_secret.as_bytes())).db_error("failed to sign token")
     };
+    Ok((
+        sign(TokenPurpose::Access, config.jwt_access_expiry as usize)?,
+        sign(TokenPurpose::Refresh, config.jwt_refresh_expiry as usize)?,
+    ))
+}
 
-    let refresh_claims = Claims {
-        sub: user.id.to_string(),
-        exp: now + config.jwt_refresh_expiry as usize,
-        iat: now,
-        purpose: TokenPurpose::Refresh,
-    };
+fn parse_role(role: &str) -> Result<Role, AppError> {
+    role.parse()
+        .map_err(|_| AppError::bad_request("Role must be admin, user or demo".into()).with_code("ROLE_INVALID"))
+}
 
-    let access_token = encode(
-        &Header::default(),
-        &access_claims,
-        &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
-    )
-    .db_error("failed to sign access token")?;
-
-    let refresh_token = encode(
-        &Header::default(),
-        &refresh_claims,
-        &EncodingKey::from_secret(config.jwt_secret.as_bytes()),
-    )
-    .db_error("failed to sign refresh token")?;
-
-    Ok((access_token, refresh_token))
+fn valid_display_name(display_name: &str) -> Result<&str, AppError> {
+    let display_name = display_name.trim();
+    if display_name.chars().count() > 255 {
+        return Err(AppError::bad_request("Display name must not exceed 255 characters".into()).with_code("DISPLAY_NAME_INVALID"));
+    }
+    Ok(display_name)
 }
 
 fn validate_credentials(username: &str, password: &str) -> Result<(), AppError> {
     if username.trim().is_empty() || username.trim().len() > 255 {
         return Err(AppError::bad_request("Username must contain 1–255 bytes".into()).with_code("USERNAME_INVALID"));
     }
+    validate_password(password)
+}
+
+fn validate_password(password: &str) -> Result<(), AppError> {
     if !(8..=72).contains(&password.len()) {
         return Err(AppError::bad_request("Password must contain 8–72 bytes".into()).with_code("PASSWORD_INVALID"));
     }
@@ -262,4 +307,24 @@ async fn hash_password(password: String) -> Result<String, AppError> {
         .await
         .map_err(|_| AppError::internal("Password hashing task failed".into()))?
         .db_error("failed to hash password")
+}
+
+async fn verify_password(password: String, password_hash: String) -> Result<bool, AppError> {
+    tokio::task::spawn_blocking(move || verify(password, &password_hash))
+        .await
+        .map_err(|_| AppError::internal("Password verification task failed".into()))?
+        .db_error("failed to verify password")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Another cost would tell unknown usernames apart by the response time.
+    #[test]
+    fn the_hash_for_unknown_users_costs_as_much_as_a_real_one() {
+        let parts: bcrypt::HashParts = UNKNOWN_USER_HASH.parse().unwrap();
+        assert_eq!(parts.get_cost(), DEFAULT_COST);
+        assert!(!verify("password123", UNKNOWN_USER_HASH).unwrap());
+    }
 }

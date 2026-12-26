@@ -54,6 +54,10 @@ pub enum AppError {
         message: String,
         code: &'static str,
     },
+    TooManyRequests {
+        message: String,
+        code: &'static str,
+    },
     Stream {
         message: String,
         code: &'static str,
@@ -102,6 +106,13 @@ impl AppError {
 
     pub fn conflict(message: String) -> Self {
         Self::Conflict { message, code: "CONFLICT" }
+    }
+
+    pub fn too_many_requests(message: String) -> Self {
+        Self::TooManyRequests {
+            message,
+            code: "RATE_LIMITED",
+        }
     }
 
     pub fn internal(message: String) -> Self {
@@ -158,6 +169,7 @@ impl AppError {
             Self::BadRequest { message, .. } => Self::BadRequest { message, code },
             Self::NotFound { message, .. } => Self::NotFound { message, code },
             Self::Conflict { message, .. } => Self::Conflict { message, code },
+            Self::TooManyRequests { message, .. } => Self::TooManyRequests { message, code },
             Self::Stream { message, details, .. } => Self::Stream { message, code, details },
             Self::Icecast { message, .. } => Self::Icecast { message, code },
             Self::Internal { message, .. } => Self::Internal { message, code },
@@ -171,6 +183,7 @@ impl AppError {
             Self::BadRequest { .. } => StatusCode::BAD_REQUEST,
             Self::NotFound { .. } => StatusCode::NOT_FOUND,
             Self::Conflict { .. } => StatusCode::CONFLICT,
+            Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Stream { .. } | Self::Icecast { .. } | Self::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -178,7 +191,7 @@ impl AppError {
     fn category(&self) -> ErrorCategory {
         match self {
             Self::Unauthorized { .. } | Self::Forbidden { .. } => ErrorCategory::Auth,
-            Self::BadRequest { .. } => ErrorCategory::Validation,
+            Self::BadRequest { .. } | Self::TooManyRequests { .. } => ErrorCategory::Validation,
             Self::NotFound { .. } => ErrorCategory::NotFound,
             Self::Conflict { .. } => ErrorCategory::Conflict,
             Self::Stream { .. } => ErrorCategory::Stream,
@@ -194,6 +207,7 @@ impl AppError {
             | Self::BadRequest { message, .. }
             | Self::NotFound { message, .. }
             | Self::Conflict { message, .. }
+            | Self::TooManyRequests { message, .. }
             | Self::Stream { message, .. }
             | Self::Icecast { message, .. }
             | Self::Internal { message, .. } => message,
@@ -207,6 +221,7 @@ impl AppError {
             | Self::BadRequest { code, .. }
             | Self::NotFound { code, .. }
             | Self::Conflict { code, .. }
+            | Self::TooManyRequests { code, .. }
             | Self::Stream { code, .. }
             | Self::Icecast { code, .. }
             | Self::Internal { code, .. } => code,

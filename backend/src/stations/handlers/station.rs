@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::errors::AppError;
 use crate::stations::models::*;
 use crate::stations::repository;
@@ -25,9 +26,19 @@ fn normalize_transition_mode(value: Option<String>) -> Result<TransitionMode, Ap
     })
 }
 
-pub async fn list_stations(State(db): State<PgPool>) -> Result<Json<Vec<StationResponse>>, AppError> {
+/// The stations the account may see.
+pub async fn list_stations(
+    Extension(access): Extension<Arc<Access>>,
+    State(db): State<PgPool>,
+) -> Result<Json<Vec<StationResponse>>, AppError> {
     let stations = repository::find_all_stations(&db).await?;
-    Ok(Json(stations.into_iter().map(Into::into).collect()))
+    Ok(Json(
+        stations
+            .into_iter()
+            .filter(|station| access.sees(station.id))
+            .map(Into::into)
+            .collect(),
+    ))
 }
 
 pub async fn get_station(State(db): State<PgPool>, Path(id): Path<String>) -> Result<Json<StationResponse>, AppError> {

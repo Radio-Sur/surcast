@@ -1,0 +1,449 @@
+//! What an account may do: permission names, the access they add up to, and
+//! the requirement of every route.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use axum::extract::{MatchedPath, RawPathParams, State};
+use axum::http::{Method, Request};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::api::AppState;
+use crate::auth::middleware::AuthUser;
+use crate::auth::models::Role;
+use crate::errors::{AppError, DbResult};
+
+macro_rules! permissions {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal,)+ }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum $name {
+            $(#[serde(rename = $text)] $variant,)+
+        }
+
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)+
+                }
+            }
+
+            pub fn parse(value: &str) -> Option<Self> {
+                match value {
+                    $($text => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+permissions! {
+    /// Permissions that are not tied to a station.
+    GlobalPermission {
+        LibraryView = "library.view",
+        LibraryEdit = "library.edit",
+        LibraryDelete = "library.delete",
+        PlaylistsEdit = "playlists.edit",
+        StationsCreate = "stations.create",
+        SystemSettings = "system.settings",
+    }
+}
+
+permissions! {
+    /// Permissions granted per station, or for every station at once. Any of
+    /// them includes `station.view`.
+    StationPermission {
+        View = "station.view",
+        Broadcast = "station.broadcast",
+        Queue = "station.queue",
+        Programming = "station.programming",
+        Settings = "station.settings",
+        Mounts = "station.mounts",
+        Streamers = "station.streamers",
+        Recordings = "station.recordings",
+        Reports = "station.reports",
+        Delete = "station.delete",
+    }
+}
+
+/// Any station permission includes `station.view`.
+fn includes(granted: &HashSet<StationPermission>, permission: StationPermission) -> bool {
+    match permission {
+        StationPermission::View => !granted.is_empty(),
+        _ => granted.contains(&permission),
+    }
+}
+
+/// [`Access`] as part of the signed-in account.
+#[derive(Debug, Serialize)]
+pub struct PermissionSummary {
+    pub all: bool,
+    pub global: Vec<GlobalPermission>,
+    pub every_station: Vec<StationPermission>,
+    pub stations: BTreeMap<Uuid, Vec<StationPermission>>,
+}
+
+/// The sum of an account's roles, loaded once per request and available to
+/// handlers as `Extension<Arc<Access>>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Access {
+    /// Everything is allowed: administrators, and demo accounts, which their
+    /// own allowlist and sandbox restrict (`demo.rs`).
+    pub unrestricted: bool,
+    pub global: HashSet<GlobalPermission>,
+    pub every_station: HashSet<StationPermission>,
+    pub stations: HashMap<Uuid, HashSet<StationPermission>>,
+    /// Stations the account created. It keeps every permission on them.
+    pub owned: HashSet<Uuid>,
+}
+
+impl Access {
+    pub fn unrestricted() -> Self {
+        Self {
+            unrestricted: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn allows(&self, permission: GlobalPermission) -> bool {
+        self.unrestricted || self.global.contains(&permission)
+    }
+
+    pub fn allows_station(&self, station: Uuid, permission: StationPermission) -> bool {
+        if self.unrestricted || self.owned.contains(&station) {
+            return true;
+        }
+        includes(&self.every_station, permission) || self.stations.get(&station).is_some_and(|set| includes(set, permission))
+    }
+
+    pub fn require_station(&self, station: Uuid, permission: StationPermission) -> Result<(), AppError> {
+        if self.allows_station(station, permission) {
+            Ok(())
+        } else if self.sees(station) {
+            Err(forbidden())
+        } else {
+            // Not even its existence is revealed.
+            Err(AppError::not_found("Station not found".into()))
+        }
+    }
+
+    /// Whether the account may know that the station exists.
+    pub fn sees(&self, station: Uuid) -> bool {
+        self.allows_station(station, StationPermission::View)
+    }
+
+    /// The form the panel gets. `station.view` is spelled out where another
+    /// permission implies it.
+    pub fn summary(&self) -> PermissionSummary {
+        let list = |granted: &dyn Fn(StationPermission) -> bool| StationPermission::ALL.iter().copied().filter(|p| granted(*p)).collect();
+        let mut stations: BTreeMap<Uuid, Vec<StationPermission>> = self
+            .stations
+            .iter()
+            .filter(|(_, set)| !set.is_empty())
+            .map(|(station, set)| (*station, list(&|permission| includes(set, permission))))
+            .collect();
+        stations.extend(self.owned.iter().map(|station| (*station, StationPermission::ALL.to_vec())));
+        PermissionSummary {
+            all: self.unrestricted,
+            global: GlobalPermission::ALL
+                .iter()
+                .copied()
+                .filter(|permission| self.global.contains(permission))
+                .collect(),
+            every_station: list(&|permission| includes(&self.every_station, permission)),
+            stations,
+        }
+    }
+
+    pub async fn load(db: &PgPool, user: &AuthUser) -> Result<Self, AppError> {
+        if user.role != Role::User {
+            return Ok(Self::unrestricted());
+        }
+        type Row = (Vec<String>, Vec<String>, Option<Uuid>, Option<Vec<String>>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT r.permissions, r.all_stations_permissions, rs.station_id, rs.permissions \
+             FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
+             LEFT JOIN role_stations rs ON rs.role_id = r.id \
+             WHERE ur.user_id = $1",
+        )
+        .bind(user.id)
+        .fetch_all(db)
+        .await
+        .db_error("failed to load permissions")?;
+        let owned: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM stations WHERE created_by = $1")
+            .bind(user.id)
+            .fetch_all(db)
+            .await
+            .db_error("failed to load owned stations")?;
+
+        let mut access = Self {
+            owned: owned.into_iter().collect(),
+            ..Self::default()
+        };
+        // Unknown names (a permission removed in a later version) grant nothing.
+        let station_permissions = |names: &[String]| names.iter().filter_map(|name| StationPermission::parse(name)).collect::<Vec<_>>();
+        for (global, every_station, station, names) in rows {
+            access.global.extend(global.iter().filter_map(|name| GlobalPermission::parse(name)));
+            access.every_station.extend(station_permissions(&every_station));
+            if let (Some(station), Some(names)) = (station, names) {
+                access.stations.entry(station).or_default().extend(station_permissions(&names));
+            }
+        }
+        Ok(access)
+    }
+}
+
+pub fn forbidden() -> AppError {
+    AppError::forbidden("Your account lacks the permission for this".into()).with_code("PERMISSION_DENIED")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Requirement {
+    /// Any account. The handler narrows the result down where needed.
+    SignedIn,
+    Admin,
+    Global(GlobalPermission),
+    /// Checked against the station in the path: `{station_id}`, else `{id}`.
+    Station(StationPermission),
+}
+
+/// The requirement of a protected route, by its pattern in the router. Routes
+/// missing here are administrator only.
+pub fn requirement(method: &Method, route: &str) -> Requirement {
+    use GlobalPermission as G;
+    use Requirement::{Admin, Global, SignedIn, Station};
+    use StationPermission as S;
+
+    let read = matches!(*method, Method::GET | Method::HEAD);
+    let Some(path) = route.strip_prefix("/api/") else {
+        return Admin;
+    };
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        ["auth", ..] | ["account", ..] | ["api-keys", ..] => SignedIn,
+
+        ["uploads", ..] => Global(G::LibraryEdit),
+        ["songs", "scan" | "zip"] => Global(G::LibraryEdit),
+        ["songs", "batch" | "missing"] => Global(G::LibraryDelete),
+        // Answers a selection made while reading the library.
+        ["songs", "count"] => Global(G::LibraryView),
+        ["songs", _, "stations"] => SignedIn,
+        ["songs", _, "stations", "{station_id}"] => Station(S::Programming),
+        ["songs", ..] | ["files", ..] if read => Global(G::LibraryView),
+        ["songs", ..] | ["files", ..] if *method == Method::DELETE => Global(G::LibraryDelete),
+        ["songs", ..] | ["files", ..] => Global(G::LibraryEdit),
+
+        ["playlists", _, "add-to-queue", "{station_id}"] => Station(S::Queue),
+        ["playlists", ..] if read => Global(G::LibraryView),
+        ["playlists", ..] => Global(G::PlaylistsEdit),
+
+        // Lists only the stations the account may see.
+        ["listeners", "overview"] => SignedIn,
+        ["stations"] if read => SignedIn,
+        ["stations"] => Global(G::StationsCreate),
+        ["stations", _] if read => Station(S::View),
+        ["stations", _] if *method == Method::DELETE => Station(S::Delete),
+        ["stations", _] => Station(S::Settings),
+        ["stations", _, area, rest @ ..] => match (*area, rest) {
+            ("songs" | "schedules" | "schedule-events" | "auto-fill", _) if read => Station(S::View),
+            ("songs" | "schedules" | "schedule-events" | "auto-fill", _) => Station(S::Programming),
+            ("tts", ["blocks", ..]) => Station(S::Queue),
+            ("tts", _) if read => Station(S::View),
+            ("tts", _) => Station(S::Programming),
+            ("queue" | "playlist" | "mounts", _) if read => Station(S::View),
+            ("queue", _) => Station(S::Queue),
+            ("mounts", _) => Station(S::Mounts),
+            ("stream", ["status"]) => Station(S::View),
+            ("stream", ["skip"]) => Station(S::Queue),
+            ("stream", _) => Station(S::Broadcast),
+            // Who is on air; the settings and the accounts are not public.
+            ("live", ["status"]) => Station(S::View),
+            ("live" | "streamers", _) => Station(S::Streamers),
+            ("broadcasts", _) => Station(S::Recordings),
+            ("listeners", ["live"]) => Station(S::View),
+            ("listeners" | "history" | "reports", _) => Station(S::Reports),
+            _ => Admin,
+        },
+
+        ["admin", "icecast", ..] | ["admin", "settings", ..] => Global(G::SystemSettings),
+        _ => Admin,
+    }
+}
+
+/// Checks the requirement of the matched route. Runs after authentication.
+pub async fn enforce(State(state): State<AppState>, params: RawPathParams, mut req: Request<axum::body::Body>, next: Next) -> Response {
+    let Some(user) = req.extensions().get::<AuthUser>().cloned() else {
+        return AppError::unauthorized("Not signed in".into()).into_response();
+    };
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned())
+        .unwrap_or_default();
+    let access = match Access::load(&state.auth_db, &user).await {
+        Ok(access) => Arc::new(access),
+        Err(error) => return error.into_response(),
+    };
+    let verdict = match requirement(req.method(), &route) {
+        Requirement::SignedIn => Ok(()),
+        Requirement::Admin if user.role == Role::Admin => Ok(()),
+        Requirement::Admin => Err(AppError::forbidden("Admin access required".into())),
+        Requirement::Global(permission) if access.allows(permission) => Ok(()),
+        Requirement::Global(_) => Err(forbidden()),
+        Requirement::Station(_) if access.unrestricted => Ok(()),
+        Requirement::Station(permission) => {
+            let station = params
+                .iter()
+                .find(|(name, _)| *name == "station_id")
+                .or_else(|| params.iter().find(|(name, _)| *name == "id"))
+                .map(|(_, value)| value.to_owned());
+            match station {
+                Some(station) => match crate::stations::handlers::resolve_station_id(&state.db, &station).await {
+                    Ok(id) => access.require_station(id, permission),
+                    Err(error) => Err(error),
+                },
+                None => Err(forbidden()),
+            }
+        }
+    };
+    if let Err(error) = verdict {
+        return error.into_response();
+    }
+    req.extensions_mut().insert(access);
+    next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn station_route(method: Method, rest: &str) -> Requirement {
+        requirement(&method, &format!("/api/stations/{{id}}{rest}"))
+    }
+
+    #[test]
+    fn unlisted_routes_are_for_administrators() {
+        for route in [
+            "/api/users",
+            "/api/roles",
+            "/api/admin/tts/templates",
+            "/api/something-new",
+            "/elsewhere",
+        ] {
+            assert_eq!(requirement(&Method::GET, route), Requirement::Admin, "{route}");
+        }
+        assert_eq!(station_route(Method::GET, "/something-new"), Requirement::Admin);
+    }
+
+    /// Everything else in the API documentation must be listed in
+    /// [`requirement`]; a forgotten route would be closed to all but admins.
+    const ADMIN_ONLY: &[&str] = &["/users", "/roles", "/admin/tts/"];
+
+    #[test]
+    fn every_documented_route_has_a_requirement() {
+        let docs: serde_json::Value = serde_json::from_str(include_str!("../../static/openapi.json")).unwrap();
+        let mut protected = 0;
+        for (path, operations) in docs["paths"].as_object().unwrap() {
+            for (method, operation) in operations.as_object().unwrap() {
+                if method == "parameters" {
+                    continue;
+                }
+                let method: Method = method.to_uppercase().parse().unwrap();
+                let security = operation.get("security").unwrap_or(&docs["security"]);
+                if security.as_array().is_some_and(Vec::is_empty) {
+                    continue;
+                }
+                protected += 1;
+                let admin_only = ADMIN_ONLY.iter().any(|prefix| path.starts_with(prefix));
+                let required = requirement(&method, &format!("/api{path}"));
+                assert_eq!(required == Requirement::Admin, admin_only, "{method} {path} requires {required:?}");
+            }
+        }
+        assert!(protected > 30, "only {protected} protected routes found");
+    }
+
+    #[test]
+    fn the_summary_spells_out_what_is_implied() {
+        use StationPermission as S;
+        let (granted, owned) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let summary = Access {
+            global: HashSet::from([GlobalPermission::LibraryView]),
+            stations: HashMap::from([
+                (granted, HashSet::from([S::Queue])),
+                (owned, HashSet::from([S::Reports])),
+                (Uuid::from_u128(3), HashSet::new()),
+            ]),
+            owned: HashSet::from([owned]),
+            ..Access::default()
+        }
+        .summary();
+        assert!(!summary.all);
+        assert_eq!(summary.global, [GlobalPermission::LibraryView]);
+        assert!(summary.every_station.is_empty());
+        assert_eq!(
+            summary.stations,
+            BTreeMap::from([(granted, vec![S::View, S::Queue]), (owned, S::ALL.to_vec())])
+        );
+    }
+
+    #[test]
+    fn reading_and_changing_a_station_differ() {
+        use StationPermission as S;
+        assert_eq!(station_route(Method::GET, "/queue"), Requirement::Station(S::View));
+        assert_eq!(station_route(Method::PUT, "/queue/reorder"), Requirement::Station(S::Queue));
+        assert_eq!(station_route(Method::POST, "/stream/stop"), Requirement::Station(S::Broadcast));
+        assert_eq!(station_route(Method::GET, "/streamers"), Requirement::Station(S::Streamers));
+        assert_eq!(station_route(Method::DELETE, ""), Requirement::Station(S::Delete));
+    }
+
+    #[test]
+    fn any_station_permission_includes_viewing_it() {
+        let (mine, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let access = Access {
+            stations: HashMap::from([(mine, HashSet::from([StationPermission::Queue]))]),
+            ..Access::default()
+        };
+        assert!(access.allows_station(mine, StationPermission::View));
+        assert!(access.allows_station(mine, StationPermission::Queue));
+        assert!(!access.allows_station(mine, StationPermission::Broadcast));
+        assert!(!access.allows_station(other, StationPermission::View));
+        // A stranger's station looks missing, a visible one is refused.
+        assert_eq!(
+            access.require_station(other, StationPermission::Queue).unwrap_err().code(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            access.require_station(mine, StationPermission::Broadcast).unwrap_err().code(),
+            "PERMISSION_DENIED"
+        );
+    }
+
+    #[test]
+    fn an_empty_grant_does_not_reveal_the_station() {
+        let station = Uuid::new_v4();
+        let access = Access {
+            stations: HashMap::from([(station, HashSet::new())]),
+            ..Access::default()
+        };
+        assert!(!access.allows_station(station, StationPermission::View));
+    }
+
+    #[test]
+    fn owners_keep_every_permission() {
+        let station = Uuid::new_v4();
+        let access = Access {
+            owned: HashSet::from([station]),
+            ..Access::default()
+        };
+        for permission in StationPermission::ALL {
+            assert!(access.allows_station(station, *permission));
+        }
+    }
+}

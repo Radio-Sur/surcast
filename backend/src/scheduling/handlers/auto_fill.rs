@@ -158,15 +158,30 @@ pub async fn add_auto_fill_playlist(
     ))
 }
 
+fn entry_not_found() -> AppError {
+    AppError::not_found("Auto-fill playlist not found".into())
+}
+
+/// Permissions are checked for the station in the path, so the entry must be its own.
+async fn check_station_entry(db: &PgPool, station_id: Uuid, entry_id: Uuid) -> Result<(), AppError> {
+    let entries = repository::find_auto_fill_playlists(db, station_id).await?;
+    if entries.iter().any(|entry| entry.id == entry_id) {
+        Ok(())
+    } else {
+        Err(entry_not_found())
+    }
+}
+
 pub async fn update_auto_fill_playlist(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((_station_id, playlist_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, entry_id)): Path<(Uuid, Uuid)>,
     Json(req): Json<UpdateAutoFillPlaylistRequest>,
 ) -> Result<Json<AutoFillPlaylistResponse>, AppError> {
-    let row = repository::update_auto_fill_playlist_weight(&db, playlist_id, req.weight.unwrap_or(1))
+    check_station_entry(&db, station_id, entry_id).await?;
+    let row = repository::update_auto_fill_playlist_weight(&db, entry_id, req.weight.unwrap_or(1))
         .await?
-        .ok_or_else(|| AppError::not_found("Auto-fill playlist not found".into()))?;
+        .ok_or_else(entry_not_found)?;
 
     let playlist_name = repository::find_playlist_name_string(&db, row.playlist_id).await?;
 
@@ -181,13 +196,10 @@ pub async fn update_auto_fill_playlist(
 pub async fn delete_auto_fill_playlist(
     Extension(_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((_station_id, playlist_id)): Path<(Uuid, Uuid)>,
+    Path((station_id, entry_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let affected = repository::delete_auto_fill_playlist(&db, playlist_id).await?;
-
-    if affected == 0 {
-        return Err(AppError::not_found("Auto-fill playlist not found".into()));
-    }
+    check_station_entry(&db, station_id, entry_id).await?;
+    repository::delete_auto_fill_playlist(&db, entry_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,0 +1,641 @@
+//! What accounts of the type `user` may see and do.
+mod api_common;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::http::Method;
+use axum_test::multipart::{MultipartForm, Part};
+use axum_test::{TestResponse, TestServer, TestWebSocket};
+use chrono::Utc;
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use surcast_backend::api::router;
+use surcast_backend::icecast::IcecastManager;
+use surcast_backend::listeners::{ListenerUpdate, ListenersState};
+use uuid::Uuid;
+
+const PASSWORD: &str = "safe-password";
+
+struct Panel {
+    server: TestServer,
+    listeners: Arc<ListenersState>,
+    admin: String,
+}
+
+impl Panel {
+    async fn new(pool: PgPool) -> Self {
+        let config = api_common::test_config();
+        let icecast = IcecastManager::new(std::path::Path::new(&config.music_dir).join(".icecast-test"));
+        let listeners = ListenersState::new();
+        let app = router::create_router(
+            pool,
+            config,
+            Arc::new(Mutex::new(HashMap::new())),
+            Arc::default(),
+            icecast,
+            listeners.clone(),
+        );
+        let mut panel = Self {
+            server: TestServer::builder().http_transport().build(app),
+            listeners,
+            admin: String::new(),
+        };
+        panel
+            .server
+            .post("/api/setup/init")
+            .json(&json!({"username": "admin", "password": PASSWORD}))
+            .await
+            .assert_status(axum::http::StatusCode::CREATED);
+        panel.admin = panel.login("admin").await;
+        panel
+    }
+
+    async fn login(&self, username: &str) -> String {
+        let response = self
+            .server
+            .post("/api/auth/login")
+            .json(&json!({"username": username, "password": PASSWORD}))
+            .await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+        response.json::<Value>()["access_token"].as_str().unwrap().to_owned()
+    }
+
+    async fn call(&self, token: &str, method: Method, path: &str, body: Option<Value>) -> TestResponse {
+        let request = self
+            .server
+            .method(method, &format!("/api{path}"))
+            .add_header("Authorization", format!("Bearer {token}"));
+        match body {
+            Some(body) => request.json(&body).await,
+            None => request.await,
+        }
+    }
+
+    async fn get(&self, token: &str, path: &str) -> TestResponse {
+        self.call(token, Method::GET, path, None).await
+    }
+
+    async fn station(&self, token: &str, name: &str) -> Uuid {
+        let response = self.call(token, Method::POST, "/stations", Some(json!({"name": name}))).await;
+        assert_eq!(response.status_code(), 201, "{}", response.text());
+        id_of(&response.json())
+    }
+
+    /// Creates a role; `grants` are the permissions per station.
+    async fn role(&self, name: &str, global: &[&str], everywhere: &[&str], grants: &[(Uuid, &[&str])]) -> Uuid {
+        let response = self
+            .call(
+                &self.admin,
+                Method::POST,
+                "/roles",
+                Some(role_body(name, global, everywhere, grants)),
+            )
+            .await;
+        assert_eq!(response.status_code(), 201, "{}", response.text());
+        id_of(&response.json())
+    }
+
+    /// Creates an account with these roles; returns its id and token.
+    async fn user(&self, username: &str, roles: &[Uuid]) -> (Uuid, String) {
+        let response = self
+            .call(
+                &self.admin,
+                Method::POST,
+                "/users",
+                Some(json!({"username": username, "password": PASSWORD, "role": "user", "role_ids": roles})),
+            )
+            .await;
+        assert_eq!(response.status_code(), 201, "{}", response.text());
+        (id_of(&response.json()), self.login(username).await)
+    }
+
+    async fn set_listeners(&self, station_id: Uuid, listeners: i32) {
+        self.listeners
+            .publish(ListenerUpdate {
+                station_id,
+                listeners,
+                updated_at: Utc::now(),
+                online: true,
+            })
+            .await;
+    }
+
+    async fn socket(&self, token: &str) -> TestWebSocket {
+        let mut socket = self.server.get_websocket("/api/ws").await.into_websocket().await;
+        socket.send_json(&json!({"type": "auth", "token": token})).await;
+        assert_eq!(next_message(&mut socket).await["type"], "auth_ok");
+        socket
+    }
+}
+
+fn role_body(name: &str, global: &[&str], everywhere: &[&str], grants: &[(Uuid, &[&str])]) -> Value {
+    let stations: Vec<Value> = grants
+        .iter()
+        .map(|(station, permissions)| json!({"station_id": station, "permissions": permissions}))
+        .collect();
+    json!({
+        "name": name,
+        "description": "",
+        "permissions": global,
+        "all_stations_permissions": everywhere,
+        "stations": stations,
+    })
+}
+
+fn id_of(value: &Value) -> Uuid {
+    value["id"].as_str().unwrap().parse().unwrap()
+}
+
+fn assert_refused(response: &TestResponse, status: u16, code: &str) {
+    assert_eq!(response.status_code(), status, "{}", response.text());
+    assert_eq!(response.json::<Value>()["code"], code);
+}
+
+async fn next_message(socket: &mut TestWebSocket) -> Value {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = socket.receive_text().await;
+            // Heartbeat Ping frames have an empty payload.
+            if !text.is_empty() {
+                return serde_json::from_str(&text).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("a message within five seconds")
+}
+
+/// Skips to the next message of one type, collecting nothing in between.
+async fn next_of_type(socket: &mut TestWebSocket, kind: &str) -> Value {
+    for _ in 0..10 {
+        let message = next_message(socket).await;
+        if message["type"] == kind {
+            return message;
+        }
+    }
+    panic!("no {kind} message");
+}
+
+/// Ends when the server closed the connection.
+async fn wait_for_close(mut socket: TestWebSocket) {
+    let reader = tokio::spawn(async move {
+        loop {
+            // Panics once the stream has ended.
+            let _ = socket.receive_message().await;
+        }
+    });
+    let ended = tokio::time::timeout(Duration::from_secs(5), reader).await;
+    assert!(ended.expect("the socket must close within five seconds").unwrap_err().is_panic());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_account_without_roles_sees_nothing(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let station = panel.station(&panel.admin, "Hidden").await;
+    panel.set_listeners(station, 7).await;
+    let (_, token) = panel.user("nobody", &[]).await;
+
+    let me: Value = panel.get(&token, "/auth/me").await.json();
+    assert_eq!(me["role"], "user");
+    assert_eq!(
+        me["permissions"],
+        json!({"all": false, "global": [], "every_station": [], "stations": {}})
+    );
+    assert_eq!(panel.get(&token, "/stations").await.json::<Value>(), json!([]));
+    let overview: Value = panel.get(&token, "/listeners/overview").await.json();
+    assert_eq!(overview["stations"], json!([]));
+    assert_eq!(overview["total_now"], 0);
+
+    // By slug and by id alike, as if the station did not exist.
+    for path in [
+        format!("/stations/{station}"),
+        "/stations/hidden".into(),
+        "/stations/missing".into(),
+    ] {
+        assert_refused(&panel.get(&token, &path).await, 404, "NOT_FOUND");
+    }
+    for path in ["/songs", "/playlists", "/files", "/admin/icecast"] {
+        assert_refused(&panel.get(&token, path).await, 403, "PERMISSION_DENIED");
+    }
+    for path in ["/users", "/roles", "/admin/tts/settings"] {
+        assert_eq!(panel.get(&token, path).await.status_code(), 403, "{path}");
+    }
+    let created = panel.call(&token, Method::POST, "/stations", Some(json!({"name": "Mine"}))).await;
+    assert_refused(&created, 403, "PERMISSION_DENIED");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_station_grant_opens_only_that_station(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let mine = panel.station(&panel.admin, "Mine").await;
+    let other = panel.station(&panel.admin, "Other").await;
+    panel.set_listeners(mine, 3).await;
+    panel.set_listeners(other, 40).await;
+    let role = panel.role("Queue", &[], &[], &[(mine, &["station.queue"])]).await;
+    let (_, token) = panel.user("dj", &[role]).await;
+
+    let me: Value = panel.get(&token, "/auth/me").await.json();
+    assert_eq!(me["role_ids"], json!([role]));
+    assert_eq!(
+        me["permissions"]["stations"],
+        json!({mine.to_string(): ["station.view", "station.queue"]})
+    );
+    let stations: Vec<Value> = panel.get(&token, "/stations").await.json();
+    assert_eq!(stations.iter().map(id_of).collect::<Vec<_>>(), [mine]);
+    let overview: Value = panel.get(&token, "/listeners/overview").await.json();
+    assert_eq!(overview["total_now"], 3);
+    assert_eq!(overview["stations"].as_array().unwrap().len(), 1);
+
+    assert_eq!(panel.get(&token, "/stations/mine/queue").await.status_code(), 200);
+    let reorder = |station: Uuid| format!("/stations/{station}/queue/reorder");
+    let body = Some(json!({"queue_item_ids": []}));
+    assert_eq!(
+        panel.call(&token, Method::PUT, &reorder(mine), body.clone()).await.status_code(),
+        200
+    );
+    assert_refused(&panel.call(&token, Method::PUT, &reorder(other), body).await, 404, "NOT_FOUND");
+    // Seen but not allowed is told apart from not seen.
+    let stop = |station: Uuid| format!("/stations/{station}/stream/stop");
+    assert_refused(&panel.call(&token, Method::POST, &stop(mine), None).await, 403, "PERMISSION_DENIED");
+    assert_refused(&panel.call(&token, Method::POST, &stop(other), None).await, 404, "NOT_FOUND");
+    let renamed = panel
+        .call(&token, Method::PUT, &format!("/stations/{mine}"), Some(json!({"name": "Taken"})))
+        .await;
+    assert_refused(&renamed, 403, "PERMISSION_DENIED");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_grant_for_all_stations_covers_later_ones(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let first = panel.station(&panel.admin, "First").await;
+    let role = panel
+        .role("Reports", &[], &["station.view"], &[(first, &["station.settings"])])
+        .await;
+    let (_, token) = panel.user("manager", &[role]).await;
+    let later = panel.station(&panel.admin, "Later").await;
+
+    let stations: Vec<Value> = panel.get(&token, "/stations").await.json();
+    assert_eq!(stations.len(), 2);
+    let update = |station: Uuid| {
+        let path = format!("/stations/{station}");
+        let (panel, token) = (&panel, &token);
+        async move { panel.call(token, Method::PUT, &path, Some(json!({"description": "New"}))).await }
+    };
+    // Both kinds of grants add up.
+    assert_eq!(update(first).await.status_code(), 200);
+    assert_refused(&update(later).await, 403, "PERMISSION_DENIED");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_creator_of_a_station_keeps_every_permission(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let role = panel.role("Founders", &["stations.create"], &[], &[]).await;
+    let (_, token) = panel.user("founder", &[role]).await;
+    let (_, stranger) = panel.user("stranger", &[role]).await;
+    let station = panel.station(&token, "Own").await;
+
+    assert_eq!(
+        panel.get(&stranger, &format!("/stations/{station}")).await.status_code(),
+        404,
+        "the same role does not open the stations of others"
+    );
+    // Losing the role later does not take the station away.
+    let removed = panel.call(&panel.admin, Method::DELETE, &format!("/roles/{role}"), None).await;
+    assert_eq!(removed.status_code(), 204);
+    let me: Value = panel.get(&token, "/auth/me").await.json();
+    assert_eq!(me["permissions"]["global"], json!([]));
+    assert_eq!(me["permissions"]["stations"][station.to_string()].as_array().unwrap().len(), 10);
+    let path = format!("/stations/{station}");
+    let updated = panel.call(&token, Method::PUT, &path, Some(json!({"name": "Renamed"}))).await;
+    assert_eq!(updated.status_code(), 200, "{}", updated.text());
+    assert_eq!(panel.call(&token, Method::DELETE, &path, None).await.status_code(), 204);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn revoked_permissions_stop_working_at_once(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let station = panel.station(&panel.admin, "Radio").await;
+    let role = panel
+        .role("Staff", &["library.view"], &[], &[(station, &["station.programming"])])
+        .await;
+    let (user, token) = panel.user("staff", &[role]).await;
+    let path = format!("/stations/{station}");
+    assert_eq!(panel.get(&token, &path).await.status_code(), 200);
+    assert_eq!(panel.get(&token, "/songs").await.status_code(), 200);
+
+    let changed = panel
+        .call(
+            &panel.admin,
+            Method::PUT,
+            &format!("/roles/{role}"),
+            Some(role_body("Staff", &["library.view"], &[], &[])),
+        )
+        .await;
+    assert_eq!(changed.status_code(), 200, "{}", changed.text());
+    assert_eq!(panel.get(&token, &path).await.status_code(), 404);
+    assert_eq!(panel.get(&token, "/songs").await.status_code(), 200);
+
+    let changed = panel
+        .call(&panel.admin, Method::PUT, &format!("/users/{user}"), Some(json!({"role_ids": []})))
+        .await;
+    assert_eq!(changed.json::<Value>()["role_ids"], json!([]));
+    assert_eq!(panel.get(&token, "/songs").await.status_code(), 403);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn entries_of_a_foreign_station_cannot_be_reached_through_an_own_one(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let mine = panel.station(&panel.admin, "Mine").await;
+    let other = panel.station(&panel.admin, "Other").await;
+    let role = panel.role("Programming", &[], &[], &[(mine, &["station.programming"])]).await;
+    let (_, token) = panel.user("programmer", &[role]).await;
+
+    let schedule: Uuid = sqlx::query_scalar(
+        "INSERT INTO station_schedules(station_id,day_of_week,start_time,end_time,source_type) VALUES($1,1,'08:00','09:00','station_library') RETURNING id",
+    )
+    .bind(other)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let event: Uuid = sqlx::query_scalar(
+        "INSERT INTO station_schedule_events(station_id,start_date,start_time,end_time,source_type) VALUES($1,'2030-01-01','08:00','09:00','station_library') RETURNING id",
+    )
+    .bind(other)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let playlist = Uuid::new_v4();
+    sqlx::query("INSERT INTO playlists(id,name,created_by) VALUES($1,'Any',(SELECT id FROM users WHERE username='admin'))")
+        .bind(playlist)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let weighted: Uuid =
+        sqlx::query_scalar("INSERT INTO station_auto_fill_playlists(station_id,playlist_id,weight) VALUES($1,$2,5) RETURNING id")
+            .bind(other)
+            .bind(playlist)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    for (area, id, change) in [
+        ("schedules", schedule, json!({"end_time": "10:00"})),
+        ("schedule-events", event, json!({"end_time": "10:00"})),
+        ("auto-fill/playlists", weighted, json!({"weight": 9})),
+    ] {
+        let path = format!("/stations/{mine}/{area}/{id}");
+        let changed = panel.call(&token, Method::PUT, &path, Some(change.clone())).await;
+        assert_refused(&changed, 404, "NOT_FOUND");
+        assert_refused(&panel.call(&token, Method::DELETE, &path, None).await, 404, "NOT_FOUND");
+        // On its own station the entry is still there and can be changed.
+        let path = format!("/stations/{other}/{area}/{id}");
+        let changed = panel.call(&panel.admin, Method::PUT, &path, Some(change)).await;
+        assert_eq!(changed.status_code(), 200, "{}", changed.text());
+        assert_eq!(panel.call(&panel.admin, Method::DELETE, &path, None).await.status_code(), 204);
+    }
+}
+
+fn upload(name: &str, field: &'static str, value: String) -> MultipartForm {
+    let audio = Part::bytes(name.as_bytes().to_vec())
+        .file_name(format!("{name}.mp3"))
+        .mime_type("audio/mpeg");
+    MultipartForm::new().add_text(field, value).add_part("file", audio)
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn songs_reach_and_reveal_only_stations_the_account_may_use(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let mine = panel.station(&panel.admin, "Mine").await;
+    let seen = panel.station(&panel.admin, "Seen").await;
+    let hidden = panel.station(&panel.admin, "Hidden").await;
+    let role = panel
+        .role(
+            "Editors",
+            &["library.view", "library.edit"],
+            &[],
+            &[(mine, &["station.programming"]), (seen, &["station.view"])],
+        )
+        .await;
+    let (_, token) = panel.user("editor", &[role]).await;
+    let song: Uuid = sqlx::query_scalar("INSERT INTO songs(title,file_path) VALUES('Song','song.mp3') RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let assign = format!("/songs/{song}/stations");
+
+    // One forbidden station refuses the whole request.
+    for (stations, status, code) in [([mine, hidden], 404, "NOT_FOUND"), ([mine, seen], 403, "PERMISSION_DENIED")] {
+        let response = panel
+            .call(&token, Method::POST, &assign, Some(json!({"station_ids": stations})))
+            .await;
+        assert_refused(&response, status, code);
+    }
+    let assigned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM station_songs")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(assigned, 0);
+    let response = panel
+        .call(&token, Method::POST, &assign, Some(json!({"station_ids": [mine]})))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    // The song is on all three stations now, the account sees two of them.
+    let response = panel
+        .call(&panel.admin, Method::POST, &assign, Some(json!({"station_ids": [seen, hidden]})))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    let mut visible = vec![mine, seen];
+    visible.sort();
+    let stations_of = |song: &Value| {
+        let mut ids: Vec<Uuid> = serde_json::from_value(song["station_ids"].clone()).unwrap();
+        ids.sort();
+        ids
+    };
+    let list: Value = panel.get(&token, "/songs").await.json();
+    assert_eq!(stations_of(&list[0]), visible);
+    let search: Value = panel.get(&token, "/songs/search?q=Song").await.json();
+    assert_eq!(stations_of(&search["songs"][0]), visible);
+    for path in [format!("/songs/{song}"), format!("/songs/{song}/details")] {
+        assert_eq!(stations_of(&panel.get(&token, &path).await.json()), visible, "{path}");
+    }
+    let updated = panel
+        .call(&token, Method::PUT, &format!("/songs/{song}"), Some(json!({"album": "New"})))
+        .await;
+    assert_eq!(stations_of(&updated.json()), visible);
+    let full: Value = panel.get(&panel.admin, &format!("/songs/{song}")).await.json();
+    assert_eq!(stations_of(&full).len(), 3);
+
+    // Uploads name stations too.
+    let send = |path: &'static str, form: MultipartForm| {
+        let request = panel
+            .server
+            .post(path)
+            .add_header("Authorization", format!("Bearer {token}"))
+            .multipart(form);
+        async move { request.await }
+    };
+    for path in ["/api/songs", "/api/uploads"] {
+        let response = send(path, upload("refused", "station_ids", json!([hidden]).to_string())).await;
+        assert_refused(&response, 404, "NOT_FOUND");
+    }
+    let response = send("/api/songs", upload("everywhere", "assign_to_all", "true".into())).await;
+    assert_eq!(response.status_code(), 201, "{}", response.text());
+    let created = id_of(&response.json::<Value>()["song"]);
+    let stations: Vec<Uuid> = sqlx::query_scalar("SELECT station_id FROM station_songs WHERE song_id=$1")
+        .bind(created)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stations, [mine], "all means all stations the account may program");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn roles_are_validated_and_listed(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let station = panel.station(&panel.admin, "Radio").await;
+    let role = panel
+        .role("Staff", &["library.view"], &["station.reports"], &[(station, &["station.queue"])])
+        .await;
+    panel.user("one", &[role]).await;
+    panel.user("two", &[role, role]).await;
+
+    let roles: Value = panel.get(&panel.admin, "/roles").await.json();
+    assert_eq!(
+        roles,
+        json!([{
+            "id": role,
+            "name": "Staff",
+            "description": "",
+            "permissions": ["library.view"],
+            "all_stations_permissions": ["station.reports"],
+            "stations": [{"station_id": station, "permissions": ["station.queue"]}],
+            "user_count": 2,
+        }])
+    );
+    let second = panel.role("Second", &[], &[], &[]).await;
+    let second = format!("/roles/{second}");
+    let stranger = Uuid::new_v4();
+    for (body, status, code) in [
+        (role_body("Staff", &[], &[], &[]), 409, "ROLE_NAME_TAKEN"),
+        (role_body("  ", &[], &[], &[]), 400, "ROLE_NAME_INVALID"),
+        (role_body("X", &["everything"], &[], &[]), 400, "PERMISSION_UNKNOWN"),
+        (role_body("X", &[], &[], &[(stranger, &["station.view"])]), 404, "NOT_FOUND"),
+    ] {
+        let created = panel.call(&panel.admin, Method::POST, "/roles", Some(body.clone())).await;
+        assert_refused(&created, status, code);
+        assert_refused(&panel.call(&panel.admin, Method::PUT, &second, Some(body)).await, status, code);
+    }
+    let missing = format!("/roles/{stranger}");
+    let body = Some(role_body("Y", &[], &[], &[]));
+    assert_refused(&panel.call(&panel.admin, Method::PUT, &missing, body).await, 404, "NOT_FOUND");
+    assert_refused(&panel.call(&panel.admin, Method::DELETE, &missing, None).await, 404, "NOT_FOUND");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sockets_show_and_control_only_permitted_stations(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let mine = panel.station(&panel.admin, "Mine").await;
+    let other = panel.station(&panel.admin, "Other").await;
+    let role = panel.role("Queue", &[], &[], &[(mine, &["station.queue"])]).await;
+    let (_, token) = panel.user("dj", &[role]).await;
+
+    panel.set_listeners(other, 40).await;
+    panel.set_listeners(mine, 1).await;
+    let mut socket = panel.socket(&token).await;
+    let snapshot = next_message(&mut socket).await;
+    assert_eq!(snapshot["station_id"], mine.to_string());
+    panel.set_listeners(other, 41).await;
+    panel.set_listeners(mine, 2).await;
+    let update = next_message(&mut socket).await;
+    assert_eq!(
+        (&update["station_id"], &update["listeners"]),
+        (&json!(mine), &json!(2)),
+        "no counts of foreign stations"
+    );
+
+    // A foreign station answers like a missing one, whatever the command.
+    for station in [other.to_string(), "other".into(), Uuid::new_v4().to_string()] {
+        for command in ["subscribe", "skip", "play", "pause"] {
+            socket.send_json(&json!({"type": command, "station_id": station})).await;
+            assert_eq!(
+                next_message(&mut socket).await,
+                json!({"type": "error", "code": "NOT_FOUND", "data": "unknown station"}),
+                "{command}"
+            );
+        }
+    }
+    for command in ["play", "pause"] {
+        socket.send_json(&json!({"type": command, "station_id": mine})).await;
+        let refused = next_message(&mut socket).await;
+        assert_eq!(refused["code"], "PERMISSION_DENIED", "{command}");
+        assert_eq!(refused["station_id"], mine.to_string());
+    }
+    let started: bool = sqlx::query_scalar("SELECT bool_or(is_started) FROM stations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!started);
+
+    // Nothing plays, so an allowed skip is silent and the subscription answers next.
+    socket.send_json(&json!({"type": "skip", "station_id": mine})).await;
+    socket.send_json(&json!({"type": "subscribe", "station_id": "mine"})).await;
+    let status = next_message(&mut socket).await;
+    assert_eq!((&status["type"], &status["station_id"]), (&json!("status"), &json!(mine)));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn changed_roles_reach_open_sockets(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let first = panel.station(&panel.admin, "First").await;
+    let second = panel.station(&panel.admin, "Second").await;
+    let role = panel.role("Viewer", &[], &[], &[(first, &["station.view"])]).await;
+    let (_, token) = panel.user("viewer", &[role]).await;
+    let mut socket = panel.socket(&token).await;
+    socket.send_json(&json!({"type": "subscribe", "station_id": first})).await;
+    next_of_type(&mut socket, "queue_update").await;
+    panel.set_listeners(second, 5).await;
+
+    // The grant moves from the first station to the second.
+    let body = role_body("Viewer", &[], &[], &[(second, &["station.view"])]);
+    let changed = panel.call(&panel.admin, Method::PUT, &format!("/roles/{role}"), Some(body)).await;
+    assert_eq!(changed.status_code(), 200, "{}", changed.text());
+
+    // The subscription ends and the counts of the new station arrive, in any order.
+    let mut messages = [next_message(&mut socket).await, next_message(&mut socket).await];
+    messages.sort_by_key(|message| message["type"].as_str().unwrap().to_owned());
+    assert_eq!(messages[0]["code"], "NOT_FOUND");
+    assert_eq!(messages[0]["station_id"], first.to_string());
+    assert_eq!(messages[1]["type"], "listeners");
+    assert_eq!(messages[1]["station_id"], second.to_string());
+
+    socket.send_json(&json!({"type": "subscribe", "station_id": second})).await;
+    assert_eq!(next_of_type(&mut socket, "queue_update").await["station_id"], second.to_string());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sockets_close_when_the_account_is_signed_out_or_changed(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    for (username, change) in [
+        ("disabled", json!({"is_active": false})),
+        ("password", json!({"password": "another-password"})),
+        ("promoted", json!({"role": "admin"})),
+    ] {
+        let (user, token) = panel.user(username, &[]).await;
+        let socket = panel.socket(&token).await;
+        let changed = panel.call(&panel.admin, Method::PUT, &format!("/users/{user}"), Some(change)).await;
+        assert_eq!(changed.status_code(), 200, "{}", changed.text());
+        wait_for_close(socket).await;
+    }
+
+    let (_, token) = panel.user("everywhere", &[]).await;
+    let socket = panel.socket(&token).await;
+    panel.call(&token, Method::POST, "/account/sign-out-everywhere", None).await;
+    wait_for_close(socket).await;
+    // The old token does not open a new one.
+    let mut socket = panel.server.get_websocket("/api/ws").await.into_websocket().await;
+    socket.send_json(&json!({"type": "auth", "token": token})).await;
+    assert_eq!(next_message(&mut socket).await["code"], "UNAUTHORIZED");
+}

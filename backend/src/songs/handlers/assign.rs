@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::{Access, StationPermission};
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::songs::models::*;
@@ -22,19 +23,40 @@ pub(super) async fn assign_song_to_stations(db: &PgPool, song_id: Uuid, station_
     Ok(station_ids.to_vec())
 }
 
+/// The stations new songs may be assigned to. Every id the client names needs
+/// `station.programming`; "all" means all the account may program.
+pub(super) async fn assignable_stations(
+    db: &PgPool,
+    access: &Access,
+    station_ids: Vec<Uuid>,
+    assign_to_all: bool,
+) -> Result<Vec<Uuid>, AppError> {
+    if assign_to_all {
+        let stations = crate::stations::repository::find_all_station_ids(db).await?;
+        return Ok(stations
+            .into_iter()
+            .map(|(id,)| id)
+            .filter(|id| access.allows_station(*id, StationPermission::Programming))
+            .collect());
+    }
+    for &id in &station_ids {
+        access.require_station(id, StationPermission::Programming)?;
+    }
+    Ok(station_ids)
+}
+
 pub async fn add_song_stations(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(song_id): Path<Uuid>,
     Json(req): Json<AssignStationsRequest>,
 ) -> Result<Json<Vec<Uuid>>, AppError> {
-    let _song = repository::find_song_by_id(&db, song_id)
+    let station_ids = assignable_stations(&db, &access, req.station_ids, false).await?;
+    repository::find_song_by_id(&db, song_id)
         .await?
         .ok_or_else(|| AppError::not_found("Song not found".into()))?;
 
-    let _ = _song;
-
-    let assigned = assign_song_to_stations(&db, song_id, &req.station_ids).await?;
+    let assigned = assign_song_to_stations(&db, song_id, &station_ids).await?;
     Ok(Json(assigned))
 }
 

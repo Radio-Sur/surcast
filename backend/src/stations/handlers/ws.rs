@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -9,13 +10,16 @@ use futures::stream::{SplitSink, SplitStream};
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{timeout, Duration};
 use uuid::Uuid;
 
-use crate::api::StreamersMap;
-use crate::config::Config;
+use crate::api::{AppState, StreamersMap};
+use crate::auth::middleware::{authenticate, AuthUser};
+use crate::auth::models::Role;
+use crate::auth::permissions::{Access, StationPermission};
+use crate::demo::Workspace;
 use crate::errors::AppError;
 use crate::listeners::ListenersState;
 use crate::stations::repository;
@@ -70,59 +74,103 @@ enum Outbound {
     },
 }
 
+/// Who is behind a socket. Account and permissions are read again for every
+/// command and once per second, so that changes reach open sockets.
+struct Session {
+    auth_db: PgPool,
+    jwt_secret: String,
+    token: String,
+    role: Role,
+    /// The only station of a demo account.
+    demo_station: Option<Uuid>,
+    access: watch::Sender<Arc<Access>>,
+}
+
+impl Session {
+    /// `None` when the token is not valid (any more) or a demo account has no
+    /// sandbox.
+    async fn open(state: &AppState, token: String) -> Option<(Self, Option<Arc<Workspace>>)> {
+        let jwt_secret = state.config.jwt_secret.clone();
+        let user = authenticate(&state.auth_db, &token, &jwt_secret).await.ok()?;
+        let workspace = match user.role {
+            Role::Demo => Some(crate::demo::workspace(state, user.id).await.ok()?),
+            Role::Admin | Role::User => None,
+        };
+        let session = Self {
+            auth_db: state.auth_db.clone(),
+            jwt_secret,
+            token,
+            role: user.role,
+            demo_station: workspace.as_ref().map(|workspace| workspace.station_id),
+            access: watch::Sender::default(),
+        };
+        session.refresh().await?;
+        Some((session, workspace))
+    }
+
+    /// The permissions as of now. `None` when the socket has to close: signed
+    /// out, disabled, or turned into another type of account.
+    async fn refresh(&self) -> Option<Arc<Access>> {
+        let user = authenticate(&self.auth_db, &self.token, &self.jwt_secret).await.ok()?;
+        if user.role != self.role {
+            return None;
+        }
+        let access = match self.demo_station {
+            Some(station) => Access {
+                owned: HashSet::from([station]),
+                ..Access::default()
+            },
+            None => {
+                let user = AuthUser {
+                    id: user.id,
+                    role: user.role,
+                };
+                Access::load(&self.auth_db, &user).await.ok()?
+            }
+        };
+        let access = Arc::new(access);
+        self.access.send_if_modified(|current| {
+            let changed = *current != access;
+            if changed {
+                current.clone_from(&access);
+            }
+            changed
+        });
+        Some(access)
+    }
+
+    /// Ends once the socket has to close.
+    async fn watch(&self) {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if self.refresh().await.is_none() {
+                return;
+            }
+        }
+    }
+}
+
 /// Single global WebSocket endpoint for live station state and listener counts.
 pub async fn global_ws(
     ws: WebSocketUpgrade,
-    State(state): State<crate::api::router::AppState>,
-    State(db): State<PgPool>,
-    State(streamers): State<StreamersMap>,
-    State(lifecycle): State<Arc<StationLifecycleLocks>>,
-    State(config): State<Config>,
-    State(listeners): State<Arc<ListenersState>>,
+    State(state): State<AppState>,
     Query(query): Query<WsQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    if let Some(ref token) = query.token {
-        if !allowed_ws_token(&db, token, &config.jwt_secret).await {
+    if let Some(token) = &query.token {
+        if !allowed_ws_token(&state, token).await {
             return Err(AppError::unauthorized("Invalid token or unavailable demo sandbox".into()));
         }
     }
-
-    let music_dir = config.music_dir.clone();
-    let jwt_secret = config.jwt_secret.clone();
-    let token_from_query = query.token.clone();
-
-    Ok(ws.on_upgrade(move |socket| {
-        handle_connection(
-            socket,
-            db,
-            streamers,
-            lifecycle,
-            music_dir,
-            jwt_secret,
-            token_from_query,
-            listeners,
-            state,
-        )
-    }))
+    Ok(ws.on_upgrade(move |socket| handle_connection(socket, state, query.token)))
 }
 
-async fn handle_connection(
-    socket: WebSocket,
-    db: PgPool,
-    streamers: StreamersMap,
-    lifecycle: Arc<StationLifecycleLocks>,
-    music_dir: String,
-    jwt_secret: String,
-    token_from_query: Option<String>,
-    listeners: Arc<ListenersState>,
-    state: crate::api::router::AppState,
-) {
+async fn handle_connection(socket: WebSocket, state: AppState, token_from_query: Option<String>) {
     let (mut sender, mut receiver) = socket.split();
 
     let token = if let Some(token) = token_from_query {
         token
     } else {
-        match authenticate(&mut sender, &mut receiver, &db, &jwt_secret).await {
+        match receive_token(&mut sender, &mut receiver, &state).await {
             Ok(token) => token,
             Err(msg) => {
                 let _ = sender.send(error_msg(&msg)).await;
@@ -130,60 +178,26 @@ async fn handle_connection(
             }
         }
     };
-
-    let mut demo_cancel = None;
-    let mut demo_workspace = None;
-    let identity;
-    if let Ok(verified) = crate::auth::middleware::verify_token(&token, &jwt_secret) {
-        if let Ok(Some(user)) = crate::auth::repository::find_user_by_id(&state.auth_db, verified.id).await {
-            identity = (user.id, user.role.clone());
-            if user.role == crate::auth::models::Role::Demo {
-                let Ok(workspace) = crate::demo::workspace(&state, user.id).await else {
-                    return;
-                };
-                demo_cancel = Some(workspace.cancelled.subscribe());
-                demo_workspace = Some(workspace);
-            }
-        } else {
-            return;
-        }
-    } else {
+    let Some((session, demo_workspace)) = Session::open(&state, token).await else {
         return;
-    }
+    };
+    let session = Arc::new(session);
+    let mut demo_cancel = demo_workspace.as_ref().map(|workspace| workspace.cancelled.subscribe());
 
     let (out_tx, out_rx) = mpsc::unbounded_channel();
     let mut send_task = tokio::spawn(ws_send_task(sender, out_rx));
-    let station_filter = demo_workspace.as_ref().map(|workspace| workspace.station_id);
-    let mut listeners_task = tokio::spawn(forward_listeners(listeners, out_tx.clone(), station_filter));
-    let auth_db = state.auth_db.clone();
-    let session_token = token.clone();
-    let mut recv_task = tokio::spawn(ws_recv_task(
-        receiver,
-        db,
-        streamers,
-        lifecycle,
-        music_dir,
-        token,
-        out_tx,
-        demo_workspace,
-        auth_db.clone(),
-        identity.clone(),
+    let mut listeners_task = tokio::spawn(forward_listeners(
+        state.listeners.clone(),
+        out_tx.clone(),
+        session.access.subscribe(),
     ));
+    let mut recv_task = tokio::spawn(ws_recv_task(receiver, state, session.clone(), out_tx, demo_workspace));
 
     tokio::select! {
         _ = &mut send_task => {},
         _ = &mut listeners_task => {},
         _ = &mut recv_task => {},
-        _ = async {
-            loop {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                if crate::auth::middleware::verify_token(&session_token, &jwt_secret).is_err() { break; }
-                match crate::auth::repository::find_user_by_id(&auth_db, identity.0).await {
-                    Ok(Some(user)) if user.role == identity.1 => {},
-                    _ => break,
-                }
-            }
-        } => {},
+        _ = session.watch() => {},
         _ = async {
             match &mut demo_cancel {
                 Some(rx) => { if !*rx.borrow() { let _ = rx.changed().await; } },
@@ -198,11 +212,11 @@ async fn handle_connection(
     let _ = send_task.await;
 }
 
-async fn authenticate(
+/// Waits for the `auth` message of a client that sent no token in the URL.
+async fn receive_token(
     sender: &mut SplitSink<WebSocket, Message>,
     receiver: &mut SplitStream<WebSocket>,
-    db: &PgPool,
-    jwt_secret: &str,
+    state: &AppState,
 ) -> Result<String, String> {
     let timeout_dur = Duration::from_secs(10);
     let msg = timeout(timeout_dur, receiver.next())
@@ -226,7 +240,7 @@ async fn authenticate(
     if auth.msg_type != "auth" {
         return Err("expected auth message".to_string());
     }
-    if !allowed_ws_token(db, &auth.token, jwt_secret).await {
+    if !allowed_ws_token(state, &auth.token).await {
         return Err("unauthorized".to_string());
     }
 
@@ -237,16 +251,12 @@ async fn authenticate(
     Ok(auth.token)
 }
 
-async fn allowed_ws_token(db: &PgPool, token: &str, secret: &str) -> bool {
-    let Ok(user) = crate::auth::middleware::verify_token(token, secret) else {
-        return false;
-    };
-    sqlx::query_scalar::<_, crate::auth::models::Role>("SELECT role FROM users WHERE id = $1")
-        .bind(user.id)
-        .fetch_optional(db)
-        .await
-        .is_ok_and(|role| role.is_some_and(|role| role == crate::auth::models::Role::Admin))
-        || crate::demo::ready(db, user.id).await.unwrap_or(false)
+async fn allowed_ws_token(state: &AppState, token: &str) -> bool {
+    match authenticate(&state.auth_db, token, &state.config.jwt_secret).await {
+        Ok(user) if user.role == Role::Demo => crate::demo::ready(&state.auth_db, user.id).await.unwrap_or(false),
+        Ok(_) => true,
+        Err(_) => false,
+    }
 }
 
 fn error_msg(data: &str) -> Message {
@@ -283,78 +293,107 @@ async fn ws_send_task(mut sender: SplitSink<WebSocket, Message>, mut out_rx: mps
     }
 }
 
-/// Sends the cached listener snapshot, then forwards newer listener-count updates.
+/// Sends the cached listener snapshot, then forwards newer listener-count updates,
+/// for the stations the account may see. A station that becomes visible later
+/// gets its snapshot then.
 ///
 /// Subscribing before reading the cache closes the reconnect race: updates
 /// published during the snapshot read remain queued. Timestamps suppress any
 /// queued update already represented by that snapshot.
-async fn forward_listeners(listeners: Arc<ListenersState>, out_tx: mpsc::UnboundedSender<Outbound>, station_filter: Option<Uuid>) {
+async fn forward_listeners(
+    listeners: Arc<ListenersState>,
+    out_tx: mpsc::UnboundedSender<Outbound>,
+    mut access: watch::Receiver<Arc<Access>>,
+) {
     let mut rx = listeners.subscribe();
-    let snapshot = listeners.live_all().await;
-    let mut latest = HashMap::with_capacity(snapshot.len());
-
-    for (station_id, live) in snapshot {
-        if station_filter.is_some_and(|id| id != station_id) {
-            continue;
-        }
-        latest.insert(station_id, live.updated_at);
-        if out_tx
-            .send(Outbound::Listeners {
-                station_id,
-                listeners: live.listeners,
-                updated_at: live.updated_at,
-                online: live.online,
-            })
-            .is_err()
-        {
-            return;
-        }
-    }
+    let mut latest: HashMap<Uuid, DateTime<Utc>> = HashMap::new();
 
     loop {
-        match rx.recv().await {
-            Ok(update) => {
-                if station_filter.is_some_and(|id| id != update.station_id) {
-                    continue;
+        let visible = access.borrow_and_update().clone();
+        latest.retain(|station_id, _| visible.sees(*station_id));
+        // False once the connection is gone.
+        let mut forward = |station_id: Uuid, listeners: i32, updated_at: DateTime<Utc>, online: bool| {
+            if !visible.sees(station_id) || latest.get(&station_id).is_some_and(|sent| *sent >= updated_at) {
+                return true;
+            }
+            latest.insert(station_id, updated_at);
+            out_tx
+                .send(Outbound::Listeners {
+                    station_id,
+                    listeners,
+                    updated_at,
+                    online,
+                })
+                .is_ok()
+        };
+
+        for (station_id, live) in listeners.live_all().await {
+            if !forward(station_id, live.listeners, live.updated_at, live.online) {
+                return;
+            }
+        }
+        loop {
+            tokio::select! {
+                changed = access.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    break;
                 }
-                if latest
-                    .get(&update.station_id)
-                    .is_some_and(|updated_at| *updated_at >= update.updated_at)
-                {
-                    continue;
-                }
-                latest.insert(update.station_id, update.updated_at);
-                if out_tx
-                    .send(Outbound::Listeners {
-                        station_id: update.station_id,
-                        listeners: update.listeners,
-                        updated_at: update.updated_at,
-                        online: update.online,
-                    })
-                    .is_err()
-                {
-                    return;
+                update = rx.recv() => match update {
+                    Ok(update) => {
+                        if !forward(update.station_id, update.listeners, update.updated_at, update.online) {
+                            return;
+                        }
+                    }
+                    // Updates were lost: start over with a snapshot.
+                    Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Closed) => return,
                 }
             }
-            Err(broadcast::error::RecvError::Lagged(_)) => continue,
-            Err(broadcast::error::RecvError::Closed) => return,
         }
+    }
+}
+
+fn unknown_station() -> Outbound {
+    Outbound::Error {
+        station_id: None,
+        data: "unknown station".into(),
+        code: "NOT_FOUND",
+    }
+}
+
+/// Resolves the station of a command and checks the permission for it. An
+/// invisible station answers like one that does not exist.
+async fn permitted_station(db: &PgPool, access: &Access, station: &str, permission: StationPermission) -> Result<Uuid, Outbound> {
+    let id = resolve_station_id(db, station).await.map_err(|_| unknown_station())?;
+    match access.require_station(id, permission) {
+        Ok(()) => Ok(id),
+        Err(_) if !access.sees(id) => Err(unknown_station()),
+        Err(error) => Err(Outbound::Error {
+            station_id: Some(id),
+            data: error.to_string(),
+            code: error.code(),
+        }),
     }
 }
 
 /// Handles client commands: subscriptions and stream control.
 async fn ws_recv_task(
     mut receiver: SplitStream<WebSocket>,
-    db: PgPool,
-    streamers: StreamersMap,
-    lifecycle: Arc<StationLifecycleLocks>,
-    music_dir: String,
-    expected_token: String,
+    state: AppState,
+    session: Arc<Session>,
     out_tx: mpsc::UnboundedSender<Outbound>,
-    demo_workspace: Option<Arc<crate::demo::Workspace>>,
-    auth_db: PgPool,
-    identity: (Uuid, crate::auth::models::Role),
+    demo_workspace: Option<Arc<Workspace>>,
 ) {
+    let AppState {
+        db,
+        streamers,
+        lifecycle,
+        config,
+        ..
+    } = state;
+    let music_dir = config.music_dir;
     // Tokio JoinHandle's Drop detaches a task. Explicitly abort subscriptions
     // even when a reset aborts this receive task rather than ending its loop.
     struct Subscriptions(HashMap<Uuid, JoinHandle<()>>);
@@ -369,10 +408,10 @@ async fn ws_recv_task(
     let subs = &mut subscriptions.0;
 
     while let Some(Ok(msg)) = receiver.next().await {
-        match crate::auth::repository::find_user_by_id(&auth_db, identity.0).await {
-            Ok(Some(user)) if user.role == identity.1 => {}
-            _ => break,
-        }
+        let Message::Text(text) = msg else { continue };
+        let Some(access) = session.refresh().await else {
+            break;
+        };
         let _operation = match &demo_workspace {
             Some(workspace) => {
                 let guard = workspace.gate.read().await;
@@ -383,7 +422,6 @@ async fn ws_recv_task(
             }
             None => None,
         };
-        let Message::Text(text) = msg else { continue };
 
         let cmd: Inbound = match serde_json::from_str(&text) {
             Ok(cmd) => cmd,
@@ -397,62 +435,50 @@ async fn ws_recv_task(
             }
         };
 
-        if let Some(workspace) = &demo_workspace {
-            let station = match &cmd {
-                Inbound::Auth { .. } => None,
-                Inbound::Subscribe { station_id }
-                | Inbound::Unsubscribe { station_id }
-                | Inbound::Skip { station_id }
-                | Inbound::Play { station_id }
-                | Inbound::Pause { station_id } => Some(station_id),
-            };
-            if let Some(station) = station {
-                if !resolve_station_id(&db, station).await.is_ok_and(|id| id == workspace.station_id) {
-                    let _ = out_tx.send(Outbound::Error {
-                        station_id: None,
-                        code: "NOT_FOUND",
-                        data: "unknown station".into(),
-                    });
-                    continue;
-                }
-            }
-        }
-
-        match cmd {
+        let (station, permission) = match &cmd {
             Inbound::Auth { token } => {
-                if token == expected_token {
-                    let _ = out_tx.send(Outbound::AuthOk);
+                let _ = out_tx.send(if *token == session.token {
+                    Outbound::AuthOk
                 } else {
-                    let _ = out_tx.send(Outbound::Error {
+                    Outbound::Error {
                         station_id: None,
                         data: "unauthorized".into(),
                         code: "UNAUTHORIZED",
-                    });
-                }
-            }
-            Inbound::Subscribe { station_id } => {
-                let station_id = match resolve_station_id(&db, &station_id).await {
-                    Ok(id) => id,
-                    Err(_) => {
-                        let _ = out_tx.send(Outbound::Error {
-                            station_id: None,
-                            data: "unknown station".into(),
-                            code: "NOT_FOUND",
-                        });
-                        continue;
                     }
-                };
+                });
+                continue;
+            }
+            // Needs no permission: it only ends what this socket subscribed to.
+            Inbound::Unsubscribe { station_id } => {
+                if let Ok(id) = resolve_station_id(&db, station_id).await {
+                    if let Some(handle) = subs.remove(&id) {
+                        handle.abort();
+                    }
+                }
+                continue;
+            }
+            Inbound::Subscribe { station_id } => (station_id, StationPermission::View),
+            Inbound::Skip { station_id } => (station_id, StationPermission::Queue),
+            Inbound::Play { station_id } | Inbound::Pause { station_id } => (station_id, StationPermission::Broadcast),
+        };
+        let id = match permitted_station(&db, &access, station, permission).await {
+            Ok(id) => id,
+            Err(refusal) => {
+                let _ = out_tx.send(refusal);
+                continue;
+            }
+        };
+
+        match cmd {
+            Inbound::Auth { .. } | Inbound::Unsubscribe { .. } => {}
+            Inbound::Subscribe { .. } => {
                 // Validate the station exists. Observation only: subscribing
                 // must never create a runtime, start the station or change
                 // the desired state.
-                match repository::find_station_by_id(&db, station_id).await {
+                match repository::find_station_by_id(&db, id).await {
                     Ok(Some(_)) => {}
                     Ok(None) => {
-                        let _ = out_tx.send(Outbound::Error {
-                            station_id: None,
-                            data: "unknown station".into(),
-                            code: "NOT_FOUND",
-                        });
+                        let _ = out_tx.send(unknown_station());
                         continue;
                     }
                     Err(_) => {
@@ -464,7 +490,8 @@ async fn ws_recv_task(
                         continue;
                     }
                 }
-                if subs.contains_key(&station_id) {
+                // A finished task lost its station or the right to see it.
+                if subs.get(&id).is_some_and(|task| !task.is_finished()) {
                     continue;
                 }
                 // `forward_station` is the SINGLE owner of this client's
@@ -473,65 +500,71 @@ async fn ws_recv_task(
                 // broadcast), and a fresh snapshot on every (re-)attach to
                 // a runtime. Nothing is sent here in parallel, so snapshot
                 // and live feed cannot race or interleave.
-                let handle = tokio::spawn(forward_station(
+                let feed = forward_station(
                     db.clone(),
                     music_dir.clone(),
                     streamers.clone(),
                     lifecycle.clone(),
-                    station_id,
+                    id,
                     out_tx.clone(),
-                ));
-                subs.insert(station_id, handle);
+                );
+                subs.insert(
+                    id,
+                    tokio::spawn(forward_while_visible(feed, session.access.subscribe(), id, out_tx.clone())),
+                );
             }
-            Inbound::Unsubscribe { station_id } => {
-                if let Ok(id) = resolve_station_id(&db, &station_id).await {
-                    if let Some(handle) = subs.remove(&id) {
-                        handle.abort();
-                    }
-                }
-            }
-            Inbound::Skip { station_id } => {
-                if let Ok(id) = resolve_station_id(&db, &station_id).await {
-                    if let Some(s) = get_streamer(&streamers, &id) {
-                        if let Err(error) = s.skip().await {
-                            let _ = out_tx.send(Outbound::Error {
-                                station_id: Some(id),
-                                data: format!("skip failed: {error}"),
-                                code: "STREAM_PLAYBACK_FAILED",
-                            });
-                        }
-                    }
-                }
-            }
-            Inbound::Play { station_id } => {
-                if let Ok(id) = resolve_station_id(&db, &station_id).await {
-                    if let Err(error) = start_station(&db, &streamers, &lifecycle, &music_dir, id).await {
+            Inbound::Skip { .. } => {
+                if let Some(s) = get_streamer(&streamers, &id) {
+                    if let Err(error) = s.skip().await {
                         let _ = out_tx.send(Outbound::Error {
                             station_id: Some(id),
-                            data: format!("play failed: {error}"),
-                            code: error.code(),
+                            data: format!("skip failed: {error}"),
+                            code: "STREAM_PLAYBACK_FAILED",
                         });
                     }
                 }
             }
-            Inbound::Pause { station_id } => {
-                if let Ok(id) = resolve_station_id(&db, &station_id).await {
-                    if let Some(s) = get_streamer(&streamers, &id) {
-                        if let Err(error) = s.pause().await {
-                            let _ = out_tx.send(Outbound::Error {
-                                station_id: Some(id),
-                                data: format!("pause failed: {error}"),
-                                code: "STREAM_PLAYBACK_FAILED",
-                            });
-                        }
+            Inbound::Play { .. } => {
+                if let Err(error) = start_station(&db, &streamers, &lifecycle, &music_dir, id).await {
+                    let _ = out_tx.send(Outbound::Error {
+                        station_id: Some(id),
+                        data: format!("play failed: {error}"),
+                        code: error.code(),
+                    });
+                }
+            }
+            Inbound::Pause { .. } => {
+                if let Some(s) = get_streamer(&streamers, &id) {
+                    if let Err(error) = s.pause().await {
+                        let _ = out_tx.send(Outbound::Error {
+                            station_id: Some(id),
+                            data: format!("pause failed: {error}"),
+                            code: "STREAM_PLAYBACK_FAILED",
+                        });
                     }
                 }
             }
         }
     }
+}
 
-    for (_, handle) in subs.drain() {
-        handle.abort();
+/// Runs a subscription until the account may no longer see the station.
+async fn forward_while_visible(
+    feed: impl Future<Output = ()>,
+    mut access: watch::Receiver<Arc<Access>>,
+    station_id: Uuid,
+    out_tx: mpsc::UnboundedSender<Outbound>,
+) {
+    let hidden = async { access.wait_for(|access| !access.sees(station_id)).await.is_ok() };
+    tokio::select! {
+        _ = feed => {}
+        true = hidden => {
+            let _ = out_tx.send(Outbound::Error {
+                station_id: Some(station_id),
+                data: "unknown station".into(),
+                code: "NOT_FOUND",
+            });
+        }
     }
 }
 
