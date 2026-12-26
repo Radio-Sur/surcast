@@ -17,6 +17,10 @@ music/
 *.sandboxes/
 *.tts/
 *.recordings/
+*.jingles/
+*.backups/
+*.stereotool/
+*.logs/
 
 # Env
 .env

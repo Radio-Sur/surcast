@@ -28,9 +28,18 @@ services:
       MUSIC_DIR: /workspace/music
       TTS_DIR: /workspace/tts
       RECORDINGS_DIR: /workspace/recordings
+      JINGLES_DIR: /workspace/jingles
+      BACKUP_DIR: /workspace/backups
+      STEREO_TOOL_DIR: /workspace/stereotool
+      LOG_DIR: /workspace/logs
       LIVE_PORT: 8005
+      HTTPS_PORT: 3443
+      # Schedules, rules and backups follow this clock.
+      TZ: ${TZ:-UTC}
     ports:
       - "6767:3001"
+      # Used once HTTPS is turned on in the panel.
+      - "3443:3443"
       - "8000:8000"
       - "8005:8005"
     volumes:
@@ -38,6 +47,10 @@ services:
       - sandbox_music:/workspace/music.sandboxes
       - tts:/workspace/tts
       - recordings:/workspace/recordings
+      - jingles:/workspace/jingles
+      - backups:/workspace/backups
+      - stereotool:/workspace/stereotool
+      - logs:/workspace/logs
     networks:
       - surcast
     depends_on:
@@ -56,6 +69,10 @@ volumes:
   sandbox_music:
   tts:
   recordings:
+  jingles:
+  backups:
+  stereotool:
+  logs:
 
 networks:
   surcast:

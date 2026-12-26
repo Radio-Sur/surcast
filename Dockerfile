@@ -24,7 +24,7 @@ RUN cargo build --release --manifest-path backend/Cargo.toml
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates icecast2 ffmpeg curl python3 python3-venv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav \
+  && apt-get install -y --no-install-recommends ca-certificates tzdata icecast2 ffmpeg curl libasound2 python3 python3-venv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav \
   && rm -rf /var/lib/apt/lists/* \
   && (groupadd -r icecast2 || true) \
   && usermod -g icecast2 icecast2
@@ -34,5 +34,5 @@ COPY --from=backend-builder /workspace/target/release/surcast-backend ./
 COPY --from=backend-builder /workspace/backend/migrations ./migrations
 COPY --from=frontend-builder /app/dist ../frontend/dist
 
-EXPOSE 3001 8005
+EXPOSE 3001 3443 8000 8005
 CMD ["./surcast-backend"]

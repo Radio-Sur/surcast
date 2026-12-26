@@ -44,7 +44,12 @@ Copy `.env.example` to `.env` and adjust the values:
 | `MUSIC_DIR`           | Music library directory (original filenames, subfolders allowed) | `./music` |
 | `TTS_DIR`             | TTS clips and the managed Python environment; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.tts` |
 | `RECORDINGS_DIR`      | Recordings of live shows; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
+| `JINGLES_DIR`         | Uploaded jingles                              | `<MUSIC_DIR>.jingles`       |
+| `BACKUP_DIR`          | Backups made in the panel                     | `<MUSIC_DIR>.backups`       |
+| `STEREO_TOOL_DIR`     | The Stereo Tool program and presets           | `<MUSIC_DIR>.stereotool`    |
+| `LOG_DIR`             | Daily log files                               | `<MUSIC_DIR>.logs`          |
 | `LIVE_PORT`           | Port DJs connect to                           | `8005`                      |
+| `HTTPS_PORT`          | Port for HTTPS, used once it is turned on in the panel | `3443`             |
 | `RUST_LOG`            | Logging directives (debug opt-in: `surcast_backend=debug,tower_http=debug`) | `surcast_backend=info,tower_http=warn` |
 | `LASTFM_API_KEY`      | Optional Last.fm key                          | –                            |
 | `ICECAST_PUBLIC_URL`  | Public base URL of the Icecast stream         | – (falls back to `<host>:8000`) |
@@ -57,9 +62,13 @@ docker compose up --build
 
 Builds the backend and frontend into a single image and exposes:
 
-- API + frontend at <http://localhost:80>
+- API + frontend at <http://localhost:6767>
 - Icecast stream at <http://localhost:8000>
+- HTTPS on port 3443, once it is turned on in the panel
 - Live input for DJs on port 8005
+
+Schedules, rules and backups follow the clock of the container. Set `TZ` in
+`.env`, for example `TZ=Europe/Warsaw`.
 
 ### Nix
 
@@ -92,6 +101,36 @@ scripts/dev        # starts postgres, then backend (cargo watch) + frontend
 - **Demo** accounts work in a sandbox.
 
 DJs have separate accounts, kept per station, which cannot sign in to the panel.
+
+Every account except demo can turn on two-factor sign-in under *My account*:
+signing in then also takes a six-digit code from an authenticator app, or one
+of ten recovery codes. If someone loses both, an administrator can reset it
+under *Users*. The codes depend on the time, so the clock of the server must be
+right (NTP).
+
+## HTTPS
+
+*Administration → HTTPS* turns on HTTPS on `HTTPS_PORT`, next to HTTP. No
+restart is needed. The certificate is one of:
+
+- **self-signed**, created by Surcast. Browsers warn about it, so it suits a
+  local network.
+- **uploaded** as PEM files.
+- **files on the server**, for example from certbot. Changes are picked up by
+  themselves. With Docker, mount all of `/etc/letsencrypt` read-only, because
+  `live/` contains symlinks.
+
+Set the *public address* to the address people open, such as
+`https://radio.example.com`. Streams are then also offered under
+`<public address>/listen/<mount>`, so players on HTTPS pages work and port 8000
+does not have to be public. `ICECAST_PUBLIC_URL` applies only without it.
+
+Behind a reverse proxy, pass `X-Forwarded-For`, `X-Forwarded-Proto` and
+WebSocket upgrades (`/api/ws`, `/api/v1/gateway`). Without the first one all
+listeners look like one.
+
+Locked out after a change? Run `UPDATE web_settings SET redirect_to_https =
+false` in the database and restart.
 
 ## Mounts
 
@@ -127,8 +166,89 @@ password. The station has to be started; the queue waits until the show is over.
   are listed in the *Recordings* tab.
 - DJ accounts can be limited to a weekly schedule.
 
-The port has no TLS: passwords and audio travel unencrypted, as usual for this
-protocol. Do not reuse passwords.
+The port accepts plain connections and, once a certificate is set up in
+*Administration → HTTPS*, also TLS. Without TLS passwords and audio travel
+unencrypted, as usual for this protocol.
+
+## Loudness
+
+Songs, speech and jingles are brought to one loudness, −16 LUFS unless a station
+sets another target. Every file is measured once with `ffmpeg`, in the
+background; after an upgrade the whole library is measured. DJs are not
+adjusted.
+
+## Jingles
+
+The *Jingles* tab of a station holds sets of jingles and the rules that play
+them: every few songs, before or after songs of a playlist, at fixed times or in
+intervals. Listeners see the title of a jingle only if its set says so.
+
+Jingles and spoken blocks take a turn in the queue or play **over the current
+audio**, with the music turned down underneath.
+
+## AutoDJ
+
+Besides the library and playlists, AutoDJ and schedules can play **clocks**: a
+repeating order such as two hits, a jingle, one classic. **Rotations** mix songs
+of a playlist in every few songs, minutes, or once an hour. The same song,
+artist or album can be kept apart by a number of minutes. When nothing fits, the
+rules are relaxed, so the station never goes silent.
+
+A schedule slot starts when the queue gets there, after the current song, or
+exactly on time.
+
+## Stereo Tool
+
+[Stereo Tool](https://www.thimeo.com/stereo-tool/) processes the sound of a
+station before it is encoded. It is not part of Surcast: an administrator
+uploads the command line version for Linux (`stereo_tool_cmd_64`) under
+*Administration → Stereo Tool* and, for the paid functions, enters a license
+key. A preset (`.sts`) is chosen per station. If the program fails, listeners
+hear the unprocessed sound.
+
+`STEREO_TOOL_DIR` must not be mounted with `noexec`. Every station with
+processing runs its own copy of the program; ask the vendor whether one license
+covers that.
+
+## Webhooks
+
+Stations and administrators can have events sent to an address, Discord, Slack
+or Mattermost, Telegram and TuneIn. Only administrators can use addresses in
+private networks. Requests are signed; see `/api/docs`.
+
+## API
+
+The public API is at `/api/v1`, its documentation at `/api/docs`. Every account
+can create any number of tokens under *My account*. Each has its own rights: one
+may only read what is on air, another one also change settings.
+
+Programs that want to know what happens connect to the WebSocket
+`/api/v1/gateway` with the same tokens.
+
+## Backups
+
+*Administration → Backups* makes backups by hand or on a schedule and restores
+them. They contain the database, jingles and presets; music and recordings are
+optional. Spoken clips are not included and are made again.
+
+A backup contains password hashes, tokens' hashes, two-factor secrets, private
+keys and the passwords of Icecast and webhooks. Keep it as safe as the server,
+and keep a copy somewhere else.
+
+Without a working panel:
+
+```bash
+surcast-backend backup [--music] [--recordings]
+surcast-backend restore <file>        # stop the server first
+
+docker compose stop backend
+docker compose run --rm backend ./surcast-backend restore /workspace/backups/<file>.zip
+```
+
+## Logs
+
+*Administration → Logs* shows the log of the program and of Icecast, and who
+changed what. Addresses of listeners are never kept.
 
 ## Player for listeners
 
@@ -137,8 +257,8 @@ Surcast does not include one. Players read what is on air from the public
 
 ## Data retention
 
-*Administration → System* sets how many days play history, listener statistics
-and recordings are kept. `0` keeps them forever.
+*Administration → System* sets how many days play history, listener statistics,
+recordings and logs are kept. `0` keeps them forever.
 
 ## TTS
 
@@ -166,7 +286,8 @@ the stream.
 | Port | Service                                |
 | ---- | -------------------------------------- |
 | 6767 | Frontend dev server (Vite)             |
-| 3001 | Backend REST API + WebSocket (`/api/ws`) |
+| 3001 | Backend: panel, API, WebSockets        |
+| 3443 | HTTPS, once turned on                  |
 | 8000 | Icecast stream                         |
 | 8005 | Live input for DJs (Icecast source protocol) |
 | 5433 | PostgreSQL (dev)                       |
