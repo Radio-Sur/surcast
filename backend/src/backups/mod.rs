@@ -1,30 +1,51 @@
 //! Backups of the database and the files, made in the panel or on a schedule.
 
-use std::sync::Arc;
+mod archive;
+mod cli;
+mod create;
+mod database;
+mod error;
+mod handlers;
+mod models;
+mod repository;
+mod restore;
+mod schedule;
+mod service;
+#[cfg(test)]
+mod tests;
 
+pub use cli::run_command;
+pub use restore::restore_pending;
+pub use service::{spawn_schedule, BackupService};
+
+use std::os::unix::process::CommandExt;
+
+use axum::routing::{get, post, put};
 use axum::Router;
-use sqlx::PgPool;
 
 use crate::api::AppState;
-use crate::config::Config;
-use crate::events::EventBus;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/admin/backups", get(handlers::status).post(handlers::create))
+        .route("/api/admin/backups/settings", put(handlers::update_settings))
+        .route("/api/admin/backups/upload", post(handlers::upload))
+        .route("/api/admin/backups/{file_name}", get(handlers::download).delete(handlers::delete))
+        .route("/api/admin/backups/{file_name}/restore", post(handlers::restore))
 }
 
-/// The one backup or restore that may run at a time.
-pub struct BackupService {}
-
-impl BackupService {
-    pub fn new(_config: &Config) -> Arc<Self> {
-        Arc::new(Self {})
-    }
+/// Starts the program again in this process, as it was started before. Works
+/// without a process manager, and in a container the container keeps running.
+pub fn restart_process() -> ! {
+    tracing::info!("Restarting to restore a backup");
+    let mut arguments = std::env::args_os();
+    let name = arguments.next().unwrap_or_default();
+    // The program file may have been replaced by an update in the meantime.
+    let program = std::env::current_exe().ok().filter(|path| path.exists());
+    let error = std::process::Command::new(program.unwrap_or_else(|| "/proc/self/exe".into()))
+        .arg0(name)
+        .args(arguments)
+        .exec();
+    tracing::error!("Restarting failed, start the server again: {error}");
+    std::process::exit(1);
 }
-
-/// Applies a restore requested before the last shutdown. Must run before
-/// anything else opens the database.
-pub async fn restore_pending(_config: &Config) {}
-
-/// Makes the scheduled backups for the lifetime of the process.
-pub fn spawn_schedule(_db: PgPool, _backups: Arc<BackupService>, _events: Arc<EventBus>) {}

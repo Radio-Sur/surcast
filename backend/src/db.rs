@@ -1,6 +1,14 @@
+use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use std::time::Duration;
+
+pub static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
+
+/// The schema this version of the program works with.
+pub fn schema_version() -> i64 {
+    MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or_default()
+}
 
 pub async fn create_pool(database_url: &str) -> PgPool {
     PgPoolOptions::new()
@@ -13,8 +21,5 @@ pub async fn create_pool(database_url: &str) -> PgPool {
 }
 
 pub async fn run_migrations(pool: &PgPool) {
-    sqlx::migrate!("./migrations")
-        .run(pool)
-        .await
-        .expect("Failed to run database migrations");
+    MIGRATIONS.run(pool).await.expect("Failed to run database migrations");
 }

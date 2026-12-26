@@ -33,6 +33,9 @@ async fn main() {
     let _ = dotenvy::dotenv_override();
 
     let config = Config::from_env();
+    if let Some(code) = backups::run_command(&config).await {
+        std::process::exit(code);
+    }
     let logs = logs::init(&config);
     backups::restore_pending(&config).await;
     let pool = db::create_pool(&config.database_url).await;
@@ -123,6 +126,7 @@ async fn main() {
         .await
         .expect("Failed to bind TCP listener — is port already in use?");
 
+    let restarting = services.backups.clone();
     let im = icecast_manager.clone();
     let shutdown_streamers = streamers.clone();
     let (cleaning, cleaned) = oneshot::channel::<()>();
@@ -132,6 +136,7 @@ async fn main() {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
             _ = terminate.recv() => {}
+            () = restarting.restart_requested() => {}
         }
         tracing::info!("Shutting down...");
         demos.shutdown().await;
@@ -159,5 +164,8 @@ async fn main() {
             cleaned.await;
             tokio::time::sleep(Duration::from_secs(1)).await;
         } => {}
+    }
+    if services.backups.is_restarting() {
+        backups::restart_process();
     }
 }

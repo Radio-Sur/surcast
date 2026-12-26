@@ -9,18 +9,23 @@ CREATE TABLE backup_settings (
     -- The database, jingles and presets are always included.
     include_music BOOLEAN NOT NULL DEFAULT false,
     include_recordings BOOLEAN NOT NULL DEFAULT false,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    -- When the days, the time or `enabled` last changed. Earlier times are not
+    -- made up for.
+    schedule_changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 INSERT INTO backup_settings (id) VALUES (1);
 
 -- What happened. The files in BACKUP_DIR are the truth about what exists.
 CREATE TABLE backup_runs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'schedule')),
+    trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'schedule', 'restore')),
     state TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'completed', 'failed')),
+    -- NULL once the file was deleted.
     file_name TEXT,
     bytes BIGINT NOT NULL DEFAULT 0,
     error TEXT,
+    -- Stable name of the error, for translations.
+    error_code TEXT,
     started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at TIMESTAMPTZ
 );

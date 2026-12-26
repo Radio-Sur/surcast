@@ -893,6 +893,9 @@ async fn age_sandbox(pool: &PgPool, user: Uuid) {
 async fn sandboxes_of_an_older_version_still_open_and_reset(pool: PgPool) {
     let config = api_common::test_config();
     tokio::fs::create_dir_all(&config.music_dir).await.unwrap();
+    let music = std::path::PathBuf::from(&config.music_dir);
+    let sandboxes = format!("{}.sandboxes", config.music_dir);
+    tokio::fs::write(music.join("song.mp3"), "la la").await.unwrap();
     let server = TestServer::new(api_common::create_test_app_with_config(pool.clone(), config));
     server
         .post("/api/setup/init")
@@ -917,6 +920,14 @@ async fn sandboxes_of_an_older_version_still_open_and_reset(pool: PgPool) {
             .json();
         stations.push(station["id"].as_str().unwrap().to_owned());
     }
+    let song: Uuid = sqlx::query_scalar(
+        "WITH s AS (INSERT INTO songs (title, file_path) VALUES ('Song', 'song.mp3') RETURNING id) \
+         INSERT INTO station_songs (station_id, song_id) SELECT $1::uuid, id FROM s RETURNING song_id",
+    )
+    .bind(&stations[0])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let user: Value = server
         .post("/api/users")
         .add_header("Authorization", &admin)
@@ -933,6 +944,8 @@ async fn sandboxes_of_an_older_version_still_open_and_reset(pool: PgPool) {
     let demo = login("demo").await;
 
     age_sandbox(&pool, user).await;
+    // A restored backup has no copies of the audio either.
+    tokio::fs::remove_dir_all(&sandboxes).await.unwrap();
     let open = || server.get("/api/stations").add_header("Authorization", &demo);
     let (first, second, third) = tokio::join!(open(), open(), open());
     for response in [first, second, third] {
@@ -941,6 +954,11 @@ async fn sandboxes_of_an_older_version_still_open_and_reset(pool: PgPool) {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0]["default_mount"], "/Shared.mp3");
     }
+    let audio = server
+        .get(&format!("/api/songs/{song}/file"))
+        .add_header("Authorization", &demo)
+        .await;
+    assert_eq!((audio.status_code(), audio.text().as_str()), (axum::http::StatusCode::OK, "la la"));
     let schemas: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'demo_%'")
         .fetch_one(&pool)
         .await

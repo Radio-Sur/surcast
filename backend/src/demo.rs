@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::Request;
+use axum::http::{Method, Request};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -18,17 +18,10 @@ use uuid::Uuid;
 
 use crate::api::router::{router_for_state, AppState};
 use crate::auth::{middleware::authenticate, models::Role, repository};
+use crate::db::{schema_version, MIGRATIONS};
 use crate::errors::{AppError, DbResult};
 
 type Slot = Arc<RwLock<Option<Arc<Workspace>>>>;
-
-static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
-
-/// Sandbox schemas are never migrated. One made for an older version is
-/// built again from its seed.
-fn schema_version() -> i64 {
-    MIGRATIONS.iter().map(|migration| migration.version).max().unwrap_or_default()
-}
 
 #[derive(Default)]
 pub struct Registry {
@@ -122,6 +115,8 @@ async fn stored_sandbox(db: &PgPool, user: Uuid) -> Result<StoredSandbox, AppErr
     .ok_or_else(|| AppError::forbidden("Demo sandbox is not yet configured".into()).with_code("DEMO_NOT_READY"))
 }
 
+/// Sandbox schemas are never migrated. One made for an older version is built
+/// again from its seed.
 async fn rebuild_outdated(state: &AppState, user: Uuid) -> Result<(), AppError> {
     let slot = state.demos.slot(user).await;
     let mut guard = slot.write().await;
@@ -134,7 +129,37 @@ async fn rebuild_outdated(state: &AppState, user: Uuid) -> Result<(), AppError> 
         .fetch_one(&state.auth_db)
         .await
         .db_error("load sandbox seed")?;
+    copy_missing_audio(state, user, &seed).await;
     install_locked(state, user, seed, &mut guard).await
+}
+
+/// Backups contain the seed but not the copied files. What the library still
+/// has under the same name is copied again.
+async fn copy_missing_audio(state: &AppState, user: Uuid, seed: &Value) {
+    let (Some(library), Some(songs)) = (seed["library_id"].as_str(), seed["songs"].as_array()) else {
+        return;
+    };
+    let directory = format!("{}/{library}", music_dir(state, user));
+    for relative in songs.iter().filter_map(|song| song["file_path"].as_str()) {
+        let (Ok(source), Ok(target)) = (
+            crate::songs::files::resolve_library_path(&state.config.music_dir, relative),
+            crate::songs::files::resolve_library_path(&directory, relative),
+        ) else {
+            continue;
+        };
+        if target.exists() || !source.exists() {
+            continue;
+        }
+        let copied = async {
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::copy(&source, &target).await
+        };
+        if let Err(error) = copied.await {
+            tracing::warn!(%user, relative, %error, "could not copy demo audio again");
+        }
+    }
 }
 
 pub async fn workspace(state: &AppState, user: Uuid) -> Result<Arc<Workspace>, AppError> {
@@ -217,7 +242,8 @@ fn allowed(method: &str, path: &str) -> bool {
 pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path().to_owned();
     let media = (path.starts_with("/api/songs/") && (path.ends_with("/cover") || path.ends_with("/file")))
-        || (path.starts_with("/api/stations/") && (path.ends_with("/recording") || path.ends_with("/file")));
+        || (path.starts_with("/api/stations/") && (path.ends_with("/recording") || path.ends_with("/file")))
+        || (req.method() == Method::GET && path.starts_with("/api/admin/backups/"));
     if media && !req.headers().contains_key("Authorization") {
         if let Ok(Query(params)) = Query::<HashMap<String, String>>::try_from_uri(req.uri()) {
             if let Some(token) = params.get("token") {

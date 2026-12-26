@@ -1,4 +1,539 @@
 {
-  "paths": {},
-  "components": { "schemas": {} }
+  "paths": {
+    "/admin/backups": {
+      "get": {
+        "summary": "Backups, schedule and free space",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      },
+      "post": {
+        "summary": "Make a backup now",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Contains the database, jingles and Stereo Tool presets, and on request music and recordings. The result is also published as `backup.completed` or `backup.failed`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "include_music": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "include_recordings": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Started; follow `running` and `last_run`"
+          },
+          "409": {
+            "description": "`BACKUP_RUNNING`"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      }
+    },
+    "/admin/backups/settings": {
+      "put": {
+        "summary": "Change the schedule",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "A backup missed while the server was down is made as soon as it runs again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BACKUP_SCHEDULE_INVALID`"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      }
+    },
+    "/admin/backups/upload": {
+      "post": {
+        "summary": "Upload a backup",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.zip$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BACKUP_NAME_INVALID`, `BACKUP_INVALID` or `BACKUP_TOO_NEW`"
+          },
+          "409": {
+            "description": "`BACKUP_NAME_TAKEN` or `BACKUP_NO_SPACE`"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      }
+    },
+    "/admin/backups/{file_name}": {
+      "get": {
+        "summary": "Download a backup",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "The file contains passwords and keys.",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Access token, for links that cannot send the Authorization header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for with a `Range` header"
+          },
+          "404": {
+            "description": "`BACKUP_NOT_FOUND`"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a backup",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "`BACKUP_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`BACKUP_RUNNING`: a restore was requested"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      }
+    },
+    "/admin/backups/{file_name}/restore": {
+      "post": {
+        "summary": "Restore a backup",
+        "tags": [
+          "Backups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Checks the backup, stops all stations and restarts the server, which then replaces the whole database and the files in the backup. Other files stay. If anything fails, the old data is kept and `last_restore` says why.",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The server restarts now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "`last_restore.id` once it was carried out"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`BACKUP_INVALID` or `BACKUP_TOO_NEW`"
+          },
+          "404": {
+            "description": "`BACKUP_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`BACKUP_RUNNING` or `BACKUP_NO_SPACE`"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BackupSettings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "days",
+          "time",
+          "keep_count",
+          "include_music",
+          "include_recordings"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether backups are made on a schedule"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday; empty = every day"
+          },
+          "time": {
+            "type": "string",
+            "example": "04:00:00",
+            "description": "Local time of the server"
+          },
+          "keep_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "How many scheduled backups to keep; 0 keeps all. Others are never deleted"
+          },
+          "include_music": {
+            "type": "boolean"
+          },
+          "include_recordings": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Backup": {
+        "type": "object",
+        "required": [
+          "file_name",
+          "created_at",
+          "bytes",
+          "trigger",
+          "app_version",
+          "schema_version",
+          "includes_music",
+          "includes_recordings",
+          "restorable"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "schedule"
+            ],
+            "description": "`null` when the file is not readable as a backup",
+            "nullable": true
+          },
+          "app_version": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The last database migration the backup contains"
+          },
+          "includes_music": {
+            "type": "boolean"
+          },
+          "includes_recordings": {
+            "type": "boolean"
+          },
+          "restorable": {
+            "type": "boolean",
+            "description": "False for damaged files and those of a newer version"
+          }
+        },
+        "description": "A file in the backup directory"
+      },
+      "BackupRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "file_name",
+          "error",
+          "error_code",
+          "finished_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed"
+            ]
+          },
+          "file_name": {
+            "type": "string",
+            "description": "`null` when it failed or was deleted since",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "example": "BACKUP_NO_SPACE",
+            "nullable": true
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The outcome of a backup or a restore"
+      },
+      "BackupStatus": {
+        "type": "object",
+        "required": [
+          "settings",
+          "next_run_at",
+          "running",
+          "last_run",
+          "last_restore",
+          "free_bytes",
+          "backups"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/BackupSettings"
+          },
+          "next_run_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "running": {
+            "nullable": true,
+            "allOf": [
+              {
+                "type": "object",
+                "required": [
+                  "started_at",
+                  "bytes"
+                ],
+                "properties": {
+                  "started_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Written so far"
+                  }
+                }
+              }
+            ]
+          },
+          "last_run": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BackupRun"
+              }
+            ]
+          },
+          "last_restore": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BackupRun"
+              }
+            ]
+          },
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Space left where backups are stored"
+          },
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Backup"
+            },
+            "description": "Newest first"
+          }
+        }
+      }
+    }
+  }
 }
