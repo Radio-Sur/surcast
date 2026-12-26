@@ -1,0 +1,74 @@
+//! The history as a table for spreadsheets.
+
+use chrono::{DateTime, SecondsFormat, Utc};
+
+use super::models::{EntryKind, HistoryEntry};
+
+/// Starts with a byte order mark, without which Excel does not read UTF-8.
+pub(super) const HEADER: &str = "\u{feff}started_at,ended_at,kind,title,artist,album,playlist,listeners_start,listeners_end\r\n";
+
+pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
+    let time = |time: DateTime<Utc>| time.to_rfc3339_opts(SecondsFormat::Secs, true);
+    out.push_str(&time(entry.started_at));
+    out.push(',');
+    out.push_str(&entry.ended_at.map(time).unwrap_or_default());
+    out.push(',');
+    out.push_str(match entry.kind {
+        EntryKind::Song => "song",
+        EntryKind::Tts => "tts",
+        EntryKind::Live => "live",
+    });
+    for text in [&entry.title, &entry.artist, &entry.album, &entry.playlist_name] {
+        out.push(',');
+        append_text(out, text);
+    }
+    out.push(',');
+    out.push_str(&entry.listeners_start.to_string());
+    out.push(',');
+    if let Some(listeners) = entry.listeners_end {
+        out.push_str(&listeners.to_string());
+    }
+    out.push_str("\r\n");
+}
+
+/// Quotes a text and keeps spreadsheets from running it: titles come from
+/// tags of uploaded files and from DJs.
+fn append_text(out: &mut String, text: &str) {
+    out.push('"');
+    if text.starts_with(['\t', '\r', '\n']) || text.trim_start().starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠']) {
+        out.push('\'');
+    }
+    for c in text.chars() {
+        if c == '"' {
+            out.push('"');
+        }
+        out.push(c);
+    }
+    out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_text;
+
+    #[test]
+    fn texts_are_quoted_and_never_formulas() {
+        for (text, cell) in [
+            ("Plain", r#""Plain""#),
+            (r#"Say "hi", now"#, r#""Say ""hi"", now""#),
+            ("two\nlines", "\"two\nlines\""),
+            (r#"=HYPERLINK("http://evil")"#, r#""'=HYPERLINK(""http://evil"")""#),
+            ("+1", r#""'+1""#),
+            ("-1", r#""'-1""#),
+            ("@SUM(A1)", r#""'@SUM(A1)""#),
+            ("\t=1+1", "\"'\t=1+1\""),
+            (" =1+1", r#""' =1+1""#),
+            ("＝1", r#""'＝1""#),
+            ("a=b", r#""a=b""#),
+        ] {
+            let mut out = String::new();
+            append_text(&mut out, text);
+            assert_eq!(out, cell);
+        }
+    }
+}

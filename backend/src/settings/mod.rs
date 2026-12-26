@@ -1,9 +1,14 @@
 //! Server-wide settings: how long statistics and recordings are kept.
 
+pub mod handlers;
+
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::errors::{AppError, DbResult};
+
+/// A hundred years; more overflows the dates of PostgreSQL.
+const MAX_DAYS: i32 = 36_500;
 
 /// Retention periods in days. 0 keeps the data forever.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
@@ -13,9 +18,97 @@ pub struct SystemSettings {
     pub recordings_days: i32,
 }
 
+impl SystemSettings {
+    fn validate(&self) -> Result<(), AppError> {
+        let valid = [self.play_history_days, self.listener_stats_days, self.recordings_days]
+            .iter()
+            .all(|days| (0..=MAX_DAYS).contains(days));
+        if valid {
+            Ok(())
+        } else {
+            Err(AppError::bad_request(format!("Retention periods must be between 0 and {MAX_DAYS} days")).with_code("RETENTION_INVALID"))
+        }
+    }
+}
+
 pub async fn load(db: &PgPool) -> Result<SystemSettings, AppError> {
     sqlx::query_as("SELECT play_history_days, listener_stats_days, recordings_days FROM system_settings WHERE id = 1")
         .fetch_one(db)
         .await
         .db_error("failed to load system settings")
+}
+
+async fn save(db: &PgPool, settings: &SystemSettings) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE system_settings SET play_history_days = $1, listener_stats_days = $2, recordings_days = $3, updated_at = NOW() \
+         WHERE id = 1",
+    )
+    .bind(settings.play_history_days)
+    .bind(settings.listener_stats_days)
+    .bind(settings.recordings_days)
+    .execute(db)
+    .await
+    .db_error("failed to save system settings")?;
+    Ok(())
+}
+
+#[derive(Debug, Default, Serialize, sqlx::FromRow)]
+struct TableUsage {
+    rows: i64,
+    /// Including indexes.
+    bytes: i64,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct RecordingsUsage {
+    files: i64,
+    bytes: i64,
+}
+
+/// What the retention periods apply to.
+#[derive(Debug, Serialize)]
+struct Usage {
+    play_history: TableUsage,
+    listener_stats: TableUsage,
+    recordings: RecordingsUsage,
+}
+
+/// Above this many rows PostgreSQL's own estimate is good enough.
+const COUNTED_ROWS: i64 = 100_000;
+
+async fn table_usage(db: &PgPool, table: &'static str) -> Result<TableUsage, AppError> {
+    let mut usage: TableUsage = sqlx::query_as(
+        "SELECT reltuples::bigint AS rows, pg_total_relation_size(oid)::bigint AS bytes FROM pg_class WHERE oid = $1::text::regclass",
+    )
+    .bind(table)
+    .fetch_one(db)
+    .await
+    .db_error("failed to read a table size")?;
+    if usage.rows < COUNTED_ROWS {
+        usage.rows = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+            .fetch_one(db)
+            .await
+            .db_error("failed to count rows")?;
+    }
+    Ok(usage)
+}
+
+async fn usage(db: &PgPool) -> Result<Usage, AppError> {
+    // One retention period covers samples and connections.
+    let samples = table_usage(db, "listener_stats").await?;
+    let sessions = table_usage(db, "listener_sessions").await?;
+    Ok(Usage {
+        play_history: table_usage(db, "play_history").await?,
+        listener_stats: TableUsage {
+            rows: samples.rows + sessions.rows,
+            bytes: samples.bytes + sessions.bytes,
+        },
+        recordings: sqlx::query_as(
+            "SELECT COUNT(*) AS files, COALESCE(SUM(recording_bytes), 0)::bigint AS bytes FROM live_broadcasts \
+             WHERE recording_path IS NOT NULL",
+        )
+        .fetch_one(db)
+        .await
+        .db_error("failed to sum up recordings")?,
+    })
 }

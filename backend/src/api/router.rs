@@ -25,9 +25,11 @@ use crate::listeners::ListenersState;
 use crate::mounts;
 use crate::playlists;
 use crate::scheduling;
+use crate::settings;
 use crate::songs;
 use crate::stations;
 use crate::stations::handlers::stream::StationLifecycleLocks;
+use crate::stats;
 use crate::streamer::StationStreamer;
 use crate::tts;
 use crate::tts::TtsService;
@@ -258,6 +260,10 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             "/api/stations/{id}/listeners/history",
             get(listeners::handlers::station_listeners_history),
         )
+        .route("/api/stations/{id}/history", get(stats::handlers::list_history))
+        .route("/api/stations/{id}/history/export", get(stats::handlers::export_history))
+        .route("/api/stations/{id}/reports/top", get(stats::handlers::top_report))
+        .route("/api/stations/{id}/reports/listeners", get(stats::handlers::listeners_report))
         .route("/api/listeners/overview", get(listeners::handlers::listeners_overview))
         .route(
             "/api/playlists",
@@ -358,6 +364,11 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/admin/icecast/start", post(icecast::handlers::start_icecast))
         .route("/api/admin/icecast/stop", post(icecast::handlers::stop_icecast))
         .route("/api/admin/icecast/test", post(icecast::handlers::test_connection))
+        .route(
+            "/api/admin/settings",
+            get(settings::handlers::get_settings).put(settings::handlers::put_settings),
+        )
+        .route("/api/admin/settings/usage", get(settings::handlers::get_usage))
         .route(
             "/api/admin/tts/settings",
             get(tts::handlers::get_settings).put(tts::handlers::save_settings),

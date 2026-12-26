@@ -2015,6 +2015,236 @@
           }
         }
       },
+      "SystemSettings": {
+        "type": "object",
+        "properties": {
+          "play_history_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "description": "Days, 0 keeps the data forever"
+          },
+          "listener_stats_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "description": "Samples and connections. Days, 0 keeps the data forever"
+          },
+          "recordings_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "description": "Days, 0 keeps the data forever"
+          }
+        },
+        "required": [
+          "play_history_days",
+          "listener_stats_days",
+          "recordings_days"
+        ]
+      },
+      "StorageUsage": {
+        "type": "object",
+        "properties": {
+          "play_history": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "description": "Estimated for big tables"
+              },
+              "bytes": {
+                "type": "integer",
+                "description": "Size on disk with indexes"
+              }
+            }
+          },
+          "listener_stats": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "description": "Estimated for big tables"
+              },
+              "bytes": {
+                "type": "integer",
+                "description": "Size on disk with indexes"
+              }
+            }
+          },
+          "recordings": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "song",
+              "tts",
+              "live"
+            ]
+          },
+          "song_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "broadcast_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "description": "For `live` the title sent by the DJ, may be empty"
+          },
+          "artist": {
+            "type": "string",
+            "description": "For `live` the name of the DJ"
+          },
+          "album": {
+            "type": "string"
+          },
+          "playlist_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "`null` while on air"
+          },
+          "listeners_start": {
+            "type": "integer"
+          },
+          "listeners_end": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "TopReport": {
+        "type": "object",
+        "properties": {
+          "songs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "song_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true,
+                  "description": "`null` once the song is deleted"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "artist": {
+                  "type": "string"
+                },
+                "plays": {
+                  "type": "integer"
+                },
+                "avg_listeners": {
+                  "type": "number"
+                },
+                "avg_change": {
+                  "type": "number",
+                  "description": "Average change of the listener count while the song played"
+                }
+              }
+            }
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "artist": {
+                  "type": "string"
+                },
+                "plays": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ListenersReport": {
+        "type": "object",
+        "properties": {
+          "unique": {
+            "type": "integer",
+            "description": "Different listeners, told apart by address and player"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "avg_seconds": {
+            "type": "number",
+            "description": "Average length of a connection"
+          },
+          "peak": {
+            "type": "integer",
+            "description": "Most connections at one time"
+          },
+          "players": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sessions": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mount_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true,
+                  "description": "`null` for deleted mounts"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "sessions": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
       "ListenersLive": {
         "type": "object",
         "properties": {
@@ -5138,6 +5368,412 @@
           },
           "401": {
             "description": "Unauthorized"
+          }
+        }
+      }
+    },
+    "/stations/{id}/history": {
+      "get": {
+        "summary": "What was on air",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "song",
+                "tts",
+                "live"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Part of the title, artist, album or playlist"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries that started at this moment or later"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries that started before this moment"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HistoryEntry"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "per_page": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "403": {
+            "description": "Permission missing"
+          },
+          "404": {
+            "description": "Station not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/history/export": {
+      "get": {
+        "summary": "Download the history as CSV",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries that started at this moment or later"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Entries that started before this moment"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV in UTF-8 with a byte order mark, newest first",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "403": {
+            "description": "Permission missing"
+          },
+          "404": {
+            "description": "Station not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/reports/top": {
+      "get": {
+        "summary": "Most played songs and artists",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "default": "7d"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopReport"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission missing"
+          },
+          "404": {
+            "description": "Station not found"
+          }
+        }
+      }
+    },
+    "/stations/{id}/reports/listeners": {
+      "get": {
+        "summary": "Who listened, how long and with what",
+        "tags": [
+          "Statistics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Station ID or slug"
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "default": "7d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Report about everybody connected in that time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenersReport"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission missing"
+          },
+          "404": {
+            "description": "Station not found"
+          }
+        }
+      }
+    },
+    "/admin/settings": {
+      "get": {
+        "summary": "Get retention periods",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save retention periods",
+        "description": "Expired data is deleted right away.",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`RETENTION_INVALID`"
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
+          }
+        }
+      }
+    },
+    "/admin/settings/usage": {
+      "get": {
+        "summary": "Storage used by statistics and recordings",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission `system.settings` missing"
           }
         }
       }
