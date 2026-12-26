@@ -39,5 +39,16 @@
   "search_empty": "No songs found.",
   "selected_empty": "Nothing selected",
   "song_added": "Added {{title}} — {{artist}}",
-  "songs_added": "Added {{count}} songs"
+  "songs_added": "Added {{count}} songs",
+  "mode_label": "Playback mode",
+  "mode_standard": "Standard",
+  "mode_chart": "Chart",
+  "mode_chart_hint": "A chart always plays in playlist order, whatever AutoDJ or the schedule is set to.",
+  "sort_by_file_name": "Sort by file name",
+  "sort_ascending": "Ascending (1, 2, 10, A, B)",
+  "sort_descending": "Descending (B, A, 10, 2, 1)",
+  "sort_message": "This replaces the current order of all songs in the playlist, including changes made by hand.",
+  "sort_confirm": "Sort",
+  "sort_pending": "Sorting...",
+  "sort_done": "Playlist sorted by file name"
 }

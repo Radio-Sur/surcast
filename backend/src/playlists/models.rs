@@ -4,9 +4,22 @@ use uuid::Uuid;
 
 pub use crate::util::slugify;
 
+/// `Chart` ("Lista przebojów") forces playback in playlist order, whatever
+/// AutoDJ mode picks it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum PlaylistMode {
+    #[default]
+    Standard,
+    Chart,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
 pub struct Playlist {
     pub id: Uuid,
+    #[sqlx(default)]
+    pub mode: PlaylistMode,
     pub name: String,
     pub description: String,
     pub slug: Option<String>,
@@ -18,6 +31,7 @@ pub struct Playlist {
 #[derive(Debug, Clone, Serialize)]
 pub struct PlaylistResponse {
     pub id: Uuid,
+    pub mode: PlaylistMode,
     pub name: String,
     pub description: String,
     pub slug: String,
@@ -32,12 +46,15 @@ pub struct PlaylistResponse {
 pub struct CreatePlaylistRequest {
     pub name: String,
     pub description: Option<String>,
+    #[serde(default)]
+    pub mode: PlaylistMode,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdatePlaylistRequest {
     pub name: Option<String>,
     pub description: Option<String>,
+    pub mode: Option<PlaylistMode>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +69,7 @@ pub struct PlaylistSongResponse {
     pub duration: i32,
     pub has_cover: bool,
     pub mime_type: String,
+    pub file_name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,4 +110,23 @@ pub struct BatchRemovePlaylistSongsRequest {
 #[derive(Debug, Deserialize)]
 pub struct ReorderPlaylistSongsRequest {
     pub song_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaylistSortKey {
+    FileName,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortOrder {
+    Asc,
+    Desc,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SortPlaylistSongsRequest {
+    pub by: PlaylistSortKey,
+    pub order: SortOrder,
 }

@@ -10,15 +10,17 @@ use uuid::Uuid;
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
 use crate::config::Config;
-use crate::errors::AppError;
+use crate::errors::{AppError, DbResult};
 use crate::playlists::models::*;
 use crate::playlists::repository;
+use crate::playlists::sort::file_name;
 use crate::stations::handlers::stream::StationLifecycleLocks;
 use crate::stations::queue_repo;
 
 fn build_response(p: &Playlist, count: i64, total_dur: i64) -> PlaylistResponse {
     PlaylistResponse {
         id: p.id,
+        mode: p.mode,
         name: p.name.clone(),
         description: p.description.clone(),
         slug: p.slug.clone().unwrap_or_default(),
@@ -66,7 +68,7 @@ pub async fn create_playlist(
     let description = req.description.unwrap_or_default();
     let slug = slugify(&req.name);
 
-    repository::insert_playlist(&db, id, &req.name, &description, &slug, user.id).await?;
+    repository::insert_playlist(&db, id, &req.name, &description, &slug, user.id, req.mode).await?;
 
     let playlist = repository::find_playlist_by_id(&db, id).await?.ok_or_else(|| {
         tracing::error!("Insert succeeded but fetch returned None");
@@ -108,7 +110,7 @@ pub async fn update_playlist(
     let description = req.description.unwrap_or(playlist.description);
     let slug = slugify(&name);
 
-    repository::update_playlist_fields(&db, id, &name, &description, &slug).await?;
+    repository::update_playlist_fields(&db, id, &name, &description, &slug, req.mode.unwrap_or(playlist.mode)).await?;
 
     let updated = repository::find_playlist_by_id(&db, id).await?.ok_or_else(|| {
         tracing::error!("Update succeeded but fetch returned None");
@@ -136,7 +138,7 @@ pub async fn delete_playlist(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn build_playlist_song(r: (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool)) -> PlaylistSongResponse {
+fn build_playlist_song(r: (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)) -> PlaylistSongResponse {
     PlaylistSongResponse {
         id: r.0,
         playlist_id: r.1,
@@ -148,6 +150,7 @@ fn build_playlist_song(r: (Uuid, Uuid, Uuid, i32, String, String, String, i32, b
         duration: r.7,
         has_cover: r.8,
         mime_type: "audio/mpeg".to_string(),
+        file_name: file_name(&r.9).to_owned(),
     }
 }
 
@@ -288,6 +291,27 @@ pub async fn reorder_playlist_songs(
     tx.commit().await.map_err(|e| AppError::internal(e.to_string()))?;
 
     Ok(Json(songs))
+}
+
+pub async fn sort_playlist_songs(
+    Extension(_auth_user): Extension<AuthUser>,
+    State(db): State<PgPool>,
+    Path(id_or_slug): Path<String>,
+    Json(req): Json<SortPlaylistSongsRequest>,
+) -> Result<Json<Vec<PlaylistSongResponse>>, AppError> {
+    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
+    if !repository::playlist_exists(&db, id).await? {
+        return Err(AppError::not_found("Playlist not found".into()));
+    }
+
+    let mut tx = db.begin().await.db_error("failed to begin playlist sort")?;
+    match req.by {
+        PlaylistSortKey::FileName => repository::sort_playlist_songs_by_file_name(&mut tx, id, req.order).await?,
+    }
+    let songs = repository::find_playlist_songs_with_details(&mut tx, id).await?;
+    tx.commit().await.db_error("failed to commit playlist sort")?;
+
+    Ok(Json(songs.into_iter().map(build_playlist_song).collect()))
 }
 
 pub async fn add_playlist_to_queue(

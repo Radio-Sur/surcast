@@ -250,6 +250,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
             "/api/playlists/{id}/songs/reorder",
             put(playlists::handlers::reorder_playlist_songs),
         )
+        .route("/api/playlists/{id}/songs/sort", put(playlists::handlers::sort_playlist_songs))
         .route(
             "/api/playlists/{id}/songs/batch",
             delete(playlists::handlers::remove_playlist_songs_batch),

@@ -39,5 +39,16 @@
   "search_empty": "Nie znaleziono utworów.",
   "selected_empty": "Nic nie wybrano",
   "song_added": "Dodano {{title}} — {{artist}}",
-  "songs_added": "Dodano {{count}} utworów"
+  "songs_added": "Dodano {{count}} utworów",
+  "mode_label": "Tryb odtwarzania",
+  "mode_standard": "Standardowa",
+  "mode_chart": "Lista przebojów",
+  "mode_chart_hint": "Lista przebojów zawsze gra w kolejności z playlisty, niezależnie od ustawień AutoDJ i harmonogramu.",
+  "sort_by_file_name": "Sortuj po nazwie pliku",
+  "sort_ascending": "Rosnąco (1, 2, 10, A, B)",
+  "sort_descending": "Malejąco (B, A, 10, 2, 1)",
+  "sort_message": "Zastąpi to obecną kolejność wszystkich utworów na playliście, także ustawioną ręcznie.",
+  "sort_confirm": "Sortuj",
+  "sort_pending": "Sortowanie...",
+  "sort_done": "Posortowano playlistę po nazwie pliku"
 }

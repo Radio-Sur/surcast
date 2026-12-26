@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use surcast_backend::auth::models::Role;
 use surcast_backend::auth::repository as auth_repo;
+use surcast_backend::playlists::models::PlaylistMode;
 use surcast_backend::playlists::repository;
 use surcast_backend::songs::repository as songs_repo;
 use surcast_backend::songs::repository::InsertSongParams;
@@ -42,7 +43,7 @@ async fn make_song(db: &PgPool, user_id: Uuid) -> Uuid {
 async fn page_reorder_preserves_other_positions_and_rejects_invalid_ids(db: PgPool) {
     let user = make_user(&db).await;
     let playlist = Uuid::new_v4();
-    repository::insert_playlist(&db, playlist, "Reorder", "", "reorder", user)
+    repository::insert_playlist(&db, playlist, "Reorder", "", "reorder", user, PlaylistMode::Standard)
         .await
         .unwrap();
     let mut songs = Vec::new();
@@ -79,7 +80,7 @@ async fn test_insert_and_find_playlist(db: PgPool) {
     let id = Uuid::new_v4();
     let slug = slugify("My Playlist");
 
-    repository::insert_playlist(&db, id, "My Playlist", "My description", &slug, user_id)
+    repository::insert_playlist(&db, id, "My Playlist", "My description", &slug, user_id, PlaylistMode::Standard)
         .await
         .expect("insert failed");
 
@@ -98,12 +99,12 @@ async fn test_insert_and_find_playlist(db: PgPool) {
 async fn source_playlist_slug_is_not_shadowed_by_a_demo_copy(db: PgPool) {
     let demo = Uuid::new_v4();
     auth_repo::insert_user(&db, demo, "demo", "hash", &Role::Demo).await.unwrap();
-    repository::insert_playlist(&db, Uuid::new_v4(), "Demo copy", "", "same-slug", demo)
+    repository::insert_playlist(&db, Uuid::new_v4(), "Demo copy", "", "same-slug", demo, PlaylistMode::Standard)
         .await
         .unwrap();
     let admin = make_user(&db).await;
     let source = Uuid::new_v4();
-    repository::insert_playlist(&db, source, "Original", "", "same-slug", admin)
+    repository::insert_playlist(&db, source, "Original", "", "same-slug", admin, PlaylistMode::Standard)
         .await
         .unwrap();
     assert_eq!(repository::resolve_playlist_id(&db, "same-slug").await.unwrap(), source);
@@ -113,10 +114,10 @@ async fn source_playlist_slug_is_not_shadowed_by_a_demo_copy(db: PgPool) {
 async fn test_find_all_playlists(db: PgPool) {
     let user_id = make_user(&db).await;
 
-    repository::insert_playlist(&db, Uuid::new_v4(), "P1", "", "p1", user_id)
+    repository::insert_playlist(&db, Uuid::new_v4(), "P1", "", "p1", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
-    repository::insert_playlist(&db, Uuid::new_v4(), "P2", "", "p2", user_id)
+    repository::insert_playlist(&db, Uuid::new_v4(), "P2", "", "p2", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 
@@ -129,10 +130,10 @@ async fn test_update_playlist(db: PgPool) {
     let user_id = make_user(&db).await;
     let id = Uuid::new_v4();
 
-    repository::insert_playlist(&db, id, "Old", "Old desc", "old", user_id)
+    repository::insert_playlist(&db, id, "Old", "Old desc", "old", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
-    repository::update_playlist_fields(&db, id, "New", "New desc", "new")
+    repository::update_playlist_fields(&db, id, "New", "New desc", "new", PlaylistMode::Chart)
         .await
         .expect("update failed");
 
@@ -150,7 +151,7 @@ async fn test_delete_playlist(db: PgPool) {
     let user_id = make_user(&db).await;
     let id = Uuid::new_v4();
 
-    repository::insert_playlist(&db, id, "Delete Me", "", "delete-me", user_id)
+    repository::insert_playlist(&db, id, "Delete Me", "", "delete-me", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 
@@ -168,7 +169,9 @@ async fn test_playlist_exists(db: PgPool) {
 
     assert!(!repository::playlist_exists(&db, id).await.unwrap());
 
-    repository::insert_playlist(&db, id, "Exists", "", "exists", user_id).await.unwrap();
+    repository::insert_playlist(&db, id, "Exists", "", "exists", user_id, PlaylistMode::Standard)
+        .await
+        .unwrap();
 
     assert!(repository::playlist_exists(&db, id).await.unwrap());
 }
@@ -180,7 +183,7 @@ async fn test_playlist_song_stats(db: PgPool) {
     let playlist_id = Uuid::new_v4();
     let song_id = make_song(&db, user_id).await;
 
-    repository::insert_playlist(&db, playlist_id, "Stats", "", "stats", user_id)
+    repository::insert_playlist(&db, playlist_id, "Stats", "", "stats", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 
@@ -209,7 +212,7 @@ async fn test_insert_and_delete_playlist_song(db: PgPool) {
     let playlist_id = Uuid::new_v4();
     let song_id = make_song(&db, user_id).await;
 
-    repository::insert_playlist(&db, playlist_id, "Songs", "", "songs", user_id)
+    repository::insert_playlist(&db, playlist_id, "Songs", "", "songs", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 
@@ -237,7 +240,7 @@ async fn test_find_playlist_song_ids(db: PgPool) {
     let song_a = make_song(&db, user_id).await;
     let song_b = make_song(&db, user_id).await;
 
-    repository::insert_playlist(&db, playlist_id, "Multi", "", "multi", user_id)
+    repository::insert_playlist(&db, playlist_id, "Multi", "", "multi", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 
@@ -261,7 +264,7 @@ async fn test_resolve_playlist_id(db: PgPool) {
     let user_id = make_user(&db).await;
     let id = Uuid::new_v4();
 
-    repository::insert_playlist(&db, id, "Resolve Test", "", "resolve-test", user_id)
+    repository::insert_playlist(&db, id, "Resolve Test", "", "resolve-test", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 
@@ -277,7 +280,7 @@ async fn test_find_playlist_by_slug(db: PgPool) {
     let user_id = make_user(&db).await;
     let id = Uuid::new_v4();
 
-    repository::insert_playlist(&db, id, "Slug Test", "", "slug-test", user_id)
+    repository::insert_playlist(&db, id, "Slug Test", "", "slug-test", user_id, PlaylistMode::Standard)
         .await
         .unwrap();
 

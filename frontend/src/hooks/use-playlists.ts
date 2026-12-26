@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { playlistsService } from "@/lib/services/playlists";
-import type { Playlist, SongSelections } from "@/types";
+import type { Playlist, PlaylistMode, SongSelections } from "@/types";
 
 export function usePlaylists<T = Playlist[]>(select?: (playlists: Playlist[]) => T) {
   return useQuery({
@@ -22,7 +22,7 @@ export function useCreatePlaylist() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name: string; description?: string }) => playlistsService.create(data),
+    mutationFn: (data: { name: string; description?: string; mode?: PlaylistMode }) => playlistsService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },
@@ -33,7 +33,8 @@ export function useUpdatePlaylist(id: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name?: string; description?: string }) => playlistsService.update(id, data),
+    mutationFn: (data: { name?: string; description?: string; mode?: PlaylistMode }) =>
+      playlistsService.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },
@@ -105,6 +106,17 @@ export function useReorderPlaylistSongs(id: string) {
     mutationFn: (song_ids: string[]) => playlistsService.reorderSongs(id, song_ids),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["playlists", id, "songs"] });
+      queryClient.invalidateQueries({ queryKey: ["playlists"] });
+    },
+  });
+}
+
+export function useSortPlaylistSongs(id: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (order: "asc" | "desc") => playlistsService.sortSongs(id, order),
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },
   });

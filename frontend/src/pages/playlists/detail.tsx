@@ -16,6 +16,7 @@ import Delete from "@mui/icons-material/Delete";
 import MusicNote from "@mui/icons-material/MusicNote";
 import QueueMusic from "@mui/icons-material/QueueMusic";
 import Search from "@mui/icons-material/Search";
+import SortByAlpha from "@mui/icons-material/SortByAlpha";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -50,6 +51,7 @@ import {
   useRemovePlaylistSong,
   useRemovePlaylistSongsBatch,
   useReorderPlaylistSongs,
+  useSortPlaylistSongs,
   useUpdatePlaylist,
 } from "@/hooks/use-playlists";
 import { useStations } from "@/hooks/use-stations";
@@ -60,6 +62,8 @@ import type { PlaylistSong } from "@/types";
 import { AddSongsToPlaylistDialog } from "./add-songs-dialog";
 import { AddPlaylistToQueueDialog } from "./add-to-queue-dialog";
 import { PlaylistEditDialog } from "./playlist-edit-dialog";
+import { ChartChip } from "./playlist-mode";
+import { SortSongsDialog } from "./sort-songs-dialog";
 
 function SortablePlaylistSongRow({
   song,
@@ -103,8 +107,10 @@ function SortablePlaylistSongRow({
               {song.artist || "—"}
               {song.album ? ` · ${song.album}` : ""}
             </Typography>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" component="div" noWrap>
               {song.duration > 0 ? fmt(song.duration) : t("common:duration_unknown")}
+              {" · "}
+              {song.file_name}
             </Typography>
           </Box>
           <IconButton aria-label={t("common:delete")} color="error" disabled={removeDisabled} onClick={onRemove}>
@@ -139,16 +145,13 @@ function SortablePlaylistSongRow({
       <TableCell>
         <SongCover songId={song.song_id} hasCover={song.has_cover} />
       </TableCell>
-      <TableCell
-        sx={{
-          fontWeight: 500,
-          maxWidth: 200,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {song.title}
+      <TableCell sx={{ maxWidth: 200 }}>
+        <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+          {song.title}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" component="div" noWrap title={song.file_name}>
+          {song.file_name}
+        </Typography>
       </TableCell>
       <TableCell color="text.secondary">{song.artist || "\u2014"}</TableCell>
       <TableCell color="text.secondary">{song.album || "\u2014"}</TableCell>
@@ -181,6 +184,7 @@ export function PlaylistDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
 
   const {
     data: playlist,
@@ -208,6 +212,7 @@ export function PlaylistDetailPage() {
   const addToQueue = useAddPlaylistToQueue();
   const removeSongsBatch = useRemovePlaylistSongsBatch(id);
   const reorderSongs = useReorderPlaylistSongs(id);
+  const sortSongs = useSortPlaylistSongs(id);
 
   const filteredSongs = useMemo(() => {
     if (!songs) return [];
@@ -343,6 +348,7 @@ export function PlaylistDetailPage() {
               <Typography variant="h4" sx={{ fontWeight: 700, wordBreak: "break-word" }}>
                 {playlist.name}
               </Typography>
+              {playlist.mode === "chart" && <ChartChip />}
               <Button size="small" variant="outlined" onClick={() => setEditOpen(true)}>
                 {t("common:edit")}
               </Button>
@@ -381,6 +387,14 @@ export function PlaylistDetailPage() {
               </Button>
             </>
           )}
+          <Button
+            variant="outlined"
+            startIcon={<SortByAlpha />}
+            onClick={() => setSortOpen(true)}
+            disabled={playlist.song_count === 0}
+          >
+            {t("playlists:sort_by_file_name")}
+          </Button>
           <Button variant="outlined" startIcon={<Add />} onClick={() => setAddOpen(true)}>
             {t("playlists:add_songs")}
           </Button>
@@ -542,10 +556,11 @@ export function PlaylistDetailPage() {
         open={editOpen}
         initialName={playlist.name}
         initialDescription={playlist.description}
+        initialMode={playlist.mode}
         isPending={updatePlaylist.isPending}
-        onSave={(name, description) => {
+        onSave={(name, description, mode) => {
           updatePlaylist.mutate(
-            { name, description: description.trim() || undefined },
+            { name, description: description.trim() || undefined, mode },
             {
               onError: (err) => {
                 reportHttpError(showError, err, "Failed to update playlist");
@@ -558,6 +573,23 @@ export function PlaylistDetailPage() {
       />
 
       <AddSongsToPlaylistDialog open={addOpen} playlistId={id} onClose={() => setAddOpen(false)} />
+
+      <SortSongsDialog
+        open={sortOpen}
+        isPending={sortSongs.isPending}
+        onSort={(order) =>
+          sortSongs.mutate(order, {
+            onSuccess: () => {
+              setSortOpen(false);
+              showSnackbar(t("playlists:sort_done"), "success");
+            },
+            onError: (err) => {
+              reportHttpError(showError, err, "Failed to sort playlist");
+            },
+          })
+        }
+        onClose={() => setSortOpen(false)}
+      />
 
       <AddPlaylistToQueueDialog
         open={queueDialogOpen}

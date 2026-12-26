@@ -111,6 +111,7 @@ export function fakeQueueItem(overrides?: Partial<QueueItem>): QueueItem {
 export function fakePlaylist(overrides?: Partial<Playlist>): Playlist {
   return {
     id: genId(),
+    mode: "standard",
     name: "Test Playlist",
     description: "A test playlist",
     slug: "test-playlist",

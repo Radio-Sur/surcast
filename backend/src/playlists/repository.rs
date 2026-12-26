@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
 use crate::playlists::models::*;
+use crate::playlists::sort::compare_file_names;
 
 pub async fn find_all_playlists(db: &PgPool) -> Result<Vec<Playlist>, AppError> {
     sqlx::query_as::<_, Playlist>("SELECT * FROM playlists ORDER BY created_at DESC")
@@ -41,24 +42,41 @@ pub async fn resolve_playlist_id(db: &PgPool, id_or_slug: &str) -> Result<Uuid, 
         .ok_or_else(|| AppError::not_found("Playlist not found".into()))
 }
 
-pub async fn insert_playlist(db: &PgPool, id: Uuid, name: &str, description: &str, slug: &str, created_by: Uuid) -> Result<(), AppError> {
-    sqlx::query("INSERT INTO playlists (id, name, description, slug, created_by) VALUES ($1, $2, $3, $4, $5)")
+pub async fn insert_playlist(
+    db: &PgPool,
+    id: Uuid,
+    name: &str,
+    description: &str,
+    slug: &str,
+    created_by: Uuid,
+    mode: PlaylistMode,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO playlists (id, name, description, slug, created_by, mode) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(id)
         .bind(name)
         .bind(description)
         .bind(slug)
         .bind(created_by)
+        .bind(mode)
         .execute(db)
         .await
         .db_error("failed to create playlist")?;
     Ok(())
 }
 
-pub async fn update_playlist_fields(db: &PgPool, id: Uuid, name: &str, description: &str, slug: &str) -> Result<(), AppError> {
-    sqlx::query("UPDATE playlists SET name = $1, description = $2, slug = $3, updated_at = NOW() WHERE id = $4")
+pub async fn update_playlist_fields(
+    db: &PgPool,
+    id: Uuid,
+    name: &str,
+    description: &str,
+    slug: &str,
+    mode: PlaylistMode,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE playlists SET name = $1, description = $2, slug = $3, mode = $4, updated_at = NOW() WHERE id = $5")
         .bind(name)
         .bind(description)
         .bind(slug)
+        .bind(mode)
         .bind(id)
         .execute(db)
         .await
@@ -121,10 +139,10 @@ pub async fn find_playlist_song_ids(db: &PgPool, playlist_id: Uuid) -> Result<Ve
 pub async fn find_playlist_songs_with_details(
     conn: &mut PgConnection,
     playlist_id: Uuid,
-) -> Result<Vec<(Uuid, Uuid, Uuid, i32, String, String, String, i32, bool)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool)>(
+) -> Result<Vec<(Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>, AppError> {
+    sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>(
         r#"SELECT ps.id, ps.playlist_id, ps.song_id, ps.position,
-                  s.title, s.artist, s.album, s.duration, s.has_cover
+                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path
            FROM playlist_songs ps
            JOIN songs s ON s.id = ps.song_id
            WHERE ps.playlist_id = $1
@@ -141,10 +159,10 @@ pub async fn find_playlist_songs_with_details_paginated(
     playlist_id: Uuid,
     limit: i64,
     offset: i64,
-) -> Result<Vec<(Uuid, Uuid, Uuid, i32, String, String, String, i32, bool)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool)>(
+) -> Result<Vec<(Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>, AppError> {
+    sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>(
         r#"SELECT ps.id, ps.playlist_id, ps.song_id, ps.position,
-                  s.title, s.artist, s.album, s.duration, s.has_cover
+                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path
            FROM playlist_songs ps
            JOIN songs s ON s.id = ps.song_id
            WHERE ps.playlist_id = $1
@@ -271,5 +289,37 @@ pub async fn reorder_playlist_songs(conn: &mut PgConnection, playlist_id: Uuid, 
             .await
             .db_error("failed to update song position")?;
     }
+    Ok(())
+}
+
+pub async fn sort_playlist_songs_by_file_name(conn: &mut PgConnection, playlist_id: Uuid, order: SortOrder) -> Result<(), AppError> {
+    let mut songs: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT ps.song_id, s.file_path
+         FROM playlist_songs ps
+         JOIN songs s ON s.id = ps.song_id
+         WHERE ps.playlist_id = $1
+         ORDER BY ps.position
+         FOR UPDATE OF ps",
+    )
+    .bind(playlist_id)
+    .fetch_all(&mut *conn)
+    .await
+    .db_error("failed to lock playlist songs for sorting")?;
+    songs.sort_unstable_by(|(_, a), (_, b)| match order {
+        SortOrder::Asc => compare_file_names(a, b),
+        SortOrder::Desc => compare_file_names(b, a),
+    });
+    let song_ids: Vec<Uuid> = songs.into_iter().map(|(song_id, _)| song_id).collect();
+    sqlx::query(
+        "UPDATE playlist_songs ps
+         SET position = (sorted.number - 1)::int
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS sorted(song_id, number)
+         WHERE ps.playlist_id = $1 AND ps.song_id = sorted.song_id",
+    )
+    .bind(playlist_id)
+    .bind(&song_ids)
+    .execute(conn)
+    .await
+    .db_error("failed to save sorted playlist")?;
     Ok(())
 }

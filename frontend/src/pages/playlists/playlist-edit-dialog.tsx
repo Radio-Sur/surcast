@@ -6,11 +6,14 @@ import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { PlaylistMode } from "@/types";
+import { PlaylistModeField } from "./playlist-mode";
 
 export function PlaylistEditDialog({
   open,
   initialName,
   initialDescription,
+  initialMode,
   isPending,
   onSave,
   onClose,
@@ -18,13 +21,15 @@ export function PlaylistEditDialog({
   open: boolean;
   initialName: string;
   initialDescription: string;
+  initialMode: PlaylistMode;
   isPending: boolean;
-  onSave: (name: string, description: string) => void;
+  onSave: (name: string, description: string, mode: PlaylistMode) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(initialName);
   const [desc, setDesc] = useState(initialDescription);
+  const [mode, setMode] = useState(initialMode);
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
@@ -45,10 +50,11 @@ export function PlaylistEditDialog({
           multiline
           rows={2}
         />
+        <PlaylistModeField value={mode} onChange={setMode} />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t("common:cancel")}</Button>
-        <Button variant="contained" onClick={() => onSave(name, desc)} disabled={!name.trim() || isPending}>
+        <Button variant="contained" onClick={() => onSave(name, desc, mode)} disabled={!name.trim() || isPending}>
           {isPending ? t("common:saving") : t("common:save")}
         </Button>
       </DialogActions>

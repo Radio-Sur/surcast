@@ -176,8 +176,12 @@ export function isPlaylistGroup(item: QueueItem | PlaylistGroup): item is Playli
   return (item as PlaylistGroup).kind === "playlist_group";
 }
 
+/** `chart` ("Lista przebojów") forces playback in playlist order. */
+export type PlaylistMode = "standard" | "chart";
+
 export interface Playlist {
   id: string;
+  mode: PlaylistMode;
   name: string;
   description: string;
   slug: string;
@@ -190,6 +194,7 @@ export interface Playlist {
 
 export interface PlaylistSong {
   id: string;
+  file_name: string;
   playlist_id: string;
   song_id: string;
   position: number;

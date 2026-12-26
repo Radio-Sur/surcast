@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use surcast_backend::auth::models::Role;
 use surcast_backend::auth::repository as auth_repo;
+use surcast_backend::playlists::models::PlaylistMode;
 use surcast_backend::playlists::repository as playlists_repo;
 use surcast_backend::songs::repository as songs_repo;
 use surcast_backend::songs::repository::InsertSongParams;
@@ -170,9 +171,17 @@ async fn test_delete_queue_by_playlist(db: PgPool) {
     let station_id = make_station(&db, user_id).await;
     let song_id = make_song(&db, user_id).await;
     let playlist_id = Uuid::new_v4();
-    playlists_repo::insert_playlist(&db, playlist_id, "Test Playlist", "desc", "test-playlist", user_id)
-        .await
-        .unwrap();
+    playlists_repo::insert_playlist(
+        &db,
+        playlist_id,
+        "Test Playlist",
+        "desc",
+        "test-playlist",
+        user_id,
+        PlaylistMode::Standard,
+    )
+    .await
+    .unwrap();
 
     queue_repo::insert_queue_item(&db, station_id, song_id, 0, Some(playlist_id))
         .await

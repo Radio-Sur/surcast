@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { fakePlaylist } from "@/mocks/data";
+import type { PlaylistMode } from "@/types";
 
 const playlists = new Map<string, ReturnType<typeof fakePlaylist>>();
 
@@ -22,8 +23,12 @@ export const playlistsHandlers = [
   }),
 
   http.post("/api/playlists", async ({ request }) => {
-    const body = (await request.json()) as { name: string; description?: string };
-    const playlist = fakePlaylist({ name: body.name, description: body.description || "" });
+    const body = (await request.json()) as { name: string; description?: string; mode?: PlaylistMode };
+    const playlist = fakePlaylist({
+      name: body.name,
+      description: body.description || "",
+      mode: body.mode ?? "standard",
+    });
     playlists.set(playlist.id, playlist);
     return HttpResponse.json(playlist, { status: 201 });
   }),
@@ -60,6 +65,7 @@ export const playlistsHandlers = [
         duration: 180,
         has_cover: false,
         mime_type: "audio/mpeg",
+        file_name: "test-song.mp3",
       })),
       { status: 201 },
     );

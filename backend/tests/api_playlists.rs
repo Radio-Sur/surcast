@@ -180,3 +180,91 @@ async fn test_add_playlist_to_queue(pool: PgPool) {
     let body = resp.json::<serde_json::Value>();
     assert_eq!(body["added"].as_i64().unwrap(), 0);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sorting_by_file_name_persists_natural_order(pool: PgPool) {
+    let (server, token) = setup_auth(pool.clone()).await;
+    let auth = format!("Bearer {token}");
+    let playlist = server
+        .post("/api/playlists")
+        .add_header("Authorization", &auth)
+        .json(&json!({"name": "Top 10", "mode": "chart"}))
+        .await
+        .json::<serde_json::Value>();
+    assert_eq!(playlist["mode"], "chart");
+    let playlist_id = playlist["id"].as_str().unwrap();
+
+    // Gaps in positions stay behind when songs are removed.
+    sqlx::query(
+        "WITH added AS (
+             INSERT INTO songs (title, file_path)
+             SELECT path, path FROM unnest($2::text[]) path RETURNING id, file_path
+         )
+         INSERT INTO playlist_songs (playlist_id, song_id, position)
+         SELECT $1::uuid, id, array_position($2, file_path) * 3 FROM added",
+    )
+    .bind(playlist_id)
+    .bind(
+        ["a/10 Finał.mp3", "z/2 żaba.mp3", "b/1.mp3", "a/1.mp3"]
+            .map(String::from)
+            .as_slice(),
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let sort_url = format!("/api/playlists/{playlist_id}/songs/sort");
+    for (order, expected) in [
+        ("desc", ["a/10 Finał.mp3", "z/2 żaba.mp3", "b/1.mp3", "a/1.mp3"]),
+        ("asc", ["a/1.mp3", "b/1.mp3", "z/2 żaba.mp3", "a/10 Finał.mp3"]),
+    ] {
+        let resp = server
+            .put(&sort_url)
+            .add_header("Authorization", &auth)
+            .json(&json!({"by": "file_name", "order": order}))
+            .await;
+        assert_eq!(resp.status_code(), 200);
+        let sorted = resp.json::<Vec<serde_json::Value>>();
+        let listed = server
+            .get(&format!("/api/playlists/{playlist_id}/songs"))
+            .add_header("Authorization", &auth)
+            .await
+            .json::<serde_json::Value>();
+        assert_eq!(listed["songs"], json!(sorted));
+        for (position, (song, path)) in sorted.iter().zip(expected).enumerate() {
+            assert_eq!(song["title"], path);
+            assert_eq!(song["position"], position);
+            assert_eq!(song["file_name"], path.rsplit('/').next().unwrap());
+        }
+    }
+
+    let missing = server
+        .put(&format!("/api/playlists/{}/songs/sort", uuid::Uuid::new_v4()))
+        .add_header("Authorization", &auth)
+        .json(&json!({"by": "file_name", "order": "asc"}))
+        .await;
+    assert_eq!(missing.status_code(), 404);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn playlist_mode_changes_only_when_requested(pool: PgPool) {
+    let (server, token) = setup_auth(pool).await;
+    let auth = format!("Bearer {token}");
+    let created = server
+        .post("/api/playlists")
+        .add_header("Authorization", &auth)
+        .json(&json!({"name": "Mix"}))
+        .await
+        .json::<serde_json::Value>();
+    assert_eq!(created["mode"], "standard");
+    let url = format!("/api/playlists/{}", created["id"].as_str().unwrap());
+    for body in [json!({"mode": "chart"}), json!({"name": "Renamed"})] {
+        let updated = server
+            .put(&url)
+            .add_header("Authorization", &auth)
+            .json(&body)
+            .await
+            .json::<serde_json::Value>();
+        assert_eq!(updated["mode"], "chart");
+    }
+}

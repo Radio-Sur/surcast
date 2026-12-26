@@ -14,6 +14,7 @@ const mockPlaylists: Playlist[] = [
     id: "p1",
     name: "Morning Mix",
     slug: "morning-mix",
+    mode: "standard" as const,
     description: "",
     song_count: 5,
     total_duration_seconds: 1800,

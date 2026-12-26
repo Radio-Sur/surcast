@@ -129,6 +129,47 @@ describe("Playlist Detail Page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 3000 });
   });
 
+  it("sorts by file name only after confirmation and shows the new order", async () => {
+    const song = { artist: "", album: "", duration: 200, has_cover: false, mime_type: "audio/mpeg" };
+    let songs = [
+      { ...song, id: "ps-1", song_id: "s1", title: "Ten", file_name: "10.mp3", position: 0 },
+      { ...song, id: "ps-2", song_id: "s2", title: "Two", file_name: "2.mp3", position: 1 },
+    ];
+    const requests: unknown[] = [];
+    server.use(
+      http.get("/api/playlists/playlist-1", () => HttpResponse.json(mockPlaylist)),
+      http.get("/api/playlists/playlist-1/songs", () =>
+        HttpResponse.json({ songs, total: songs.length, page: 1, per_page: 50 }),
+      ),
+      http.get("/api/stations", () => HttpResponse.json([])),
+      http.put("/api/playlists/playlist-1/songs/sort", async ({ request }) => {
+        requests.push(await request.json());
+        songs = [songs[1], songs[0]].map((s, position) => ({ ...s, position }));
+        return HttpResponse.json(songs);
+      }),
+    );
+    render(
+      <Routes>
+        <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
+      </Routes>,
+      { route: "/playlists/playlist-1" },
+    );
+    const user = userEvent.setup();
+    const fileNames = () => screen.getAllByText(/^\d+\.mp3$/).map((element) => element.textContent);
+    await user.click(await screen.findByRole("button", { name: "Sort by file name" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(requests).toEqual([]);
+    expect(fileNames()).toEqual(["10.mp3", "2.mp3"]);
+
+    await user.click(screen.getByRole("button", { name: "Sort by file name" }));
+    await user.click(screen.getByRole("radio", { name: /descending/i }));
+    await user.click(screen.getByRole("button", { name: "Sort" }));
+    await waitFor(() => expect(fileNames()).toEqual(["2.mp3", "10.mp3"]));
+    expect(requests).toEqual([{ by: "file_name", order: "desc" }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("removes a song from the playlist", async () => {
     let deleteCalled = false;
     server.use(

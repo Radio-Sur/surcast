@@ -34,6 +34,8 @@ import { useCreatePlaylist, useDeletePlaylist, usePlaylists } from "@/hooks/use-
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
+import type { PlaylistMode } from "@/types";
+import { ChartChip, PlaylistModeField } from "./playlist-mode";
 
 export function PlaylistsListPage() {
   const { t } = useTranslation();
@@ -46,6 +48,7 @@ export function PlaylistsListPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
+  const [newMode, setNewMode] = useState<PlaylistMode>("standard");
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const playlistToDelete = deleteId ? playlists?.find((p) => p.id === deleteId) : null;
@@ -53,10 +56,15 @@ export function PlaylistsListPage() {
   const handleCreate = async () => {
     if (!newName.trim()) return;
     try {
-      await createPlaylist.mutateAsync({ name: newName.trim(), description: newDesc.trim() || undefined });
+      await createPlaylist.mutateAsync({
+        name: newName.trim(),
+        description: newDesc.trim() || undefined,
+        mode: newMode,
+      });
       setCreateOpen(false);
       setNewName("");
       setNewDesc("");
+      setNewMode("standard");
     } catch (err) {
       reportHttpError(showError, err, "Failed to create playlist");
     }
@@ -146,9 +154,12 @@ export function PlaylistsListPage() {
                   <Typography variant="body2" color="text.secondary" noWrap>
                     {p.description || "—"}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("playlists:table_songs")}: {p.song_count}
-                  </Typography>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {t("playlists:table_songs")}: {p.song_count}
+                    </Typography>
+                    {p.mode === "chart" && <ChartChip />}
+                  </Box>
                 </Box>
                 <RowActionsMenu
                   actions={[
@@ -201,7 +212,12 @@ export function PlaylistsListPage() {
                     }
                   }}
                 >
-                  <TableCell sx={{ pl: 4, fontWeight: 600 }}>{p.name}</TableCell>
+                  <TableCell sx={{ pl: 4, fontWeight: 600 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                      {p.name}
+                      {p.mode === "chart" && <ChartChip />}
+                    </Box>
+                  </TableCell>
                   <TableCell
                     sx={{
                       color: "text.secondary",
@@ -260,6 +276,7 @@ export function PlaylistsListPage() {
             multiline
             rows={2}
           />
+          <PlaylistModeField value={newMode} onChange={setNewMode} />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreateOpen(false)}>{t("common:cancel")}</Button>
