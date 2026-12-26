@@ -112,6 +112,16 @@ pub async fn save_restore(conn: &mut PgConnection, run: &FinishedRun) -> Result<
     Ok(())
 }
 
+/// Whether the activity log has the accepted request of a restore.
+pub async fn restore_is_logged(db: &PgPool, since: DateTime<Utc>) -> Result<bool, AppError> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM audit_log WHERE created_at >= $1 AND route = $2 AND status = 202)")
+        .bind(since)
+        .bind(super::RESTORE_ROUTE)
+        .fetch_one(db)
+        .await
+        .db_error("failed to look for a restore in the activity log")
+}
+
 pub async fn last_run(db: &PgPool, restores: bool) -> Result<Option<FinishedRun>, AppError> {
     sqlx::query_as(
         "SELECT id, state, file_name, error, error_code, finished_at FROM backup_runs \

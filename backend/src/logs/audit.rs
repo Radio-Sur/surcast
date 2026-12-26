@@ -387,7 +387,7 @@ pub async fn record(
 /// What a route changes, besides the station.
 #[derive(Debug, PartialEq, Eq)]
 enum Object {
-    /// Parameter, table and the column with the name.
+    /// Parameter, table and the SQL of the name.
     Row(&'static str, &'static str, &'static str),
     /// The parameter is the name.
     Parameter(&'static str),
@@ -415,11 +415,19 @@ fn object(route: &str) -> Option<Object> {
             ["webhooks", "{webhook_id}", ..] => Row("webhook_id", "webhooks", "name"),
             ["jingles", "sets", "{set_id}", ..] => Row("set_id", "station_jingle_sets", "name"),
             ["jingles", "items", "{jingle_id}", ..] => Row("jingle_id", "station_jingles", "name"),
+            ["jingles", "rules", "{rule_id}"] => Row("rule_id", "station_jingle_rules", "NULLIF(name, '')"),
+            ["tts", "rules", "{rule_id}"] => Row("rule_id", "station_tts_rules", "NULLIF(name, '')"),
             ["clocks", "{clock_id}", ..] => Row("clock_id", "station_clocks", "name"),
             ["rotations", "{rotation_id}", ..] => Row("rotation_id", "station_rotations", "name"),
             ["schedule-events", "{event_id}", ..] => Row("event_id", "station_schedule_events", "title"),
             ["songs", "{song_id}", ..] => Row("song_id", "songs", "title"),
-            ["auto-fill" | "queue", "playlists" | "playlist", "{playlist_id}"] => Row("playlist_id", "playlists", "name"),
+            ["queue", "playlist", "{playlist_id}"] => Row("playlist_id", "playlists", "name"),
+            ["queue", "{item_id}"] => Row("item_id", "station_queue", "(SELECT title FROM songs WHERE id = song_id)"),
+            ["auto-fill", "playlists", "{entry_id}"] => Row(
+                "entry_id",
+                "station_auto_fill_playlists",
+                "(SELECT name FROM playlists WHERE id = playlist_id)",
+            ),
             _ => return None,
         },
         _ => return None,
@@ -556,6 +564,7 @@ fn entered_account(body: &[u8], jwt_secret: &str) -> Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::openapi;
 
     #[test]
     fn the_name_belongs_to_what_the_route_changes() {
@@ -732,34 +741,35 @@ mod tests {
 
     /// The names of tables and columns are not checked by the compiler.
     #[sqlx::test(migrations = "./migrations")]
-    async fn every_name_can_be_looked_up(db: PgPool) {
-        for route in [
-            "users/{id}",
-            "roles/{id}",
-            "api-keys/{id}",
-            "playlists/{id}",
-            "songs/{id}",
-            "admin/tts/templates/{id}",
-            "admin/webhooks/{webhook_id}",
-            "stations/{id}/mounts/{mount_id}",
-            "stations/{id}/streamers/{streamer_id}",
-            "stations/{id}/webhooks/{webhook_id}/test",
-            "stations/{id}/jingles/sets/{set_id}/order",
-            "stations/{id}/jingles/items/{jingle_id}",
-            "stations/{id}/clocks/{clock_id}",
-            "stations/{id}/rotations/{rotation_id}",
-            "stations/{id}/schedule-events/{event_id}",
-            "stations/{id}/songs/{song_id}",
-            "stations/{id}/auto-fill/playlists/{playlist_id}",
-        ] {
-            let Some(Object::Row(_, table, column)) = object(&format!("/api/{route}")) else {
-                panic!("{route} has a name");
+    async fn everything_that_can_be_changed_has_a_name(db: PgPool) {
+        let paths = openapi::document()["paths"].as_object().unwrap();
+        let mut nameless = Vec::new();
+        for (path, operations) in paths {
+            let changes = ["post", "put", "patch", "delete"]
+                .iter()
+                .any(|method| operations.get(method).is_some());
+            let station = path.strip_prefix("/stations/{id}").unwrap_or(path);
+            if !changes || !station.contains('{') {
+                continue;
+            }
+            let Some(object) = object(&openapi::route(path)) else {
+                nameless.push(path.as_str());
+                continue;
             };
+            let Object::Row(parameter, table, column) = object else { continue };
+            assert!(path.contains(&format!("{{{parameter}}}")), "{path} has no {parameter}");
             sqlx::query(&format!("SELECT {column}::text FROM {table} WHERE id = $1"))
                 .bind(Uuid::nil())
                 .execute(&db)
                 .await
                 .unwrap();
         }
+        // These have a time, not a name.
+        let expected = [
+            "/stations/{id}/broadcasts/{broadcast_id}/recording",
+            "/stations/{id}/schedules/{schedule_id}",
+            "/stations/{id}/tts/blocks/{item_id}/regenerate",
+        ];
+        assert_eq!(nameless, expected);
     }
 }

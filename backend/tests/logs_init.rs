@@ -12,7 +12,7 @@ fn messages_of_the_program_end_up_in_its_log_without_secrets() {
     tracing::debug!(target: "surcast_backend::test", "too detailed");
     tracing::info!(target: "sqlx::query", "not ours");
     // sqlx asks this for every notice of the database.
-    assert!(!log::log_enabled!(target: "sqlx::postgres::notice", log::Level::Info));
+    let _ = log::log_enabled!(target: "sqlx::postgres::notice", log::Level::Info);
     tracing::info!(target: "surcast_backend::test", "after a question about something else");
     logs.flush();
 

@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use sqlx::migrate::Migrator;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, Executor, PgConnection, PgPool};
+use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
@@ -176,6 +177,12 @@ async fn a_restore_brings_back_every_value_and_file() {
              CREATE TABLE left_over (id INT); CREATE VIEW looks_at_it AS SELECT * FROM left_over; \
              CREATE SCHEMA demo_0123456789abcdef0123456789abcdef; \
              CREATE VIEW demo_0123456789abcdef0123456789abcdef.stations AS SELECT * FROM public.stations; \
+             INSERT INTO users (id, username, password_hash) VALUES ('00000000-0000-0000-0000-0000000000a9', 'late', 'x'); \
+             INSERT INTO stations (id, name, created_by) VALUES \
+                 ('00000000-0000-0000-0000-0000000000b9', 'Late', '00000000-0000-0000-0000-0000000000a9'); \
+             INSERT INTO audit_log (user_id, username, method, route, path, station_id, station_name, status) VALUES \
+                 ('00000000-0000-0000-0000-0000000000a9', 'late', 'POST', '/', '/late', '00000000-0000-0000-0000-0000000000b9', 'Late', 200), \
+                 ('00000000-0000-0000-0000-0000000000a1', 'admin', 'POST', '/', '/restore', NULL, NULL, 202); \
              DELETE FROM backup_runs; \
              INSERT INTO backup_runs (trigger, state, file_name, finished_at) VALUES ('schedule', 'completed', 'later.zip', NOW())",
         )
@@ -200,6 +207,7 @@ async fn a_restore_brings_back_every_value_and_file() {
             "tts_blocks",
             "demo_sandboxes",
             "backup_runs",
+            "audit_log",
         ];
         for (table, rows) in &before {
             if !adjusted.contains(&table.as_str()) {
@@ -254,6 +262,31 @@ async fn a_restore_brings_back_every_value_and_file() {
             .unwrap();
         assert_eq!(files, ["later.zip", "surcast-old.zip"]);
 
+        // So is what was done in the meantime, once each and also when the
+        // account and the station are not in the backup.
+        type Entry = (i64, String, String, Option<Uuid>, Option<Uuid>, Option<String>);
+        let log: Vec<Entry> = sqlx::query_as("SELECT id, path, username, user_id, station_id, station_name FROM audit_log ORDER BY id")
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+        let entry = |id, path: &str, name: &str, user: Option<&str>, station: Option<&str>| {
+            let user = user.map(|user| user.parse().unwrap());
+            (id, path.to_owned(), name.to_owned(), user, None, station.map(str::to_owned))
+        };
+        assert_eq!(
+            log,
+            [
+                entry(1, "/api/users/1", "admin", None, None),
+                entry(2, "/late", "late", None, Some("Late")),
+                entry(3, "/restore", "admin", Some(ADMIN), None),
+            ]
+        );
+        let left: bool = sqlx::query_scalar("SELECT to_regnamespace('surcast_previous') IS NOT NULL")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        assert!(!left);
+
         // Sequences and foreign keys work as before.
         let id: i64 =
             sqlx::query_scalar("INSERT INTO play_history (station_id, kind, title) SELECT id, 'song', 'next' FROM stations RETURNING id")
@@ -294,7 +327,8 @@ async fn an_older_backup_is_brought_up_to_date() {
         db.pool.close().await;
         let mut conn = site.connect().await;
         // The database as version 3 left it: stations still had one address.
-        conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public").await.unwrap();
+        const EMPTY: &str = "DROP SCHEMA public CASCADE; CREATE SCHEMA public";
+        conn.execute(EMPTY).await.unwrap();
         let old = Migrator {
             migrations: db::MIGRATIONS.iter().filter(|migration| migration.version <= 3).cloned().collect(),
             ..Migrator::DEFAULT
@@ -309,7 +343,12 @@ async fn an_older_backup_is_brought_up_to_date() {
         .unwrap();
         let created = site.backup(Includes::default()).await;
         db::MIGRATIONS.run_direct(&mut conn).await.unwrap();
-        conn.execute("DELETE FROM users").await.unwrap();
+        conn.execute(
+            "DELETE FROM users; \
+             INSERT INTO audit_log (username, method, route, path, status) VALUES ('admin', 'POST', '/', '/restore', 202)",
+        )
+        .await
+        .unwrap();
         conn.close().await.unwrap();
 
         assert_eq!(site.restore(&created.file_name).await, None);
@@ -328,6 +367,18 @@ async fn an_older_backup_is_brought_up_to_date() {
             .await
             .unwrap();
         assert_eq!(versions, db::MIGRATIONS.iter().count() as i64);
+        // Neither of the two databases needs to have an activity log.
+        const LOGGED: &str = "SELECT path FROM audit_log";
+        let logged: Vec<String> = sqlx::query_scalar(LOGGED).fetch_all(&mut conn).await.unwrap();
+        assert_eq!(logged, ["/restore"]);
+        let current = site.backup(Includes::default()).await;
+        conn.execute(EMPTY).await.unwrap();
+        old.run_direct(&mut conn).await.unwrap();
+        conn.close().await.unwrap();
+        assert_eq!(site.restore(&current.file_name).await, None);
+        let mut conn = site.connect().await;
+        let logged: Vec<String> = sqlx::query_scalar(LOGGED).fetch_all(&mut conn).await.unwrap();
+        assert_eq!(logged, ["/restore"]);
         conn.close().await.unwrap();
     })
     .await;
@@ -427,7 +478,7 @@ async fn a_restore_that_keeps_crashing_is_given_up() {
     run_with_test_db(async |db| {
         let site = Site::new(&db.db_name);
         db.pool.close().await;
-        let marker = json!({"id": uuid::Uuid::new_v4(), "file_name": "any.zip", "attempts": 3});
+        let marker = json!({"id": Uuid::new_v4(), "file_name": "any.zip", "attempts": 3});
         std::fs::write(site.backups().join(".restore.json"), marker.to_string()).unwrap();
         restore_pending(&site.config).await;
         assert!(!site.backups().join(".restore.json").exists());
@@ -538,6 +589,29 @@ async fn one_at_a_time_and_crashes_leave_nothing_behind() {
         start().await.unwrap().await.unwrap();
         let event = published.recv().await.unwrap();
         assert_eq!(event.data.event_type(), "backup.completed");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_restart_waits_for_the_log_entry_of_its_request() {
+    run_with_test_db(async |db| {
+        let site = Site::new(&db.db_name);
+        let backups = BackupService::new(&site.config);
+        let log = async |status: i16| {
+            sqlx::query("INSERT INTO audit_log (username, method, route, path, status) VALUES ('admin', 'POST', $1, '/', $2)")
+                .bind(super::RESTORE_ROUTE)
+                .bind(status)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+        };
+        // A refused request before it does not count.
+        log(400).await;
+        let mut waiting = std::pin::pin!(backups.wait_for_log_entry(&db.pool));
+        assert!(tokio::time::timeout(Duration::from_millis(300), &mut waiting).await.is_err());
+        log(202).await;
+        tokio::time::timeout(Duration::from_secs(3), waiting).await.unwrap();
     })
     .await;
 }

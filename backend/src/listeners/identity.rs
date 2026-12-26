@@ -36,7 +36,7 @@ impl ListenerKey {
 }
 
 /// Player and hash of a listener announced with [`ListenerKey::tag`].
-pub(super) fn split_tag(user_agent: &str) -> Option<(&str, &str)> {
+pub fn split_tag(user_agent: &str) -> Option<(&str, &str)> {
     let (player, tag) = user_agent.rsplit_once(' ').unwrap_or(("", user_agent));
     let hash = tag.strip_prefix(TAG)?;
     let valid = hash.len() == HASH_LENGTH && hash.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));

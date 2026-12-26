@@ -294,6 +294,23 @@ impl BackupService {
         let _ = self.restart.subscribe().wait_for(|requested| *requested).await;
     }
 
+    /// The activity log is written in the background. Waits until it names who
+    /// asked for the restore, because the restart ends that task. Meanwhile
+    /// the server must still use the old database.
+    pub async fn wait_for_log_entry(&self, db: &PgPool) {
+        const PATIENCE: Duration = Duration::from_secs(5);
+        let since = DateTime::<Utc>::from(self.started_at);
+        let written = async {
+            while !repository::restore_is_logged(db, since).await? {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Ok::<_, AppError>(())
+        };
+        if !matches!(tokio::time::timeout(PATIENCE, written).await, Ok(Ok(()))) {
+            tracing::warn!("The activity log does not say who asked for the restore");
+        }
+    }
+
     /// Settles what the previous run left behind.
     async fn recover(&self, db: &PgPool, events: &EventBus) -> Result<(), AppError> {
         restore::save_failure(db, &self.dir()).await?;

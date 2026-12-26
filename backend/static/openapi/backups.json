@@ -285,7 +285,7 @@
             "BearerAuth": []
           }
         ],
-        "description": "Checks the backup, stops all stations and restarts the server, which then replaces the whole database and the files in the backup. Other files stay. If anything fails, the old data is kept and `last_restore` says why.",
+        "description": "Checks the backup, stops all stations and restarts the server, which then replaces the whole database and the files in the backup. Other files stay, and so do entries of the activity log that the backup lacks. If anything fails, the old data is kept and `last_restore` says why.",
         "parameters": [
           {
             "name": "file_name",

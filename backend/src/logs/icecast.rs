@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 
 use super::entry::{Entry, Level, Source};
 use super::store::LogStore;
+use crate::listeners::split_tag;
 
 /// Lines to explain why Icecast did not start.
 const LAST_LINES: usize = 20;
@@ -82,7 +83,7 @@ fn access_entry(parts: &regex::Captures) -> Option<Entry> {
     let path = request.split(' ').nth(1).unwrap_or_default();
     let mount = path.split('?').next().unwrap_or_default();
     let ours = address.parse().is_ok_and(|address: IpAddr| address.to_canonical().is_loopback());
-    if ours && status == "200" && matches!(mount, "/admin/stats" | "/admin/listclients") {
+    if ours && status == "200" && matches!(mount, "/admin/stats.xml" | "/admin/listclients") {
         return None;
     }
     let level = match status.as_bytes()[0] {
@@ -95,6 +96,7 @@ fn access_entry(parts: &regex::Captures) -> Option<Entry> {
     fields.insert("status".into(), number(status));
     fields.insert("bytes".into(), number(bytes));
     fields.insert("seconds".into(), number(seconds));
+    let player = split_tag(player).map_or(player, |(player, _)| player);
     for (name, value) in [("user", user), ("referrer", referrer), ("player", player)] {
         if value != "-" && !value.is_empty() {
             fields.insert(name.into(), without_addresses(value).into());
@@ -158,6 +160,11 @@ mod tests {
             Value::from(entry.fields),
             json!({ "status": 200, "bytes": 1417, "seconds": 95, "referrer": "http://[address]:81/a b", "player": r#"VLC \"3.0\" (X)"# })
         );
+        // Listeners who came through the panel carry a tag of ours.
+        let tag = "x".repeat(43);
+        let line = format!(r#"127.0.0.1 - - [26/Dec/2026:20:45:18 +0100] "GET /a HTTP/1.0" 200 1 "-" "VLC/3 surcast/{tag}" 6"#);
+        let (_, entry) = parse(&line).unwrap();
+        assert_eq!(entry.fields["player"], "VLC/3");
         // Not quite the expected format: still no address.
         let (_, entry) = parse(r#"2001:db8::7 - - "GET /radio.mp3""#).unwrap();
         assert_eq!(entry.message, r#"[address] - - "GET /radio.mp3""#);
@@ -168,11 +175,11 @@ mod tests {
         let line = |address: &str, path: &str, status: u16| {
             format!(r#"{address} - admin [26/Dec/2026:20:45:18 +0100] "GET {path} HTTP/1.1" {status} 9 "-" "-" 0"#)
         };
-        assert!(parse(&line("127.0.0.1", "/admin/stats", 200)).is_none());
+        assert!(parse(&line("127.0.0.1", "/admin/stats.xml", 200)).is_none());
         assert!(parse(&line("127.0.0.1", "/admin/listclients?mount=/a", 200)).is_none());
         for (address, path, status) in [
-            ("127.0.0.1", "/admin/stats", 401),
-            ("203.0.113.7", "/admin/stats", 200),
+            ("127.0.0.1", "/admin/stats.xml", 401),
+            ("203.0.113.7", "/admin/stats.xml", 200),
             ("127.0.0.1", "/radio.mp3", 200),
         ] {
             assert!(parse(&line(address, path, status)).is_some(), "{address} {path} {status}");

@@ -355,6 +355,13 @@ async fn replace_database(
         }
     }
 
+    let has_log = exists(&mut tx, "audit_log").await?;
+    if has_log {
+        // May have a million entries, so it is moved instead of copied.
+        tx.execute("CREATE SCHEMA surcast_previous; ALTER TABLE public.audit_log SET SCHEMA surcast_previous")
+            .await?;
+    }
+
     drop_everything(&mut tx).await?;
     migrate(&mut tx, manifest.schema_version).await?;
     let foreign_keys = drop_foreign_keys(&mut tx).await?;
@@ -375,6 +382,9 @@ async fn replace_database(
     sign_out_changed_accounts(&mut tx).await?;
     keep_limits_of_tokens(&mut tx).await?;
     keep_list_of_backups(&mut tx).await?;
+    if has_log {
+        keep_activity_log(&mut tx).await?;
+    }
     let run = FinishedRun {
         id,
         state: "completed".into(),
@@ -604,6 +614,29 @@ async fn keep_list_of_backups(conn: &mut PgConnection) -> Result<(), BackupError
          FROM previous_runs p, jsonb_populate_record(NULL::backup_runs, p.entry) r",
     )
     .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Adds the entries of this server that the archive lacks, among them the one
+/// of the restore itself. Otherwise a restore would be a way to erase them.
+/// They get new ids, because the archive may have used theirs.
+async fn keep_activity_log(conn: &mut PgConnection) -> Result<(), BackupError> {
+    conn.execute(
+        "INSERT INTO audit_log (created_at, user_id, username, token_name, token_prefix, address, method, route, path, \
+                                station_id, station_name, object, status, error_code) \
+         SELECT p.created_at, u.id, p.username, p.token_name, p.token_prefix, p.address, p.method, p.route, p.path, \
+                s.id, p.station_name, p.object, p.status, p.error_code \
+         FROM surcast_previous.audit_log p \
+         LEFT JOIN users u ON u.id = p.user_id \
+         LEFT JOIN stations s ON s.id = p.station_id \
+         WHERE NOT EXISTS ( \
+             SELECT 1 FROM audit_log a \
+             WHERE a.created_at = p.created_at AND a.username = p.username AND a.method = p.method AND a.path = p.path \
+               AND a.status = p.status) \
+         ORDER BY p.id; \
+         DROP SCHEMA surcast_previous CASCADE",
+    )
     .await?;
     Ok(())
 }

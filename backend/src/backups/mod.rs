@@ -25,13 +25,15 @@ use axum::Router;
 
 use crate::api::AppState;
 
+const RESTORE_ROUTE: &str = "/api/admin/backups/{file_name}/restore";
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/admin/backups", get(handlers::status).post(handlers::create))
         .route("/api/admin/backups/settings", put(handlers::update_settings))
         .route("/api/admin/backups/upload", post(handlers::upload))
         .route("/api/admin/backups/{file_name}", get(handlers::download).delete(handlers::delete))
-        .route("/api/admin/backups/{file_name}/restore", post(handlers::restore))
+        .route(RESTORE_ROUTE, post(handlers::restore))
 }
 
 /// Starts the program again in this process, as it was started before. Works

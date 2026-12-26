@@ -169,8 +169,12 @@ async fn main() {
             tokio::time::sleep(Duration::from_secs(1)).await;
         } => {}
     }
+    let restarting = services.backups.is_restarting();
+    if restarting {
+        services.backups.wait_for_log_entry(&pool).await;
+    }
     logs.flush();
-    if services.backups.is_restarting() {
+    if restarting {
         backups::restart_process();
     }
 }
