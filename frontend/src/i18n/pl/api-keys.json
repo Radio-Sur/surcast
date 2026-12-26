@@ -27,7 +27,7 @@
     },
     "everything": {
       "label": "Wszystko, co może moje konto",
-      "help": "Dla programów, którym ufasz jak sobie. Nie zarządza kontami, hasłami ani tokenami."
+      "help": "Dla programów, którym ufasz jak sobie. Nie zarządza kontami, hasłami, tokenami, kopiami zapasowymi ani skryptami."
     },
     "custom": {
       "label": "Własny wybór",

@@ -733,28 +733,18 @@ async fn execute(state: &AppState, account: &Account, address: Option<IpAddr>, i
     // to a second ago: the station may just have been created.
     account.refresh().await;
     let identity = account.identity.borrow().clone();
-    let outcome = async {
-        let identity = identity.as_ref().ok_or_else(|| AppError::unauthorized("Invalid token".into()))?;
-        identity.require_command(command, station_id)?;
-        let AppState {
-            db,
-            streamers,
-            lifecycle,
-            config,
-            ..
-        } = state;
-        command.run(db, streamers, lifecycle, &config.music_dir, station_id).await
-    }
-    .await;
-    if let Some(identity) = &identity {
-        let actor = Actor {
-            user_id: identity.user.id,
-            token: identity.user.token.clone(),
-            address,
-        };
-        let audit = state.services.logs.audit();
-        audit.command(&state.db, &actor, command.name(), station_id, outcome.as_ref().copied());
-    }
+    let outcome = match identity {
+        Some(identity) => {
+            let allowed = identity.require_command(command, station_id);
+            let actor = Actor {
+                user_id: identity.user.id,
+                token: identity.user.token.clone(),
+                address,
+            };
+            command.execute(state, Some(actor), station_id, allowed).await
+        }
+        None => Err(AppError::unauthorized("Invalid token".into())),
+    };
     CommandResult {
         op: "result",
         id,

@@ -222,6 +222,42 @@ async fn sign_ins_are_recorded_without_what_was_typed_into_the_wrong_field(db: P
     );
 }
 
+/// None of these gets as far as comparing a password or a code.
+#[sqlx::test(migrations = "./migrations")]
+async fn strangers_cannot_fill_the_activity_log_with_an_existing_name(db: PgPool) {
+    use jsonwebtoken::{encode, EncodingKey, Header};
+
+    let api = Api::new(db).await;
+    let admin: Uuid = sqlx::query_scalar("SELECT id FROM users").fetch_one(&api.db).await.unwrap();
+    let claims = json!({ "sub": admin, "exp": 1_000_000_000, "purpose": "two_factor" });
+    let secret = api_common::test_config().jwt_secret;
+    let challenge = encode(&Header::default(), &claims, &EncodingKey::from_secret(secret.as_bytes())).unwrap();
+    api.audit(2).await;
+    for _ in 0..20 {
+        for (path, body) in [
+            ("/api/auth/login", json!({ "username": "admin" })),
+            ("/api/setup/init", json!({ "username": "admin", "password": "x" })),
+            ("/api/auth/login/two-factor", json!({ "challenge": challenge, "code": "123456" })),
+        ] {
+            assert!(api.server.post(path).json(&body).await.status_code().is_client_error(), "{path}");
+        }
+    }
+    // Written after all of them.
+    assert_eq!(
+        api.server
+            .post("/api/auth/login")
+            .json(&json!({ "username": "admin", "password": PASSWORD }))
+            .await
+            .status_code(),
+        200
+    );
+    let entries = api.audit(2 + 3 + 1).await;
+    assert_eq!(part(&entries[0], &["route", "status"]), json!(["/api/auth/login", 200]));
+    let mut refused: Vec<_> = entries[1..4].iter().map(|entry| entry["route"].as_str().unwrap()).collect();
+    refused.sort_unstable();
+    assert_eq!(refused, ["/api/auth/login", "/api/auth/login/two-factor", "/api/setup/init"]);
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn token_calls_name_the_token(db: PgPool) {
     let api = Api::new(db).await;

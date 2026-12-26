@@ -27,7 +27,7 @@
     },
     "everything": {
       "label": "Everything my account may do",
-      "help": "For programs you trust like yourself. It cannot manage accounts, passwords and tokens."
+      "help": "For programs you trust like yourself. It cannot manage accounts, passwords, tokens, backups and scripts."
     },
     "custom": {
       "label": "Custom",

@@ -305,8 +305,8 @@ async fn tokens_of_one_account_have_different_rights(pool: PgPool) {
                 ("GET", "/api/v1/stations/mine/queue", 403, missing),
                 ("POST", "/api/v1/stations/mine/queue", 403, missing),
                 // Routes without a scope, although the account is an administrator.
-                ("GET", "/api/admin/backups", 403, missing),
-                ("GET", "/api/admin/tts/templates", 403, missing),
+                ("GET", "/api/admin/icecast", 403, missing),
+                ("GET", "/api/admin/tts/templates", 403, "TOKEN_NOT_ALLOWED"),
             ],
         )
         .await;
@@ -322,7 +322,7 @@ async fn tokens_of_one_account_have_different_rights(pool: PgPool) {
     panel.expect(&settings, &[("PUT", "/api/v1/stations/mine", 403, missing)]).await;
     let everything = panel.send("PUT", &path, &panel.admin, Some(json!({"scopes": null}))).await;
     assert!(everything.json::<serde_json::Value>()["scopes"].is_null());
-    panel.expect(&settings, &[("GET", "/api/admin/tts/templates", 200, "")]).await;
+    panel.expect(&settings, &[("GET", "/api/admin/icecast", 200, "")]).await;
     panel.send("PUT", &path, &panel.admin, Some(json!({"is_active": false}))).await;
     panel
         .expect(&settings, &[("GET", "/api/v1/stations", 401, "AUTH_INVALID_KEY")])
@@ -344,7 +344,7 @@ async fn a_token_loses_rights_together_with_its_account(pool: PgPool) {
             &token,
             &[
                 ("POST", queue, 201, ""),
-                ("GET", "/api/v1/stations/mine/schedules", 400, ""),
+                ("GET", "/api/v1/stations/mine/schedules", 200, ""),
                 ("POST", "/api/v1/stations/mine/songs", 403, "TOKEN_SCOPE_MISSING"),
                 ("GET", "/api/v1/stations/other/queue", 404, "NOT_FOUND"),
             ],
@@ -407,7 +407,6 @@ async fn a_token_for_one_station_does_not_see_the_others(pool: PgPool) {
                 ("GET", "/api/v1/stations/other", 404, "NOT_FOUND"),
                 ("PUT", "/api/v1/stations/other", 404, "NOT_FOUND"),
                 // An administrator with a limited token is none.
-                ("GET", "/api/admin/tts/templates", 403, "FORBIDDEN"),
                 // Would tell it about, and give it, the other stations.
                 ("GET", "/api/admin/webhooks", 403, "PERMISSION_DENIED"),
                 ("POST", "/api/stations", 403, "PERMISSION_DENIED"),
@@ -444,6 +443,11 @@ async fn tokens_cannot_manage_accounts_and_sessions(pool: PgPool) {
                 ("GET", "/api/users", 403, "TOKEN_NOT_ALLOWED"),
                 ("POST", "/api/users", 403, "TOKEN_NOT_ALLOWED"),
                 ("GET", "/api/roles", 403, "TOKEN_NOT_ALLOWED"),
+                // Would replace the accounts, or run code on the server.
+                ("GET", "/api/admin/backups", 403, "TOKEN_NOT_ALLOWED"),
+                ("POST", "/api/admin/backups/a.zip/restore", 403, "TOKEN_NOT_ALLOWED"),
+                ("POST", "/api/admin/tts/templates", 403, "TOKEN_NOT_ALLOWED"),
+                ("POST", "/api/admin/stereo-tool/software", 403, "TOKEN_NOT_ALLOWED"),
                 ("GET", "/api/admin/icecast", 200, ""),
             ],
         )

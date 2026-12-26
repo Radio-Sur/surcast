@@ -377,18 +377,16 @@ fn unknown_station() -> Outbound {
     }
 }
 
-/// Resolves the station of a command and checks the permission for it. An
-/// invisible station answers like one that does not exist.
-async fn permitted_station(db: &PgPool, access: &Access, station: &str, permission: StationPermission) -> Result<Uuid, Outbound> {
-    let id = resolve_station_id(db, station).await.map_err(|_| unknown_station())?;
-    match access.require_station(id, permission) {
-        Ok(()) => Ok(id),
-        Err(_) if !access.sees(id) => Err(unknown_station()),
-        Err(error) => Err(Outbound::Error {
-            station_id: Some(id),
-            data: error.to_string(),
-            code: error.code(),
-        }),
+/// What a client learns about a refusal or a failure. An invisible station
+/// answers like one that does not exist.
+fn refusal(access: &Access, station_id: Uuid, error: &AppError) -> Outbound {
+    if !access.sees(station_id) {
+        return unknown_station();
+    }
+    Outbound::Error {
+        station_id: Some(station_id),
+        data: error.to_string(),
+        code: error.code(),
     }
 }
 
@@ -405,9 +403,8 @@ async fn ws_recv_task(
         streamers,
         lifecycle,
         config,
-        services,
         ..
-    } = state;
+    } = state.clone();
     let music_dir = config.music_dir;
     // Tokio JoinHandle's Drop detaches a task. Explicitly abort subscriptions
     // even when a reset aborts this receive task rather than ending its loop.
@@ -477,33 +474,26 @@ async fn ws_recv_task(
             Inbound::Play { station_id } => (station_id, Some(StationCommand::Play)),
             Inbound::Pause { station_id } => (station_id, Some(StationCommand::Pause)),
         };
-        let permission = command.map_or(StationPermission::View, StationCommand::permission);
-        let id = match permitted_station(&db, &access, station, permission).await {
-            Ok(id) => id,
-            Err(refusal) => {
-                let _ = out_tx.send(refusal);
-                continue;
-            }
+        let Ok(id) = resolve_station_id(&db, station).await else {
+            let _ = out_tx.send(unknown_station());
+            continue;
         };
+        let permission = command.map_or(StationPermission::View, StationCommand::permission);
+        let allowed = access.require_station(id, permission);
 
         if let Some(command) = command {
-            let outcome = command.run(&db, &streamers, &lifecycle, &music_dir, id).await;
-            // Demo accounts only change their own sandbox.
-            if demo_workspace.is_none() {
-                let audit = services.logs.audit();
-                audit.command(&session.auth_db, &session.actor, command.name(), id, outcome.as_ref().copied());
-            }
-            match outcome {
+            let actor = demo_workspace.is_none().then(|| session.actor.clone());
+            match command.execute(&state, actor, id, allowed).await {
                 // Nothing to skip or pause: the panel shows a stopped station already.
                 Err(error) if error.code() != "STREAM_NOT_PLAYING" => {
-                    let _ = out_tx.send(Outbound::Error {
-                        station_id: Some(id),
-                        data: error.to_string(),
-                        code: error.code(),
-                    });
+                    let _ = out_tx.send(refusal(&access, id, &error));
                 }
                 _ => {}
             }
+            continue;
+        }
+        if let Err(error) = allowed {
+            let _ = out_tx.send(refusal(&access, id, &error));
             continue;
         }
 

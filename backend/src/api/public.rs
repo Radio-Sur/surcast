@@ -38,11 +38,15 @@ impl Gate {
     }
 }
 
-/// Areas of the panel that manage accounts and sessions. A stolen token must
-/// not turn into more than it is.
+/// Areas that manage accounts and sessions, run code on the server or replace
+/// its data. A stolen token must not turn into more than it is.
 fn needs_session(path: &str) -> bool {
-    let area = path.split('/').next().unwrap_or_default();
-    matches!(area, "auth" | "account" | "api-keys" | "setup" | "users" | "roles")
+    let mut parts = path.split('/');
+    match parts.next().unwrap_or_default() {
+        "auth" | "account" | "api-keys" | "setup" | "users" | "roles" => true,
+        "admin" => !matches!(parts.next(), Some("icecast" | "settings" | "web" | "webhooks")),
+        _ => false,
+    }
 }
 
 /// Runs around the whole router. A request with an API token leaves it with an

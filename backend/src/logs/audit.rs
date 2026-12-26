@@ -4,7 +4,9 @@ mod list;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::body::{to_bytes, Body};
 use axum::extract::{MatchedPath, Query, RawPathParams, Request, State};
@@ -19,14 +21,20 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
 use crate::api::AppState;
 use crate::auth::middleware::{AuthUser, TokenGrant};
-use crate::auth::throttle::ClientAddress;
+use crate::auth::throttle::{network, ClientAddress};
 use crate::errors::{generic_code, AppError, DbResult, ErrorCode};
 
 const QUEUE: usize = 1024;
+/// How often the program log says that entries are missing.
+const REPORT_INTERVAL: Duration = Duration::from_secs(60);
+const REFUSAL_WINDOW: Duration = Duration::from_secs(60);
+/// Refused sign-ins within the window that were not checked, all together.
+const MAX_REFUSALS: usize = 60;
 /// Longer paths and names are cut off.
 const MAX_TEXT: usize = 500;
 /// Requests and answers of a sign-in are far smaller.
@@ -124,22 +132,48 @@ fn shorten(mut text: String) -> String {
 /// Writes entries in the background, so that no request waits for them.
 #[derive(Default)]
 pub struct AuditLog {
-    queue: OnceLock<mpsc::Sender<Record>>,
+    changes: OnceLock<Queue>,
+    /// Apart from the changes: strangers can cause these without end.
+    sign_ins: OnceLock<Queue>,
+}
+
+/// Entries on their way into the database.
+#[derive(Clone)]
+struct Queue {
+    records: mpsc::Sender<Record>,
+    /// Entries that found the queue full.
+    missing: Arc<AtomicU64>,
+}
+
+impl Queue {
+    fn start(db: &PgPool, content: &'static str, limit: Option<RefusalLimit>) -> Self {
+        let (records, waiting) = mpsc::channel(QUEUE);
+        let missing = Arc::default();
+        tokio::spawn(write_all(db.clone(), waiting, Arc::clone(&missing), content, limit));
+        Self { records, missing }
+    }
+
+    fn send(&self, record: Record) {
+        if self.records.try_send(record).is_err() {
+            self.missing.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 }
 
 impl AuditLog {
-    fn queue(&self, db: &PgPool) -> &mpsc::Sender<Record> {
-        self.queue.get_or_init(|| {
-            let (sender, records) = mpsc::channel(QUEUE);
-            tokio::spawn(write_all(db.clone(), records));
-            sender
-        })
+    fn changes(&self, db: &PgPool) -> &Queue {
+        self.changes.get_or_init(|| Queue::start(db, "changes", None))
+    }
+
+    fn sign_ins(&self, db: &PgPool) -> &Queue {
+        self.sign_ins
+            .get_or_init(|| Queue::start(db, "sign-ins", Some(RefusalLimit::default())))
     }
 
     /// A playback command that came through a WebSocket. Listed like the HTTP
     /// request that does the same: `command` is the last part of its path, or
     /// `start` for `play`.
-    pub fn command(&self, db: &PgPool, actor: &Actor, command: &str, station_id: Uuid, outcome: Result<(), &AppError>) {
+    pub(crate) fn command(&self, db: &PgPool, actor: &Actor, command: &str, station_id: Uuid, outcome: Result<(), &AppError>) {
         let account = Account::Known {
             id: actor.user_id,
             username: None,
@@ -154,31 +188,85 @@ impl AuditLog {
             Ok(()) => (StatusCode::OK.as_u16(), None),
             Err(error) => (error.status().as_u16(), Some(error.code())),
         };
-        send(self.queue(db), record);
+        self.changes(db).send(record);
     }
 }
 
-fn send(queue: &mpsc::Sender<Record>, record: Record) {
-    if let Err(error) = queue.try_send(record) {
-        let record = error.into_inner();
-        tracing::error!(
-            record.method,
-            record.path,
-            record.status,
-            "the activity log is overloaded, an entry is missing"
-        );
+async fn write_all(
+    db: PgPool,
+    mut records: mpsc::Receiver<Record>,
+    missing: Arc<AtomicU64>,
+    content: &'static str,
+    mut limit: Option<RefusalLimit>,
+) {
+    let mut report = tokio::time::interval(REPORT_INTERVAL);
+    report.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            record = records.recv() => {
+                let Some(record) = record else { return };
+                if let Some(limit) = &mut limit {
+                    if !was_checked(&db, &record).await && !limit.admits(&record, Instant::now()) {
+                        continue;
+                    }
+                }
+                let mut written = write(&db, &record).await;
+                // The account or station was deleted meanwhile; the next
+                // attempt no longer finds it.
+                while written.as_ref().is_err_and(is_foreign_key_violation) {
+                    written = write(&db, &record).await;
+                }
+                // Logged by `db_error`; the next one may work again.
+                let _ = written.db_error("failed to write the activity log");
+            }
+            _ = report.tick() => {
+                let missing = missing.swap(0, Ordering::Relaxed);
+                if missing > 0 {
+                    tracing::error!(missing, "the activity log was overloaded, some {content} are not in it");
+                }
+            }
+        }
     }
 }
 
-async fn write_all(db: PgPool, mut records: mpsc::Receiver<Record>) {
-    while let Some(record) = records.recv().await {
-        // Logged by `db_error`; the next one may work again.
-        let _ = write(&db, &record).await;
+/// Whether a sign-in succeeded, or failed only when the password or the code of
+/// an account was compared. The login throttle limits how often that happens.
+async fn was_checked(db: &PgPool, record: &Record) -> bool {
+    match record.error_code {
+        None => record.status < 400,
+        Some("TWO_FACTOR_INVALID") => true,
+        Some("AUTH_INVALID_CREDENTIALS") => match &record.account {
+            Account::Known { .. } => true,
+            Account::Entered(name) => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)")
+                .bind(name)
+                .fetch_one(db)
+                .await
+                .db_error("failed to look up the account of a sign-in")
+                .unwrap_or(false),
+        },
+        Some(_) => false,
     }
 }
 
-/// Refused sign-ins that anybody can cause without end are stored once a
-/// minute per address.
+/// Keeps other refused sign-ins, which cost a stranger nothing, from filling the
+/// log: the same one once a minute per client, and few of them altogether.
+#[derive(Default)]
+struct RefusalLimit {
+    recent: HashMap<(Option<IpAddr>, String, u16, Option<&'static str>), Instant>,
+}
+
+impl RefusalLimit {
+    fn admits(&mut self, record: &Record, now: Instant) -> bool {
+        self.recent.retain(|_, at| now.duration_since(*at) < REFUSAL_WINDOW);
+        let key = (record.address.map(network), record.route.clone(), record.status, record.error_code);
+        if self.recent.len() >= MAX_REFUSALS || self.recent.contains_key(&key) {
+            return false;
+        }
+        self.recent.insert(key, now);
+        true
+    }
+}
+
 const INSERT: &str = "INSERT INTO audit_log \
         (created_at, user_id, username, token_name, token_prefix, address, method, route, path, \
          station_id, station_name, object, status, error_code) \
@@ -186,13 +274,13 @@ const INSERT: &str = "INSERT INTO audit_log \
          s.id, COALESCE($12, s.name), $13, $14, $15 \
      FROM (SELECT 1) one \
      LEFT JOIN users u ON u.id = $2 OR u.username = $3 \
-     LEFT JOIN stations s ON s.id = $11 \
-     WHERE $3::text IS NULL OR (u.id IS NOT NULL AND $14 <> 429) OR NOT EXISTS ( \
-         SELECT 1 FROM audit_log a \
-         WHERE a.created_at > $1 - INTERVAL '1 minute' AND a.route = $9 AND a.username = COALESCE(u.username, '') \
-           AND a.address IS NOT DISTINCT FROM $7 AND a.error_code IS NOT DISTINCT FROM $15)";
+     LEFT JOIN stations s ON s.id = $11";
 
-async fn write(db: &PgPool, record: &Record) -> Result<(), AppError> {
+fn is_foreign_key_violation(error: &sqlx::Error) -> bool {
+    error.as_database_error().is_some_and(|error| error.is_foreign_key_violation())
+}
+
+async fn write(db: &PgPool, record: &Record) -> Result<(), sqlx::Error> {
     let (user_id, entered, username) = match &record.account {
         Account::Known { id, username } => (Some(id), None, username.as_deref()),
         Account::Entered(name) => (None, Some(name), None),
@@ -214,8 +302,7 @@ async fn write(db: &PgPool, record: &Record) -> Result<(), AppError> {
         .bind(record.status as i16)
         .bind(record.error_code)
         .execute(db)
-        .await
-        .db_error("failed to write the activity log")?;
+        .await?;
     Ok(())
 }
 
@@ -223,7 +310,7 @@ async fn write(db: &PgPool, record: &Record) -> Result<(), AppError> {
 /// connection early.
 struct Pending {
     record: Option<Record>,
-    queue: mpsc::Sender<Record>,
+    queue: Queue,
 }
 
 impl Pending {
@@ -241,7 +328,7 @@ impl Drop for Pending {
             if std::thread::panicking() {
                 record.status = StatusCode::INTERNAL_SERVER_ERROR.as_u16();
             }
-            send(&self.queue, record);
+            self.queue.send(record);
         }
     }
 }
@@ -290,7 +377,7 @@ pub async fn record(
     record.object = names.object.map(shorten);
     let pending = Pending {
         record: Some(record),
-        queue: state.services.logs.audit().queue(&state.auth_db).clone(),
+        queue: state.services.logs.audit().changes(&state.auth_db).clone(),
     };
     let response = next.run(request).await;
     pending.finish(&response, error_code(&response));
@@ -405,11 +492,18 @@ pub async fn record_sign_in(
     let Ok(body) = to_bytes(body, MAX_SIGN_IN_BODY).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let account = entered_account(&body, &state.config.jwt_secret);
+    let mut account = entered_account(&body, &state.config.jwt_secret);
+    if let Account::Entered(name) = &mut account {
+        // The new account is named without these spaces. A login compares the
+        // name as it is, which would be a different account.
+        if route == SETUP {
+            *name = name.trim().to_owned();
+        }
+    }
     let record = Record::new(account, address, &parts.method, route, parts.uri.path());
     let pending = Pending {
         record: Some(record),
-        queue: state.services.logs.audit().queue(&state.auth_db).clone(),
+        queue: state.services.logs.audit().sign_ins(&state.auth_db).clone(),
     };
     let response = next.run(Request::from_parts(parts, body.into())).await;
     if !response.status().is_success() {
@@ -455,7 +549,7 @@ fn entered_account(body: &[u8], jwt_secret: &str) -> Account {
             id: token.claims.sub,
             username: None,
         },
-        None => Account::Entered(entered.username.unwrap_or_default().trim().to_owned()),
+        None => Account::Entered(entered.username.unwrap_or_default()),
     }
 }
 
@@ -524,7 +618,7 @@ mod tests {
                 LOGIN.into(),
                 LOGIN,
             )),
-            queue: log.queue(&db).clone(),
+            queue: log.changes(&db).clone(),
         });
 
         let station_name = Some("Radio".to_owned());
@@ -537,6 +631,86 @@ mod tests {
                 ("ola".into(), LOGIN.into(), None, 499, None),
             ]
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_entry_survives_that_its_station_is_deleted_meanwhile(db: PgPool) {
+        let (user_id, station): (Uuid, Uuid) = sqlx::query_as(
+            "WITH u AS (INSERT INTO users (username, password_hash) VALUES ('ola', 'x') RETURNING id) \
+             INSERT INTO stations (name, created_by) SELECT 'Radio', id FROM u RETURNING created_by, id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let mut deletion = db.begin().await.unwrap();
+        sqlx::query("DELETE FROM stations WHERE id = $1")
+            .bind(station)
+            .execute(&mut *deletion)
+            .await
+            .unwrap();
+        let actor = Actor {
+            user_id,
+            token: None,
+            address: None,
+        };
+        let log = AuditLog::default();
+        log.command(&db, &actor, "stop", station, Ok(()));
+        let blocked = async {
+            let query = "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')";
+            while !sqlx::query_scalar::<_, bool>(query).fetch_one(&db).await.unwrap() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), blocked).await.unwrap();
+        deletion.commit().await.unwrap();
+        let path = format!("/api/stations/{station}/stream/stop");
+        assert_eq!(rows(&db, 1).await, [("ola".into(), path, None, 200, None)]);
+    }
+
+    fn refusal(account: Account, address: &str, status: u16, error_code: &'static str) -> Record {
+        let mut record = Record::new(account, address.parse().ok(), &Method::POST, LOGIN.into(), LOGIN);
+        (record.status, record.error_code) = (status, Some(error_code));
+        record
+    }
+
+    #[test]
+    fn refusals_that_cost_nothing_are_kept_once_a_minute_and_never_many() {
+        let mut limit = RefusalLimit::default();
+        let start = Instant::now();
+        let mut admits = |address: &str, code, seconds| {
+            let record = refusal(Account::Entered("admin".into()), address, 422, code);
+            limit.admits(&record, start + Duration::from_secs(seconds))
+        };
+        assert!(admits("2001:db8:0:1::1", "BAD_REQUEST", 0));
+        assert!(!admits("2001:db8:0:1::2", "BAD_REQUEST", 59), "one client owns the whole network");
+        assert!(admits("2001:db8:0:1::1", "PASSWORD_INVALID", 59));
+        assert!(admits("2001:db8:0:1::1", "BAD_REQUEST", 60));
+        let kept = (0..1000)
+            .filter(|number| admits(&format!("2001:db8:1:{number:x}::1"), "BAD_REQUEST", 61))
+            .count();
+        assert_eq!(kept, MAX_REFUSALS - 2);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_flood_of_sign_ins_does_not_displace_changes(db: PgPool) {
+        let (user_id, station): (Uuid, Uuid) = (Uuid::nil(), Uuid::nil());
+        let log = AuditLog::default();
+        // Nothing is written in between: the test does not yield.
+        for _ in 0..QUEUE + 5 {
+            let record = refusal(Account::Entered("admin".into()), "203.0.113.7", 422, "BAD_REQUEST");
+            log.sign_ins(&db).send(record);
+        }
+        let actor = Actor {
+            user_id,
+            token: None,
+            address: None,
+        };
+        log.command(&db, &actor, "stop", station, Ok(()));
+        assert_eq!(log.sign_ins(&db).missing.load(Ordering::Relaxed), 5);
+        assert_eq!(log.changes(&db).missing.load(Ordering::Relaxed), 0);
+        let mut paths: Vec<_> = rows(&db, 2).await.into_iter().map(|row| row.1).collect();
+        paths.sort();
+        assert_eq!(paths, [LOGIN.to_owned(), format!("/api/stations/{station}/stream/stop")]);
     }
 
     #[test]

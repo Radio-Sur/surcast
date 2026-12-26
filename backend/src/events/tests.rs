@@ -29,17 +29,44 @@ fn data(events: &[std::sync::Arc<Event>], event_type: &str) -> Value {
 }
 
 async fn command(radio: &Radio, command: StationCommand) {
-    let state = &radio.state;
-    command
-        .run(
-            &state.db,
-            &state.streamers,
-            &state.lifecycle,
-            &state.config.music_dir,
-            radio.station,
-        )
-        .await
-        .unwrap();
+    command.execute(&radio.state, None, radio.station, Ok(())).await.unwrap();
+}
+
+/// The connection of whoever sent it may end at any moment.
+#[tokio::test]
+async fn a_command_is_carried_out_and_recorded_without_its_sender() {
+    run_with_test_db(async |db| {
+        let radio = Radio::new(&db.pool).await;
+        let state = &radio.state;
+        command(&radio, StationCommand::Start).await;
+        let actor = crate::logs::audit::Actor {
+            user_id: radio.owner,
+            token: None,
+            address: None,
+        };
+        let held = state.lifecycle.lock(radio.station).await;
+        let stop = StationCommand::Stop.execute(state, Some(actor), radio.station, Ok(()));
+        let sender = tokio::time::timeout(std::time::Duration::from_millis(50), stop).await;
+        assert!(sender.is_err(), "the command still waits");
+        drop(held);
+
+        let recorded = async {
+            loop {
+                let path: Option<String> = sqlx::query_scalar("SELECT path FROM audit_log WHERE status = 200")
+                    .fetch_optional(&db.pool)
+                    .await
+                    .unwrap();
+                match path {
+                    Some(path) => break path,
+                    None => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+                }
+            }
+        };
+        let path = tokio::time::timeout(std::time::Duration::from_secs(15), recorded).await.unwrap();
+        assert_eq!(path, format!("/api/stations/{}/stream/stop", radio.station));
+        assert!(state.streamers.lock().unwrap().is_empty());
+    })
+    .await;
 }
 
 async fn sync_queue(radio: &Radio) {

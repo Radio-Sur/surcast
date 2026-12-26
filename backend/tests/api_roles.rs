@@ -626,6 +626,23 @@ async fn sockets_show_and_control_only_permitted_stations(pool: PgPool) {
         .await
         .unwrap();
     assert!(!started);
+    let mut recorded: Vec<(String, i16, Option<String>)> = Vec::new();
+    for _ in 0..200 {
+        recorded = sqlx::query_as("SELECT path, status, error_code FROM audit_log WHERE username = 'dj' AND station_id = $1 ORDER BY id")
+            .bind(mine)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        if recorded.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let refused = |command| {
+        let path = format!("/api/stations/{mine}/stream/{command}");
+        (path, 403, Some("PERMISSION_DENIED".to_owned()))
+    };
+    assert_eq!(recorded, [refused("play"), refused("pause")]);
 
     // Nothing plays, so an allowed skip is silent and the subscription answers next.
     socket.send_json(&json!({"type": "skip", "station_id": mine})).await;

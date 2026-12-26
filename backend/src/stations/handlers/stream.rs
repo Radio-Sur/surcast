@@ -7,13 +7,14 @@ use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedMutexGuard};
 use uuid::Uuid;
 
-use crate::api::StreamersMap;
+use crate::api::{AppState, StreamersMap};
 use crate::auth::permissions::StationPermission;
 use crate::blocks::models::PlaySettings;
 use crate::broadcast::output::{MountOutput, OutputState};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 use crate::events::{EventBus, EventData, StationEvents};
+use crate::logs::audit::Actor;
 use crate::scheduling::service::auto_fill::count_upcoming;
 use crate::stations::models::Station;
 use crate::stations::repository;
@@ -1060,15 +1061,47 @@ impl StationCommand {
         }
     }
 
-    /// The caller has checked the permission.
-    pub async fn run(
+    /// Carries out the command and notes it in the activity log, or notes only
+    /// why it is not `allowed`. Both happen also when the caller is dropped
+    /// because its connection ended.
+    ///
+    /// Demo accounts have no `actor`: they only change their own sandbox. Their
+    /// commands end with the caller, who holds the gate of that sandbox.
+    pub async fn execute(
         self,
-        db: &PgPool,
-        streamers: &StreamersMap,
-        lifecycle: &Arc<StationLifecycleLocks>,
-        music_dir: &str,
+        state: &AppState,
+        actor: Option<Actor>,
         station_id: Uuid,
+        allowed: Result<(), AppError>,
     ) -> Result<(), AppError> {
+        let Some(actor) = actor else {
+            allowed?;
+            return self.run(state, station_id).await;
+        };
+        let state = state.clone();
+        let work = async move {
+            let outcome = match allowed {
+                Ok(()) => self.run(&state, station_id).await,
+                Err(refusal) => Err(refusal),
+            };
+            let audit = state.services.logs.audit();
+            audit.command(&state.auth_db, &actor, self.name(), station_id, outcome.as_ref().copied());
+            outcome
+        };
+        tokio::spawn(work)
+            .await
+            .map_err(|error| AppError::internal(format!("station command failed: {error}")))?
+    }
+
+    async fn run(self, state: &AppState, station_id: Uuid) -> Result<(), AppError> {
+        let AppState {
+            db,
+            streamers,
+            lifecycle,
+            config,
+            ..
+        } = state;
+        let music_dir = &config.music_dir;
         match self {
             Self::Play | Self::Start => play_station(db, streamers, lifecycle, music_dir, station_id).await,
             Self::Pause => pause_station(streamers, station_id).await,
