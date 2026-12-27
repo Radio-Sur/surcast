@@ -43,7 +43,7 @@ Copy `.env.example` to `.env` and adjust the values:
 | `SERVER_PORT`         | Backend port                                  | `3001`                      |
 | `MUSIC_DIR`           | Music library directory (original filenames, subfolders allowed) | `./music` |
 | `TTS_DIR`             | TTS clips and the managed Python environment; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.tts` |
-| `RECORDINGS_DIR`      | Recordings of live shows; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
+| `RECORDINGS_DIR`      | Recordings of live shows and of whole programs; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
 | `JINGLES_DIR`         | Uploaded jingles                              | `<MUSIC_DIR>.jingles`       |
 | `BACKUP_DIR`          | Backups made in the panel                     | `<MUSIC_DIR>.backups`       |
 | `STEREO_TOOL_DIR`     | The Stereo Tool program and presets           | `<MUSIC_DIR>.stereotool`    |
@@ -101,12 +101,18 @@ scripts/dev        # starts postgres, then backend (cargo watch) + frontend
 - **Demo** accounts work in a sandbox.
 
 DJs have separate accounts, kept per station, which cannot sign in to the panel.
+They have a page of their own, see [Live shows](#live-shows).
 
 Every account except demo can turn on two-factor sign-in under *My account*:
 signing in then also takes a six-digit code from an authenticator app, or one
 of ten recovery codes. If someone loses both, an administrator can reset it
 under *Users*. The codes depend on the time, so the clock of the server must be
 right (NTP).
+
+*My account* also lists where you are signed in and can sign out each device,
+which then loses access within seconds. A device that does not open the panel for
+`JWT_REFRESH_EXPIRY` seconds, a week by default, has to sign in again. After the
+upgrade to the version that introduced this list, everybody signs in once.
 
 ## HTTPS
 
@@ -166,9 +172,46 @@ password. The station has to be started; the queue waits until the show is over.
   are listed in the *Recordings* tab.
 - DJ accounts can be limited to a weekly schedule.
 
+DJs sign in at `/dj` with the same username and password; the *DJ* tab has the
+link to give them. The page shows how to connect, how much time is left and when
+the next slot begins, warns before the server disconnects them, and offers their
+own recordings. While a DJ is on air it also has buttons for jingles, unless the
+station turns them off. Signing out ends the session on that device; a new
+password or switching the account off ends all of them at once and disconnects
+a running show.
+
 The port accepts plain connections and, once a certificate is set up in
 *Administration → HTTPS*, also TLS. Without TLS passwords and audio travel
 unencrypted, as usual for this protocol.
+
+## Covers and tags
+
+Editing a song changes the library only. *Also write to the file* puts title,
+artist and album into the tags of the audio file as well; a cover is always
+stored in the file. Everything else in the file stays, and a song that is on air
+goes on playing. MP3, FLAC, OGG, Opus, M4A, AAC and WAV can be changed, WMA
+cannot. The server needs permission to write to the music folder.
+
+## Duplicates
+
+*Songs → Duplicates* lists songs that are in the library more than once: files
+with the same audio, whatever their tags say, and songs with the same artist,
+title and length. Live versions and remixes count as other songs. Every file is
+examined once in the background, so after an upgrade the list grows for a while.
+Merging keeps one song in all playlists, stations and queues and deletes the
+files of the others; a song that is on air cannot be removed.
+
+## Program recording
+
+Besides single shows, a station can record **everything it broadcasts**, as
+listeners hear it. Turn it on in the *Recordings* tab; it is off by default. A
+new file starts at full clock times, for example every hour. Old files are
+deleted after a number of days or when they take too much space, whichever comes
+first. Recording pauses while less than 1 GB is free on the disk.
+
+A day takes about 1.3 GB at 128 kbit/s. Backups never contain these files. Find
+out what your licences allow: recording a broadcast may be subject to the rights
+of others.
 
 ## Loudness
 
@@ -183,8 +226,45 @@ The *Jingles* tab of a station holds sets of jingles and the rules that play
 them: every few songs, before or after songs of a playlist, at fixed times or in
 intervals. Listeners see the title of a jingle only if its set says so.
 
-Jingles and spoken blocks take a turn in the queue or play **over the current
-audio**, with the music turned down underneath.
+Jingles and spoken blocks take a turn in the queue, play **over the current
+audio**, or play **over two songs**: they start some seconds before one song
+ends, and the next one starts some seconds before they end. A long announcement
+is heard alone in between; one that is not ready in time leaves the usual
+transition. Next to speech or an ad there is no such overlap. The music is turned
+down underneath unless you switch that off.
+
+The **jingle deck** on the *Queue* tab plays a jingle the moment its button is
+pressed, over a song, a live DJ or silence, and turns everything else down
+meanwhile. The DJ hears it only on the stream, not in their own software.
+
+## Advertising
+
+The *Ads* tab of a station holds campaigns: so many plays a day of one or more
+spots, between two dates, if you like only on some days and at some hours.
+Spots are heard in **ad breaks**, at fixed times or every few minutes, after the
+song that plays then. Each break takes the campaigns that are furthest behind
+for the day and never two spots of the same advertiser. Without a break no spot
+is heard.
+
+Only what listeners really heard counts, from 90% of a spot. A spot that was
+skipped or did not air because of a DJ is made up later the same day; what is
+still missing at midnight is reported as missed. The report shows planned, aired
+and missed plays for each day, can be exported as CSV, and stays when a campaign
+is deleted.
+
+## When playback fails
+
+A station whose playback breaks down starts it again by itself, first after a
+second and then less and less often, but at least every minute, until it works or
+you stop or pause the station. A song that fails twice in a row is passed
+over. If none of the next files can be read either, for example because a network
+drive is gone, the queue waits as it is until they are back.
+
+**Emergency audio**, in the *Settings* tab, fills the silence meanwhile, and also
+when the queue is empty: after a few seconds listeners hear songs of a playlist
+you choose, until the queue plays again. Songs whose dates do not include today
+are left out; when none remains, it is silent. It is off by default and stays
+silent while the station is paused. Webhooks can tell you about both.
 
 ## AutoDJ
 
@@ -196,6 +276,22 @@ rules are relaxed, so the station never goes silent.
 
 A schedule slot starts when the queue gets there, after the current song, or
 exactly on time.
+
+## Holidays and dates
+
+The *Schedule* tab holds the holidays of a station, for one date or every year.
+Events, weekly schedules and the rules for jingles and TTS can leave holidays
+out or take place only on them; an event only for holidays then comes before the
+usual program. The day something begins on counts, so a night that begins before
+a holiday runs to its end. To skip a single date of a repeating event, click it
+in the calendar; it can be brought back the same way. Weekly schedules are
+changed through the API.
+
+Songs, jingles and rules can have a first and a last day, both included, by the
+clock of the server. Outside these days nothing automatic plays them, not even
+emergency audio, so a playlist with nothing but expired songs is silent. Songs
+and jingles you add to the queue yourself always play; the jingle deck and "the
+next one of the set" offer only what is valid today.
 
 ## Stereo Tool
 
@@ -228,8 +324,9 @@ Programs that want to know what happens connect to the WebSocket
 ## Backups
 
 *Administration → Backups* makes backups by hand or on a schedule and restores
-them. They contain the database, jingles and presets; music and recordings are
-optional. Spoken clips are not included and are made again.
+them. They contain the database, jingles and presets; music and recordings of
+shows are optional. Recordings of the whole program are not included, and spoken
+clips are made again.
 
 A backup contains password hashes, tokens' hashes, two-factor secrets, private
 keys and the passwords of Icecast and webhooks. Keep it as safe as the server,
@@ -258,7 +355,8 @@ Surcast does not include one. Players read what is on air from the public
 ## Data retention
 
 *Administration → System* sets how many days play history, listener statistics,
-recordings and logs are kept. `0` keeps them forever.
+recordings of shows and logs are kept. `0` keeps them forever. Recordings of the
+whole program have their own limits per station.
 
 ## TTS
 
