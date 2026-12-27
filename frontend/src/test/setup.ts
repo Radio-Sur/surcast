@@ -13,6 +13,7 @@ import { resetLogsState } from "@/mocks/handlers/logs";
 import { resetMountsState } from "@/mocks/handlers/mounts";
 import { resetProgramRecordingState } from "@/mocks/handlers/program-recording";
 import { seedRoles } from "@/mocks/handlers/roles";
+import { resetScheduleState } from "@/mocks/handlers/schedule";
 import { resetStereoToolState } from "@/mocks/handlers/stereo-tool";
 import { resetTtsState } from "@/mocks/handlers/tts";
 import { resetTwoFactorState } from "@/mocks/handlers/two-factor";
@@ -116,5 +117,6 @@ afterEach(() => {
   resetCampaignsState();
   resetBackupsState();
   resetAutoDjState();
+  resetScheduleState();
 });
 afterAll(() => server.close());

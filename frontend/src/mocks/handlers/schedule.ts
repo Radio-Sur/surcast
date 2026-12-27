@@ -1,8 +1,20 @@
 import { HttpResponse, http } from "msw";
-import { fakeScheduleEvent } from "@/mocks/data";
+import { fakeScheduleEntry, fakeScheduleEvent } from "@/mocks/data";
+import type { ScheduleEntry } from "@/types";
 
 const schedules = new Map<string, ReturnType<typeof fakeScheduleEvent>[]>();
-const scheduleEntries = new Map<string, { id: string; day_of_week: number; start_time: string; end_time: string }[]>();
+const scheduleEntries = new Map<string, ScheduleEntry[]>();
+
+export function resetScheduleState() {
+  schedules.clear();
+  scheduleEntries.clear();
+}
+
+export function seedSchedule(overrides: Partial<ScheduleEntry> & { station_id: string }) {
+  const entry = fakeScheduleEntry(overrides);
+  scheduleEntries.set(entry.station_id, [...(scheduleEntries.get(entry.station_id) ?? []), entry]);
+  return entry;
+}
 
 export function seedScheduleEvents(stationId = "1", count = 1) {
   const events: ReturnType<typeof fakeScheduleEvent>[] = [];
@@ -61,16 +73,12 @@ export const scheduleHandlers = [
   }),
 
   http.post("/api/stations/:id/schedules", async ({ params, request }) => {
-    const body = (await request.json()) as { day_of_week: number; start_time: string; end_time: string };
-    const current = scheduleEntries.get(params.id as string) || [];
-    const entry = { id: String(Date.now()), ...body };
-    current.push(entry);
-    scheduleEntries.set(params.id as string, current);
-    return HttpResponse.json(entry, { status: 201 });
+    const body = (await request.json()) as Partial<ScheduleEntry>;
+    return HttpResponse.json(seedSchedule({ ...body, station_id: params.id as string }), { status: 201 });
   }),
 
   http.put("/api/stations/:id/schedules/:scheduleId", async ({ params, request }) => {
-    const body = (await request.json()) as { day_of_week?: number; start_time?: string; end_time?: string };
+    const body = (await request.json()) as Partial<ScheduleEntry>;
     const current = scheduleEntries.get(params.id as string) || [];
     const idx = current.findIndex((e) => e.id === (params.scheduleId as string));
     if (idx === -1) return HttpResponse.json({ error: "Not found" }, { status: 404 });

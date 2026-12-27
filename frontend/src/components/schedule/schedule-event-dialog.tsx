@@ -1,34 +1,19 @@
 import { Warning } from "@mui/icons-material";
 import Lock from "@mui/icons-material/Lock";
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  TextField,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { ClockSelect } from "@/components/auto-dj/clock-select";
 import { HolidayRuleField } from "@/components/holiday-rule-field";
-import { AutoDJFormFields } from "@/components/schedule/auto-dj-form-fields";
-import { useClocks } from "@/hooks/use-auto-dj";
-import { useAutoFill } from "@/hooks/use-auto-fill";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useUpdateScheduleEvent } from "@/hooks/use-schedule-events";
 import { formatDate } from "@/lib/format-date-time";
+import { reportHttpError } from "@/lib/report-error";
 import { RecurrencePicker } from "@/pages/stations/recurrence-picker";
-import type { Playlist, ScheduleEvent, ScheduleSourceType } from "@/types";
+import { useSnackbar } from "@/providers/snackbar-provider";
+import type { Playlist, ScheduleEvent } from "@/types";
 import { OccurrenceAlert } from "./occurrence-alert";
 import { eventLabel, fmtDuration } from "./schedule-utils";
-import { StartModeField } from "./start-mode-field";
+import { SlotProgramFields } from "./slot-program-fields";
 import { useScheduleEventForm } from "./use-schedule-event-form";
-
-const SOURCES: ScheduleSourceType[] = ["playlist", "station_library", "global_library", "weighted_playlists", "clock"];
 
 export function ScheduleEventDialog({
   open,
@@ -57,11 +42,10 @@ export function ScheduleEventDialog({
   onDelete: (event: ScheduleEvent) => void;
 }) {
   const { t } = useTranslation();
-  // The backend keeps clocks and holidays closed for demo accounts.
+  // The backend keeps holidays closed for demo accounts.
   const { isDemo } = usePermissions();
-  const withClocks = !isDemo;
-  const { data: clocks } = useClocks(stationId, withClocks);
-  const { data: autoFill } = useAutoFill(stationId);
+  const { showError } = useSnackbar();
+  const updateEvent = useUpdateScheduleEvent(stationId);
 
   const {
     form,
@@ -69,7 +53,6 @@ export function ScheduleEventDialog({
     error,
     setError,
     selectedPlaylist,
-    isChart,
     endTimeAutoCalc,
     formOvernight,
     isPastEvent,
@@ -110,7 +93,20 @@ export function ScheduleEventDialog({
       <DialogContent>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 1 }}>
           {canSkip && (
-            <OccurrenceAlert stationId={stationId} event={editingEvent} date={occurrenceDate} onChanged={onClose} />
+            <OccurrenceAlert
+              excludedDates={editingEvent.excluded_dates}
+              date={occurrenceDate}
+              pending={updateEvent.isPending}
+              onChange={(excluded_dates) =>
+                updateEvent.mutate(
+                  { id: editingEvent.id, data: { excluded_dates } },
+                  {
+                    onSuccess: onClose,
+                    onError: (err) => reportHttpError(showError, err, "Failed to change the date"),
+                  },
+                )
+              }
+            />
           )}
           {isPastEvent && (
             <Alert severity="info" icon={<Lock fontSize="small" />}>
@@ -206,67 +202,13 @@ export function ScheduleEventDialog({
             />
           )}
 
-          <TextField
-            select
-            size="small"
-            label={t("schedule:dialog_source_type")}
-            value={form.source_type}
-            onChange={(e) => setForm({ ...form, source_type: e.target.value as ScheduleSourceType })}
-            disabled={isReadOnly}
-          >
-            {SOURCES.filter((k) => withClocks || k !== "clock").map((k) => (
-              <MenuItem key={k} value={k}>
-                {t(`schedule:source_type_${k}`)}
-              </MenuItem>
-            ))}
-          </TextField>
-
-          {form.source_type === "playlist" && (
-            <TextField
-              select
-              size="small"
-              label={t("schedule:dialog_playlist")}
-              value={selectedPlaylist?.id ?? ""}
-              onChange={(e) => setForm({ ...form, playlist_id: e.target.value })}
-              disabled={isReadOnly}
-            >
-              {playlists.map((p) => (
-                <MenuItem key={p.id} value={p.id}>
-                  {p.name}
-                  {p.total_duration_seconds > 0 ? ` (${fmtDuration(p.total_duration_seconds)})` : ""}
-                </MenuItem>
-              ))}
-            </TextField>
-          )}
-
-          {form.source_type === "clock" && (
-            <ClockSelect
-              clocks={clocks}
-              value={form.clock_id}
-              error={t("auto-dj:clock_missing")}
-              disabled={isReadOnly}
-              onChange={(clock_id) => setForm({ ...form, clock_id })}
-            />
-          )}
-
-          {isChart ? (
-            <Typography variant="body2" color="text.secondary">
-              {t("schedule:dialog_chart_hint")}
-            </Typography>
-          ) : (
-            <AutoDJFormFields
-              program={form}
-              stationSongsAhead={autoFill?.songs_ahead}
-              readOnly={isReadOnly}
-              onChange={(changed) => setForm({ ...form, ...changed })}
-            />
-          )}
-
-          <StartModeField
-            value={form.start_mode}
+          <SlotProgramFields
+            stationId={stationId}
+            playlists={playlists}
+            program={form}
             startTime={form.start_time}
             readOnly={isReadOnly}
-            onChange={(start_mode) => setForm({ ...form, start_mode })}
+            onChange={(changed) => setForm({ ...form, ...changed })}
           />
 
           <RecurrencePicker

@@ -274,7 +274,10 @@ of a playlist in every few songs, minutes, or once an hour. The same song,
 artist or album can be kept apart by a number of minutes. When nothing fits, the
 rules are relaxed, so the station never goes silent.
 
-A schedule slot starts when the queue gets there, after the current song, or
+The *Schedule* tab has two kinds of slots: events, for one date or repeating,
+and below them a weekly schedule for what plays at the same time every week.
+Both are drawn in the calendar. Where they overlap, the weekly schedule is
+heard. A slot starts when the queue gets there, after the current song, or
 exactly on time.
 
 ## Holidays and dates
@@ -283,9 +286,8 @@ The *Schedule* tab holds the holidays of a station, for one date or every year.
 Events, weekly schedules and the rules for jingles and TTS can leave holidays
 out or take place only on them; an event only for holidays then comes before the
 usual program. The day something begins on counts, so a night that begins before
-a holiday runs to its end. To skip a single date of a repeating event, click it
-in the calendar; it can be brought back the same way. Weekly schedules are
-changed through the API.
+a holiday runs to its end. To skip a single date of a repeating event or a
+weekly slot, click it in the calendar; it can be brought back the same way.
 
 Songs, jingles and rules can have a first and a last day, both included, by the
 clock of the server. Outside these days nothing automatic plays them, not even

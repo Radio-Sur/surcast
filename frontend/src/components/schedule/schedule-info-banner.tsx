@@ -1,13 +1,11 @@
 import { Box, Skeleton, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { durationBetween, playingTime } from "@/components/queue";
-import { programName, timeToMinutes } from "@/components/schedule/schedule-utils";
+import { DAY_LONG_KEYS, programName, timeToMinutes } from "@/components/schedule/schedule-utils";
 import { formatDate } from "@/lib/format-date-time";
 import { takesPlaceOn } from "@/lib/holidays";
 import type { QueueItem, ScheduleEntry } from "@/types";
 import type { Holiday } from "@/types/calendar";
-
-const DAY_LONG_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 export function ScheduleInfoBanner({
   schedules,

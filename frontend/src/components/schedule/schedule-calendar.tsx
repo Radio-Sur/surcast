@@ -2,18 +2,27 @@ import { Box, Paper, Tooltip, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { formatDate } from "@/lib/format-date-time";
 import { holidaysOn } from "@/lib/holidays";
-import type { ScheduleEvent } from "@/types";
+import { DAY_KEYS } from "@/pages/stations/use-rule-summary";
+import type { ScheduleEntry, ScheduleEvent } from "@/types";
 import type { Holiday } from "@/types/calendar";
 import { COLUMN_HEIGHT, eventLabel, HOUR_HEIGHT, HOURS, occurrenceOn, timeToMinutes } from "./schedule-utils";
 
-function EventBlock({ event, skipped, onClick }: { event: ScheduleEvent; skipped: boolean; onClick: () => void }) {
+type Slot = ScheduleEntry | ScheduleEvent;
+
+const isWeekly = (slot: Slot): slot is ScheduleEntry => "day_of_week" in slot;
+
+function SlotBlock({ slot, skipped, onClick }: { slot: Slot; skipped: boolean; onClick: () => void }) {
   const { t } = useTranslation();
-  const startMinutes = timeToMinutes(event.start_time);
-  const rawEndMinutes = timeToMinutes(event.end_time);
+  const startMinutes = timeToMinutes(slot.start_time);
+  const rawEndMinutes = timeToMinutes(slot.end_time);
   const endMinutes = rawEndMinutes <= startMinutes ? rawEndMinutes + 1440 : rawEndMinutes;
   const top = (startMinutes / 60) * HOUR_HEIGHT;
   const height = Math.max(((endMinutes - startMinutes) / 60) * HOUR_HEIGHT, 12);
-  const label = eventLabel(t, event);
+  const label = eventLabel(t, slot);
+  const color = isWeekly(slot) ? "secondary" : "primary";
+  const repeats = isWeekly(slot)
+    ? t("schedule:weekly_title")
+    : slot.recurrence_type !== "none" && t(`schedule:recurrence_${slot.recurrence_type}`);
 
   return (
     <Tooltip
@@ -21,16 +30,14 @@ function EventBlock({ event, skipped, onClick }: { event: ScheduleEvent; skipped
         <Box>
           <Typography variant="body2">{label}</Typography>
           <Typography variant="body2">
-            {event.start_time} – {event.end_time}
+            {slot.start_time} – {slot.end_time}
           </Typography>
-          {event.start_mode !== "queue" && (
-            <Typography variant="body2">{t(`schedule:start_mode_short_${event.start_mode}`)}</Typography>
+          {slot.start_mode !== "queue" && (
+            <Typography variant="body2">{t(`schedule:start_mode_short_${slot.start_mode}`)}</Typography>
           )}
-          {event.recurrence_type !== "none" && (
-            <Typography variant="body2">{t(`schedule:recurrence_${event.recurrence_type}`)}</Typography>
-          )}
-          {event.holiday_rule !== "any" && (
-            <Typography variant="body2">{t(`calendar:summary_${event.holiday_rule}`)}</Typography>
+          {repeats && <Typography variant="body2">{repeats}</Typography>}
+          {slot.holiday_rule !== "any" && (
+            <Typography variant="body2">{t(`calendar:summary_${slot.holiday_rule}`)}</Typography>
           )}
           {rawEndMinutes <= startMinutes && <Typography variant="body2">{t("common:continues_next_day")}</Typography>}
         </Box>
@@ -48,8 +55,8 @@ function EventBlock({ event, skipped, onClick }: { event: ScheduleEvent; skipped
           left: 1,
           right: 1,
           height,
-          bgcolor: skipped ? "action.disabledBackground" : "primary.main",
-          color: skipped ? "text.secondary" : "primary.contrastText",
+          bgcolor: skipped ? "action.disabledBackground" : `${color}.main`,
+          color: skipped ? "text.secondary" : `${color}.contrastText`,
           borderRadius: 0.5,
           px: 0.5,
           py: 0.25,
@@ -69,9 +76,9 @@ function EventBlock({ event, skipped, onClick }: { event: ScheduleEvent; skipped
             {t("calendar:skipped")}
           </Typography>
         )}
-        {event.start_mode !== "queue" && (
+        {slot.start_mode !== "queue" && (
           <Typography variant="caption" sx={{ fontSize: "0.55rem", opacity: 0.9, display: "block", lineHeight: 1.2 }}>
-            {t(`schedule:start_mode_short_${event.start_mode}`)}
+            {t(`schedule:start_mode_short_${slot.start_mode}`)}
           </Typography>
         )}
         {rawEndMinutes <= startMinutes && (
@@ -79,9 +86,9 @@ function EventBlock({ event, skipped, onClick }: { event: ScheduleEvent; skipped
             {t("common:continues_next_day")}
           </Typography>
         )}
-        {event.recurrence_type !== "none" && (
+        {repeats && (
           <Typography variant="caption" sx={{ fontSize: "0.55rem", opacity: 0.8, display: "block" }}>
-            {t(`schedule:recurrence_${event.recurrence_type}`)}
+            {repeats}
           </Typography>
         )}
       </Box>
@@ -166,31 +173,37 @@ function TodayIndicators({
   );
 }
 
-const DAY_SHORT_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
-/** What lies on top comes last: events for holidays only take the place of others, skipped ones play nothing. */
-function layerOf({ event, state }: { event: ScheduleEvent; state: "on" | "skipped" }) {
+/**
+ * What is heard comes last, on top: weekly slots before events, and what is for
+ * holidays only before both. Skipped ones play nothing.
+ */
+function layerOf({ slot, state }: { slot: Slot; state: "on" | "skipped" }) {
   if (state === "skipped") return 0;
-  return event.holiday_rule === "only" ? 2 : 1;
+  return 1 + (slot.holiday_rule === "only" ? 2 : 0) + (isWeekly(slot) ? 1 : 0);
 }
 
 export function ScheduleCalendar({
   weekDates,
   events = [],
+  schedules = [],
   holidays,
   queueEndEstimate,
   queueEndMinutes,
   onCreateEvent,
   onEditEvent,
+  onEditSchedule,
 }: {
   weekDates: Date[];
   events: ScheduleEvent[] | undefined;
+  /** The weekly slots. */
+  schedules: ScheduleEntry[] | undefined;
   holidays: Holiday[];
   queueEndEstimate: string | null | undefined;
   queueEndMinutes: number | null;
   onCreateEvent: (dayIndex: number, hour: number) => void;
   /** With the date that was clicked. */
   onEditEvent: (event: ScheduleEvent, date: Date) => void;
+  onEditSchedule: (slot: ScheduleEntry, date: Date) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -224,7 +237,7 @@ export function ScheduleCalendar({
                 }}
               >
                 <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                  {t(`schedule:day_${DAY_SHORT_KEYS[dayIndex]}`)}
+                  {t(`schedule:day_${DAY_KEYS[dayIndex]}`)}
                 </Typography>
                 <Typography variant="caption" sx={{ display: "block", fontWeight: 700 }}>
                   {date.getDate()}
@@ -262,10 +275,10 @@ export function ScheduleCalendar({
           </Box>
           {weekDates.map((date, dayIndex) => {
             const today = date.toDateString() === new Date().toDateString();
-            const dayEvents = events
-              .flatMap((event) => {
-                const state = occurrenceOn(event, date, holidays);
-                return state ? [{ event, state }] : [];
+            const daySlots = [...events, ...schedules]
+              .flatMap((slot: Slot) => {
+                const state = occurrenceOn(slot, date, holidays);
+                return state ? [{ slot, state }] : [];
               })
               .sort((a, b) => layerOf(a) - layerOf(b));
 
@@ -301,12 +314,12 @@ export function ScheduleCalendar({
                   ))}
 
                   {today && <TodayIndicators queueEndEstimate={queueEndEstimate} queueEndMinutes={queueEndMinutes} />}
-                  {dayEvents.map(({ event, state }) => (
-                    <EventBlock
-                      key={event.id}
-                      event={event}
+                  {daySlots.map(({ slot, state }) => (
+                    <SlotBlock
+                      key={slot.id}
+                      slot={slot}
                       skipped={state === "skipped"}
-                      onClick={() => onEditEvent(event, date)}
+                      onClick={() => (isWeekly(slot) ? onEditSchedule(slot, date) : onEditEvent(slot, date))}
                     />
                   ))}
                 </Box>

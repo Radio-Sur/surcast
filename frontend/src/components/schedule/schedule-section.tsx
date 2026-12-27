@@ -13,16 +13,20 @@ import { useTranslation } from "react-i18next";
 import { ErrorDetails } from "@/components/error-details";
 import { useHolidays } from "@/hooks/use-holidays";
 import { useDeleteScheduleEvent, useScheduleEvents } from "@/hooks/use-schedule-events";
+import { useDeleteSchedule, useSchedules } from "@/hooks/use-schedules";
 import { formatDate } from "@/lib/format-date-time";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
+import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import type { Playlist, ScheduleEvent } from "@/types";
+import type { Playlist, ScheduleEntry, ScheduleEvent } from "@/types";
 import { ScheduleCalendar } from "./schedule-calendar";
 import { ScheduleEventDialog } from "./schedule-event-dialog";
 import { ScheduleEventList } from "./schedule-event-list";
-import { eventLabel, getWeekStart, timeToMinutes } from "./schedule-utils";
+import { DAY_LONG_KEYS, eventLabel, getWeekStart, timeToMinutes } from "./schedule-utils";
 import { WeekNavigation } from "./week-navigation";
+import { WeeklySlotDialog } from "./weekly-slot-dialog";
+import { WeeklySlots } from "./weekly-slots";
 
 export function ScheduleSection({
   stationId,
@@ -40,6 +44,7 @@ export function ScheduleSection({
   const weekEndStr = formatDate(weekEndDate);
 
   const { data: events, isLoading, isError, error } = useScheduleEvents(stationId, weekStartStr, weekEndStr);
+  const { data: schedules, error: schedulesError } = useSchedules(stationId);
   const { data: holidays = [] } = useHolidays(stationId);
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -50,10 +55,14 @@ export function ScheduleSection({
   const [defaultDate, setDefaultDate] = useState<string>("");
   const [defaultStartTime, setDefaultStartTime] = useState<string>("09:00");
   const [dialogKey, setDialogKey] = useState(0);
+  /** The weekly slot in the dialog; without one a new one is made. */
+  const [weekly, setWeekly] = useState<{ slot: ScheduleEntry | null; date?: string } | null>(null);
+  const [deletingSlot, setDeletingSlot] = useState<ScheduleEntry | null>(null);
   const { showError } = useSnackbar();
   const { t, i18n } = useTranslation();
 
   const deleteEvent = useDeleteScheduleEvent(stationId);
+  const deleteSlot = useDeleteSchedule(stationId);
 
   const weekDates = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
@@ -145,10 +154,12 @@ export function ScheduleSection({
       <ScheduleCalendar
         weekDates={weekDates}
         events={events}
+        schedules={schedules}
         queueEndEstimate={queueEndEstimate}
         queueEndMinutes={queueEndMinutes}
         onCreateEvent={openCreateDialog}
         onEditEvent={openEditDialog}
+        onEditSchedule={(slot, date) => setWeekly({ slot, date: formatDate(date) })}
         holidays={holidays}
       />
 
@@ -157,6 +168,14 @@ export function ScheduleSection({
         isLoading={isLoading}
         onEditEvent={(ev) => openEditDialog(ev)}
         onDeleteEvent={(ev) => setDeleteConfirm(ev)}
+      />
+
+      <WeeklySlots
+        schedules={schedules}
+        error={schedulesError}
+        onAdd={() => setWeekly({ slot: null })}
+        onEdit={(slot) => setWeekly({ slot })}
+        onDelete={setDeletingSlot}
       />
 
       <ScheduleEventDialog
@@ -197,6 +216,42 @@ export function ScheduleSection({
           </Button>
         </DialogActions>
       </Dialog>
+
+      {weekly && (
+        <WeeklySlotDialog
+          stationId={stationId}
+          playlists={playlists}
+          schedules={schedules ?? []}
+          slot={weekly.slot}
+          date={weekly.date}
+          onClose={() => setWeekly(null)}
+          onDelete={(slot) => {
+            setWeekly(null);
+            setDeletingSlot(slot);
+          }}
+        />
+      )}
+
+      {deletingSlot && (
+        <ConfirmDialog
+          title={t("schedule:weekly_delete_title")}
+          message={t("schedule:weekly_delete_message", {
+            label: eventLabel(t, deletingSlot),
+            day: t(`schedule:day_${DAY_LONG_KEYS[deletingSlot.day_of_week]}`),
+            start: deletingSlot.start_time,
+            end: deletingSlot.end_time,
+          })}
+          confirmLabel={t(deleteSlot.isPending ? "common:deleting" : "common:delete")}
+          pending={deleteSlot.isPending}
+          onConfirm={() =>
+            deleteSlot.mutate(deletingSlot.id, {
+              onSuccess: () => setDeletingSlot(null),
+              onError: (err) => reportHttpError(showError, err, "Failed to delete the weekly slot"),
+            })
+          }
+          onClose={() => setDeletingSlot(null)}
+        />
+      )}
     </Box>
   );
 }

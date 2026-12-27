@@ -14,6 +14,7 @@ import {
   queueRunsPast,
   timeToMinutes,
 } from "./schedule-utils";
+import { DEFAULT_PROGRAM, programError, programOf, programPayload } from "./slot-program";
 
 interface FormState extends SlotProgram {
   start_date: string;
@@ -29,17 +30,10 @@ interface FormState extends SlotProgram {
 }
 
 const defaultFormState: FormState = {
+  ...DEFAULT_PROGRAM,
   start_date: "",
   start_time: "09:00",
   end_time: "10:00",
-  source_type: "playlist",
-  playlist_id: null,
-  clock_id: null,
-  start_mode: "queue",
-  auto_dj_mode: null,
-  auto_dj_avoid_repeat: null,
-  auto_dj_min_gap: null,
-  auto_dj_songs_ahead: null,
   recurrence_type: "none",
   recurrence_interval: null,
   recurrence_days: null,
@@ -84,17 +78,10 @@ export function useScheduleEventForm({
     if (!open) return;
     if (editingEvent) {
       setForm({
+        ...programOf(editingEvent),
         start_date: editingEvent.start_date,
         start_time: editingEvent.start_time,
         end_time: editingEvent.end_time,
-        source_type: editingEvent.source_type,
-        playlist_id: editingEvent.playlist_id,
-        clock_id: editingEvent.clock_id,
-        start_mode: editingEvent.start_mode,
-        auto_dj_mode: editingEvent.auto_dj_mode,
-        auto_dj_avoid_repeat: editingEvent.auto_dj_avoid_repeat,
-        auto_dj_min_gap: editingEvent.auto_dj_min_gap,
-        auto_dj_songs_ahead: editingEvent.auto_dj_songs_ahead,
         recurrence_type: editingEvent.recurrence_type,
         recurrence_interval: editingEvent.recurrence_interval,
         recurrence_days: editingEvent.recurrence_days,
@@ -157,13 +144,9 @@ export function useScheduleEventForm({
       return;
     }
 
-    if (form.source_type === "playlist" && !form.playlist_id) {
-      setError(t("schedule:dialog_validation_playlist"));
-      return;
-    }
-
-    if (form.source_type === "clock" && !form.clock_id) {
-      setError(t("schedule:dialog_validation_clock"));
+    const problem = programError(form);
+    if (problem) {
+      setError(t(`schedule:${problem}`));
       return;
     }
 
@@ -173,18 +156,10 @@ export function useScheduleEventForm({
     }
 
     const payload = {
+      ...programPayload(form),
       start_date: form.start_date,
       start_time: conflictInfo?.adjStart ?? form.start_time,
       end_time: conflictInfo?.adjEnd ?? form.end_time,
-      source_type: form.source_type,
-      playlist_id: form.source_type === "playlist" ? form.playlist_id : null,
-      clock_id: form.source_type === "clock" ? form.clock_id : null,
-      start_mode: form.start_mode,
-      // The items of a clock have an order each.
-      auto_dj_mode: form.source_type === "clock" ? null : form.auto_dj_mode,
-      auto_dj_avoid_repeat: form.auto_dj_avoid_repeat,
-      auto_dj_min_gap: form.auto_dj_min_gap,
-      auto_dj_songs_ahead: form.auto_dj_songs_ahead,
       recurrence_type: form.recurrence_type,
       recurrence_interval: form.recurrence_interval,
       recurrence_days: form.recurrence_days,
@@ -212,7 +187,6 @@ export function useScheduleEventForm({
     error,
     setError,
     selectedPlaylist,
-    isChart,
     endTimeAutoCalc,
     formOvernight,
     isPastEvent,

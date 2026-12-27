@@ -5,6 +5,10 @@ import type { ScheduleEntry, ScheduleEvent } from "@/types";
 import type { Holiday } from "@/types/calendar";
 
 const DAY_MINUTES = 24 * 60;
+const WEEK_MINUTES = 7 * DAY_MINUTES;
+
+/** Index = `day_of_week`. */
+export const DAY_LONG_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
 
 export const HOURS = Array.from({ length: 24 }, (_, i) => i);
 export const HOUR_HEIGHT = 36;
@@ -22,8 +26,8 @@ export function programName(t: TFunction, slot: ScheduleEntry | ScheduleEvent): 
   return name || t(`schedule:source_type_${slot.source_type}`);
 }
 
-export function eventLabel(t: TFunction, event: ScheduleEvent): string {
-  return event.title || programName(t, event);
+export function eventLabel(t: TFunction, slot: ScheduleEntry | ScheduleEvent): string {
+  return ("title" in slot && slot.title) || programName(t, slot);
 }
 
 export function minutesToTime(min: number) {
@@ -104,11 +108,17 @@ export function isDateInRecurrence(event: ScheduleEvent, date: Date): boolean {
   }
 }
 
-/** Whether the event begins on that date. `null` when it is not its turn. */
-export function occurrenceOn(event: ScheduleEvent, date: Date, holidays: Holiday[]): "on" | "skipped" | null {
+/** Whether an event or a weekly slot begins on that date. `null` when it is not its turn. */
+export function occurrenceOn(
+  slot: ScheduleEntry | ScheduleEvent,
+  date: Date,
+  holidays: Holiday[],
+): "on" | "skipped" | null {
   const day = formatDate(date);
-  if (!isDateInRecurrence(event, date) || !takesPlaceOn(event.holiday_rule, holidays, day)) return null;
-  return event.excluded_dates.includes(day) ? "skipped" : "on";
+  const isItsTurn =
+    "day_of_week" in slot ? slot.day_of_week === (date.getDay() + 6) % 7 : isDateInRecurrence(slot, date);
+  if (!isItsTurn || !takesPlaceOn(slot.holiday_rule, holidays, day)) return null;
+  return slot.excluded_dates.includes(day) ? "skipped" : "on";
 }
 
 /** In minutes since the midnight before the start. The end may be on the next day. */
@@ -116,6 +126,41 @@ function minutesOf({ start_time, end_time }: Pick<ScheduleEvent, "start_time" | 
   const start = timeToMinutes(start_time);
   const end = timeToMinutes(end_time);
   return { start, end: end <= start ? end + DAY_MINUTES : end };
+}
+
+/**
+ * The weekly slot that is in the way of others on `days`. Like in the backend,
+ * Sunday night runs into Monday, skipped dates do not matter, and a slot whose
+ * hours stay as they are is left alone.
+ */
+export function weeklyConflict(
+  schedules: ScheduleEntry[],
+  slot: Pick<ScheduleEntry, "start_time" | "end_time" | "holiday_rule"> & { days: number[] },
+  editing: ScheduleEntry | null,
+): ScheduleEntry | undefined {
+  const { days, start_time, end_time, holiday_rule } = slot;
+  if (!start_time || !end_time || start_time === end_time) return undefined;
+  if (
+    editing &&
+    days[0] === editing.day_of_week &&
+    (["start_time", "end_time", "holiday_rule"] as const).every((key) => editing[key] === slot[key])
+  )
+    return undefined;
+
+  const inWeek = (day: number, hours: Pick<ScheduleEntry, "start_time" | "end_time">) => {
+    const { start, end } = minutesOf(hours);
+    return { start: day * DAY_MINUTES + start, length: end - start };
+  };
+  const after = (from: number, to: number) => (to - from + WEEK_MINUTES) % WEEK_MINUTES;
+  const wanted = days.map((day) => inWeek(day, slot));
+  return schedules
+    .filter((other) => other.id !== editing?.id && compete(other.holiday_rule, holiday_rule))
+    .find((other) => {
+      const taken = inWeek(other.day_of_week, other);
+      return wanted.some(
+        ({ start, length }) => after(start, taken.start) < length || after(taken.start, start) < taken.length,
+      );
+    });
 }
 
 export function isPastEvent(event: ScheduleEvent): boolean {

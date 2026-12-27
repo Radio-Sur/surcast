@@ -9,11 +9,13 @@ import {
   minutesToTime,
   occurrenceOn,
   timeToMinutes,
+  weeklyConflict,
 } from "@/components/schedule/schedule-utils";
 import { formatDate } from "@/lib/format-date-time";
-import { fakeScheduleEvent } from "@/mocks/data";
+import { fakeScheduleEntry, fakeScheduleEvent } from "@/mocks/data";
 import { fakeHoliday } from "@/mocks/handlers/holidays";
 import type { ScheduleEvent } from "@/types";
+import type { HolidayRule } from "@/types/calendar";
 
 describe("timeToMinutes", () => {
   it("converts HH:MM to minutes", () => {
@@ -201,6 +203,34 @@ describe("occurrenceOn", () => {
     expect(occurrenceOn(event, new Date(2027, 1, 28), leap)).toBeNull();
     expect(occurrenceOn(event, new Date(2027, 2, 1), leap)).toBeNull();
     expect(occurrenceOn(event, new Date(2028, 1, 29), leap)).toBe("on");
+  });
+});
+
+describe("weeklyConflict", () => {
+  const night = fakeScheduleEntry({ id: "night", day_of_week: 6, start_time: "23:00", end_time: "02:00" });
+  const wanted = (days: number[], start_time: string, end_time: string, holiday_rule: HolidayRule = "any") => ({
+    days,
+    start_time,
+    end_time,
+    holiday_rule,
+  });
+
+  it("follows Sunday night into Monday, on any of the days", () => {
+    expect(weeklyConflict([night], wanted([0], "01:00", "03:00"), null)).toBe(night);
+    expect(weeklyConflict([night], wanted([3, 6], "22:00", "23:30"), null)).toBe(night);
+    expect(weeklyConflict([night], wanted([0], "02:00", "03:00"), null)).toBeUndefined();
+    expect(weeklyConflict([night], wanted([1, 6], "01:00", "03:00"), null)).toBeUndefined();
+  });
+
+  it("lets slots only for holidays lie over others", () => {
+    expect(weeklyConflict([night], wanted([6], "23:00", "01:00", "only"), null)).toBeUndefined();
+    expect(weeklyConflict([night], wanted([6], "23:00", "01:00", "skip"), null)).toBe(night);
+  });
+
+  it("leaves a slot alone whose hours do not change", () => {
+    const other = { ...night, id: "other" };
+    expect(weeklyConflict([night, other], wanted([6], "23:00", "02:00"), night)).toBeUndefined();
+    expect(weeklyConflict([night, other], wanted([6], "23:00", "01:00"), night)).toBe(other);
   });
 });
 

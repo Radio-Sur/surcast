@@ -6,6 +6,7 @@ import type {
   FolderEntry,
   Playlist,
   QueueItem,
+  ScheduleEntry,
   ScheduleEvent,
   Song,
   SongDetails,
@@ -153,6 +154,30 @@ export function fakeApiKey(overrides?: Partial<ApiKey>): ApiKey {
     created_at: "2026-01-01T00:00:00Z",
     scopes: null,
     station_ids: null,
+    ...overrides,
+  };
+}
+
+/** A weekly slot. */
+export function fakeScheduleEntry(overrides?: Partial<ScheduleEntry>): ScheduleEntry {
+  return {
+    id: genId(),
+    station_id: "1",
+    day_of_week: 0,
+    start_time: "09:00",
+    end_time: "10:00",
+    source_type: "playlist",
+    playlist_id: null,
+    playlist_name: null,
+    clock_id: null,
+    clock_name: null,
+    start_mode: "queue",
+    auto_dj_mode: null,
+    auto_dj_avoid_repeat: null,
+    auto_dj_min_gap: null,
+    auto_dj_songs_ahead: null,
+    holiday_rule: "any",
+    excluded_dates: [],
     ...overrides,
   };
 }

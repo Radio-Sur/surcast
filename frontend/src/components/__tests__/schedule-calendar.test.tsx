@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ScheduleCalendar } from "@/components/schedule/schedule-calendar";
-import { fakeScheduleEvent } from "@/mocks/data";
+import { formatDate } from "@/lib/format-date-time";
+import { fakeScheduleEntry, fakeScheduleEvent } from "@/mocks/data";
+import { fakeHoliday } from "@/mocks/handlers/holidays";
 import { render, screen, userEvent } from "@/test/test-utils";
 import type { ScheduleEvent } from "@/types";
 
@@ -30,11 +32,13 @@ const mockEvent = fakeScheduleEvent({
 const defaultProps = {
   weekDates,
   events: [mockEvent] as ScheduleEvent[],
+  schedules: [],
   holidays: [],
   queueEndEstimate: null as string | null,
   queueEndMinutes: null as number | null,
   onCreateEvent: vi.fn(),
   onEditEvent: vi.fn(),
+  onEditSchedule: vi.fn(),
 };
 
 describe("ScheduleCalendar", () => {
@@ -78,5 +82,31 @@ describe("ScheduleCalendar", () => {
     render(<ScheduleCalendar {...defaultProps} />);
     expect(screen.getAllByText("Morning Mix").length).toBeGreaterThan(0);
     expect(screen.queryByText("exactly on time")).not.toBeInTheDocument();
+  });
+
+  it("lays what is heard on top: weekly slots over events, holidays over both", async () => {
+    const wednesday = weekDates[2];
+    const date = formatDate(wednesday);
+    const weekly = fakeScheduleEntry({ id: "w1", day_of_week: 2, playlist_name: "Weekly" });
+    const onEditSchedule = vi.fn();
+    const { container } = render(
+      <ScheduleCalendar
+        {...defaultProps}
+        events={[
+          fakeScheduleEvent({ id: "e2", start_date: date, title: "Holiday", holiday_rule: "only" }),
+          fakeScheduleEvent({ id: "e3", start_date: date, title: "Event" }),
+        ]}
+        schedules={[weekly]}
+        holidays={[fakeHoliday({ date })]}
+        onEditSchedule={onEditSchedule}
+      />,
+    );
+    const text = container.textContent ?? "";
+    const order = ["Event", "Weekly", "Holiday"].map((label) => text.lastIndexOf(label));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(0);
+
+    await userEvent.setup().click(screen.getByText("Weekly"));
+    expect(onEditSchedule).toHaveBeenCalledWith(weekly, wednesday);
   });
 });
