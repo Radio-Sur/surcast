@@ -11,6 +11,7 @@ import Typography from "@mui/material/Typography";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RowActionsMenu } from "@/components/row-actions-menu";
+import { ValidityChip } from "@/components/validity-chip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
@@ -87,8 +88,8 @@ export function RuleList<R extends Rule>({
       onError: (err) => reportHttpError(showError, err, "Failed to delete the rule"),
     });
 
-  const renderDuck = ({ mode, duck_db }: R) =>
-    mode === "overlay" && ` · ${duck_db === 0 ? t("summary_duck_none") : t("summary_duck", { db: -duck_db })}`;
+  const renderDuck = ({ mode, duck, duck_db }: R) =>
+    mode !== "insert" && ` · ${!duck || duck_db === 0 ? t("summary_duck_none") : t("summary_duck", { db: -duck_db })}`;
 
   const renderRule = (rule: R) => {
     const name = nameOf(rule);
@@ -116,9 +117,12 @@ export function RuleList<R extends Rule>({
           sx={{ flexShrink: 0 }}
         />
         <Box sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", opacity: rule.enabled ? 1 : 0.6 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {name}
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {name}
+            </Typography>
+            <ValidityChip dates={rule} />
+          </Box>
           <Typography variant="body2">{summarize(rule)}</Typography>
           <Typography variant="caption" color="text.secondary" component="div">
             {details(rule)}

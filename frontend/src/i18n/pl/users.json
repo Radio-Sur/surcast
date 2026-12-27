@@ -148,7 +148,7 @@
       },
       "programming": {
         "label": "Układanie programu",
-        "help": "Biblioteka stacji, harmonogram, AutoDJ z zegarami i rotacjami, dżingle i reguły TTS."
+        "help": "Biblioteka stacji, harmonogram, AutoDJ z zegarami i rotacjami, dżingle, reklamy i reguły TTS."
       },
       "settings": {
         "label": "Ustawienia stacji",
@@ -164,11 +164,11 @@
       },
       "recordings": {
         "label": "Nagrania",
-        "help": "Odsłuchiwanie, pobieranie i usuwanie nagranych audycji."
+        "help": "Odsłuchiwanie, pobieranie i usuwanie nagrań oraz nagrywanie całego programu."
       },
       "reports": {
         "label": "Statystyki",
-        "help": "Słuchacze, historia odtwarzania i raporty."
+        "help": "Słuchacze, historia odtwarzania i raporty, także z reklam."
       },
       "delete": {
         "label": "Usuwanie stacji",

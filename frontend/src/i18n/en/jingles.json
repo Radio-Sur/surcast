@@ -57,6 +57,7 @@
   "rule_set_hint": "The jingle is chosen from this set each time.",
   "rule_details": "Jingle set: {{set}}",
   "rule_silent": "No jingle of this set is switched on, so nothing plays.",
+  "rule_silent_dates": "The jingles of this set are expired or not valid yet, so nothing plays today.",
   "rule_delete_message": "The rule “{{name}}” will stop working and its jingles that have not been played yet will leave the queue.",
   "playing_now": "JINGLE",
   "queue_details": "Jingle · {{set}}",
@@ -68,5 +69,10 @@
   "insert_after_song": "It will play after “{{title}}”.",
   "insert_next": "The next one of the set",
   "insert_disabled": "{{name}} (switched off)",
-  "insert_empty": "There are no jingles yet. They are added in the Jingles tab of the station."
+  "insert_empty": "There are no jingles yet. They are added in the Jingles tab of the station.",
+  "deck_title": "Jingle deck",
+  "deck_hint": "A jingle plays at once, over everything on air. A DJ hears it only on the stream.",
+  "deck_stop": "Stop jingle",
+  "deck_stopped": "Start the station to play jingles.",
+  "deck_empty": "There are no jingles to play yet."
 }

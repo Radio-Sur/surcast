@@ -2,6 +2,7 @@ import MusicNote from "@mui/icons-material/MusicNote";
 import Box from "@mui/material/Box";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useCoverVersion } from "@/lib/cover-versions";
 import { localTokenStorage } from "@/lib/token-storage";
 
 export function SongCover({
@@ -16,17 +17,19 @@ export function SongCover({
   autoDj?: boolean;
 }) {
   const { t } = useTranslation("schedule");
-  const [imgError, setImgError] = useState(false);
-  const showPlaceholder = !hasCover || imgError;
+  const version = useCoverVersion(songId);
+  const [failedVersion, setFailedVersion] = useState<number | null>(null);
+  const showPlaceholder = !hasCover || failedVersion === version;
+  const token = encodeURIComponent(localTokenStorage.getAccessToken() ?? "");
   const img = (
     <Box
       component="img"
-      src={`/api/songs/${songId}/cover?token=${encodeURIComponent(localTokenStorage.getAccessToken() ?? "")}`}
+      src={`/api/songs/${songId}/cover?token=${token}${version > 0 ? `&v=${version}` : ""}`}
       referrerPolicy="no-referrer"
       alt=""
       loading="lazy"
       decoding="async"
-      onError={() => setImgError(true)}
+      onError={() => setFailedVersion(version)}
       sx={{
         width: size,
         height: size,

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { accountService } from "@/lib/services/account";
 import { CURRENT_USER_KEY, storeSession } from "@/lib/session";
@@ -21,7 +21,31 @@ export function useChangePassword() {
 
   return useMutation({
     mutationFn: accountService.changePassword,
-    onSuccess: (session) => storeSession(queryClient, session),
+    onSuccess: (session) => {
+      storeSession(queryClient, session);
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    },
+  });
+}
+
+/** Where the account is signed in. */
+export function useSessions() {
+  return useQuery({
+    queryKey: ["sessions"],
+    queryFn: () => accountService.sessions(),
+  });
+}
+
+/** For a session other than this one, which `logout` ends. */
+export function useEndSession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: accountService.endSession,
+    // Also after a failure: the session may have ended by itself.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    },
   });
 }
 

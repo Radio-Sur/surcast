@@ -15,7 +15,7 @@ export interface StorageUsage {
   logs: { files: number; bytes: number };
 }
 
-export type HistoryKind = "song" | "tts" | "jingle" | "live";
+export type HistoryKind = "song" | "tts" | "jingle" | "ad" | "live";
 
 export interface HistoryEntry {
   id: number;

@@ -78,6 +78,24 @@
       "resumed": {
         "label": "Koniec pauzy",
         "help": "Muzyka gra dalej."
+      },
+      "failed": {
+        "label": "Awaria odtwarzania",
+        "help": "Stacja ma awarię i próbuje wznowić odtwarzanie."
+      },
+      "recovered": {
+        "label": "Odtwarzanie przywrócone",
+        "help": "Awaria minęła i znów gra kolejka."
+      }
+    },
+    "emergency": {
+      "started": {
+        "label": "Dźwięk awaryjny włączony",
+        "help": "Kolejka nic nie gra, więc słuchacze słyszą playlistę awaryjną."
+      },
+      "ended": {
+        "label": "Dźwięk awaryjny wyłączony",
+        "help": "Słuchacze nie słyszą już playlisty awaryjnej."
       }
     },
     "live": {

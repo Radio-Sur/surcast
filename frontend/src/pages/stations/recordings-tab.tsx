@@ -1,17 +1,10 @@
-import Close from "@mui/icons-material/Close";
-import Delete from "@mui/icons-material/Delete";
-import Download from "@mui/icons-material/Download";
 import Mic from "@mui/icons-material/Mic";
-import PlayArrow from "@mui/icons-material/PlayArrow";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
-import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Skeleton from "@mui/material/Skeleton";
 import TablePagination from "@mui/material/TablePagination";
 import TextField from "@mui/material/TextField";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,12 +22,22 @@ import { recordingUrl } from "@/lib/services/live";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Broadcast } from "@/types/live";
-import { AudioPlayer } from "./audio-player";
+import { ProgramRecordingCard } from "./program-recording-card";
+import { RecordingRow } from "./recording-row";
 import { TabCard } from "./tab-card";
 
 const PER_PAGE = 20;
 
 export function RecordingsTab({ stationId }: { stationId: string }) {
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <ShowRecordings stationId={stationId} />
+      <ProgramRecordingCard stationId={stationId} />
+    </Box>
+  );
+}
+
+function ShowRecordings({ stationId }: { stationId: string }) {
   const { t, i18n } = useTranslation();
   const { token } = useAuth();
   const { can } = usePermissions();
@@ -68,58 +71,23 @@ export function RecordingsTab({ stationId }: { stationId: string }) {
 
   const renderBroadcast = (broadcast: Broadcast) => {
     const { id, streamer_name, started_at, ended_at, recording } = broadcast;
-    const playing = playingId === id;
     const seconds = ended_at ? Math.round((Date.parse(ended_at) - Date.parse(started_at)) / 1000) : 0;
-    const details = [formatDateTime(started_at, i18n.language), ended_at && fmt(seconds), describeRecording(broadcast)];
     return (
-      <Box
-        component="li"
+      <RecordingRow
         key={id}
-        sx={{ px: { xs: 1, sm: 2 }, py: 1.25, border: 1, borderColor: "divider", borderRadius: 2 }}
-      >
-        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-          <Box sx={{ flex: "1 1 200px", minWidth: 0, overflowWrap: "anywhere" }}>
-            <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                {streamer_name}
-              </Typography>
-              {!ended_at && <Chip size="small" color="error" label={t("live:in_progress")} />}
-            </Box>
-            <Typography variant="body2" color="text.secondary">
-              {details.filter(Boolean).join(" · ")}
-            </Typography>
-            {recording?.error && (
-              <Typography variant="body2" color="error">
-                {t("live:recording_error", { error: recording.error })}
-              </Typography>
-            )}
-          </Box>
-          {ended_at && recording?.available && (
-            <Box sx={{ display: "flex", ml: "auto" }}>
-              <Tooltip title={playing ? t("live:hide_player") : t("live:play")}>
-                <IconButton color="primary" onClick={() => setPlayingId(playing ? null : id)}>
-                  {playing ? <Close /> : <PlayArrow />}
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={t("live:download")}>
-                <IconButton component="a" href={recordingUrl(stationId, id, token, true)} download>
-                  <Download />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={t("live:delete_recording")}>
-                <IconButton color="error" onClick={() => setDeleting(broadcast)}>
-                  <Delete />
-                </IconButton>
-              </Tooltip>
-            </Box>
-          )}
-        </Box>
-        {playing && (
-          <Box sx={{ mt: 1 }}>
-            <AudioPlayer url={recordingUrl(stationId, id, token)} failedMessage={t("live:playback_failed")} />
-          </Box>
-        )}
-      </Box>
+        title={streamer_name}
+        running={ended_at ? undefined : t("live:in_progress")}
+        details={[formatDateTime(started_at, i18n.language), ended_at && fmt(seconds), describeRecording(broadcast)]}
+        problems={recording?.error ? [t("live:recording_error", { error: recording.error })] : []}
+        file={
+          ended_at && recording?.available
+            ? { url: recordingUrl(stationId, id, token), downloadUrl: recordingUrl(stationId, id, token, true) }
+            : undefined
+        }
+        playing={playingId === id}
+        onPlayingChange={(playing) => setPlayingId(playing ? id : null)}
+        onDelete={() => setDeleting(broadcast)}
+      />
     );
   };
 

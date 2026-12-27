@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::scheduling::validity::{Validity, ValidityChange};
+
 #[derive(Debug, Deserialize)]
 pub struct BatchDeleteSongsRequest {
     pub ids: Vec<Uuid>,
@@ -57,6 +59,9 @@ pub struct Song {
     pub sustained_ending: bool,
     pub longtail: bool,
     pub analyzed_at: Option<DateTime<Utc>>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub validity: Validity,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -90,6 +95,8 @@ pub struct SongResponse {
     pub sustained_ending: bool,
     pub longtail: bool,
     pub analyzed_at: Option<DateTime<Utc>>,
+    #[serde(flatten)]
+    pub validity: Validity,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub station_ids: Vec<Uuid>,
@@ -121,6 +128,7 @@ impl From<(Song, Vec<Uuid>)> for SongResponse {
             sustained_ending: s.sustained_ending,
             longtail: s.longtail,
             analyzed_at: s.analyzed_at,
+            validity: s.validity,
             created_at: s.created_at,
             updated_at: s.updated_at,
             station_ids,
@@ -173,6 +181,9 @@ pub struct UpdateSongRequest {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration: Option<i32>,
+    /// When automatic programs may play the song.
+    #[serde(flatten)]
+    pub validity: ValidityChange,
 }
 
 #[derive(Debug, Deserialize)]

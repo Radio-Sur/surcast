@@ -10,6 +10,7 @@ use api_common::wav;
 use axum::http::Method;
 use axum_test::multipart::{MultipartForm, Part};
 use axum_test::TestServer;
+use chrono::Local;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use surcast_backend::blocks::worker::{Worker, WorkerContext};
@@ -481,10 +482,15 @@ async fn jingles_can_be_queued_by_hand_and_by_clocks(pool: PgPool) {
     assert_eq!(api.layout().await, "a J1 J2 b");
     api.create(&path, json!({"set_id": set})).await;
     let mut tx = queue_repo::begin_queue_change(&pool, api.station).await.unwrap();
-    assert!(surcast_backend::jingles::append_to_queue(&mut tx, api.station, set).await.unwrap());
-    assert!(!surcast_backend::jingles::append_to_queue(&mut tx, api.station, Uuid::new_v4())
+    let today = Local::now().date_naive();
+    assert!(surcast_backend::jingles::append_to_queue(&mut tx, api.station, set, today)
         .await
         .unwrap());
+    assert!(
+        !surcast_backend::jingles::append_to_queue(&mut tx, api.station, Uuid::new_v4(), today)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
     // One round of the set, which the jingles chosen by name do not count for.
     let layout = api.layout().await;
@@ -537,7 +543,7 @@ async fn playback_gets_the_file_the_cue_points_and_whether_to_show_the_title(poo
 async fn permissions_separate_reading_the_program_and_the_queue(pool: PgPool) {
     let mut api = Api::new(pool.clone()).await;
     let set = api.set("Idents", "shuffle").await;
-    api.add_jingles(set, &["J"]).await;
+    let uploaded = api.upload(set, vec![("J.wav", wav(0.0, 1.0, 0.0))]).await;
     let user = json!({"username": "ola", "password": "password123", "role": "user", "role_ids": []});
     let user_id = api.create("/api/users", user).await;
     let admin = std::mem::take(&mut api.token);
@@ -550,10 +556,12 @@ async fn permissions_separate_reading_the_program_and_the_queue(pool: PgPool) {
     let token = login.json::<Value>()["access_token"].as_str().unwrap().to_owned();
     let new_set = json!({"name": "New"});
     let block = json!({"set_id": set});
+    let press = json!({"jingle_id": uploaded["jingles"][0]["id"]});
+    // The deck finds the station stopped.
     for (permissions, expected) in [
-        (vec!["station.view"], [200, 403, 403]),
-        (vec!["station.view", "station.programming"], [200, 201, 403]),
-        (vec!["station.view", "station.queue"], [200, 403, 201]),
+        (vec!["station.view"], [200, 403, 403, 403, 403]),
+        (vec!["station.view", "station.programming"], [200, 201, 403, 403, 403]),
+        (vec!["station.view", "station.queue"], [200, 403, 201, 409, 409]),
     ] {
         api.token.clone_from(&admin);
         let role = json!({
@@ -568,8 +576,63 @@ async fn permissions_separate_reading_the_program_and_the_queue(pool: PgPool) {
             api.request(Method::GET, &api.path("sets"), None).await.0,
             api.post(&api.path("sets"), new_set.clone()).await.0,
             api.post(&api.path("queue"), block.clone()).await.0,
+            api.post(&api.path("play"), press.clone()).await.0,
+            api.request(Method::POST, &api.path("stop"), None).await.0,
         ];
         assert_eq!(answers, expected, "{permissions:?}");
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_deck_refuses_what_it_cannot_play(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let set = api.set("Idents", "shuffle").await;
+    let sound = || wav(0.0, 1.0, 0.0);
+    let uploaded = api.upload(set, vec![("J.wav", sound()), ("Off.wav", sound())]).await;
+    let jingles = [0, 1].map(|index| id(&uploaded["jingles"][index]));
+    let disable = json!({"enabled": false});
+    assert_eq!(api.put(&api.path(format_args!("items/{}", jingles[1])), disable).await.0, 200);
+    let play = api.path("play");
+
+    let (status, body) = api.post(&play, json!({"jingle_id": jingles[0], "duck": false})).await;
+    assert_eq!((status, &body["code"]), (409, &json!("STREAM_NOT_PLAYING")));
+    let (status, body) = api.request(Method::POST, &api.path("stop"), None).await;
+    assert_eq!((status, &body["code"]), (409, &json!("STREAM_NOT_PLAYING")));
+    for unknown in [Uuid::new_v4(), jingles[1]] {
+        let (status, body) = api.post(&play, json!({"jingle_id": unknown})).await;
+        assert_eq!((status, &body["code"]), (404, &json!("NOT_FOUND")));
+    }
+    for duck_db in [-40.5, 1.0] {
+        let (status, _) = api.post(&play, json!({"jingle_id": jingles[0], "duck_db": duck_db})).await;
+        assert_eq!(status, 400, "{duck_db}");
+    }
+
+    // Nothing of another station can be played on this one.
+    let foreign = api.create("/api/stations", json!({"name": "Other"})).await;
+    let foreign = format!("/api/stations/{foreign}/jingles/play");
+    assert_eq!(api.post(&foreign, json!({"jingle_id": jingles[0]})).await.0, 404);
+    assert!(api.queue().await.is_empty());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_deck_says_when_the_file_of_a_jingle_is_missing(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let set = api.set("Idents", "shuffle").await;
+    let uploaded = api.upload(set, vec![("J.wav", wav(0.0, 1.0, 0.0))]).await;
+    let press = json!({"jingle_id": uploaded["jingles"][0]["id"]});
+    let play = api.path("play");
+    let (status, body) = api.post(&play, press.clone()).await;
+    assert_eq!((status, &body["code"]), (409, &json!("STREAM_NOT_PLAYING")), "the file is there");
+
+    let folder = api.jingles_dir.to_str().unwrap();
+    for path in ["/gone/J.wav", folder] {
+        sqlx::query("UPDATE station_jingles SET file_path = $1")
+            .bind(path)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, body) = api.post(&play, press.clone()).await;
+        assert_eq!((status, &body["code"]), (404, &json!("NOT_FOUND")), "{path}");
     }
 }
 
@@ -647,4 +710,102 @@ async fn an_overlay_is_laid_over_a_row_by_hand_or_refused(pool: PgPool) {
     api.create(&path, over(items[0], "before")).await;
     assert_eq!(api.layout().await, "a J b J c J");
     assert_eq!(api.queue().await[1]["jingle"]["anchor_item_id"], json!(items[1]));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_bridge_keeps_its_times_and_stands_at_its_boundary(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let items = api.queue_songs("abc").await;
+    api.play(items[0]).await;
+    let set = api.set("Sweepers", "sequential").await;
+    let jingle = api.add_jingles(set, &["J"]).await[0];
+    let bridge_settings = |value: &Value| {
+        let fields = ["mode", "lead_in_ms", "lead_out_ms", "duck", "duck_db"];
+        json!(fields.map(|field| value[field].clone()))
+    };
+
+    let rules = api.path("rules");
+    let mut rule = json!({"set_id": set, "trigger": "song", "placement": "after", "match_title": "a", "mode": "bridge"});
+    for (field, value) in [("lead_in_ms", -1), ("lead_out_ms", 60_001)] {
+        let mut wrong = rule.clone();
+        wrong[field] = json!(value);
+        assert_eq!(api.post(&rules, wrong).await.0, 400, "{field}");
+    }
+    let (status, created) = api.post(&rules, rule.clone()).await;
+    assert_eq!(
+        (status, bridge_settings(&created)),
+        (201, json!(["bridge", 5_000, 10_000, true, -12.0]))
+    );
+    rule["lead_in_ms"] = json!(0);
+    rule["lead_out_ms"] = json!(60_000);
+    rule["duck"] = json!(false);
+    rule["duck_db"] = json!(-20);
+    let (status, updated) = api.put(&api.path(format_args!("rules/{}", id(&created))), rule).await;
+    let expected = json!(["bridge", 0, 60_000, false, -20.0]);
+    assert_eq!((status, bridge_settings(&updated)), (200, expected.clone()));
+    assert_eq!(api.get(&rules).await, json!([updated]));
+    api.tick().await;
+    assert_eq!(api.layout().await, "a J b c");
+    assert_eq!(bridge_settings(&api.queue().await[1]["jingle"]), expected);
+
+    let queue = api.path("queue");
+    let over = |item: Uuid| json!({"jingle_id": jingle, "queue_item_id": item, "placement": "before", "mode": "bridge"});
+    api.create(&queue, over(items[2])).await;
+    assert_eq!(api.layout().await, "a J b J c");
+    // The boundary in front of the song on air has passed.
+    api.create(&queue, over(items[0])).await;
+    assert_eq!(api.layout().await, "a J J b J c");
+    let row = &api.queue().await[2]["jingle"];
+    assert_eq!((&row["anchor_item_id"], &row["placement"]), (&json!(items[0]), &json!("after")));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn jingles_and_rules_have_dates(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let set = api.set("Idents", "sequential").await;
+    let jingles = api.add_jingles(set, &["J1", "J2"]).await;
+    let item = api.path(format_args!("items/{}", jingles[0]));
+    let (status, jingle) = api
+        .put(&item, json!({"valid_from": "2020-01-01", "valid_until": "2020-12-31"}))
+        .await;
+    assert_eq!(status, 200, "{jingle}");
+    let (_, renamed) = api.put(&item, json!({"name": "Old"})).await;
+    assert_eq!(
+        (&renamed["valid_from"], &renamed["valid_until"]),
+        (&json!("2020-01-01"), &json!("2020-12-31"))
+    );
+    let (status, body) = api.put(&item, json!({"name": "New", "valid_until": "2019-12-31"})).await;
+    assert_eq!((status, &body["code"]), (400, &json!("VALIDITY_INVALID")));
+    let sets = api.get(&api.path("sets")).await;
+    assert_eq!(sets[0]["jingles"][0]["name"], "Old", "nothing of a refused change is kept");
+
+    // The set passes it over; by hand it still plays.
+    let queue = api.path("queue");
+    api.create(&queue, json!({"set_id": set})).await;
+    api.create(&queue, json!({"set_id": set})).await;
+    api.create(&queue, json!({"jingle_id": jingles[0]})).await;
+    assert_eq!(api.layout().await, "J2 J2 Old");
+    api.put(
+        &api.path(format_args!("items/{}", jingles[1])),
+        json!({"valid_until": "2020-12-31"}),
+    )
+    .await;
+    let (status, body) = api.post(&queue, json!({"set_id": set})).await;
+    assert_eq!((status, &body["code"]), (409, &json!("JINGLE_SET_EMPTY")));
+
+    let rule = |until: Value| {
+        json!({"set_id": set, "trigger": "song", "placement": "before", "holiday_rule": "only",
+               "valid_from": "2026-01-01", "valid_until": until})
+    };
+    let rules = api.path("rules");
+    let (status, body) = api.post(&rules, rule(json!("2025-12-31"))).await;
+    assert_eq!((status, &body["code"]), (400, &json!("JINGLE_RULE_INVALID")));
+    let (status, saved) = api.post(&rules, rule(json!("2026-01-01"))).await;
+    assert_eq!(status, 201, "{saved}");
+    assert_eq!(
+        (&saved["holiday_rule"], &saved["valid_until"]),
+        (&json!("only"), &json!("2026-01-01"))
+    );
+    let (_, open) = api.put(&api.path(format_args!("rules/{}", id(&saved))), rule(Value::Null)).await;
+    assert_eq!(open["valid_until"], Value::Null);
 }

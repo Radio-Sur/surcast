@@ -26,6 +26,9 @@ pub(super) struct Branch {
     media_start: Mutex<Duration>,
     /// Where it stops before the end of the file.
     media_end: Mutex<Option<Duration>>,
+    /// Where it is over for the listeners, as the transition to the next item
+    /// has it.
+    over: Mutex<Option<Duration>>,
     duration: Mutex<Option<Duration>>,
     pub(super) mixer_pad: Option<gst::Pad>,
 }
@@ -52,6 +55,7 @@ impl Branch {
             decoded: Arc::default(),
             media_start: Mutex::new(Duration::ZERO),
             media_end: Mutex::new(None),
+            over: Mutex::new(None),
             duration: Mutex::new(None),
             mixer_pad: None,
         }
@@ -271,6 +275,8 @@ fn attach_inner(
     generation: u64,
     initial_volume: f64,
 ) -> Result<Branch, PipelineError> {
+    // The only place that opens a song by its path, before any of it is heard.
+    // `songs/tagging.rs` replaces files while they play and relies on that.
     let uri = gst::glib::filename_to_uri(&track.path, None).map_err(|error| PipelineError::Pipeline(error.to_string()))?;
     let source = graph::element("uridecodebin")?;
     source.set_property("uri", uri.as_str());
@@ -346,6 +352,7 @@ fn attach_inner(
         decoded,
         media_start: Mutex::new(Duration::ZERO),
         media_end: Mutex::new(None),
+        over: Mutex::new(None),
         duration: Mutex::new(None),
         mixer_pad: None,
     })
@@ -461,9 +468,7 @@ pub(super) fn remaining(branch: &Branch, mixed: Duration) -> Duration {
     if branch.failed || !started(branch, mixed) || branch.mixer_pad.as_ref().is_none_or(ended) {
         return Duration::ZERO;
     }
-    let media_end = *branch.media_end.lock().unwrap_or_else(|error| error.into_inner());
-    let end = [media_end, duration(branch)].into_iter().flatten().min().unwrap_or_default();
-    end.saturating_sub(media_position(branch, mixed))
+    media_over(branch).unwrap_or_default().saturating_sub(media_position(branch, mixed))
 }
 
 /// Fades the branch out from its present volume, and ends it then. The mixer
@@ -508,10 +513,22 @@ pub(super) fn offset(branch: &Branch) -> Duration {
         .map_or(Duration::ZERO, |mixer_pad| Duration::from_nanos(mixer_pad.offset().max(0) as u64))
 }
 
+/// `over` is a place in the file.
+pub(super) fn set_over(branch: &Branch, over: Duration) {
+    *branch.over.lock().unwrap_or_else(|error| error.into_inner()) = Some(over);
+}
+
+fn media_over(branch: &Branch) -> Option<Duration> {
+    let over = *branch.over.lock().unwrap_or_else(|error| error.into_inner());
+    let media_end = *branch.media_end.lock().unwrap_or_else(|error| error.into_inner());
+    [over, media_end, duration(branch)].into_iter().flatten().min()
+}
+
 /// When the branches are heard. Expects them in play order.
 pub(super) fn schedule(branches: &[Branch]) -> Vec<Slot> {
     let slot = |(index, branch): (usize, &Branch)| {
         let start = offset(branch);
+        let over = media_over(branch).map(|over| start + over.saturating_sub(media_start(branch)));
         let end = branches
             .get(index + 1)
             .map(offset)
@@ -520,6 +537,7 @@ pub(super) fn schedule(branches: &[Branch]) -> Vec<Slot> {
             item: branch.key.queue_item_id,
             start,
             end,
+            over,
         }
     };
     branches.iter().enumerate().map(slot).collect()

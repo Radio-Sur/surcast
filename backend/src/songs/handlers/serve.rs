@@ -23,7 +23,8 @@ pub async fn serve_song_file(State(db): State<PgPool>, State(config): State<Conf
 }
 
 /// Serves cover art read straight from the audio file's tags. Nothing is
-/// cached on disk; a strong ETag lets browsers keep it for a day.
+/// cached on disk. Browsers ask each time whether the ETag is still current,
+/// because the cover can be replaced.
 pub async fn serve_song_cover(
     State(db): State<PgPool>,
     State(config): State<Config>,
@@ -54,7 +55,7 @@ pub async fn serve_song_cover(
         [
             (header::CONTENT_TYPE, cover.mime),
             (header::ETAG, etag),
-            (header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+            (header::CACHE_CONTROL, "private, no-cache".to_string()),
         ],
         cover.data,
     )

@@ -31,24 +31,8 @@ pub async fn list_station_songs(
     let offset = (page - 1) * per_page;
 
     let mut conn = db.acquire().await.map_err(|e| AppError::internal(e.to_string()))?;
-    let rows = repository::find_station_songs_joined_paginated(&mut conn, station_id, per_page, offset).await?;
+    let songs = repository::find_station_songs_joined_paginated(&mut conn, station_id, per_page, offset).await?;
     let total = repository::count_station_songs(&mut conn, station_id).await?;
-
-    let songs = rows
-        .into_iter()
-        .map(
-            |(id, song_id, title, artist, album, duration, mime_type, has_cover)| StationSongResponse {
-                id,
-                song_id,
-                title,
-                artist,
-                album,
-                duration,
-                has_cover,
-                mime_type,
-            },
-        )
-        .collect();
 
     Ok(Json(PaginatedStationSongs {
         songs,
@@ -81,25 +65,9 @@ pub async fn add_station_songs(
         repository::insert_station_song(&mut tx, station_id, song_id).await?;
     }
 
-    let rows = repository::find_station_songs_joined(&mut tx, station_id).await?;
+    let songs = repository::find_station_songs_joined(&mut tx, station_id).await?;
 
     tx.commit().await.map_err(|e| AppError::internal(e.to_string()))?;
-
-    let songs = rows
-        .into_iter()
-        .map(
-            |(id, song_id, title, artist, album, duration, mime_type, has_cover)| StationSongResponse {
-                id,
-                song_id,
-                title,
-                artist,
-                album,
-                duration,
-                has_cover,
-                mime_type,
-            },
-        )
-        .collect();
 
     Ok((StatusCode::CREATED, Json(songs)))
 }

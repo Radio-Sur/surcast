@@ -161,6 +161,13 @@ async fn signing_in_takes_a_code_once_it_is_confirmed(db: PgPool) {
     assert!(panel.works(&enabled).await, "the session that turned it on continues");
     assert!(!panel.works(&session).await && !panel.works(&other).await);
     assert_eq!(panel.status(&enabled).await, json!({"enabled": true, "recovery_codes_left": 10}));
+    let sessions = async || -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_sessions")
+            .fetch_one(&panel.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(sessions().await, 1);
     let again = panel
         .post("/api/account/two-factor/setup", Some(&enabled), json!({"password": PASSWORD}))
         .await;
@@ -181,12 +188,14 @@ async fn signing_in_takes_a_code_once_it_is_confirmed(db: PgPool) {
     let wrong = panel.second_step(challenge, &wrong_code(&app), "192.0.2.1").await;
     assert_refused(&wrong, 401, "TWO_FACTOR_INVALID");
     assert_eq!(last_login().await.unwrap(), before);
+    assert_eq!(sessions().await, 1, "the password alone starts none");
 
     let signed_in = panel.second_step(challenge, &panel.next_code(&app).await, "192.0.2.1").await;
     assert_eq!(signed_in.status_code(), 200, "{}", signed_in.text());
     let signed_in: Value = signed_in.json();
     assert_eq!(signed_in["user"]["username"], "admin");
     assert!(panel.works(&signed_in).await);
+    assert_eq!(sessions().await, 2);
     assert!(last_login().await.unwrap() > before);
 }
 

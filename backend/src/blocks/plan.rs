@@ -1,12 +1,16 @@
 //! Queue planning without a database: which blocks a queue needs, where they
 //! belong and when they are due.
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
 use uuid::Uuid;
 
-use super::models::{OverlayTarget, Placement, PlaySettings, RuleSettings, Trigger};
+use super::bridge::{self, Room, Voice};
+use super::models::{Mode, OverlayTarget, Placement, PlaySettings, RuleSettings, Trigger};
+use crate::campaigns::breaks::AdRow;
 use crate::jingles::pool::JinglePool;
+use crate::scheduling::holidays::{HolidayRule, Holidays};
 use crate::tts::models::{BlockStatus, Pregenerate};
 
 /// How late a `schedule` rule may still fire, e.g. after a station start, and
@@ -41,6 +45,8 @@ pub(crate) struct Block {
     pub play: PlaySettings,
     /// For overlays over whatever plays at this time. They have no anchor.
     pub airs_at: Option<DateTime<Utc>>,
+    /// Set for the rows of an ad break.
+    pub ad: Option<AdRow>,
     pub content: Content,
 }
 
@@ -134,9 +140,23 @@ impl Item {
         }
     }
 
-    /// The block of a row that takes no turn, but lies over another one.
+    /// The block of a row that takes no turn, but lies over other ones.
     pub fn overlay(&self) -> Option<&Block> {
-        self.block().filter(|block| block.play.is_overlay())
+        self.block().filter(|block| !block.play.takes_turn())
+    }
+
+    /// The block of a row that lies over the boundary beside its anchor.
+    fn bridge(&self) -> Option<&Block> {
+        self.block().filter(|block| block.play.is_bridge())
+    }
+
+    fn ad_group(&self) -> Option<Uuid> {
+        self.block()?.ad.as_ref().map(|ad| ad.group)
+    }
+
+    /// Speech and the rows of an ad break. No bridge lies over them.
+    fn is_spoken(&self) -> bool {
+        self.speech().is_some() || self.ad_group().is_some()
     }
 
     pub fn speech(&self) -> Option<&Speech> {
@@ -151,7 +171,7 @@ impl Item {
         Some((block.anchor_item_id?, block.placement))
     }
 
-    fn duration(&self) -> TimeDelta {
+    pub fn duration(&self) -> TimeDelta {
         match &self.kind {
             Kind::Song(song) => TimeDelta::seconds(song.duration.into()),
             Kind::Block(block) => TimeDelta::milliseconds(match &block.content {
@@ -192,6 +212,7 @@ pub(crate) struct Rule {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
     pub settings: RuleSettings,
+    pub holidays: Arc<Holidays>,
     pub content: RuleContent,
     /// The rule's playlist is a chart, so its order is guaranteed.
     pub playlist_is_chart: bool,
@@ -212,16 +233,27 @@ pub(crate) enum RuleContent {
 
 impl Rule {
     /// A rule about a set without playable jingles waits as if it was off.
-    pub fn is_active(&self, jingles: &JinglePools) -> bool {
+    pub fn is_active(&self, jingles: &JinglePools, airs_on: NaiveDate) -> bool {
         self.settings.enabled
             && match self.content {
                 RuleContent::Speech { .. } => true,
-                RuleContent::Jingle { set_id } => jingles.get(&set_id).is_some_and(JinglePool::has_playable),
+                RuleContent::Jingle { set_id } => jingles.get(&set_id).is_some_and(|pool| pool.has_playable(airs_on)),
             }
     }
 
+    fn is_valid(&self, at: DateTime<Local>) -> bool {
+        self.settings.validity.includes(at.date_naive())
+    }
+
     /// `None` for a rule that is not active.
-    fn block(&self, jingles: &mut JinglePools, now: DateTime<Local>, anchor_item_id: Option<Uuid>, placement: Placement) -> Option<Block> {
+    fn block(
+        &self,
+        jingles: &mut JinglePools,
+        now: DateTime<Local>,
+        airs_on: NaiveDate,
+        anchor_item_id: Option<Uuid>,
+        placement: Placement,
+    ) -> Option<Block> {
         let content = match self.content {
             RuleContent::Speech {
                 template_id,
@@ -232,7 +264,7 @@ impl Rule {
                 pregenerate_songs,
                 ..Speech::new(template_id)
             }),
-            RuleContent::Jingle { set_id } => Content::Jingle(jingles.get_mut(&set_id)?.next(now.to_utc())?),
+            RuleContent::Jingle { set_id } => Content::Jingle(jingles.get_mut(&set_id)?.next(now.to_utc(), airs_on)?),
         };
         Some(Block {
             rule_id: Some(self.id),
@@ -241,6 +273,7 @@ impl Rule {
             placement,
             play: self.settings.play,
             airs_at: None,
+            ad: None,
             content,
         })
     }
@@ -311,6 +344,7 @@ impl Queue {
             .partition(|item| item.overlay().is_some() && !self.is_started(item.id));
         self.items = items;
         let mut orphans = self.glue_blocks();
+        self.gather_breaks();
         orphans.extend(self.lay_overlays(overlays));
         orphans
     }
@@ -415,11 +449,22 @@ impl Queue {
         let current = self.current_index().unwrap_or(0);
         let has_passed = |index: usize| index < current || self.consumed.contains(&self.items[index].id);
         let anchors = self.overlay_anchors();
+        let boundary_has_passed = |row: &Item, bridge: &Block| match bridge.anchor_item_id.and_then(|id| anchors.get(&id)) {
+            // Until the current item is really cut, the next one still waits
+            // for a bridge that is heard.
+            Some(&anchor) if Some(self.items[anchor].id) == self.current => {
+                bridge.placement == Placement::Before || has_passed(anchor) && !self.consumed.contains(&row.id)
+            }
+            Some(&anchor) => has_passed(anchor),
+            None => true,
+        };
         let passed: HashSet<Uuid> = (0..self.items.len())
             .filter(|&index| match self.items[index].block() {
                 None => false,
+                // The next item also waits for one that is heard already.
+                Some(block) if block.play.is_bridge() => boundary_has_passed(&self.items[index], block),
                 Some(_) if self.consumed.contains(&self.items[index].id) => true,
-                Some(block) if !block.play.is_overlay() => index < current,
+                Some(block) if block.play.takes_turn() => index < current,
                 Some(block) => match block.airs_at {
                     Some(airs_at) => airs_at + SCHEDULE_GRACE < now.to_utc(),
                     None => self.row_below(index, &anchors).is_none_or(has_passed),
@@ -496,25 +541,42 @@ impl Queue {
 
     fn timeline(&self, now: DateTime<Local>, playback: Option<Playback>) -> (Vec<DateTime<Local>>, DateTime<Local>) {
         let mut at = playback.map_or(now, |playback| current_end(now, playback));
-        let turns: Vec<_> = self
-            .items
-            .iter()
-            .map(|item| {
-                if self.consumed.contains(&item.id) || item.overlay().is_some() {
-                    return (now, now);
+        let mut bridges = self.bridges();
+        // The last row that takes time, and when it ends.
+        let mut previous: Option<(&Item, TimeDelta, DateTime<Local>)> = None;
+        let mut turns = vec![(now, now); self.items.len()];
+        for (index, item) in self.items.iter().enumerate() {
+            if self.consumed.contains(&item.id) || item.overlay().is_some() {
+                continue;
+            }
+            if let Some(playback) = playback.filter(|_| Some(item.id) == self.current) {
+                turns[index] = (now - playback.elapsed, at);
+                // It has ended when the next one waits for a bridge.
+                previous = Some((item, playback.duration, now + playback.duration - playback.elapsed));
+                continue;
+            }
+            let length = item.duration();
+            if item.song().is_some() || length > TimeDelta::zero() {
+                if let Some((before, before_length, ended_at)) = previous {
+                    let rows = take_boundary(&mut bridges, before.id, Some(item.id));
+                    let room = Room::new(before_length.num_milliseconds(), before.is_spoken(), item.is_spoken());
+                    at = at.max(ended_at + self.lay_bridges(&rows, room, ended_at, &mut turns));
                 }
-                if let Some(playback) = playback.filter(|_| Some(item.id) == self.current) {
-                    return (now - playback.elapsed, at);
-                }
-                let starts_at = at;
-                at += item.duration();
-                (starts_at, at)
-            })
-            .collect();
+                previous = Some((item, length, at + length));
+            }
+            turns[index] = (at, at + length);
+            at += length;
+        }
+        if let Some((last, length, ended_at)) = previous {
+            let rows = take_boundary(&mut bridges, last.id, None);
+            let room = Room::new(length.num_milliseconds(), last.is_spoken(), false);
+            at = at.max(ended_at + self.lay_bridges(&rows, room, ended_at, &mut turns));
+        }
+
         let anchors = self.overlay_anchors();
         let air_times = self.items.iter().enumerate().map(|(index, item)| {
-            let overlay = item.overlay().filter(|_| !self.consumed.contains(&item.id));
-            let starts_at = overlay.and_then(|overlay| {
+            let is_laid_over_one = |block: &&Block| block.play.is_overlay() && !self.consumed.contains(&item.id);
+            let starts_at = item.block().filter(is_laid_over_one).and_then(|overlay| {
                 if let Some(airs_at) = overlay.airs_at {
                     return Some(airs_at.with_timezone(&Local));
                 }
@@ -528,6 +590,70 @@ impl Queue {
             starts_at.unwrap_or(turns[index].0).max(now)
         });
         (air_times.collect(), at)
+    }
+
+    /// The bridges by the side of the row they are glued to.
+    fn bridges(&self) -> Bridges {
+        let mut bridges = Bridges::new();
+        for (index, item) in self.items.iter().enumerate() {
+            if let Some(side) = item.bridge().and_then(|_| item.anchor()) {
+                bridges.entry(side).or_default().push(index);
+            }
+        }
+        bridges
+    }
+
+    /// Enters when the bridges at `rows` begin, over the end of an item at
+    /// `ended_at`. Returns how long the next one waits.
+    fn lay_bridges(
+        &self,
+        rows: &[usize],
+        room: Room,
+        ended_at: DateTime<Local>,
+        turns: &mut [(DateTime<Local>, DateTime<Local>)],
+    ) -> TimeDelta {
+        let voices = rows.iter().filter_map(|&index| {
+            let item = &self.items[index];
+            Some((index, Voice::new(&item.bridge()?.play, item.duration().num_milliseconds())))
+        });
+        // Nothing waits for speech without audio, which has to be there when
+        // its own lead in begins.
+        let (audible, silent): (Vec<_>, Vec<_>) = voices.partition(|(_, voice)| voice.length_ms > 0);
+        let (indices, voices): (Vec<usize>, Vec<Voice>) = audible.into_iter().unzip();
+        let laid = bridge::lay(room, &voices);
+        for (index, start_ms) in indices.into_iter().zip(laid.starts_ms) {
+            turns[index].0 = ended_at + TimeDelta::milliseconds(start_ms);
+        }
+        for (index, voice) in silent {
+            turns[index].0 = ended_at + TimeDelta::milliseconds(bridge::lay(room, &[voice]).starts_ms[0]);
+        }
+        TimeDelta::milliseconds(laid.wait_ms)
+    }
+
+    /// Where a bridge belongs that is to be heard as soon as possible: behind
+    /// the current item, or in front of the first one when that has left the
+    /// queue.
+    pub fn next_boundary(&self) -> Option<(Uuid, Placement)> {
+        let (index, placement) = match self.current_index() {
+            Some(index) => (index, Placement::After),
+            None => (self.ahead().find(|(_, item)| item.overlay().is_none())?.0, Placement::Before),
+        };
+        let (index, placement) = self.outside_break(index, placement);
+        Some((self.items[index].id, placement))
+    }
+
+    /// The same side of the row at `index`, or of the whole ad break it is in.
+    /// In front of a break that has begun is behind it.
+    pub fn outside_break(&self, index: usize, placement: Placement) -> (usize, Placement) {
+        let Some(group) = self.items[index].ad_group() else {
+            return (index, placement);
+        };
+        let is_in_break = |item: &Item| item.ad_group() == Some(group);
+        let first = self.items.iter().position(is_in_break).unwrap_or(index);
+        if placement == Placement::Before && !self.is_started(self.items[first].id) {
+            return (first, Placement::Before);
+        }
+        (self.items.iter().rposition(is_in_break).unwrap_or(index), Placement::After)
     }
 
     /// Evaluates the rules (oldest first) and adds the blocks they ask for,
@@ -552,6 +678,7 @@ impl Queue {
                 continue;
             }
             let is_current = Some(item.id) == self.current;
+            let airs_on = airs_at.date_naive();
             let mut evaluated = Vec::new();
             for rule in rules.iter_mut() {
                 let settings = &rule.settings;
@@ -563,11 +690,11 @@ impl Queue {
                 };
                 // Without playback there is no air time to compare with yet.
                 let undecided = has_window(settings) && playback.is_none();
-                if !due || undecided || item.rule_ids.contains(&rule.id) || !rule.is_active(jingles) {
+                if !due || undecided || item.rule_ids.contains(&rule.id) || !rule.is_active(jingles, airs_on) {
                     continue;
                 }
                 evaluated.push(rule.id);
-                if !in_window(settings, airs_at) {
+                if !in_window(rule, airs_at) {
                     continue;
                 }
                 if settings.trigger == Trigger::Song {
@@ -583,11 +710,13 @@ impl Queue {
                         continue;
                     }
                 }
-                let missed = is_current
-                    && settings.placement == Placement::Before
-                    && (!settings.play.is_overlay() || playback.is_some_and(|playback| beginning_has_passed(&settings.play, playback)));
+                let has_begun = || match settings.play.mode {
+                    Mode::Overlay => playback.is_some_and(|playback| beginning_has_passed(&settings.play, playback)),
+                    Mode::Insert | Mode::Bridge => true,
+                };
+                let missed = is_current && settings.placement == Placement::Before && has_begun();
                 if !missed {
-                    let block = rule.block(jingles, now, Some(item.id), settings.placement);
+                    let block = rule.block(jingles, now, airs_on, Some(item.id), settings.placement);
                     blocks.extend(block.map(|block| Item::new_block(block, Some(item))));
                 }
             }
@@ -604,8 +733,9 @@ impl Queue {
     }
 
     /// Places the blocks of `schedule` and `interval` rules that are due by
-    /// the end of the current item right behind it. Returns those that are
-    /// glued to a song and still have to be put beside it.
+    /// the end of the current item right behind it, and bridges over that end.
+    /// Returns those that are glued to a row and still have to be put beside
+    /// it.
     fn apply_clock_rules(
         &mut self,
         rules: &mut [Rule],
@@ -617,29 +747,42 @@ impl Queue {
         let mut glued = Vec::new();
         // An intro is followed by its song; the announcement waits for that.
         let intro = |index: usize| matches!(self.items[index].anchor(), Some((_, Placement::Before)));
-        if self.current_index().is_some_and(intro) {
-            return glued;
-        }
+        let is_intro = self.current_index().is_some_and(intro);
+        // An item that is cut has no end to speak over.
+        let is_cut = self.current.is_some_and(|id| self.consumed.contains(&id));
         let mut unglued_at = self.current_index().map_or_else(|| self.start(), |index| index + 1);
+        let airs_on = current_ends.date_naive();
         for rule in rules.iter_mut().filter(|rule| !rule.settings.play.is_overlay()) {
+            let is_bridge = rule.settings.play.is_bridge();
+            let must_wait = if is_bridge { is_cut } else { is_intro };
+            if must_wait {
+                continue;
+            }
             let fired_at = match rule.settings.trigger {
                 Trigger::Schedule => occurrences(rule, now, current_ends).max(),
                 Trigger::Interval if self.is_waiting(rule.id) => None,
                 Trigger::Interval => interval_is_due(rule, current_ends).then_some(current_ends),
                 Trigger::Song | Trigger::PlaylistStart | Trigger::PlaylistEnd => None,
             };
-            let Some(fired_at) = fired_at.filter(|_| rule.is_active(jingles)) else {
+            let Some(fired_at) = fired_at.filter(|_| rule.is_valid(current_ends) && rule.is_active(jingles, airs_on)) else {
                 continue;
             };
 
             let current = self.current_index().map(|index| &self.items[index]);
-            // Behind a block the announcement joins that block's side.
-            let side = current.and_then(|item| match item.kind {
-                Kind::Song(_) => Some((item.id, Placement::After)),
-                Kind::Block(_) => item.anchor(),
-            });
+            let side = if is_bridge {
+                self.next_boundary()
+            } else {
+                // Behind a block the announcement joins that block's side.
+                current.and_then(|item| match item.kind {
+                    Kind::Song(_) => Some((item.id, Placement::After)),
+                    Kind::Block(_) => item.anchor(),
+                })
+            };
+            if is_bridge && side.is_none() {
+                continue;
+            }
             let placement = side.map_or(Placement::After, |(_, placement)| placement);
-            let Some(block) = rule.block(jingles, now, side.map(|(anchor, _)| anchor), placement) else {
+            let Some(block) = rule.block(jingles, now, airs_on, side.map(|(anchor, _)| anchor), placement) else {
                 continue;
             };
             rule.last_fired_at = Some(fired_at.to_utc());
@@ -676,13 +819,13 @@ impl Queue {
                     passed.into_iter().max().or(coming.into_iter().min())
                 }
                 Trigger::Interval if self.is_waiting(rule.id) => None,
-                Trigger::Interval => Some(interval_end(rule).max(now)).filter(|at| *at <= until && in_window(&rule.settings, *at)),
+                Trigger::Interval => Some(interval_end(rule).max(now)).filter(|at| *at <= until && in_window(rule, *at)),
                 Trigger::Song | Trigger::PlaylistStart | Trigger::PlaylistEnd => None,
             };
-            let Some(airs_at) = airs_at.filter(|_| rule.is_active(jingles)) else {
+            let Some(airs_at) = airs_at.filter(|at| rule.is_active(jingles, at.date_naive())) else {
                 continue;
             };
-            let Some(block) = rule.block(jingles, now, None, rule.settings.placement) else {
+            let Some(block) = rule.block(jingles, now, airs_at.date_naive(), None, rule.settings.placement) else {
                 continue;
             };
             rule.last_fired_at = Some(airs_at.to_utc());
@@ -712,7 +855,41 @@ impl Evaluation {
     }
 }
 
-fn current_end(now: DateTime<Local>, playback: Playback) -> DateTime<Local> {
+/// Lets `schedule` and `interval` rules fire again whose bridge never got its
+/// turn, because the item was skipped or cut or a DJ took over: they are not
+/// about that item. Returns the rules it changed.
+pub(crate) fn renew_missed_bridges(rules: &mut [Rule], passed: &[Item], consumed: &HashSet<Uuid>, now: DateTime<Local>) -> Vec<Uuid> {
+    let mut renewed = Vec::new();
+    for item in passed.iter().filter(|item| !consumed.contains(&item.id)) {
+        // Speech that failed would fail again.
+        let Some(bridge) = item.bridge().filter(|_| !item.speech().is_some_and(Speech::is_silent)) else {
+            continue;
+        };
+        let Some(rule) = rules.iter_mut().find(|rule| Some(rule.id) == bridge.rule_id) else {
+            continue;
+        };
+        let Some(fired_at) = rule.last_fired_at else { continue };
+        rule.last_fired_at = Some(match rule.settings.trigger {
+            Trigger::Schedule => fired_at - TimeDelta::milliseconds(1),
+            Trigger::Interval => fired_at.min(now.to_utc()) - TimeDelta::minutes(rule.settings.every_minutes.into()),
+            Trigger::Song | Trigger::PlaylistStart | Trigger::PlaylistEnd => continue,
+        });
+        renewed.push(rule.id);
+    }
+    renewed
+}
+
+/// Rows of bridges by the side of the row they are glued to.
+type Bridges = HashMap<(Uuid, Placement), Vec<usize>>;
+
+/// Takes the bridges over the boundary between two rows, in queue order.
+fn take_boundary(bridges: &mut Bridges, previous: Uuid, next: Option<Uuid>) -> Vec<usize> {
+    let behind = bridges.remove(&(previous, Placement::After));
+    let in_front = next.and_then(|next| bridges.remove(&(next, Placement::Before)));
+    behind.into_iter().chain(in_front).flatten().collect()
+}
+
+pub(crate) fn current_end(now: DateTime<Local>, playback: Playback) -> DateTime<Local> {
     now + (playback.duration - playback.elapsed).max(TimeDelta::zero())
 }
 
@@ -758,6 +935,7 @@ impl Block {
             placement: Placement::Before,
             play: PlaySettings::default(),
             airs_at: None,
+            ad: None,
             content,
         }
     }
@@ -782,17 +960,26 @@ fn contains(text: &str, pattern: &str) -> bool {
 }
 
 fn has_window(rule: &RuleSettings) -> bool {
-    !rule.days.is_empty() || rule.window_start.is_some() || rule.window_end.is_some()
+    !rule.days.is_empty()
+        || rule.window_start.is_some()
+        || rule.window_end.is_some()
+        || rule.holiday_rule != HolidayRule::Any
+        || rule.validity.is_limited()
 }
 
-fn on_day(rule: &RuleSettings, date: NaiveDate) -> bool {
-    rule.days.is_empty() || rule.days.contains(&(date.weekday().num_days_from_monday() as i16))
+fn on_day(rule: &Rule, date: NaiveDate) -> bool {
+    let days = &rule.settings.days;
+    (days.is_empty() || days.contains(&(date.weekday().num_days_from_monday() as i16)))
+        && rule.settings.holiday_rule.allows(rule.holidays.contains(date))
 }
 
-fn in_window(rule: &RuleSettings, at: DateTime<Local>) -> bool {
+fn in_window(rule: &Rule, at: DateTime<Local>) -> bool {
+    if !rule.is_valid(at) {
+        return false;
+    }
     let (date, time) = (at.date_naive(), at.time());
-    let start = rule.window_start.unwrap_or(NaiveTime::MIN);
-    match rule.window_end {
+    let start = rule.settings.window_start.unwrap_or(NaiveTime::MIN);
+    match rule.settings.window_end {
         None => time >= start && on_day(rule, date),
         Some(end) if start < end => (start..end).contains(&time) && on_day(rule, date),
         Some(_) if time >= start => on_day(rule, date),
@@ -810,20 +997,20 @@ fn occurrences(rule: &Rule, now: DateTime<Local>, until: DateTime<Local>) -> imp
         .date_naive()
         .iter_days()
         .take_while(move |date| *date <= until.date_naive())
-        .filter(|date| on_day(&rule.settings, *date))
+        .filter(move |date| on_day(rule, *date))
         .flat_map(|date| {
             rule.settings
                 .times
                 .iter()
                 .filter_map(move |time| Local.from_local_datetime(&date.and_time(*time)).earliest())
         })
-        .filter(move |at| *at >= earliest && *at <= until && *at > fired_at)
+        .filter(move |at| *at >= earliest && *at <= until && *at > fired_at && rule.is_valid(*at))
 }
 
 /// Whether `every_minutes` have passed when the block would air. Counting from
 /// air time to air time also keeps a paused station from catching up.
 fn interval_is_due(rule: &Rule, airs_at: DateTime<Local>) -> bool {
-    airs_at >= interval_end(rule) && in_window(&rule.settings, airs_at)
+    airs_at >= interval_end(rule) && in_window(rule, airs_at)
 }
 
 fn interval_end(rule: &Rule) -> DateTime<Local> {
@@ -843,7 +1030,7 @@ pub(crate) fn future_anchors(rule: &Rule, songs: &[&Song], first: usize, starts_
     let mut at = starts_at;
     let mut anchors = Vec::new();
     for (index, song) in songs.iter().enumerate().skip(first) {
-        let in_window = at.is_none_or(|at| in_window(settings, at));
+        let in_window = at.is_none_or(|at| in_window(rule, at));
         at = at.map(|at| at + TimeDelta::seconds(song.duration.into()));
         let fires = match settings.trigger {
             Trigger::Song => in_window && matches_song(settings, song) && count(&mut counter, settings.every_n),
@@ -896,6 +1083,7 @@ mod tests {
     use super::*;
     use crate::blocks::models::Mode;
     use crate::jingles::models::PlaybackOrder;
+    use crate::scheduling::validity::Validity;
 
     fn at(hour: u32, minute: u32) -> DateTime<Local> {
         // 2026-12-26 is a Saturday.
@@ -929,8 +1117,11 @@ mod tests {
                 times: Vec::new(),
                 window_start: None,
                 window_end: None,
+                holiday_rule: HolidayRule::Any,
+                validity: Validity::default(),
                 play: PlaySettings::default(),
             },
+            holidays: Arc::default(),
             content: RuleContent::Speech {
                 template_id: Uuid::new_v4(),
                 pregenerate: Pregenerate::None,
@@ -954,6 +1145,115 @@ mod tests {
                 ..self
             }
         }
+
+        /// New Year's Day is a holiday.
+        fn on_holidays(self, holiday_rule: HolidayRule) -> Self {
+            Self {
+                holidays: Arc::new(Holidays::from_iter([(new_year(), true)])),
+                ..self.with(|rule| rule.holiday_rule = holiday_rule)
+            }
+        }
+    }
+
+    fn new_year() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
+    }
+
+    fn until_the_old_year_ends() -> Validity {
+        Validity {
+            valid_from: None,
+            valid_until: new_year().pred_opt(),
+        }
+    }
+
+    fn from_the_new_year_on() -> Validity {
+        Validity {
+            valid_from: Some(new_year()),
+            valid_until: None,
+        }
+    }
+
+    /// Two minutes before the year ends.
+    fn new_years_eve() -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 12, 31, 23, 58, 0).unwrap()
+    }
+
+    #[test]
+    fn the_air_time_decides_whether_a_date_fits() {
+        // a begins at 23:58, b at 0:01 and c at 0:04.
+        let mut queue = queue("abc");
+        let overnight = |rule: &mut RuleSettings| {
+            rule.window_start = Some(time(22, 0));
+            rule.window_end = Some(time(4, 0));
+        };
+        let after = || rule(Trigger::Song, Placement::After);
+        let mut rules = [
+            after().with(|rule| rule.validity = until_the_old_year_ends()),
+            after().with(|rule| rule.validity = from_the_new_year_on()),
+            after().on_holidays(HolidayRule::Only),
+            after().on_holidays(HolidayRule::Skip),
+            // Their hours began on the day before the holiday.
+            after().on_holidays(HolidayRule::Only).with(overnight),
+            after().on_holidays(HolidayRule::Skip).with(overnight),
+        ];
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, new_years_eve(), playback);
+        assert_eq!(layout(&queue, &rules), "a146b236c236");
+    }
+
+    #[test]
+    fn dates_wait_for_an_air_time() {
+        let mut queue = queue("ab");
+        let mut rules = [
+            rule(Trigger::Song, Placement::After).with(|rule| rule.validity = until_the_old_year_ends()),
+            rule(Trigger::Song, Placement::After).on_holidays(HolidayRule::Skip),
+        ];
+        tick_at(&mut queue, &mut rules, new_years_eve(), None);
+        assert_eq!(layout(&queue, &rules), "ab");
+        let playback = playing(&queue, 0);
+        tick_at(&mut queue, &mut rules, new_years_eve(), playback);
+        assert_eq!(layout(&queue, &rules), "a12b");
+    }
+
+    #[test]
+    fn clock_times_belong_to_the_date_they_are_on() {
+        let at_time = |hour, minute| rule(Trigger::Schedule, Placement::Before).with(|rule| rule.times = vec![time(hour, minute)]);
+        let now = new_years_eve() + TimeDelta::minutes(1);
+        // The song ends at 23:59:30, or at 0:01.
+        for (elapsed, expected) in [(150, "a1b"), (60, "a3b")] {
+            let mut queue = queue("ab");
+            let mut rules = [
+                at_time(23, 59).with(|rule| rule.validity = until_the_old_year_ends()),
+                at_time(23, 59).on_holidays(HolidayRule::Only),
+                at_time(0, 0).on_holidays(HolidayRule::Only),
+                at_time(0, 0).on_holidays(HolidayRule::Skip),
+            ];
+            let playback = playing(&queue, elapsed);
+            tick_at(&mut queue, &mut rules, now, playback);
+            assert_eq!(layout(&queue, &rules), expected, "{elapsed}");
+        }
+    }
+
+    #[test]
+    fn jingles_are_chosen_for_the_date_they_air_on() {
+        let set_id = Uuid::new_v4();
+        let mut pool = JinglePool::sample(PlaybackOrder::Sequential, 2, 0);
+        pool.limit(0, from_the_new_year_on());
+        pool.limit(1, until_the_old_year_ends());
+        let mut jingles = JinglePools::from([(set_id, pool)]);
+        let mut queue = queue("abc");
+        let mut rules = [rule(Trigger::Song, Placement::After).about_jingles(set_id)];
+        let playback = playing(&queue, 0);
+        tick_with(&mut queue, &mut rules, &mut jingles, new_years_eve(), playback);
+        let chosen: Vec<u128> = queue
+            .items
+            .iter()
+            .filter_map(|item| match item.block()?.content {
+                Content::Jingle(jingle) => Some(jingle.id.as_u128()),
+                Content::Speech(_) => None,
+            })
+            .collect();
+        assert_eq!(chosen, [2, 1, 1]);
     }
 
     fn song(title: &str, position: i32) -> Item {
@@ -1139,11 +1439,11 @@ mod tests {
             rule.window_start = Some(time(22, 0));
             rule.window_end = Some(time(2, 0));
         });
-        assert!(!in_window(&night.settings, at(21, 59)));
-        assert!(in_window(&night.settings, at(23, 0)));
-        assert!(in_window(&night.settings, at(1, 0) + Days::new(1)));
-        assert!(!in_window(&night.settings, at(1, 0)), "Friday's night");
-        assert!(!in_window(&night.settings, at(2, 0) + Days::new(1)));
+        assert!(!in_window(&night, at(21, 59)));
+        assert!(in_window(&night, at(23, 0)));
+        assert!(in_window(&night, at(1, 0) + Days::new(1)));
+        assert!(!in_window(&night, at(1, 0)), "Friday's night");
+        assert!(!in_window(&night, at(2, 0) + Days::new(1)));
     }
 
     #[test]
@@ -1653,5 +1953,224 @@ mod tests {
         assert_eq!(anchor(2), Some(1), "over what plays");
         assert_eq!(anchor(0), Some(1), "a has passed");
         assert_eq!(queue.overlay_anchor(Uuid::new_v4()), None);
+    }
+
+    fn bridge(trigger: Trigger, placement: Placement, lead_in_ms: i32, lead_out_ms: i32) -> Rule {
+        rule(trigger, placement).with(|rule| {
+            rule.play = PlaySettings {
+                mode: Mode::Bridge,
+                lead_in_ms,
+                lead_out_ms,
+                ..PlaySettings::default()
+            }
+        })
+    }
+
+    fn about(rule: Rule, title: &str) -> Rule {
+        rule.with(|rule| rule.match_title = title.into())
+    }
+
+    /// Gives the speech at `index` a clip of this length; none when it is zero.
+    fn speak(queue: &mut Queue, index: usize, clip_ms: i32) {
+        let Kind::Block(Block {
+            content: Content::Speech(speech),
+            ..
+        }) = &mut queue.items[index].kind
+        else {
+            panic!("no speech at {index}");
+        };
+        speech.status = if clip_ms > 0 { BlockStatus::Ready } else { BlockStatus::Rendering };
+        speech.clip_id = (clip_ms > 0).then(Uuid::new_v4);
+        speech.clip_ms = clip_ms;
+    }
+
+    #[test]
+    fn the_item_behind_a_bridge_waits_for_what_exceeds_both_leads() {
+        let ms = TimeDelta::milliseconds;
+        for (clip_ms, lead_in_ms, lead_out_ms, wait_ms) in [
+            (20_000, 5_000, 10_000, 5_000),
+            (15_000, 5_000, 10_000, 0),
+            (4_000, 5_000, 10_000, 0),
+            (8_000, 0, 0, 8_000),
+            // Not generated yet: nobody waits, but it is needed that early.
+            (0, 5_000, 10_000, 0),
+        ] {
+            for (placement, title) in [(Placement::After, "a"), (Placement::Before, "b")] {
+                let mut queue = queue("abc");
+                let mut rules = [about(bridge(Trigger::Song, placement, lead_in_ms, lead_out_ms), title)];
+                tick(&mut queue, &mut rules);
+                assert_eq!(layout(&queue, &rules), "a1bc");
+                speak(&mut queue, 1, clip_ms);
+                let (times, end) = queue.timeline(at(12, 0), playing(&queue, 0));
+                let a_ends = at(12, 3);
+                let wait = ms(wait_ms);
+                assert_eq!(times[1], a_ends - ms(lead_in_ms.into()), "{clip_ms}");
+                assert_eq!(times[2], a_ends + wait, "{clip_ms}");
+                assert_eq!(times[3], at(12, 6) + wait, "{clip_ms}");
+                assert_eq!(end, at(12, 9) + wait, "{clip_ms}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_bridges_at_one_boundary_share_its_leads() {
+        let seconds = TimeDelta::seconds;
+        let mut queue = queue("abc");
+        let mut rules = [
+            about(bridge(Trigger::Song, Placement::After, 2_000, 60_000), "a"),
+            about(bridge(Trigger::Song, Placement::Before, 60_000, 4_000), "b"),
+        ];
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "a12bc");
+        speak(&mut queue, 1, 6_000);
+        speak(&mut queue, 2, 7_000);
+        let playback = playing(&queue, 0);
+        let times = queue.air_times(at(12, 0), playback);
+        assert_eq!(
+            times[1..4],
+            [at(12, 3) - seconds(2), at(12, 3) + seconds(4), at(12, 3) + seconds(7)]
+        );
+
+        // The first one alone is shorter than its leads.
+        speak(&mut queue, 2, 0);
+        let times = queue.air_times(at(12, 0), playback);
+        assert_eq!(times[1..4], [at(12, 3) - seconds(2), at(12, 2), at(12, 3)]);
+    }
+
+    #[test]
+    fn the_wait_goes_on_while_a_bridge_is_heard() {
+        let mut queue = queue("ab");
+        let mut rules = [about(bridge(Trigger::Song, Placement::After, 5_000, 10_000), "a")];
+        tick(&mut queue, &mut rules);
+        speak(&mut queue, 1, 20_000);
+        queue.consumed.insert(queue.items[1].id);
+        // a ended three seconds ago.
+        let now = at(12, 3) + TimeDelta::seconds(3);
+        let playback = playing(&queue, 183);
+        assert!(tick_at(&mut queue, &mut rules, now, playback).is_empty());
+        assert_eq!(queue.air_times(now, playback)[2], at(12, 3) + TimeDelta::seconds(5));
+        advance_to(&mut queue, "b");
+        assert_eq!(tick_at(&mut queue, &mut rules, now, playback).len(), 1);
+        assert_eq!(layout(&queue, &rules), "ab");
+    }
+
+    /// A jingle of 4 s put there by hand, in an ad break if it has a group.
+    fn jingle_row(group: Option<Uuid>) -> Item {
+        let jingle = Jingle {
+            id: Uuid::new_v4(),
+            duration_ms: 4_000,
+        };
+        let ad = group.map(|group| AdRow {
+            break_id: None,
+            group,
+            order: 0,
+            airs_at: at(12, 0).to_utc(),
+            campaign_id: Some(Uuid::new_v4()),
+        });
+        let block = Block {
+            ad,
+            ..Block::manual(Content::Jingle(jingle))
+        };
+        Item::new_block(block, None)
+    }
+
+    #[test]
+    fn bridges_lie_over_music_and_jingles_but_not_over_ads_and_speech() {
+        let seconds = TimeDelta::seconds;
+        let speech = Item::new_block(Block::manual(Content::Speech(Speech::new(Uuid::new_v4()))), None);
+        // When the first bridge, the row, the second bridge and b begin.
+        let spoken = [-5, 3, 7, 7];
+        for (row, starts) in [
+            (jingle_row(None), [-5, 0, 0, 4]),
+            (jingle_row(Some(Uuid::new_v4())), spoken),
+            (speech, spoken),
+        ] {
+            let mut queue = queue("ab");
+            queue.items.insert(1, row);
+            let mut rules = [
+                about(bridge(Trigger::Song, Placement::After, 5_000, 10_000), "a"),
+                about(bridge(Trigger::Song, Placement::Before, 5_000, 10_000), "b"),
+            ];
+            tick(&mut queue, &mut rules);
+            assert_eq!(layout(&queue, &rules), "a1m2b");
+            speak(&mut queue, 1, 8_000);
+            speak(&mut queue, 3, 8_000);
+            if queue.items[2].speech().is_some() {
+                speak(&mut queue, 2, 4_000);
+            }
+            let times = queue.air_times(at(12, 0), playing(&queue, 0));
+            assert_eq!(times[1..], starts.map(|start| at(12, 3) + seconds(start)));
+        }
+    }
+
+    #[test]
+    fn a_bridge_is_never_placed_inside_a_break() {
+        let group = Some(Uuid::new_v4());
+        let mut on_air = queue("ab");
+        on_air.items.splice(1..1, [jingle_row(group), jingle_row(group)]);
+        on_air.renumber();
+        // Put there by hand, before the break begins.
+        assert_eq!(on_air.outside_break(1, Placement::After), (2, Placement::After));
+        assert_eq!(on_air.outside_break(2, Placement::Before), (1, Placement::Before));
+        assert_eq!(on_air.outside_break(3, Placement::Before), (3, Placement::Before));
+
+        on_air.consumed.extend(on_air.current);
+        on_air.current = Some(on_air.items[1].id);
+        assert_eq!(on_air.outside_break(2, Placement::Before), (2, Placement::After));
+        let mut rules = [bridge(Trigger::Schedule, Placement::Before, 5_000, 10_000).with(|rule| rule.times = vec![time(12, 1)])];
+        tick(&mut on_air, &mut rules);
+        assert_eq!(layout(&on_air, &rules), "amm1b");
+    }
+
+    #[test]
+    fn a_cut_leaves_only_a_bridge_that_is_heard() {
+        for (is_heard, expected) in [(true, "a1b"), (false, "ab")] {
+            let mut queue = queue("ab");
+            let mut rules = [about(bridge(Trigger::Song, Placement::After, 5_000, 10_000), "a")];
+            tick(&mut queue, &mut rules);
+            assert_eq!(layout(&queue, &rules), "a1b");
+            // A slot is about to end a, which is still on air.
+            queue.consumed.insert(queue.items[0].id);
+            if is_heard {
+                queue.consumed.insert(queue.items[1].id);
+            }
+            tick(&mut queue, &mut rules);
+            assert_eq!(layout(&queue, &rules), expected);
+        }
+    }
+
+    #[test]
+    fn a_bridge_needs_a_boundary_that_is_still_ahead() {
+        let mut queue = queue("abc");
+        let mut rules = [bridge(Trigger::Song, Placement::Before, 5_000, 10_000)];
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "a1b1c");
+        // b was skipped to before the clip began.
+        advance_to(&mut queue, "b");
+        assert_eq!(tick(&mut queue, &mut rules).len(), 1);
+        assert_eq!(layout(&queue, &rules), "ab1c");
+    }
+
+    #[test]
+    fn a_clock_bridge_takes_the_next_boundary_and_another_one_when_that_is_skipped() {
+        for trigger in [Trigger::Schedule, Trigger::Interval] {
+            let mut queue = queue("abc");
+            let mut rules = [bridge(trigger, Placement::Before, 5_000, 10_000).with(|rule| rule.times = vec![time(12, 1)])];
+            let playback = playing(&queue, 0);
+            tick_at(&mut queue, &mut rules, at(12, 0), playback);
+            assert_eq!(layout(&queue, &rules), "a1bc", "{trigger:?}");
+            assert_eq!(queue.items[1].anchor(), Some((queue.items[0].id, Placement::After)));
+
+            advance_to(&mut queue, "b");
+            let now = at(12, 2);
+            let passed = tick_at(&mut queue, &mut rules, now, playback);
+            assert_eq!(passed.len(), 1);
+            assert_eq!(layout(&queue, &rules), "abc", "{trigger:?}");
+            let heard = HashSet::from([passed[0].id]);
+            assert!(renew_missed_bridges(&mut rules, &passed, &heard, now).is_empty());
+            assert_eq!(renew_missed_bridges(&mut rules, &passed, &queue.consumed, now), [rules[0].id]);
+            tick_at(&mut queue, &mut rules, now, playback);
+            assert_eq!(layout(&queue, &rules), "ab1c", "{trigger:?}");
+        }
     }
 }

@@ -8,6 +8,7 @@ use tokio::sync::{broadcast, Mutex};
 use uuid::Uuid;
 
 use super::models::EntryKind;
+use crate::broadcast::emergency::EmergencyTrack;
 use crate::errors::{AppError, DbResult};
 use crate::live::LiveStatus;
 use crate::stations::models::QueueItemKind;
@@ -22,7 +23,7 @@ pub(crate) fn subscribe() -> broadcast::Receiver<Uuid> {
 }
 
 /// The last sample of station `$1`. An older one says nothing about now.
-const LISTENERS_NOW: &str = "COALESCE((SELECT listeners FROM listener_stats \
+pub(crate) const LISTENERS_NOW: &str = "COALESCE((SELECT listeners FROM listener_stats \
      WHERE station_id = $1 AND recorded_at > NOW() - INTERVAL '2 minutes' ORDER BY recorded_at DESC LIMIT 1), 0)";
 
 /// Ends the entries a crash left open: when the station was last known to be
@@ -106,12 +107,45 @@ impl PlayHistory {
         self.begin(NewEntry::item(item)).await;
     }
 
+    /// A song stands in for the queue. `id` is new for every time one does.
+    pub async fn begin_emergency(&self, id: Uuid, track: &EmergencyTrack) {
+        self.begin(NewEntry {
+            kind: EntryKind::Song,
+            subject: id,
+            song_id: Some(track.song_id),
+            queue_item_id: None,
+            broadcast_id: None,
+            title: &track.title,
+            artist: &track.artist,
+        })
+        .await;
+    }
+
     /// A clip was heard over what was on air, whose entry stays open.
     pub async fn add_overlay(&self, item: &SongInfo, started_at: DateTime<Utc>, ended_at: DateTime<Utc>) {
+        self.add(NewEntry::item(item), started_at, ended_at).await;
+    }
+
+    /// The same for a jingle that was started by hand and is not in the queue.
+    pub async fn add_jingle(&self, title: &str, started_at: DateTime<Utc>, ended_at: DateTime<Utc>) {
+        let entry = NewEntry {
+            kind: EntryKind::Jingle,
+            // Only matters for open entries.
+            subject: Uuid::nil(),
+            song_id: None,
+            queue_item_id: None,
+            broadcast_id: None,
+            title,
+            artist: "",
+        };
+        self.add(entry, started_at, ended_at).await;
+    }
+
+    /// Stores a finished entry beside the open one.
+    async fn add(&self, entry: NewEntry<'_>, started_at: DateTime<Utc>, ended_at: DateTime<Utc>) {
         let added = async {
             let mut connection = self.db.acquire().await?;
-            self.insert(&mut connection, &NewEntry::item(item), started_at, Some(ended_at))
-                .await
+            self.insert(&mut connection, &entry, started_at, Some(ended_at)).await
         };
         match added.await {
             Ok(_) => {
@@ -225,18 +259,23 @@ impl PlayHistory {
         started_at: DateTime<Utc>,
         ended_at: Option<DateTime<Utc>>,
     ) -> Result<i64, sqlx::Error> {
-        // The queue row, the song or the broadcast may be gone by now.
+        // The queue row, the song or the broadcast may be gone by now. A spot
+        // is a jingle that belongs to an advertiser.
         sqlx::query_scalar(&format!(
             "INSERT INTO play_history \
                  (station_id, kind, song_id, broadcast_id, title, artist, album, playlist_name, started_at, listeners_start, \
                   ended_at, listeners_end) \
-             SELECT $1, $2, s.id, b.id, $6, $7, COALESCE(s.album, ''), COALESCE(p.name, ''), $8, {LISTENERS_NOW}, \
+             SELECT $1, CASE WHEN ad.advertiser IS NULL THEN $2 ELSE 'ad' END, s.id, b.id, $6, COALESCE(ad.advertiser, $7), \
+                    COALESCE(s.album, ''), COALESCE(p.name, ''), $8, {LISTENERS_NOW}, \
                     $9, CASE WHEN $9::timestamptz IS NOT NULL THEN {LISTENERS_NOW} END \
              FROM (VALUES (1)) entry \
              LEFT JOIN songs s ON s.id = $3 \
              LEFT JOIN live_broadcasts b ON b.id = $4 \
              LEFT JOIN station_queue q ON q.id = $5 AND q.station_id = $1 \
              LEFT JOIN playlists p ON p.id = q.origin_playlist_id \
+             LEFT JOIN (SELECT jb.queue_item_id, c.advertiser FROM jingle_blocks jb \
+                        JOIN station_jingles j ON j.id = jb.jingle_id JOIN station_jingle_sets js ON js.id = j.set_id \
+                        JOIN station_campaigns c ON c.id = js.campaign_id) ad ON ad.queue_item_id = $5 \
              RETURNING id"
         ))
         .bind(self.station_id)
@@ -304,6 +343,7 @@ mod tests {
             cross_start_next: 0.0,
             analyzed: true,
             kind: if is_tts { QueueItemKind::Tts } else { QueueItemKind::Song },
+            is_spoken: is_tts,
             show_title: true,
             loudness: None,
             true_peak_db: None,
@@ -367,6 +407,7 @@ mod tests {
             let now = Utc::now();
             let sweeper = item(Uuid::nil(), "Sweeper", true);
             history.add_overlay(&sweeper, now - TimeDelta::seconds(4), now).await;
+            history.add_jingle("Applause", now - TimeDelta::seconds(2), now).await;
             // Still the same entry.
             history.begin_item(&track).await;
 
@@ -379,7 +420,47 @@ mod tests {
                 entries,
                 [
                     ("Track".into(), EntryKind::Song, None),
-                    ("Sweeper".into(), EntryKind::Tts, Some(4.0))
+                    ("Sweeper".into(), EntryKind::Tts, Some(4.0)),
+                    ("Applause".into(), EntryKind::Jingle, Some(2.0))
+                ]
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn songs_that_stand_in_take_the_place_of_the_open_entry() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let history = PlayHistory::new(db.clone(), station(db).await);
+            let track = |song_id, title: &str| EmergencyTrack {
+                song_id,
+                title: title.into(),
+                artist: "Artist".into(),
+                album: "Album".into(),
+                duration: 200,
+                has_cover: false,
+            };
+            let calm = track(song(db, "Calm").await, "Calm");
+            history.begin_item(&item(Uuid::new_v4(), "Failed", false)).await;
+            // The only song of its playlist repeats, and was then deleted.
+            history.begin_emergency(Uuid::new_v4(), &calm).await;
+            history.begin_emergency(Uuid::new_v4(), &calm).await;
+            history.begin_emergency(Uuid::new_v4(), &track(Uuid::new_v4(), "Deleted")).await;
+
+            let entries: Vec<(String, EntryKind, Option<Uuid>, bool)> =
+                sqlx::query_as("SELECT title, kind, song_id, ended_at IS NULL FROM play_history ORDER BY id")
+                    .fetch_all(db)
+                    .await
+                    .unwrap();
+            let entry = |title: &str, song_id, is_open| (title.to_owned(), EntryKind::Song, song_id, is_open);
+            assert_eq!(
+                entries,
+                [
+                    entry("Failed", None, false),
+                    entry("Calm", Some(calm.song_id), false),
+                    entry("Calm", Some(calm.song_id), false),
+                    entry("Deleted", None, true)
                 ]
             );
         })

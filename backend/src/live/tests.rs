@@ -37,8 +37,8 @@ struct FakeState {
     samples: usize,
     titles: Vec<String>,
     sessions: Vec<LiveSession>,
-    /// Deactivates every DJ in this database while one is connecting.
-    deactivate_in: Option<PgPool>,
+    /// Changes the DJ accounts of this database while one is connecting.
+    change_accounts: Option<(PgPool, &'static str)>,
 }
 
 /// One station; the id does not matter to it.
@@ -85,10 +85,9 @@ impl FakeStation {
 #[async_trait]
 impl Stations for FakeStation {
     async fn connect(&self, _: Uuid, session: LiveSession) -> Result<Box<dyn OnAir>, Refusal> {
-        let deactivate_in = self.state().deactivate_in.take();
-        if let Some(db) = deactivate_in {
-            let deactivated = sqlx::query("UPDATE station_streamers SET is_active = false").execute(&db).await;
-            deactivated.unwrap();
+        let change = self.state().change_accounts.take();
+        if let Some((db, change)) = change {
+            sqlx::query(change).execute(&db).await.unwrap();
         }
         let mut state = self.state();
         if state.not_started {
@@ -467,12 +466,27 @@ async fn refusals_say_why_and_leave_no_trace() {
 async fn an_account_deactivated_while_connecting_is_refused() {
     run_with_test_db(async |db| {
         let harness = Harness::new(db).await;
-        harness.station.state().deactivate_in = Some(harness.db.clone());
+        let deactivate = "UPDATE station_streamers SET is_active = false";
+        harness.station.state().change_accounts = Some((harness.db.clone(), deactivate));
         let answer = harness.ask(&source("/radio", "dj", PASSWORD)).await;
         assert!(answer.starts_with("HTTP/1.0 403 This DJ account is inactive"), "{answer}");
         assert_eq!(harness.station.state().current, None);
         assert!(harness.broadcasts().await.is_empty());
         assert_eq!(harness.events.subscribe().0, 0, "nobody was on air");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_password_changed_while_connecting_is_refused() {
+    run_with_test_db(async |db| {
+        let harness = Harness::new(db).await;
+        let change = "UPDATE station_streamers SET password_hash = 'another'";
+        harness.station.state().change_accounts = Some((harness.db.clone(), change));
+        let answer = harness.ask(&source("/radio", "dj", PASSWORD)).await;
+        assert!(answer.starts_with("HTTP/1.0 401 Wrong mount, username or password"), "{answer}");
+        assert_eq!(harness.station.state().current, None);
+        assert!(harness.broadcasts().await.is_empty());
     })
     .await;
 }

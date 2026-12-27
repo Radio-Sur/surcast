@@ -5,6 +5,8 @@ use sqlx::postgres::{PgTypeInfo, PgValueRef};
 use sqlx::{Decode, Encode, Postgres, Type};
 use uuid::Uuid;
 
+use super::holidays::{HolidayRule, Holidays};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceType {
     #[serde(rename = "playlist")]
@@ -313,6 +315,40 @@ impl SlotProgramChange {
     }
 }
 
+/// The dates a schedule or an event is left out on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, sqlx::FromRow)]
+pub struct DateLimits {
+    pub holiday_rule: HolidayRule,
+    /// Occurrences that would begin on these dates do not take place.
+    pub excluded_dates: Vec<NaiveDate>,
+}
+
+impl DateLimits {
+    /// Whether an occurrence may begin on `date`.
+    pub fn allow(&self, date: NaiveDate, holidays: &Holidays) -> bool {
+        self.holiday_rule.allows(holidays.contains(date)) && !self.excluded_dates.contains(&date)
+    }
+}
+
+/// The date limits of a request. Absent ones keep their value.
+#[derive(Debug, Deserialize)]
+pub struct DateLimitsChange {
+    pub holiday_rule: Option<HolidayRule>,
+    pub excluded_dates: Option<Vec<NaiveDate>>,
+}
+
+impl DateLimitsChange {
+    pub fn apply(self, limits: DateLimits) -> DateLimits {
+        let mut excluded_dates = self.excluded_dates.unwrap_or(limits.excluded_dates);
+        excluded_dates.sort_unstable();
+        excluded_dates.dedup();
+        DateLimits {
+            holiday_rule: self.holiday_rule.unwrap_or(limits.holiday_rule),
+            excluded_dates,
+        }
+    }
+}
+
 #[derive(Debug, sqlx::FromRow)]
 pub struct StationSchedule {
     pub id: Uuid,
@@ -322,6 +358,8 @@ pub struct StationSchedule {
     pub end_time: NaiveTime,
     #[sqlx(flatten)]
     pub program: SlotProgram,
+    #[sqlx(flatten)]
+    pub limits: DateLimits,
     pub playlist_name: Option<String>,
     pub clock_name: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -334,6 +372,7 @@ pub struct ScheduleInput {
     pub start_time: NaiveTime,
     pub end_time: NaiveTime,
     pub program: SlotProgram,
+    pub limits: DateLimits,
 }
 
 #[derive(Debug, Deserialize)]
@@ -343,6 +382,8 @@ pub struct CreateScheduleRequest {
     pub end_time: String,
     #[serde(flatten)]
     pub program: SlotProgramChange,
+    #[serde(flatten)]
+    pub limits: DateLimitsChange,
 }
 
 #[derive(Debug, Deserialize)]
@@ -352,6 +393,8 @@ pub struct UpdateScheduleRequest {
     pub end_time: Option<String>,
     #[serde(flatten)]
     pub program: SlotProgramChange,
+    #[serde(flatten)]
+    pub limits: DateLimitsChange,
 }
 
 #[derive(Debug, Serialize)]
@@ -363,12 +406,14 @@ pub struct ScheduleResponse {
     pub end_time: String,
     #[serde(flatten)]
     pub program: SlotProgram,
+    #[serde(flatten)]
+    pub limits: DateLimits,
     pub playlist_name: Option<String>,
     pub clock_name: Option<String>,
 }
 
 /// The dates an event takes place on.
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Recurrence {
     pub recurrence_type: RecurrenceType,
     pub recurrence_interval: Option<i32>,
@@ -391,6 +436,8 @@ pub struct StationScheduleEvent {
     pub clock_name: Option<String>,
     #[sqlx(flatten)]
     pub recurrence: Recurrence,
+    #[sqlx(flatten)]
+    pub limits: DateLimits,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -404,6 +451,7 @@ pub struct EventInput {
     pub end_time: NaiveTime,
     pub program: SlotProgram,
     pub recurrence: Recurrence,
+    pub limits: DateLimits,
 }
 
 #[derive(Debug, Deserialize)]
@@ -414,6 +462,8 @@ pub struct CreateScheduleEventRequest {
     pub end_time: String,
     #[serde(flatten)]
     pub program: SlotProgramChange,
+    #[serde(flatten)]
+    pub limits: DateLimitsChange,
     pub recurrence_type: Option<RecurrenceType>,
     pub recurrence_interval: Option<i32>,
     pub recurrence_days: Option<Vec<i32>>,
@@ -430,6 +480,8 @@ pub struct UpdateScheduleEventRequest {
     pub end_time: Option<String>,
     #[serde(flatten)]
     pub program: SlotProgramChange,
+    #[serde(flatten)]
+    pub limits: DateLimitsChange,
     pub recurrence_type: Option<RecurrenceType>,
     #[serde(default, deserialize_with = "nullable")]
     pub recurrence_interval: Option<Option<i32>>,
@@ -451,6 +503,8 @@ pub struct ScheduleEventResponse {
     pub end_time: String,
     #[serde(flatten)]
     pub program: SlotProgram,
+    #[serde(flatten)]
+    pub limits: DateLimits,
     pub playlist_name: Option<String>,
     pub clock_name: Option<String>,
     pub recurrence_type: RecurrenceType,
@@ -679,7 +733,7 @@ pub struct RotationOrderRequest {
 }
 
 /// Tells null (`Some(None)`) from an absent field, which needs `default`.
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<Option<T>>, D::Error> {
+pub(crate) fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
 }
 

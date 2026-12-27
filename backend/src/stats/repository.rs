@@ -8,22 +8,13 @@ use uuid::Uuid;
 use super::models::*;
 use super::players::player_name;
 use crate::errors::{AppError, DbResult};
+use crate::util::contains_pattern;
 
 const FILTER: &str = "station_id = $1 \
      AND ($2::text IS NULL OR kind = $2) \
      AND ($3::text IS NULL OR title ILIKE $3 OR artist ILIKE $3 OR album ILIKE $3 OR playlist_name ILIKE $3) \
      AND ($4::timestamptz IS NULL OR started_at >= $4) \
      AND ($5::timestamptz IS NULL OR started_at < $5)";
-
-/// An ILIKE pattern that finds `text` literally, `None` when it is blank.
-fn contains(text: Option<&str>) -> Option<String> {
-    let text = text?.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let escaped = text.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_");
-    Some(format!("%{escaped}%"))
-}
 
 /// One page of the history, newest first, and the number of all matches.
 pub async fn find_history(
@@ -33,7 +24,7 @@ pub async fn find_history(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<HistoryEntry>, i64), AppError> {
-    let pattern = contains(filter.q.as_deref());
+    let pattern = contains_pattern(filter.q.as_deref());
     let entries = sqlx::query_as(&format!(
         "SELECT * FROM play_history WHERE {FILTER} ORDER BY started_at DESC, id DESC LIMIT $6 OFFSET $7"
     ))

@@ -5,5 +5,6 @@ pub mod permissions;
 pub mod repository;
 pub mod roles;
 pub mod scopes;
+pub mod sessions;
 pub mod throttle;
 pub mod two_factor;

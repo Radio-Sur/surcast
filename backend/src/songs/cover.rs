@@ -4,9 +4,11 @@
 //! cheap tag read (no audio decode). Only properties parsing is skipped, so
 //! files without audio frames still work.
 
+use std::path::Path;
+
 use lofty::config::ParseOptions;
 use lofty::file::TaggedFileExt;
-use lofty::picture::MimeType;
+use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
 
 use crate::songs::handlers::cover_extension_from_mime;
@@ -17,29 +19,54 @@ pub(crate) struct EmbeddedCover {
     pub mime: String,
 }
 
-/// Reads the first embedded picture from `path`. Returns `None` when the file
-/// has no tag, no picture, an unsupported image format, or cannot be read.
+/// Reads the cover from `path`. Returns `None` when the file has no tag, no
+/// picture, an unsupported image format, or cannot be read.
 pub(crate) async fn read_embedded_cover(path: String) -> Option<EmbeddedCover> {
-    tokio::task::spawn_blocking(move || read_embedded_cover_blocking(std::path::Path::new(&path)))
+    tokio::task::spawn_blocking(move || read_embedded_cover_blocking(Path::new(&path)))
         .await
         .ok()
         .flatten()
 }
 
-fn read_embedded_cover_blocking(path: &std::path::Path) -> Option<EmbeddedCover> {
+pub(super) fn read_embedded_cover_blocking(path: &Path) -> Option<EmbeddedCover> {
     let tagged = Probe::open(path)
         .ok()?
         .options(ParseOptions::new().read_properties(false))
+        .guess_file_type()
+        .ok()?
         .read()
         .ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
-    let picture = tag.pictures().iter().find(|p| !p.data().is_empty())?;
-    let mime = picture.mime_type().map(MimeType::as_str).unwrap_or("image/jpeg");
+    let picture = shown(tag.pictures())?;
+    // Not every format has a name for every type.
+    let mime = image_type(picture.data())
+        .or(picture.mime_type().map(MimeType::as_str))
+        .unwrap_or("image/jpeg");
     cover_extension_from_mime(mime)?;
     Some(EmbeddedCover {
         data: picture.data().to_vec(),
         mime: mime.to_string(),
     })
+}
+
+/// The front cover, or else the first picture.
+fn shown(pictures: &[Picture]) -> Option<&Picture> {
+    let mut present = pictures.iter().filter(|picture| !picture.data().is_empty());
+    let first = present.clone().next();
+    present.find(|picture| picture.pic_type() == PictureType::CoverFront).or(first)
+}
+
+/// The type of an image that can be stored as a cover, by its content.
+pub(crate) fn image_type(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(b"\xFF\xD8\xFF") {
+        Some("image/jpeg")
+    } else if data.starts_with(b"\x89PNG\r\n\x1A\n") {
+        Some("image/png")
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

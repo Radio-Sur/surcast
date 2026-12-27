@@ -64,6 +64,22 @@ export const songsHandlers = [
     return HttpResponse.json(updated);
   }),
 
+  http.post("/api/songs/:id/tags", ({ params }) => {
+    const song = songs.get(params.id as string);
+    if (!song) return HttpResponse.json({ error: "Not found" }, { status: 404 });
+    return HttpResponse.json(song);
+  }),
+
+  ...(["put", "delete"] as const).map((method) =>
+    http[method]("/api/songs/:id/cover", ({ params }) => {
+      const song = songs.get(params.id as string);
+      if (!song) return HttpResponse.json({ error: "Not found" }, { status: 404 });
+      const changed = { ...song, has_cover: method === "put" };
+      songs.set(song.id, changed);
+      return HttpResponse.json(changed);
+    }),
+  ),
+
   http.delete("/api/songs/missing", () => {
     let deleted = 0;
     for (const [id, song] of Array.from(songs)) {

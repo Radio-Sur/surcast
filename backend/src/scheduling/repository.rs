@@ -11,10 +11,10 @@ const PROGRAM_COLUMNS: &str = "source_type, playlist_id, clock_id, start_mode, a
      auto_dj_songs_ahead, (SELECT p.name FROM playlists p WHERE p.id = playlist_id) AS playlist_name, \
      (SELECT c.name FROM station_clocks c WHERE c.id = clock_id) AS clock_name";
 
-const SCHEDULE_COLUMNS: &str = "id, station_id, day_of_week, start_time, end_time, created_at";
+const SCHEDULE_COLUMNS: &str = "id, station_id, day_of_week, start_time, end_time, holiday_rule, excluded_dates, created_at";
 
 const EVENT_COLUMNS: &str = "id, station_id, title, start_date, start_time, end_time, recurrence_type, recurrence_interval, \
-     recurrence_days, recurrence_end_date, recurrence_count, created_at, updated_at";
+     recurrence_days, recurrence_end_date, recurrence_count, holiday_rule, excluded_dates, created_at, updated_at";
 
 pub async fn find_schedules_for_station(db: impl sqlx::PgExecutor<'_>, station_id: Uuid) -> Result<Vec<StationSchedule>, AppError> {
     sqlx::query_as(&format!(
@@ -40,8 +40,9 @@ pub async fn insert_schedule(db: &PgPool, station_id: Uuid, schedule: &ScheduleI
     let program = &schedule.program;
     sqlx::query_as(&format!(
         "INSERT INTO station_schedules (station_id, day_of_week, start_time, end_time, source_type, playlist_id, clock_id, start_mode,
-                                        auto_dj_mode, auto_dj_avoid_repeat, auto_dj_min_gap, auto_dj_songs_ahead)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                                        auto_dj_mode, auto_dj_avoid_repeat, auto_dj_min_gap, auto_dj_songs_ahead, holiday_rule,
+                                        excluded_dates)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING {SCHEDULE_COLUMNS}, {PROGRAM_COLUMNS}"
     ))
     .bind(station_id)
@@ -56,6 +57,8 @@ pub async fn insert_schedule(db: &PgPool, station_id: Uuid, schedule: &ScheduleI
     .bind(program.auto_dj_avoid_repeat)
     .bind(program.auto_dj_min_gap)
     .bind(program.auto_dj_songs_ahead)
+    .bind(schedule.limits.holiday_rule)
+    .bind(&schedule.limits.excluded_dates)
     .fetch_one(db)
     .await
     .db_error("failed to create schedule")
@@ -66,7 +69,8 @@ pub async fn update_schedule(db: &PgPool, id: Uuid, schedule: &ScheduleInput) ->
     sqlx::query_as(&format!(
         "UPDATE station_schedules
          SET day_of_week = $2, start_time = $3, end_time = $4, source_type = $5, playlist_id = $6, clock_id = $7, start_mode = $8,
-             auto_dj_mode = $9, auto_dj_avoid_repeat = $10, auto_dj_min_gap = $11, auto_dj_songs_ahead = $12
+             auto_dj_mode = $9, auto_dj_avoid_repeat = $10, auto_dj_min_gap = $11, auto_dj_songs_ahead = $12, holiday_rule = $13,
+             excluded_dates = $14
          WHERE id = $1
          RETURNING {SCHEDULE_COLUMNS}, {PROGRAM_COLUMNS}"
     ))
@@ -82,6 +86,8 @@ pub async fn update_schedule(db: &PgPool, id: Uuid, schedule: &ScheduleInput) ->
     .bind(program.auto_dj_avoid_repeat)
     .bind(program.auto_dj_min_gap)
     .bind(program.auto_dj_songs_ahead)
+    .bind(schedule.limits.holiday_rule)
+    .bind(&schedule.limits.excluded_dates)
     .fetch_one(db)
     .await
     .db_error("failed to update schedule")
@@ -117,13 +123,18 @@ pub async fn find_event_by_id(db: &PgPool, id: Uuid) -> Result<Option<StationSch
 }
 
 pub async fn insert_event(db: &PgPool, station_id: Uuid, event: &EventInput) -> Result<StationScheduleEvent, AppError> {
-    let EventInput { program, recurrence, .. } = event;
+    let EventInput {
+        program,
+        recurrence,
+        limits,
+        ..
+    } = event;
     sqlx::query_as(&format!(
         "INSERT INTO station_schedule_events
              (station_id, title, start_date, start_time, end_time, source_type, playlist_id, clock_id, start_mode, auto_dj_mode,
               auto_dj_avoid_repeat, auto_dj_min_gap, auto_dj_songs_ahead, recurrence_type, recurrence_interval, recurrence_days,
-              recurrence_end_date, recurrence_count)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+              recurrence_end_date, recurrence_count, holiday_rule, excluded_dates)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
          RETURNING {EVENT_COLUMNS}, {PROGRAM_COLUMNS}"
     ))
     .bind(station_id)
@@ -144,19 +155,26 @@ pub async fn insert_event(db: &PgPool, station_id: Uuid, event: &EventInput) -> 
     .bind(&recurrence.recurrence_days)
     .bind(recurrence.recurrence_end_date)
     .bind(recurrence.recurrence_count)
+    .bind(limits.holiday_rule)
+    .bind(&limits.excluded_dates)
     .fetch_one(db)
     .await
     .db_error("failed to create schedule event")
 }
 
 pub async fn update_event(db: &PgPool, id: Uuid, event: &EventInput) -> Result<StationScheduleEvent, AppError> {
-    let EventInput { program, recurrence, .. } = event;
+    let EventInput {
+        program,
+        recurrence,
+        limits,
+        ..
+    } = event;
     sqlx::query_as(&format!(
         "UPDATE station_schedule_events
          SET title = $2, start_date = $3, start_time = $4, end_time = $5, source_type = $6, playlist_id = $7, clock_id = $8,
              start_mode = $9, auto_dj_mode = $10, auto_dj_avoid_repeat = $11, auto_dj_min_gap = $12, auto_dj_songs_ahead = $13,
              recurrence_type = $14, recurrence_interval = $15, recurrence_days = $16, recurrence_end_date = $17,
-             recurrence_count = $18, updated_at = NOW()
+             recurrence_count = $18, holiday_rule = $19, excluded_dates = $20, updated_at = NOW()
          WHERE id = $1
          RETURNING {EVENT_COLUMNS}, {PROGRAM_COLUMNS}"
     ))
@@ -178,6 +196,8 @@ pub async fn update_event(db: &PgPool, id: Uuid, event: &EventInput) -> Result<S
     .bind(&recurrence.recurrence_days)
     .bind(recurrence.recurrence_end_date)
     .bind(recurrence.recurrence_count)
+    .bind(limits.holiday_rule)
+    .bind(&limits.excluded_dates)
     .fetch_one(db)
     .await
     .db_error("failed to update schedule event")
@@ -422,7 +442,8 @@ pub async fn clock_references_exist(
     sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS wanted(id) WHERE NOT EXISTS (SELECT 1 FROM playlists p WHERE p.id = wanted.id))
             AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS wanted(id)
-                            WHERE NOT EXISTS (SELECT 1 FROM station_jingle_sets js WHERE js.id = wanted.id AND js.station_id = $1))",
+                            WHERE NOT EXISTS (SELECT 1 FROM station_jingle_sets js
+                                              WHERE js.id = wanted.id AND js.station_id = $1 AND js.campaign_id IS NULL))",
     )
     .bind(station_id)
     .bind(playlist_ids)

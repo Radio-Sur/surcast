@@ -19,6 +19,8 @@ export interface SaveLiveSettings {
   record: boolean;
   record_format: AudioFormat;
   record_bitrate_kbps: number;
+  /** DJs may play jingles from the DJ page while they are on air. */
+  dj_jingles: boolean;
 }
 
 export interface LiveSettings extends SaveLiveSettings {

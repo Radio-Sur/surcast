@@ -4,14 +4,12 @@ import { useCreateScheduleEvent, useUpdateScheduleEvent } from "@/hooks/use-sche
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Playlist, RecurrenceType, ScheduleEvent, SlotProgram } from "@/types";
+import type { HolidayRule } from "@/types/calendar";
 import {
-  checkTimeOverlap,
   computeConflictInfo,
   isActiveEvent as computeIsActiveEvent,
   isAddingToPast as computeIsAddingToPast,
   isPastEvent as computeIsPastEvent,
-  eventLabel,
-  getEventsForDate,
   minutesToTime,
   queueRunsPast,
   timeToMinutes,
@@ -26,6 +24,7 @@ interface FormState extends SlotProgram {
   recurrence_days: number[] | null;
   recurrence_end_date: string | null;
   recurrence_count: number | null;
+  holiday_rule: HolidayRule;
   title: string | null;
 }
 
@@ -46,6 +45,7 @@ const defaultFormState: FormState = {
   recurrence_days: null,
   recurrence_end_date: null,
   recurrence_count: null,
+  holiday_rule: "any",
   title: null,
 };
 
@@ -100,6 +100,7 @@ export function useScheduleEventForm({
         recurrence_days: editingEvent.recurrence_days,
         recurrence_end_date: editingEvent.recurrence_end_date,
         recurrence_count: editingEvent.recurrence_count,
+        holiday_rule: editingEvent.holiday_rule,
         title: editingEvent.title,
       });
     } else {
@@ -142,14 +143,7 @@ export function useScheduleEventForm({
 
   const startsLate =
     form.start_mode === "queue" && !isReadOnly && queueRunsPast(queueEndEstimate, form.start_date, form.start_time);
-  const conflictInfo = computeConflictInfo(
-    events,
-    form.start_date,
-    form.start_time,
-    form.end_time,
-    editingEvent,
-    isReadOnly,
-  );
+  const conflictInfo = isReadOnly ? null : computeConflictInfo(events, form, editingEvent);
 
   const handleSave = useCallback(async () => {
     setError(null);
@@ -173,53 +167,15 @@ export function useScheduleEventForm({
       return;
     }
 
-    let adjustedStart = form.start_time;
-    let adjustedEnd = form.end_time;
-    let needsAdjustment = false;
-    const formDate = form.start_date ? new Date(`${form.start_date}T00:00:00`) : null;
-
-    if (formDate && events) {
-      const dayEvents = getEventsForDate(events, formDate).filter((e) => {
-        if (editingEvent && e.id === editingEvent.id) return false;
-        return checkTimeOverlap(adjustedStart, adjustedEnd, e.start_time, e.end_time);
-      });
-
-      if (dayEvents.length > 0) {
-        dayEvents.sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time));
-        const lastConflict = dayEvents[dayEvents.length - 1];
-        const conflictEnd = timeToMinutes(lastConflict.end_time);
-        const endAdjustedForOvernight =
-          lastConflict.end_time <= lastConflict.start_time ? conflictEnd + 1440 : conflictEnd;
-        const durationMin = timeToMinutes(form.end_time) - timeToMinutes(form.start_time);
-        if (durationMin <= 0) {
-          setError(
-            t("schedule:dialog_validation_conflict", {
-              label: eventLabel(t, lastConflict),
-            }),
-          );
-          return;
-        }
-        const newStartMin = endAdjustedForOvernight;
-        const newEndMin = newStartMin + durationMin;
-        adjustedStart = `${Math.floor(newStartMin / 60) % 24}:${(newStartMin % 60).toString().padStart(2, "0")}`;
-        adjustedEnd = `${Math.floor(newEndMin / 60) % 24}:${(newEndMin % 60).toString().padStart(2, "0")}`;
-
-        const recheck = getEventsForDate(events, formDate).filter((e) => {
-          if (editingEvent && e.id === editingEvent.id) return false;
-          return checkTimeOverlap(adjustedStart, adjustedEnd, e.start_time, e.end_time);
-        });
-        if (recheck.length > 0) {
-          setError(t("schedule:dialog_validation_no_slot"));
-          return;
-        }
-        needsAdjustment = true;
-      }
+    if (conflictInfo && !conflictInfo.adjStart) {
+      setError(t("schedule:dialog_validation_no_slot"));
+      return;
     }
 
     const payload = {
       start_date: form.start_date,
-      start_time: needsAdjustment ? adjustedStart : form.start_time,
-      end_time: needsAdjustment ? adjustedEnd : form.end_time,
+      start_time: conflictInfo?.adjStart ?? form.start_time,
+      end_time: conflictInfo?.adjEnd ?? form.end_time,
       source_type: form.source_type,
       playlist_id: form.source_type === "playlist" ? form.playlist_id : null,
       clock_id: form.source_type === "clock" ? form.clock_id : null,
@@ -234,6 +190,7 @@ export function useScheduleEventForm({
       recurrence_days: form.recurrence_days,
       recurrence_end_date: form.recurrence_end_date,
       recurrence_count: form.recurrence_count,
+      holiday_rule: form.holiday_rule,
       title: form.title || null,
     };
 
@@ -247,7 +204,7 @@ export function useScheduleEventForm({
     } catch (err: unknown) {
       reportHttpError(showError, err, "Failed to save the event");
     }
-  }, [form, editingEvent, events, t, updateEvent, createEvent, onClose, showError]);
+  }, [form, editingEvent, conflictInfo, t, updateEvent, createEvent, onClose, showError]);
 
   return {
     form,

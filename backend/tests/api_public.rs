@@ -304,7 +304,12 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
     assert_eq!(known["duplicate"]["song_id"], second);
     let job = caller.upload("/uploads", song("Ceremony", b"third"), 202).await;
     caller
-        .call("PUT", &format!("/songs/{first}"), Some(json!({"album": "Singles 1987"})), 200)
+        .call(
+            "PUT",
+            &format!("/songs/{first}"),
+            Some(json!({"album": "Singles 1987", "valid_from": "2020-01-01", "valid_until": null})),
+            200,
+        )
         .await;
     caller
         .call("POST", "/songs/count", Some(json!({"artist_names": ["New Order"]})), 200)
@@ -364,6 +369,7 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
 
     let (jingle_set, jingle) = populate_jingles(caller, &station, &playlist).await;
     populate_program(caller, &station, &playlist, &jingle_set).await;
+    let (campaign, spot) = populate_campaigns(caller, &station, &jingle_set).await;
     let webhook = populate_webhooks(caller, &station).await;
 
     let mount = json!({"path": "/hd.flac", "format": "flac", "bitrate_kbps": 0, "sample_rate": 44100, "channels": 2});
@@ -382,6 +388,8 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
     changed["enabled"] = true.into();
     caller.call("PUT", &on("live/settings"), Some(changed), 200).await;
     caller.call("POST", &on("live/disconnect"), None, 409).await;
+    let program = json!({"enabled": true, "format": "opus", "bitrate_kbps": 96, "segment_minutes": 30, "keep_days": 0, "max_gb": 0});
+    caller.call("PUT", &on("program-recording"), Some(program), 200).await;
     let dj = json!({"username": "ian", "password": "safe-password", "enforce_schedule": true,
         "schedule": [{"day_of_week": 0, "start_time": "10:00", "end_time": "12:00"}]});
     let dj = caller.call("POST", &on("streamers"), Some(dj), 201).await;
@@ -420,6 +428,8 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
         )
         .await;
     caller.call("PUT", &on("stereo-tool"), Some(json!({"enabled": true})), 200).await;
+    let emergency = json!({"enabled": true, "playlist_id": playlist, "after_seconds": 20});
+    caller.call("PUT", &on("emergency"), Some(emergency), 200).await;
     let preset = format!("/api/v1{}", on("stereo-tool/preset?file_name=loud.sts"));
     let uploaded = api
         .server
@@ -444,6 +454,16 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
     )
     .bind(&station)
     .bind(&path)
+    .execute(&api.db)
+    .await
+    .unwrap();
+    std::fs::create_dir_all(folder.join("program")).unwrap();
+    std::fs::write(folder.join("program/now.mp3"), b"the program").unwrap();
+    sqlx::query(
+        "INSERT INTO station_program_recordings (station_id, path, format, started_at, ended_at, bytes) \
+         VALUES ($1::uuid, $1 || '/program/now.mp3', 'mp3', NOW() - INTERVAL '1 hour', NOW(), 11)",
+    )
+    .bind(&station)
     .execute(&api.db)
     .await
     .unwrap();
@@ -473,15 +493,54 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
         .await
         .unwrap();
 
+    populate_duplicates(caller).await;
+
     HashMap::from([
         ("stations", station),
         ("songs", first),
         ("playlists", playlist),
         ("uploads", job["job_id"].as_str().unwrap().to_owned()),
         ("broadcasts", api.id_of("SELECT id FROM live_broadcasts").await),
+        ("program-recordings", api.id_of("SELECT id FROM station_program_recordings").await),
         ("items", jingle),
+        ("campaigns", campaign),
+        ("spots", spot),
         ("webhooks", webhook),
     ])
+}
+
+/// Songs with the same name: finds them, merges two and tells one apart.
+async fn populate_duplicates(caller: &Caller<'_>) {
+    let mut songs = Vec::new();
+    for (title, audio) in [
+        ("Regret", &b"fourth"[..]),
+        ("REGRET!", &b"fifth"[..]),
+        ("Regret (feat. Nobody)", &b"sixth"[..]),
+    ] {
+        songs.push(id(&caller.upload("/songs", song(title, audio), 201).await["song"]));
+    }
+    // No length can be read in these files.
+    sqlx::query("UPDATE songs SET duration = 250, loudness = -12.5 WHERE title ILIKE 'regret%'")
+        .execute(&caller.api.db)
+        .await
+        .unwrap();
+    let page = caller.call("GET", "/songs/duplicates?page=1&per_page=5", None, 200).await;
+    assert_eq!(page["groups"][0]["songs"].as_array().unwrap().len(), 3, "{page}");
+
+    let path = "/songs/duplicates/merge";
+    let merge = json!({"keep": songs[0], "remove": [songs[1]]});
+    let kept = caller.call("POST", path, Some(merge.clone()), 200).await;
+    assert_eq!(id(&kept), songs[0]);
+    caller.call("POST", path, Some(merge), 404).await;
+    let itself = json!({"keep": songs[0], "remove": [songs[0]]});
+    caller.call("POST", path, Some(itself), 400).await;
+
+    let path = "/songs/duplicates/dismiss";
+    caller
+        .call("POST", path, Some(json!({"song_ids": [songs[0], songs[2]]})), 204)
+        .await;
+    let page = caller.call("GET", "/songs/duplicates", None, 200).await;
+    assert_eq!(page["total"], 0, "{page}");
 }
 
 /// Sets, uploads, rules of every trigger, and jingles in the queue. Returns a
@@ -509,7 +568,7 @@ async fn populate_jingles(caller: &Caller<'_>, station: &str, playlist: &str) ->
     let (morning, evening) = (id(&uploaded["jingles"][0]), id(&uploaded["jingles"][1]));
     let order = json!({"jingle_ids": [evening, morning]});
     caller.call("PUT", &on(&format!("sets/{set}/order")), Some(order), 200).await;
-    let renamed = json!({"name": "Good morning", "enabled": true});
+    let renamed = json!({"name": "Good morning", "enabled": true, "valid_from": null, "valid_until": "2099-12-31"});
     caller.call("PUT", &on(&format!("items/{morning}")), Some(renamed), 200).await;
 
     for condition in [
@@ -517,7 +576,8 @@ async fn populate_jingles(caller: &Caller<'_>, station: &str, playlist: &str) ->
         json!({"trigger": "playlist_start", "placement": "before", "playlist_id": playlist}),
         json!({"trigger": "playlist_end", "placement": "after", "playlist_id": playlist}),
         json!({"trigger": "schedule", "placement": "after", "times": ["12:00", "18:00:00"], "days": [0, 6]}),
-        json!({"trigger": "interval", "placement": "after", "every_minutes": 30, "enabled": false}),
+        json!({"trigger": "interval", "placement": "after", "every_minutes": 30, "enabled": false, "holiday_rule": "skip",
+            "valid_from": "2026-12-01", "valid_until": "2026-12-31"}),
     ] {
         let mut rule = condition;
         rule["set_id"] = set.as_str().into();
@@ -535,6 +595,13 @@ async fn populate_jingles(caller: &Caller<'_>, station: &str, playlist: &str) ->
     let beside = json!({"jingle_id": morning, "queue_item_id": queued, "placement": "after"});
     caller.create(&on("queue"), beside).await;
     caller.call("POST", &on("queue"), Some(json!({"set_id": other})), 409).await;
+    // What it does on a running station has tests of its own.
+    let at_once = json!({"jingle_id": morning, "duck": true, "duck_db": -9.5});
+    caller.call("POST", &on("play"), Some(at_once), 409).await;
+    caller
+        .call("POST", &on("play"), Some(json!({"jingle_id": Uuid::new_v4()})), 404)
+        .await;
+    caller.call("POST", &on("stop"), None, 409).await;
     let queue = caller.call("GET", &format!("/stations/{station}/queue"), None, 200).await;
     let jingles = queue.as_array().unwrap().iter().filter(|item| item["kind"] == "jingle");
     assert_eq!(jingles.count(), 2, "{queue}");
@@ -542,6 +609,56 @@ async fn populate_jingles(caller: &Caller<'_>, station: &str, playlist: &str) ->
     caller.call("DELETE", &on(&format!("items/{evening}")), None, 204).await;
     caller.call("DELETE", &on(&format!("sets/{other}")), None, 204).await;
     (set, morning)
+}
+
+/// Campaigns with spots and plays, and breaks. Returns a campaign and one of
+/// its spots.
+async fn populate_campaigns(caller: &Caller<'_>, station: &str, jingle_set: &str) -> (String, String) {
+    let on = |rest: &str| format!("/stations/{station}/{rest}");
+    let settings = json!({"name": "Spring", "advertiser": "Acme", "starts_on": "2026-01-01", "ends_on": "2126-01-01", "plays_per_day": 8,
+        "days": [0, 1, 2, 3, 4, 5, 6], "window_start": "06:00:00", "window_end": "20:00:00", "total_plays": 500});
+    let campaign = caller.create(&on("campaigns"), settings.clone()).await;
+    let one = on(&format!("campaigns/{campaign}"));
+    caller.call("PUT", &one, Some(settings.clone()), 200).await;
+    let mut wrong = settings.clone();
+    wrong["ends_on"] = "2025-12-31".into();
+    caller.call("POST", &on("campaigns"), Some(wrong), 400).await;
+
+    let file = |name: &str, bytes: Vec<u8>| Part::bytes(bytes).file_name(name.to_owned());
+    let files = MultipartForm::new()
+        .add_part("file", file("Sale.wav", wav(0.0, 1.0, 0.0)))
+        .add_part("file", file("Last days.wav", wav(0.0, 1.0, 0.0)))
+        .add_part("file", file("notes.txt", b"no sound".to_vec()));
+    let uploaded = caller.upload(&format!("{one}/spots"), files, 201).await;
+    let (spot, other) = (id(&uploaded["spots"][0]), id(&uploaded["spots"][1]));
+    caller
+        .call("PUT", &format!("{one}/spots/{spot}"), Some(json!({"weight": 3})), 200)
+        .await;
+    caller.call("DELETE", &format!("{one}/spots/{other}"), None, 204).await;
+    sqlx::query(
+        "INSERT INTO ad_plays (station_id, campaign_id, spot_id, queue_item_id, campaign_name, advertiser, spot_name, duration_ms,
+                               started_at, ended_at, seconds_heard, completed, listeners)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, uuid_generate_v4(), 'Spring', 'Acme', 'Sale', 1000, NOW(), NOW(), 1, true, 3)",
+    )
+    .bind(station)
+    .bind(&campaign)
+    .bind(&spot)
+    .execute(&caller.api.db)
+    .await
+    .unwrap();
+
+    let ended = caller.create(&on("campaigns"), settings).await;
+    caller.call("DELETE", &on(&format!("campaigns/{ended}")), None, 204).await;
+
+    let at_times = json!({"name": "News", "times": ["12:00:00"], "days": [0], "max_seconds": 90, "opening_set_id": jingle_set});
+    caller.create(&on("ad-breaks"), at_times).await;
+    let often = json!({"every_minutes": 30, "max_seconds": 60});
+    let often = on(&format!("ad-breaks/{}", caller.create(&on("ad-breaks"), often).await));
+    let changed = json!({"every_minutes": 20, "max_seconds": 60, "closing_set_id": jingle_set});
+    caller.call("PUT", &often, Some(changed), 200).await;
+    caller.call("DELETE", &often, None, 204).await;
+    caller.call("POST", &on("ad-breaks"), Some(json!({"max_seconds": 60})), 400).await;
+    (campaign, spot)
 }
 
 /// Clocks, rotations, schedules, events and AutoDJ with every source, pace and
@@ -584,11 +701,19 @@ async fn populate_program(caller: &Caller<'_>, station: &str, playlist: &str, ji
     caller.call("PUT", &rotation, Some(half_open), 400).await;
     caller.call("DELETE", &on(&format!("rotations/{}", rotations[2])), None, 204).await;
 
+    let holiday = json!({"name": "Christmas", "date": "2026-12-25", "yearly": true});
+    let holiday = on(&format!("holidays/{}", caller.create(&on("holidays"), holiday).await));
+    let moved = json!({"name": "Easter Monday", "date": "2027-03-29"});
+    caller.call("PUT", &holiday, Some(moved), 200).await;
+    let nameless = json!({"name": " ", "date": "2027-03-29"});
+    caller.call("PUT", &holiday, Some(nameless), 400).await;
+
     let slot = json!({"day_of_week": 4, "start_time": "18:00", "end_time": "20:00", "playlist_id": playlist, "auto_dj_mode": "random"});
     let schedule = caller.create(&on("schedules"), slot.clone()).await;
     caller.call("POST", &on("schedules"), Some(slot), 409).await;
     let schedule = on(&format!("schedules/{schedule}"));
-    caller.call("PUT", &schedule, Some(json!({"end_time": "21:00"})), 200).await;
+    let changes = json!({"end_time": "21:00", "holiday_rule": "skip", "excluded_dates": ["2027-01-01"]});
+    caller.call("PUT", &schedule, Some(changes), 200).await;
     for (day, (start_mode, source)) in [
         ("queue", "clock"),
         ("next", "clock"),
@@ -609,7 +734,8 @@ async fn populate_program(caller: &Caller<'_>, station: &str, playlist: &str, ji
     let event = json!({"title": "New Year", "start_date": "2026-12-31", "start_time": "22:00", "end_time": "02:00", "playlist_id": playlist,
         "recurrence_type": "custom_days", "recurrence_days": [0, 3], "recurrence_end_date": "2027-02-01"});
     let event = on(&format!("schedule-events/{}", caller.create(&on("schedule-events"), event).await));
-    let changes = json!({"title": null, "recurrence_days": [0, 4], "recurrence_end_date": null, "recurrence_count": 5});
+    let changes = json!({"title": null, "recurrence_days": [0, 4], "recurrence_end_date": null, "recurrence_count": 5,
+        "holiday_rule": "only", "excluded_dates": ["2027-01-04"]});
     caller.call("PUT", &event, Some(changes), 200).await;
     let unknown = json!({"playlist_id": Uuid::nil()});
     caller.call("PUT", &event, Some(unknown), 404).await;
@@ -716,6 +842,10 @@ async fn every_answer_matches_the_documentation(pool: PgPool) {
     }
     let (station, first) = (&ids["stations"], &ids["songs"]);
     caller.call("GET", &format!("/songs/{first}/cover"), None, 404).await;
+    // There is no audio in its file.
+    for (method, part) in [("POST", "tags"), ("DELETE", "cover")] {
+        caller.call(method, &format!("/songs/{first}/{part}"), None, 400).await;
+    }
     caller
         .call("GET", &format!("/stations/{station}/stream/status?verify_output=true"), None, 200)
         .await;
@@ -725,6 +855,11 @@ async fn every_answer_matches_the_documentation(pool: PgPool) {
     let page = caller.call("GET", "/songs/search?q=NEW%20ORDER&page=2&per_page=1", None, 200).await;
     assert_eq!((page["page"].as_i64(), page["per_page"].as_i64()), (Some(2), Some(1)));
     assert_eq!(page["songs"].as_array().unwrap().len(), 1);
+    let tone = caller.upload("/songs", song("Tone", wav(0.0, 2.0, 0.0).leak()), 201).await;
+    let tone = id(&tone["song"]);
+    for (method, part) in [("POST", "tags"), ("DELETE", "cover")] {
+        caller.call(method, &format!("/songs/{tone}/{part}"), None, 200).await;
+    }
 
     caller.call("GET", "/stations/nowhere", None, 404).await;
     caller
@@ -736,6 +871,9 @@ async fn every_answer_matches_the_documentation(pool: PgPool) {
         )
         .await;
     let recording = format!("/stations/{station}/broadcasts/{}/recording", ids["broadcasts"]);
+    caller.call("DELETE", &recording, None, 204).await;
+    caller.call("DELETE", &recording, None, 404).await;
+    let recording = format!("/stations/{station}/program-recordings/{}", ids["program-recordings"]);
     caller.call("DELETE", &recording, None, 204).await;
     caller.call("DELETE", &recording, None, 404).await;
     caller

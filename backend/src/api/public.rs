@@ -38,12 +38,13 @@ impl Gate {
     }
 }
 
-/// Areas that manage accounts and sessions, run code on the server or replace
-/// its data. A stolen token must not turn into more than it is.
+/// Areas that manage accounts and sessions, belong to DJs, run code on the
+/// server or replace its data. A stolen token must not turn into more than it
+/// is.
 fn needs_session(path: &str) -> bool {
     let mut parts = path.split('/');
     match parts.next().unwrap_or_default() {
-        "auth" | "account" | "api-keys" | "setup" | "users" | "roles" => true,
+        "auth" | "account" | "api-keys" | "setup" | "users" | "roles" | "dj" => true,
         "admin" => !matches!(parts.next(), Some("icecast" | "settings" | "web" | "webhooks")),
         _ => false,
     }

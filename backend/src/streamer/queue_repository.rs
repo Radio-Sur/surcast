@@ -218,7 +218,7 @@ impl QueueRepository {
         // cursor identities establish that a row has been played.
         let played_items: Vec<PlayedItem> = sqlx::query_as(
             "SELECT sq.id, sq.origin_playlist_id, sq.playlist_first, sq.song_id IS NULL AS is_block,
-                    COALESCE(b.mode, jb.mode, 'insert') = 'overlay' AS is_overlay
+                    COALESCE(b.mode, jb.mode, 'insert') <> 'insert' AS is_overlay
                  FROM station_queue sq
                  LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
                  LEFT JOIN jingle_blocks jb ON jb.queue_item_id = sq.id

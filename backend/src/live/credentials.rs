@@ -2,9 +2,8 @@
 
 use bcrypt::DEFAULT_COST;
 use sqlx::PgPool;
-use uuid::Uuid;
 
-use super::repository;
+use super::repository::{self, Login};
 use crate::errors::{AppError, DbResult};
 
 /// bcrypt ignores everything beyond.
@@ -26,7 +25,7 @@ pub(super) async fn hash(password: String) -> Result<String, AppError> {
 }
 
 /// The DJ account with these credentials on a station, given by slug or id.
-pub(super) async fn verify(db: &PgPool, station: &str, username: &str, password: &str) -> Result<Option<Uuid>, AppError> {
+pub(super) async fn verify(db: &PgPool, station: &str, username: &str, password: &str) -> Result<Option<Login>, AppError> {
     let mut login = repository::find_login(db, station, username).await?;
     let mut password = password;
     // Some software (Traktor, VirtualDJ) has no field for a username and always
@@ -37,17 +36,16 @@ pub(super) async fn verify(db: &PgPool, station: &str, username: &str, password:
             password = rest;
         }
     }
-    let (streamer_id, hash) = match login {
-        Some(login) => (Some(login.streamer_id), login.password_hash),
-        None => (None, NOBODY.to_owned()),
-    };
+    let hash = login
+        .as_ref()
+        .map_or_else(|| NOBODY.to_owned(), |login| login.password_hash.clone());
     let fits = password.len() <= MAX_BYTES;
     let password = password.to_owned();
     let correct = tokio::task::spawn_blocking(move || bcrypt::verify(password, &hash))
         .await
         .map_err(|_| AppError::internal("Password verification task failed".into()))?
         .db_error("failed to verify password")?;
-    Ok(streamer_id.filter(|_| correct && fits))
+    Ok(login.filter(|_| correct && fits))
 }
 
 #[cfg(test)]

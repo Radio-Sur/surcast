@@ -15,12 +15,15 @@ import {
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { ClockSelect } from "@/components/auto-dj/clock-select";
+import { HolidayRuleField } from "@/components/holiday-rule-field";
 import { AutoDJFormFields } from "@/components/schedule/auto-dj-form-fields";
 import { useClocks } from "@/hooks/use-auto-dj";
 import { useAutoFill } from "@/hooks/use-auto-fill";
 import { usePermissions } from "@/hooks/use-permissions";
+import { formatDate } from "@/lib/format-date-time";
 import { RecurrencePicker } from "@/pages/stations/recurrence-picker";
 import type { Playlist, ScheduleEvent, ScheduleSourceType } from "@/types";
+import { OccurrenceAlert } from "./occurrence-alert";
 import { eventLabel, fmtDuration } from "./schedule-utils";
 import { StartModeField } from "./start-mode-field";
 import { useScheduleEventForm } from "./use-schedule-event-form";
@@ -30,6 +33,7 @@ const SOURCES: ScheduleSourceType[] = ["playlist", "station_library", "global_li
 export function ScheduleEventDialog({
   open,
   editingEvent,
+  occurrenceDate,
   stationId,
   playlists,
   events,
@@ -41,6 +45,8 @@ export function ScheduleEventDialog({
 }: {
   open: boolean;
   editingEvent: ScheduleEvent | null;
+  /** The date it was opened on in the calendar, `YYYY-MM-DD`. */
+  occurrenceDate?: string;
   stationId: string;
   playlists: Playlist[];
   events: ScheduleEvent[] | undefined;
@@ -51,8 +57,9 @@ export function ScheduleEventDialog({
   onDelete: (event: ScheduleEvent) => void;
 }) {
   const { t } = useTranslation();
-  // The backend keeps clocks closed for demo accounts.
-  const withClocks = !usePermissions().isDemo;
+  // The backend keeps clocks and holidays closed for demo accounts.
+  const { isDemo } = usePermissions();
+  const withClocks = !isDemo;
   const { data: clocks } = useClocks(stationId, withClocks);
   const { data: autoFill } = useAutoFill(stationId);
 
@@ -91,11 +98,20 @@ export function ScheduleEventDialog({
     await handleSave();
   };
 
+  const canSkip =
+    editingEvent &&
+    occurrenceDate &&
+    occurrenceDate >= formatDate(new Date()) &&
+    (editingEvent.recurrence_type !== "none" || editingEvent.excluded_dates.includes(occurrenceDate));
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{editingEvent ? t("schedule:dialog_edit_title") : t("schedule:dialog_new_title")}</DialogTitle>
       <DialogContent>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 1 }}>
+          {canSkip && (
+            <OccurrenceAlert stationId={stationId} event={editingEvent} date={occurrenceDate} onChanged={onClose} />
+          )}
           {isPastEvent && (
             <Alert severity="info" icon={<Lock fontSize="small" />}>
               {t("schedule:dialog_past_alert")}
@@ -261,6 +277,15 @@ export function ScheduleEventDialog({
             count={form.recurrence_count}
             onChange={(field, val) => setForm({ ...form, [field]: val })}
           />
+
+          {!isDemo && (
+            <HolidayRuleField
+              value={form.holiday_rule}
+              hint={form.holiday_rule === "only" ? t("calendar:holiday_rule_only_hint") : undefined}
+              disabled={isReadOnly}
+              onChange={(holiday_rule) => setForm({ ...form, holiday_rule })}
+            />
+          )}
 
           {isAddingToPast && (
             <Alert severity="warning" icon={<Warning fontSize="small" />}>

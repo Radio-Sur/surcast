@@ -1,0 +1,18 @@
+{
+  "title": "Where you are signed in",
+  "help": "Signing out a device ends its session within seconds. If you do not recognise one, change your password as well.",
+  "list": "Signed-in devices",
+  "device": "{{browser}} on {{system}}",
+  "unknown_device": "Unknown device",
+  "current": "This device",
+  "last_used": "Last used: {{age}}",
+  "signed_in": "Signed in: {{date}}",
+  "sign_out": "Sign out",
+  "sign_out_named": "Sign out {{device}}",
+  "signed_out": "Signed out: {{device}}",
+  "sign_out_failed": "Could not sign out the device",
+  "everywhere": "Sign out everywhere",
+  "everywhere_confirm_title": "Sign out everywhere?",
+  "everywhere_confirm": "You will have to sign in again on every device, including this one.",
+  "everywhere_failed": "Could not sign out everywhere"
+}

@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
+use crate::util::contains_pattern;
 
 const MAX_PER_PAGE: i64 = 200;
 
@@ -55,17 +56,10 @@ const FILTER: &str = "($1::uuid IS NULL OR user_id = $1) \
      AND ($4::timestamptz IS NULL OR created_at >= $4) \
      AND ($5::timestamptz IS NULL OR created_at < $5)";
 
-/// An ILIKE pattern that finds `text` literally, `None` when it is blank.
-fn contains(text: Option<&str>) -> Option<String> {
-    let text = text.map(str::trim).filter(|text| !text.is_empty())?;
-    let escaped = text.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_");
-    Some(format!("%{escaped}%"))
-}
-
 pub async fn list(State(db): State<PgPool>, Query(query): Query<AuditQuery>) -> Result<Json<AuditPage>, AppError> {
     let per_page = query.per_page.unwrap_or(50).clamp(1, MAX_PER_PAGE);
     let page = query.page.unwrap_or(1).max(1);
-    let pattern = contains(query.q.as_deref());
+    let pattern = contains_pattern(query.q.as_deref());
     let entries = sqlx::query_as(&format!(
         "SELECT * FROM audit_log WHERE {FILTER} ORDER BY created_at DESC, id DESC LIMIT $6 OFFSET $7"
     ))

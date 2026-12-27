@@ -4,7 +4,6 @@ use axum::extract::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{NaiveTime, Timelike};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -23,27 +22,6 @@ use crate::stations::handlers::stream::StationLifecycleLocks;
 const MAX_SEPARATION_MINUTES: i32 = 7 * 24 * 60;
 /// Weights are added up when a playlist is drawn.
 const MAX_WEIGHT: i32 = 1000;
-
-pub fn time_to_sec(t: NaiveTime) -> i32 {
-    t.hour() as i32 * 3600 + t.minute() as i32 * 60 + t.second() as i32
-}
-
-pub fn times_overlap(a_start: NaiveTime, a_end: NaiveTime, b_start: NaiveTime, b_end: NaiveTime) -> bool {
-    let a_s = time_to_sec(a_start);
-    let a_e = time_to_sec(a_end);
-    let b_s = time_to_sec(b_start);
-    let b_e = time_to_sec(b_end);
-
-    let a_overnight = a_e <= a_s;
-    let b_overnight = b_e <= b_s;
-
-    match (a_overnight, b_overnight) {
-        (false, false) => a_s < b_e && a_e > b_s,
-        (true, false) => b_s < a_e || b_e > a_s,
-        (false, true) => a_s < b_e || a_e > b_s,
-        (true, true) => true,
-    }
-}
 
 async fn get_auto_fill_response(db: &PgPool, station_id: Uuid) -> Result<AutoFillResponse, AppError> {
     let config = repository::find_auto_fill_config(db, station_id).await?.unwrap_or_default();
@@ -236,72 +214,4 @@ pub async fn trigger_auto_fill(
     // picked up by the running pipeline.
     crate::stations::handlers::sync_streamer_songs(&db, &streamers, &lifecycle, &config.music_dir, station_id, false).await?;
     Ok(Json(json!({ "status": "ok" })))
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::NaiveTime;
-
-    #[test]
-    fn test_time_to_sec_midnight() {
-        let t = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
-        assert_eq!(time_to_sec(t), 0);
-    }
-
-    #[test]
-    fn test_time_to_sec_one_thirty() {
-        let t = NaiveTime::from_hms_opt(1, 30, 0).unwrap();
-        assert_eq!(time_to_sec(t), 5400);
-    }
-
-    #[test]
-    fn test_time_to_sec_almost_midnight() {
-        let t = NaiveTime::from_hms_opt(23, 59, 0).unwrap();
-        assert_eq!(time_to_sec(t), 86340);
-    }
-
-    #[test]
-    fn test_times_overlap_full() {
-        let a_s = NaiveTime::from_hms_opt(10, 0, 0).unwrap();
-        let a_e = NaiveTime::from_hms_opt(12, 0, 0).unwrap();
-        let b_s = NaiveTime::from_hms_opt(10, 30, 0).unwrap();
-        let b_e = NaiveTime::from_hms_opt(11, 0, 0).unwrap();
-        assert!(times_overlap(a_s, a_e, b_s, b_e));
-    }
-
-    #[test]
-    fn test_times_overlap_partial() {
-        let a_s = NaiveTime::from_hms_opt(10, 0, 0).unwrap();
-        let a_e = NaiveTime::from_hms_opt(12, 0, 0).unwrap();
-        let b_s = NaiveTime::from_hms_opt(11, 0, 0).unwrap();
-        let b_e = NaiveTime::from_hms_opt(13, 0, 0).unwrap();
-        assert!(times_overlap(a_s, a_e, b_s, b_e));
-    }
-
-    #[test]
-    fn test_times_overlap_non_overlapping() {
-        let a_s = NaiveTime::from_hms_opt(10, 0, 0).unwrap();
-        let a_e = NaiveTime::from_hms_opt(12, 0, 0).unwrap();
-        let b_s = NaiveTime::from_hms_opt(12, 0, 0).unwrap();
-        let b_e = NaiveTime::from_hms_opt(14, 0, 0).unwrap();
-        assert!(!times_overlap(a_s, a_e, b_s, b_e));
-    }
-
-    #[test]
-    fn test_times_overlap_overnight_a() {
-        let a_s = NaiveTime::from_hms_opt(22, 0, 0).unwrap();
-        let a_e = NaiveTime::from_hms_opt(2, 0, 0).unwrap();
-        let b_s = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
-        let b_e = NaiveTime::from_hms_opt(1, 0, 0).unwrap();
-        assert!(times_overlap(a_s, a_e, b_s, b_e));
-    }
-
-    #[test]
-    fn test_times_overlap_overnight_b() {
-        let a_s = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
-        let a_e = NaiveTime::from_hms_opt(1, 0, 0).unwrap();
-        let b_s = NaiveTime::from_hms_opt(22, 0, 0).unwrap();
-        let b_e = NaiveTime::from_hms_opt(2, 0, 0).unwrap();
-        assert!(times_overlap(a_s, a_e, b_s, b_e));
-    }
 }

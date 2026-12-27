@@ -67,7 +67,6 @@
   "dialog_validation_end_time": "End time must differ from start time",
   "dialog_validation_playlist": "Choose a playlist",
   "dialog_validation_clock": "Choose a clock",
-  "dialog_validation_conflict": "Time conflict with \"{{label}}\" — cannot adjust.",
   "dialog_validation_no_slot": "Cannot auto-adjust — no available time slot due to multiple overlapping events.",
   "dialog_validation_overlap": "{{message}}. Please adjust the time manually.",
   "dialog_create": "Create",

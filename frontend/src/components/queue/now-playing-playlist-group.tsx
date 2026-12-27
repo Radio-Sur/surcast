@@ -75,7 +75,7 @@ export function NowPlayingPlaylistGroup({
                 {currentItem.kind === "tts"
                   ? t("tts-rules:speaking_now")
                   : currentItem.kind === "jingle"
-                    ? t("jingles:playing_now")
+                    ? t(currentItem.jingle?.campaign ? "campaigns:playing_now" : "jingles:playing_now")
                     : t("stations:queue_current_track")}
               </Typography>
               <Typography variant="body1" noWrap title={currentItem.title} sx={{ fontWeight: 600, mt: 0.25 }}>

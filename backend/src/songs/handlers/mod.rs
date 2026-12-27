@@ -1,8 +1,10 @@
 pub mod assign;
 pub mod create;
 pub mod crud;
+pub mod duplicates;
 pub mod files;
 pub mod serve;
+pub mod tags;
 pub mod upload_helper;
 pub mod upload_jobs;
 

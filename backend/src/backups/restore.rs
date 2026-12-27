@@ -380,6 +380,7 @@ async fn replace_database(
         .execute(&mut *tx)
         .await?;
     sign_out_changed_accounts(&mut tx).await?;
+    keep_sessions(&mut tx).await?;
     keep_limits_of_tokens(&mut tx).await?;
     keep_list_of_backups(&mut tx).await?;
     if has_log {
@@ -399,8 +400,9 @@ async fn replace_database(
 }
 
 /// Tables whose previous content is needed at the end, and its copies.
-const KEPT: [(&str, &str); 3] = [
+const KEPT: [(&str, &str); 4] = [
     ("users", "previous_users"),
+    ("user_sessions", "previous_sessions"),
     ("api_keys", "previous_tokens"),
     ("backup_runs", "previous_runs"),
 ];
@@ -576,6 +578,21 @@ async fn sign_out_changed_accounts(conn: &mut PgConnection) -> Result<(), Backup
          WHERE current.id = u.id \
            AND (p.entry->>'password_hash', (p.entry->>'token_version')::int, (p.entry->>'is_active')::bool) \
                IS DISTINCT FROM (u.password_hash, u.token_version, u.is_active)",
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The archive has no sessions. Those of this server go on, except for the
+/// accounts [`sign_out_changed_accounts`] has signed out.
+async fn keep_sessions(conn: &mut PgConnection) -> Result<(), BackupError> {
+    sqlx::query(
+        "INSERT INTO user_sessions SELECT s.* \
+         FROM previous_sessions p \
+         CROSS JOIN LATERAL jsonb_populate_record(NULL::user_sessions, p.entry) s \
+         JOIN users u ON u.id = s.user_id \
+         JOIN previous_users b ON (b.entry->>'id')::uuid = u.id AND (b.entry->>'token_version')::int = u.token_version",
     )
     .execute(conn)
     .await?;

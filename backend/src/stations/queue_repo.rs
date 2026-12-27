@@ -191,8 +191,11 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'placement', b.placement,
                       'mode', b.mode,
                       'overlay_offset_ms', b.overlay_offset_ms,
+                      'duck', b.duck,
                       'duck_db', b.duck_db,
                       'overlay_target', b.overlay_target,
+                      'lead_in_ms', b.lead_in_ms,
+                      'lead_out_ms', b.lead_out_ms,
                       'status', b.status,
                       'text', b.text,
                       'provider', c.provider,
@@ -207,8 +210,13 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'placement', jb.placement,
                       'mode', jb.mode,
                       'overlay_offset_ms', jb.overlay_offset_ms,
+                      'duck', jb.duck,
                       'duck_db', jb.duck_db,
-                      'overlay_target', jb.overlay_target
+                      'overlay_target', jb.overlay_target,
+                      'lead_in_ms', jb.lead_in_ms,
+                      'lead_out_ms', jb.lead_out_ms,
+                      'ad_break', jb.ad_group IS NOT NULL,
+                      'campaign', CASE WHEN ca.id IS NOT NULL THEN jsonb_build_object('id', ca.id, 'advertiser', ca.advertiser) END
                   ) END AS jingle
            FROM station_queue sq
            LEFT JOIN songs s ON s.id = sq.song_id
@@ -218,6 +226,7 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
            LEFT JOIN jingle_blocks jb ON jb.queue_item_id = sq.id
            LEFT JOIN station_jingles j ON j.id = jb.jingle_id
            LEFT JOIN station_jingle_sets js ON js.id = j.set_id
+           LEFT JOIN station_campaigns ca ON ca.id = js.campaign_id
            LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
            WHERE sq.station_id = $1 AND ($2::uuid[] IS NULL OR sq.song_id = ANY($2))
            ORDER BY sq.position"#,

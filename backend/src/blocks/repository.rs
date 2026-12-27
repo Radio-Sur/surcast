@@ -1,4 +1,6 @@
 //! Rules of both kinds. What only one kind has is stored by its own module.
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use sqlx::postgres::PgArguments;
 use sqlx::query::QueryScalar;
@@ -8,12 +10,14 @@ use uuid::Uuid;
 use super::models::{BlockKind, RuleSettings};
 use super::plan::{Rule, RuleContent};
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::holidays::{HolidayRule, Holidays};
 use crate::tts::models::Pregenerate;
 
 /// The columns of [`RuleSettings`] and the parameters [`bind`] fills.
 const COLUMNS: &str = "name, enabled, trigger, placement, playlist_id, match_title, match_artist, match_album, every_n, every_minutes, \
-     days, times, window_start, window_end, mode, overlay_offset_ms, duck_db, overlay_target";
-const PARAMETERS: &str = "$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20";
+     days, times, window_start, window_end, mode, overlay_offset_ms, duck_db, overlay_target, duck, lead_in_ms, lead_out_ms, \
+     holiday_rule, valid_from, valid_until";
+const PARAMETERS: &str = "$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26";
 
 type RuleQuery<'q> = QueryScalar<'q, Postgres, Uuid, PgArguments>;
 
@@ -37,6 +41,12 @@ fn bind<'q>(query: RuleQuery<'q>, settings: &'q RuleSettings) -> RuleQuery<'q> {
         .bind(settings.play.overlay_offset_ms)
         .bind(settings.play.duck_db)
         .bind(settings.play.overlay_target)
+        .bind(settings.play.duck)
+        .bind(settings.play.lead_in_ms)
+        .bind(settings.play.lead_out_ms)
+        .bind(settings.holiday_rule)
+        .bind(settings.validity.valid_from)
+        .bind(settings.validity.valid_until)
 }
 
 /// Whether the playlist guarantees its order; `None` when it does not exist.
@@ -122,7 +132,7 @@ struct RuleRow {
 }
 
 impl RuleRow {
-    fn into_rule(self) -> Option<Rule> {
+    fn into_rule(self, holidays: &Arc<Holidays>) -> Option<Rule> {
         let speech = |template_id| RuleContent::Speech {
             template_id,
             pregenerate: self.pregenerate,
@@ -134,6 +144,7 @@ impl RuleRow {
             created_at: self.created_at,
             content: self.template_id.map(speech).or(self.set_id.map(jingle))?,
             settings: self.settings,
+            holidays: holidays.clone(),
             playlist_is_chart: self.playlist_is_chart,
             songs_counter: self.songs_counter,
             last_fired_at: self.last_fired_at,
@@ -155,10 +166,15 @@ pub(crate) async fn load_rules(conn: &mut PgConnection, station_id: Uuid) -> Res
          ORDER BY r.created_at, r.id"
     ))
     .bind(station_id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await
     .db_error("failed to load the rules of a station")?;
-    Ok(rows.into_iter().filter_map(RuleRow::into_rule).collect())
+    let holidays = if rows.iter().any(|row| row.settings.holiday_rule != HolidayRule::Any) {
+        Arc::new(Holidays::load(conn, station_id).await?)
+    } else {
+        Arc::default()
+    };
+    Ok(rows.into_iter().filter_map(|row| row.into_rule(&holidays)).collect())
 }
 
 /// Stores what the planner changed: counters and the time rules last fired.

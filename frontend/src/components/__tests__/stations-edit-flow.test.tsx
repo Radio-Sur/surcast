@@ -22,6 +22,7 @@ const mockStation = {
   default_fade_ms: 2000,
   transition_mode: "crossfade" as const,
   autocue_fade_max_ms: 6000,
+  is_started: true,
   loudness_enabled: true,
   loudness_target: -16,
   created_by: "1",

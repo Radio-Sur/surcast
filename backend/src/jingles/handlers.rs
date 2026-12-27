@@ -1,21 +1,25 @@
+use std::path::PathBuf;
+
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use chrono::Utc;
 use sqlx::{PgConnection, PgPool};
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use super::models::*;
 use super::repository;
-use super::{pool, upload};
+use super::{deck, pool, upload};
 use crate::api::AppState;
 use crate::blocks::models::{trim, BlockKind, MAX_NAME_CHARS};
 use crate::blocks::plan::Content;
 use crate::blocks::queue::{insert_manual, reset_rule};
 use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::validity::air_date;
 use crate::stations::handlers::stream::check_insert;
 use crate::stations::queue_repo::begin_queue_change;
 
@@ -124,6 +128,11 @@ pub async fn serve_jingle(
     let mut connection = db.acquire().await.db_error("failed to acquire connection")?;
     let (path, mime_type) = repository::find_file(&mut connection, station_id, jingle_id).await?;
     drop(connection);
+    send_audio(path, &mime_type, request).await
+}
+
+/// Answers with a stored file, whole or in part.
+pub(crate) async fn send_audio(path: PathBuf, mime_type: &str, request: Request) -> Result<Response, AppError> {
     let mime = mime_type
         .parse()
         .map_err(|_| AppError::internal(format!("invalid type {mime_type}")))?;
@@ -133,7 +142,7 @@ pub async fn serve_jingle(
         .await
         .map_err(|error| AppError::internal(format!("Failed to read a jingle: {error}")))?;
     if response.status() == StatusCode::NOT_FOUND {
-        return Err(repository::jingle_not_found());
+        return Err(AppError::not_found("The audio file is gone".into()));
     }
     Ok(response.map(Body::new).into_response())
 }
@@ -141,16 +150,18 @@ pub async fn serve_jingle(
 pub async fn queue_jingle(
     State(state): State<AppState>,
     Path(station): Path<String>,
-    Json(request): Json<QueueJingleRequest>,
+    Json(mut request): Json<QueueJingleRequest>,
 ) -> Result<(StatusCode, Json<InsertedBlock>), AppError> {
     let station_id = find_station(&state.db, &station).await?;
-    check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await?;
+    if let Some((item_id, placement)) = check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await? {
+        (request.queue_item_id, request.placement) = (Some(item_id), Some(placement));
+    }
     let mut tx = begin_queue_change(&state.db, station_id).await?;
     let jingle = match (request.jingle_id, request.set_id) {
         (Some(jingle_id), None) => repository::take_jingle(&mut tx, station_id, jingle_id).await?,
         (None, Some(set_id)) => {
             repository::lock_set(&mut tx, station_id, set_id).await?;
-            pool::take_next(&mut tx, station_id, set_id)
+            pool::take_next(&mut tx, station_id, set_id, air_date(Utc::now()))
                 .await?
                 .ok_or_else(|| AppError::conflict("The set has no enabled jingle".into()).with_code("JINGLE_SET_EMPTY"))?
         }
@@ -168,6 +179,26 @@ pub async fn queue_jingle(
     tx.commit().await.db_error("failed to commit a queued jingle")?;
     sync_station(&state, station_id).await?;
     Ok((StatusCode::CREATED, Json(InsertedBlock { id })))
+}
+
+// ---------------------------------------------------------------
+// Deck
+// ---------------------------------------------------------------
+
+pub(super) async fn play_on_deck(
+    State(state): State<AppState>,
+    Path(station): Path<String>,
+    Json(request): Json<deck::PlayJingle>,
+) -> Result<StatusCode, AppError> {
+    let station_id = find_station(&state.db, &station).await?;
+    deck::play(&state, station_id, request).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn stop_deck(State(state): State<AppState>, Path(station): Path<String>) -> Result<StatusCode, AppError> {
+    let station_id = find_station(&state.db, &station).await?;
+    deck::stop(&state, station_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------------------------------------------------------------

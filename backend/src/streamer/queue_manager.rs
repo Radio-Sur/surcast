@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::time::Duration;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -151,6 +152,33 @@ impl QueueManager {
     /// See [`QueueState::overlays`].
     pub(crate) fn overlays(&self, staged: &[Uuid]) -> Vec<(SongInfo, Option<Uuid>)> {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).overlays(staged)
+    }
+
+    /// Nothing will be heard of this overlay (any more).
+    pub(crate) async fn silence_overlay(&self, queue_item_id: Uuid) {
+        self.state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .silence_overlay(queue_item_id);
+        self.consume_overlay(queue_item_id).await;
+    }
+
+    /// See [`QueueState::silence_aired_bridges`].
+    pub(crate) fn silence_aired_bridges(&self) {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).silence_aired_bridges();
+    }
+
+    /// See [`QueueState::bridges`].
+    pub(crate) fn bridges(&self, next: Option<Uuid>) -> Vec<(SongInfo, i64)> {
+        self.state.lock().unwrap_or_else(|error| error.into_inner()).bridges(next)
+    }
+
+    /// See [`QueueState::wait_between`].
+    pub(crate) fn wait_between(&self, previous: Uuid, next: Uuid) -> Duration {
+        self.state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .wait_between(previous, next)
     }
 
     pub async fn trim_played_items(&self) {
@@ -323,6 +351,7 @@ mod tests {
             cross_start_next: 0.0,
             analyzed: false,
             kind: QueueItemKind::Song,
+            is_spoken: false,
             show_title: true,
             loudness: None,
             true_peak_db: None,

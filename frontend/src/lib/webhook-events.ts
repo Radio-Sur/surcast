@@ -17,6 +17,10 @@ const STATION_EVENTS: EventGroup[] = [
       "station.stopped",
       "playback.paused",
       "playback.resumed",
+      "playback.failed",
+      "playback.recovered",
+      "emergency.started",
+      "emergency.ended",
       "queue.changed",
     ],
   },
@@ -39,14 +43,15 @@ interface MessageTag {
 }
 
 const STATION_ONLY = STATION_EVENTS.flatMap((group) => group.events);
+const SONGS: WebhookEvent[] = ["song.changed", "emergency.started"];
 const LIVE: WebhookEvent[] = ["live.started", "live.ended", "recording.ready"];
 const MOUNTS: WebhookEvent[] = ["mount.connected", "mount.disconnected"];
 
 /** Mirrors `TAGS` in the backend's `webhooks/message.rs`. */
 const MESSAGE_TAGS: MessageTag[] = [
   { name: "station", description: "tag_station", events: STATION_ONLY },
-  { name: "title", description: "tag_title", events: ["song.changed"] },
-  { name: "artist", description: "tag_artist", events: ["song.changed"] },
+  { name: "title", description: "tag_title", events: SONGS },
+  { name: "artist", description: "tag_artist", events: SONGS },
   { name: "album", description: "tag_album", events: ["song.changed"] },
   { name: "playlist", description: "tag_playlist", events: ["song.changed"] },
   { name: "kind", description: "tag_kind", events: ["song.changed"] },
@@ -60,7 +65,7 @@ const MESSAGE_TAGS: MessageTag[] = [
   { name: "file_name", description: "tag_file_name", events: ["backup.completed"] },
   { name: "format", description: "tag_format", events: ["recording.ready"] },
   { name: "size", description: "tag_size", events: ["recording.ready", "backup.completed"] },
-  { name: "error", description: "tag_error", events: ["mount.disconnected", "backup.failed"] },
+  { name: "error", description: "tag_error", events: ["playback.failed", "mount.disconnected", "backup.failed"] },
   { name: "time", description: "tag_time" },
   { name: "date", description: "tag_date" },
   { name: "event", description: "tag_event" },

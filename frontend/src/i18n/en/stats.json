@@ -35,6 +35,7 @@
   "kind_song": "Song",
   "kind_tts": "TTS",
   "kind_jingle": "Jingle",
+  "kind_ad": "Advert",
   "kind_live": "Live DJ",
   "col_time": "Time",
   "col_kind": "Type",

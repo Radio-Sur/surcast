@@ -27,6 +27,8 @@ pub struct TokenVerificationFailed;
 pub struct VerifiedToken {
     pub id: Uuid,
     pub token_version: i32,
+    /// `None` in tokens from before sessions existed.
+    pub session: Option<Uuid>,
 }
 
 /// Verify the signature and lifetime of an access token. Does NOT support API keys.
@@ -35,7 +37,23 @@ pub fn verify_token(token: &str, jwt_secret: &str) -> Result<VerifiedToken, Toke
 }
 
 pub(super) fn decode_token(token: &str, jwt_secret: &str, purpose: TokenPurpose) -> Result<VerifiedToken, TokenVerificationFailed> {
-    let claims = decode::<Claims>(token, &DecodingKey::from_secret(jwt_secret.as_bytes()), &Validation::default())
+    decode_with(&Validation::default(), token, jwt_secret, purpose)
+}
+
+/// Like [`decode_token`], but the token may have expired.
+pub(super) fn decode_signed(token: &str, jwt_secret: &str, purpose: TokenPurpose) -> Result<VerifiedToken, TokenVerificationFailed> {
+    let mut validation = Validation::default();
+    validation.validate_exp = false;
+    decode_with(&validation, token, jwt_secret, purpose)
+}
+
+fn decode_with(
+    validation: &Validation,
+    token: &str,
+    jwt_secret: &str,
+    purpose: TokenPurpose,
+) -> Result<VerifiedToken, TokenVerificationFailed> {
+    let claims = decode::<Claims>(token, &DecodingKey::from_secret(jwt_secret.as_bytes()), validation)
         .map_err(|_| TokenVerificationFailed)?
         .claims;
     if claims.purpose != purpose {
@@ -44,30 +62,47 @@ pub(super) fn decode_token(token: &str, jwt_secret: &str, purpose: TokenPurpose)
     Ok(VerifiedToken {
         id: Uuid::parse_str(&claims.sub).map_err(|_| TokenVerificationFailed)?,
         token_version: claims.token_version,
+        session: claims.session,
     })
 }
 
-/// The account behind a token, as long as it is active and was not signed out
-/// since the token was issued.
-pub async fn current_account(db: &PgPool, token: VerifiedToken) -> Result<User, AppError> {
-    let user = repository::find_user_by_id(db, token.id)
+/// The account and the session behind a token, as long as the account is
+/// active and neither was signed out since the token was issued.
+pub async fn current_account(db: &PgPool, token: VerifiedToken) -> Result<(User, Uuid), AppError> {
+    let session = token.session.ok_or_else(session_expired)?;
+    let found = repository::find_session(db, token.id, session)
         .await?
         .ok_or_else(|| AppError::unauthorized("User not found".into()).with_code("AUTH_UNKNOWN_USER"))?;
-    if !user.is_active || user.token_version != token.token_version {
+    let user = found.user;
+    if !found.has_session || !user.is_active || user.token_version != token.token_version {
         return Err(session_expired());
     }
+    if found.last_use_outdated {
+        if let Err(error) = repository::note_session_use(db, session).await {
+            tracing::warn!(%error, "failed to update when a session was last used");
+        }
+    }
+    Ok((user, session))
+}
+
+/// The full check of an access token: signature, lifetime, account and session.
+pub async fn authenticate(db: &PgPool, token: &str, jwt_secret: &str) -> Result<User, AppError> {
+    let (user, _) = authenticate_session(db, token, jwt_secret).await?;
     Ok(user)
 }
 
-/// The full check of an access token: signature, lifetime and account.
-pub async fn authenticate(db: &PgPool, token: &str, jwt_secret: &str) -> Result<User, AppError> {
+async fn authenticate_session(db: &PgPool, token: &str, jwt_secret: &str) -> Result<(User, Uuid), AppError> {
     let verified = verify_token(token, jwt_secret).map_err(|_| session_expired())?;
     current_account(db, verified).await
 }
 
-fn session_expired() -> AppError {
+pub(super) fn session_expired() -> AppError {
     AppError::unauthorized("Invalid or expired token".into()).with_code("AUTH_EXPIRED")
 }
+
+/// The session a request belongs to. Missing when it came with an API token.
+#[derive(Debug, Clone, Copy)]
+pub struct CurrentSession(pub Uuid);
 
 #[derive(Debug, Clone)]
 pub struct AuthUser {
@@ -157,13 +192,14 @@ pub async fn auth_middleware(State(state): State<AppState>, mut req: Request<axu
         return auth_error(StatusCode::UNAUTHORIZED, "AUTH_MALFORMED", "Invalid Authorization header format");
     };
 
-    let user = match authenticate(&state.auth_db, token, &state.config.jwt_secret).await {
-        Ok(user) => user,
+    let (user, session) = match authenticate_session(&state.auth_db, token, &state.config.jwt_secret).await {
+        Ok(found) => found,
         Err(error) => return error.into_response(),
     };
     if user.role == Role::Demo && state.sandbox != Some(user.id) && req.uri().path() != "/api/auth/me" {
         return auth_error(StatusCode::FORBIDDEN, "DEMO_NOT_READY", "Demo sandbox is not yet configured");
     }
+    req.extensions_mut().insert(CurrentSession(session));
     req.extensions_mut().insert(AuthUser {
         id: user.id,
         role: user.role,
@@ -184,6 +220,8 @@ mod tests {
             iat: 1_000_000_000,
             purpose: TokenPurpose::Access,
             token_version: 3,
+            session: Some(Uuid::from_u128(5)),
+            replaces: None,
         };
         encode(&Header::default(), &claims, &EncodingKey::from_secret(secret.as_bytes())).unwrap()
     }
@@ -196,10 +234,11 @@ mod tests {
         let verified = verify_token(&token, secret).unwrap();
         assert_eq!(verified.id.to_string(), sub);
         assert_eq!(verified.token_version, 3);
+        assert_eq!(verified.session, Some(Uuid::from_u128(5)));
     }
 
     #[test]
-    fn tokens_issued_before_versions_existed_count_as_the_first_version() {
+    fn tokens_of_older_versions_can_be_read_but_have_no_session() {
         let claims = json!({
             "sub": "550e8400-e29b-41d4-a716-446655440000",
             "exp": 9_999_999_999_u64,
@@ -207,7 +246,17 @@ mod tests {
             "purpose": "access",
         });
         let token = encode(&Header::default(), &claims, &EncodingKey::from_secret(b"mysecret")).unwrap();
-        assert_eq!(verify_token(&token, "mysecret").unwrap().token_version, 0);
+        let verified = verify_token(&token, "mysecret").unwrap();
+        assert_eq!((verified.token_version, verified.session), (0, None));
+    }
+
+    #[test]
+    fn an_expired_token_is_only_good_for_what_takes_the_signature_alone() {
+        let token = make_token("550e8400-e29b-41d4-a716-446655440000", "mysecret", 1_000_000_000);
+        assert!(decode_token(&token, "mysecret", TokenPurpose::Access).is_err());
+        assert!(decode_signed(&token, "mysecret", TokenPurpose::Access).is_ok());
+        assert!(decode_signed(&token, "wrongsecret", TokenPurpose::Access).is_err());
+        assert!(decode_signed(&token, "mysecret", TokenPurpose::Refresh).is_err());
     }
 
     #[test]

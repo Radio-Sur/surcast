@@ -267,6 +267,9 @@ type Failed = Vec<(Uuid, DateTime<Utc>)>;
 /// One song is analyzed at a time in the whole process.
 static TURN: Mutex<Failed> = Mutex::const_new(Vec::new());
 
+/// Files whose audio could not be hashed because reading them failed.
+static UNREAD: Mutex<Failed> = Mutex::const_new(Vec::new());
+
 /// Gets every analyzed song once [`spawn`] was called.
 static ANALYZED: OnceLock<mpsc::UnboundedSender<Uuid>> = OnceLock::new();
 
@@ -335,17 +338,71 @@ async fn next_in_library(db: &PgPool, failed: &Failed) -> Result<Option<Pending>
     .db_error("failed to find a library song to analyze")
 }
 
-async fn analyze_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut Failed) {
-    let path = std::path::PathBuf::from(resolve_audio_path(music_dir, &song.file_path));
-    let (done, analysis) = oneshot::channel();
-    // A thread of its own, because it cannot get its priority back. ffmpeg
-    // inherits it.
+/// A song nobody compared with the others yet, see [`super::duplicates`].
+async fn next_unexamined(db: &PgPool, failed: &Failed) -> Result<Option<Pending>, AppError> {
+    let (ids, versions): (Vec<_>, Vec<_>) = failed.iter().copied().unzip();
+    sqlx::query_as(
+        "SELECT id, file_path, updated_at FROM songs
+         WHERE content_hash IS NULL AND missing_since IS NULL
+           AND (id, updated_at) NOT IN (SELECT * FROM UNNEST($1::uuid[], $2::timestamptz[]))
+         LIMIT 1",
+    )
+    .bind(ids)
+    .bind(versions)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to find a song to examine")
+}
+
+/// Runs `work` in a thread of its own, because it cannot get its priority back.
+/// ffmpeg inherits it.
+async fn at_low_priority<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (done, result) = oneshot::channel();
     std::thread::spawn(move || {
         // SAFETY: changes nothing but the priority of this thread.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
-        let _ = done.send(measure_blocking(&path));
+        let _ = done.send(work());
     });
-    let analysis = analysis.await.unwrap_or_default();
+    result.await.ok()
+}
+
+/// MD5 of the packets of the first audio stream as they are stored, so that
+/// tags and covers make no difference. Empty when there is no audio, `None`
+/// when the file could not be read at all.
+fn content_hash_blocking(path: &std::path::Path) -> Option<String> {
+    /// Of no data.
+    const NOTHING: &str = "d41d8cd98f00b204e9800998ecf8427e";
+    let output = std::process::Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-i"])
+        .arg(path)
+        .args(["-map", "0:a:0", "-c", "copy", "-f", "md5", "-"])
+        .output()
+        .inspect_err(|error| tracing::warn!(%error, "ffmpeg could not be started to compare songs"))
+        .ok()?;
+    if output.status.success() {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let hash = text.trim().strip_prefix("MD5=")?;
+        return Some(if hash == NOTHING { String::new() } else { hash.to_owned() });
+    }
+    // Killed, or the file is not there: that says nothing about the audio.
+    (output.status.code().is_some() && std::fs::File::open(path).is_ok()).then(String::new)
+}
+
+async fn examine_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut Failed) {
+    let path = std::path::PathBuf::from(resolve_audio_path(music_dir, &song.file_path));
+    let hash = at_low_priority(move || content_hash_blocking(&path)).await.flatten();
+    let stored = match hash {
+        Some(hash) => repository::save_content_hash(db, song.id, song.updated_at, &hash).await.is_ok(),
+        None => false,
+    };
+    if !stored {
+        failed.push((song.id, song.updated_at));
+    }
+}
+
+async fn analyze_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut Failed) {
+    let path = std::path::PathBuf::from(resolve_audio_path(music_dir, &song.file_path));
+    let analysis = at_low_priority(move || measure_blocking(&path)).await.unwrap_or_default();
     let stored = analysis.analyzed_at.is_some() && repository::update_song_analysis(db, song.id, &analysis).await.is_ok();
     if !stored {
         failed.push((song.id, song.updated_at));
@@ -381,7 +438,8 @@ pub fn spawn_analysis(db: &PgPool, song_id: Uuid, station_id: Uuid, music_dir: &
 
 /// Hands new results to running stations, and analyzes what
 /// [`spawn_analysis`] did not see: queues from before a restart or a changed
-/// setting, and then the rest of the library.
+/// setting, and then the rest of the library. Also compares the audio of all
+/// songs.
 pub fn spawn(db: PgPool, streamers: StreamersMap, lifecycle: Arc<StationLifecycleLocks>, music_dir: String) {
     let (sender, mut analyzed) = mpsc::unbounded_channel();
     let _ = ANALYZED.set(sender);
@@ -402,18 +460,23 @@ pub fn spawn(db: PgPool, streamers: StreamersMap, lifecycle: Arc<StationLifecycl
     });
 }
 
-/// Analyzes one song, if there is any. Returns how long to rest.
+/// Analyzes or examines one song, if there is any. Returns how long to rest.
 async fn analyze_next(db: &PgPool, music_dir: &str) -> Duration {
     let mut failed = TURN.lock().await;
     if let Ok(Some(song)) = next_queued(db, &failed).await {
         analyze_song(db, song, music_dir, &mut failed).await;
         return Duration::ZERO;
     }
-    let Ok(Some(song)) = next_in_library(db, &failed).await else {
-        return IDLE;
-    };
     let started = Instant::now();
-    analyze_song(db, song, music_dir, &mut failed).await;
+    let mut unread = UNREAD.lock().await;
+    // Before the analysis, which takes many times longer.
+    if let Ok(Some(song)) = next_unexamined(db, &unread).await {
+        examine_song(db, song, music_dir, &mut unread).await;
+    } else if let Ok(Some(song)) = next_in_library(db, &failed).await {
+        analyze_song(db, song, music_dir, &mut failed).await;
+    } else {
+        return IDLE;
+    }
     // A big library keeps this busy for hours: half of one core at most.
     started.elapsed()
 }
@@ -545,8 +608,9 @@ mod tests {
         assert_eq!(media.cover_data, Some((cover_bytes(), "image/png".to_string())));
     }
 
+    /// Compared with the others already.
     async fn insert_song(db: &PgPool, file: &std::path::Path) -> Uuid {
-        sqlx::query_scalar("INSERT INTO songs (title, file_path) VALUES ('Song', $1) RETURNING id")
+        sqlx::query_scalar("INSERT INTO songs (title, file_path, content_hash) VALUES ('Song', $1, 'known') RETURNING id")
             .bind(file.to_str().unwrap())
             .fetch_one(db)
             .await
@@ -698,6 +762,85 @@ mod tests {
             assert_ne!(analyze_next(db, "").await, IDLE);
             assert!(loudness(db, unused).await.is_some());
             assert_eq!(analyze_next(db, "").await, IDLE);
+        })
+        .await;
+    }
+
+    #[test]
+    fn tags_do_not_change_the_audio_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.mp3");
+        write_tagged_mp3(&original);
+        let retagged = dir.path().join("retagged.mp3");
+        std::fs::copy(&original, &retagged).unwrap();
+        let mut tag = id3::Tag::new();
+        tag.set_title("A title of another length, and no cover");
+        tag.write_to_path(&retagged, id3::Version::Id3v23).unwrap();
+        assert_ne!(std::fs::read(&original).unwrap(), std::fs::read(&retagged).unwrap());
+        let hash = content_hash_blocking(&original).unwrap();
+        assert_eq!(hash.len(), 32, "{hash}");
+        assert_eq!(content_hash_blocking(&retagged), Some(hash.clone()));
+
+        let other = dir.path().join("other.wav");
+        write_wav(&other, 1);
+        let short = content_hash_blocking(&other).unwrap();
+        write_wav(&other, 2);
+        let long = content_hash_blocking(&other).unwrap();
+        assert!(short != long && long != hash);
+
+        std::fs::write(&other, "no audio").unwrap();
+        assert_eq!(content_hash_blocking(&other), Some(String::new()));
+        assert_eq!(content_hash_blocking(&dir.path().join("missing.mp3")), None);
+    }
+
+    #[tokio::test]
+    async fn every_song_is_examined_once_and_again_when_its_file_changed() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let dir = tempfile::tempdir().unwrap();
+            let music_dir = dir.path().to_str().unwrap();
+            write_wav(&dir.path().join("song.wav"), 1);
+            std::fs::write(dir.path().join("broken.wav"), "no audio").unwrap();
+            for path in ["song.wav", "broken.wav", "gone.wav"] {
+                sqlx::query("INSERT INTO songs (title, file_path) VALUES ($1, $1)")
+                    .bind(path)
+                    .execute(db)
+                    .await
+                    .unwrap();
+            }
+            let hash = async |path: &str| -> Option<String> {
+                sqlx::query_scalar("SELECT content_hash FROM songs WHERE file_path = $1")
+                    .bind(path)
+                    .fetch_one(db)
+                    .await
+                    .unwrap()
+            };
+            // No station is needed for this.
+            for _ in 0..3 {
+                assert_ne!(analyze_next(db, music_dir).await, IDLE);
+            }
+            assert_eq!(analyze_next(db, music_dir).await, IDLE);
+            let first = hash("song.wav").await.unwrap();
+            assert_eq!(hash("broken.wav").await.as_deref(), Some(""));
+            assert_eq!(hash("gone.wav").await, None);
+
+            // As the scanner does when it finds other audio in the file.
+            write_wav(&dir.path().join("song.wav"), 2);
+            let id = sqlx::query_scalar("SELECT id FROM songs WHERE file_path = 'song.wav'")
+                .fetch_one(db)
+                .await
+                .unwrap();
+            repository::refresh_song_file(db, id, "Song", "", "", 2, 1, "audio/wav", None, false)
+                .await
+                .unwrap();
+            assert_eq!(hash("song.wav").await, None);
+            assert_ne!(analyze_next(db, music_dir).await, IDLE);
+            assert_ne!(hash("song.wav").await.unwrap(), first);
+
+            // The song changed while its old file was read.
+            let outdated = Utc::now() - chrono::TimeDelta::hours(1);
+            repository::save_content_hash(db, id, outdated, "old").await.unwrap();
+            assert_ne!(hash("song.wav").await.as_deref(), Some("old"));
         })
         .await;
     }

@@ -49,17 +49,18 @@ fn match_biweekly(event_date: NaiveDate, date: NaiveDate, count: Option<i32>) ->
     }
 }
 
+/// Months without the day are passed over and do not count.
 fn match_monthly(event_date: NaiveDate, date: NaiveDate, count: Option<i32>) -> bool {
-    if date.day() == event_date.day() {
-        if let Some(max) = count {
-            let months = (date.year() - event_date.year()) * 12 + (date.month() as i32 - event_date.month() as i32);
-            months < max
-        } else {
-            true
-        }
-    } else {
-        false
+    if date.day() != event_date.day() {
+        return false;
     }
+    let Some(max) = count.map(|count| usize::try_from(count).unwrap_or(0)) else {
+        return true;
+    };
+    let month_of = |date: NaiveDate| date.year() * 12 + date.month0() as i32;
+    let has_day = |month: &i32| NaiveDate::from_ymd_opt(month.div_euclid(12), month.rem_euclid(12) as u32 + 1, date.day()).is_some();
+    let earlier = (month_of(event_date)..month_of(date)).filter(has_day).take(max).count();
+    earlier < max
 }
 
 fn match_custom_days(date: NaiveDate, days: Option<&str>) -> bool {
@@ -270,6 +271,44 @@ mod tests {
         let event = NaiveDate::from_ymd_opt(2024, 2, 28).unwrap();
         let date = NaiveDate::from_ymd_opt(2024, 3, 28).unwrap();
         assert!(match_monthly(event, date, None));
+    }
+
+    /// The dates of the first ten years an event takes place on.
+    fn dates(start: (i32, u32, u32), recurrence_type: RecurrenceType, count: i32) -> Vec<String> {
+        let start = NaiveDate::from_ymd_opt(start.0, start.1, start.2).unwrap();
+        let recurrence = Recurrence {
+            recurrence_type,
+            recurrence_interval: None,
+            recurrence_days: None,
+            recurrence_end_date: None,
+            recurrence_count: Some(count),
+        };
+        start
+            .iter_days()
+            .take(3653)
+            .filter(|date| matches_recurrence(*date, start, &recurrence))
+            .map(|date| date.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn months_without_the_day_do_not_use_up_the_count() {
+        let monthly = |start, count| dates(start, RecurrenceType::Monthly, count);
+        assert_eq!(monthly((2026, 1, 31), 3), ["2026-01-31", "2026-03-31", "2026-05-31"]);
+        assert_eq!(monthly((2026, 11, 30), 4), ["2026-11-30", "2026-12-30", "2027-01-30", "2027-03-30"]);
+        // Only leap years have 29 February.
+        assert_eq!(monthly((2027, 12, 29), 3), ["2027-12-29", "2028-01-29", "2028-02-29"]);
+        assert_eq!(monthly((2026, 12, 29), 3), ["2026-12-29", "2027-01-29", "2027-03-29"]);
+        assert_eq!(monthly((2026, 1, 15), 2), ["2026-01-15", "2026-02-15"]);
+    }
+
+    #[test]
+    fn counted_days_go_on_over_new_year_and_leap_days() {
+        assert_eq!(
+            dates((2026, 12, 30), RecurrenceType::Daily, 3),
+            ["2026-12-30", "2026-12-31", "2027-01-01"]
+        );
+        assert_eq!(dates((2028, 2, 22), RecurrenceType::Weekly, 2), ["2028-02-22", "2028-02-29"]);
     }
 
     #[test]

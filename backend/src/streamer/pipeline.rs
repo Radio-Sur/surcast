@@ -35,6 +35,9 @@ pub(crate) struct PipelineTrack {
     pub kind: QueueItemKind,
     /// Linear factor that brings the file to the loudness of the station.
     pub gain: f64,
+    /// How long after the end of the track before it this one starts, because
+    /// a voice is still heard alone. Zero follows the transition.
+    pub wait: Duration,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -469,6 +472,7 @@ mod tests {
             analyzed,
             kind: QueueItemKind::Song,
             gain: 1.0,
+            wait: Duration::ZERO,
         }
     }
 

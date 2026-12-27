@@ -13,6 +13,8 @@ const mockSongs = [
     duration: 200,
     has_cover: false,
     mime_type: "audio/mpeg",
+    valid_from: null,
+    valid_until: "2020-12-26",
     added_at: "2026-01-01T00:00:00Z",
   },
   {
@@ -25,6 +27,8 @@ const mockSongs = [
     duration: 180,
     has_cover: false,
     mime_type: "audio/mpeg",
+    valid_from: "2020-01-01",
+    valid_until: null,
     added_at: "2026-01-01T00:00:00Z",
   },
 ];
@@ -63,6 +67,7 @@ describe("LibraryTab", () => {
     expect(screen.getByText("Song Two")).toBeInTheDocument();
     expect(screen.getByText("Artist A")).toBeInTheDocument();
     expect(screen.getByText("Album X")).toBeInTheDocument();
+    expect(screen.getAllByText("Expired")).toHaveLength(1);
   });
 
   it("opens add dialog on button click", async () => {

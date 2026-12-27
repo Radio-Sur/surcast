@@ -538,3 +538,85 @@ async fn test_serve_cover_404_when_file_has_no_art(pool: PgPool) {
     let resp = server.get(&format!("/api/songs/{song_id}/cover?token={token}")).await;
     assert_eq!(resp.status_code(), 404);
 }
+
+/// Sends a cover under a name and a type that say nothing about its content.
+async fn put_cover(server: &TestServer, token: &str, song_id: &str, bytes: Vec<u8>) -> (u16, serde_json::Value) {
+    let part = Part::bytes(bytes).file_name("cover.txt").mime_type("text/plain");
+    let resp = server
+        .put(&format!("/api/songs/{song_id}/cover"))
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .multipart(MultipartForm::new().add_part("file", part))
+        .await;
+    (resp.status_code().as_u16(), resp.json::<serde_json::Value>())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_replaced_cover_is_shown_at_once(pool: PgPool) {
+    let (server, token, music_dir, _db) = setup_auth_with_music(pool).await;
+    let auth = format!("Bearer {token}");
+    let (status, uploaded) = upload_named(&server, &token, "tone.wav", api_common::wav(0.0, 2.0, 0.0), false).await;
+    assert_eq!(status, 201, "{uploaded}");
+    let song_id = uploaded["song"]["id"].as_str().unwrap();
+    assert_eq!(uploaded["song"]["has_cover"], false);
+    let cover_url = format!("/api/songs/{song_id}/cover");
+
+    let mut known_etag = None;
+    for (cover, mime) in [(cover_bytes(), "image/png"), (b"\xFF\xD8\xFF\xE0 another".to_vec(), "image/jpeg")] {
+        let (status, song) = put_cover(&server, &token, song_id, cover.clone()).await;
+        assert_eq!((status, &song["has_cover"]), (200, &json!(true)), "{song}");
+        let mut request = server.get(&cover_url);
+        if let Some(etag) = known_etag {
+            request = request.add_header("If-None-Match", etag);
+        }
+        let shown = request.await;
+        assert_eq!(shown.status_code(), 200, "the browser must not keep the old cover");
+        assert_eq!(shown.headers().get("content-type").unwrap(), mime);
+        assert_eq!(shown.headers().get("cache-control").unwrap(), "private, no-cache");
+        assert_eq!(shown.as_bytes().to_vec(), cover);
+        known_etag = Some(shown.headers().get("etag").unwrap().clone());
+    }
+
+    let before = std::fs::read(format!("{music_dir}/tone.wav")).unwrap();
+    let mut too_large = cover_bytes();
+    too_large.resize(10 * 1024 * 1024 + 1, 0);
+    for (bytes, code) in [(b"GIF89a".to_vec(), "COVER_INVALID"), (too_large, "COVER_TOO_LARGE")] {
+        let (status, error) = put_cover(&server, &token, song_id, bytes).await;
+        assert_eq!((status, &error["code"]), (400, &json!(code)));
+    }
+    assert!(std::fs::read(format!("{music_dir}/tone.wav")).unwrap() == before);
+
+    let removed = server.delete(&cover_url).add_header("Authorization", &auth).await;
+    assert_eq!(removed.status_code(), 200, "{}", removed.text());
+    assert_eq!(removed.json::<serde_json::Value>()["has_cover"], false);
+    assert_eq!(server.get(&cover_url).await.status_code(), 404);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn edited_titles_reach_the_file_only_when_asked(pool: PgPool) {
+    use lofty::file::TaggedFileExt;
+    use lofty::tag::Accessor;
+
+    let (server, token, music_dir, _db) = setup_auth_with_music(pool).await;
+    let auth = format!("Bearer {token}");
+    let (_, uploaded) = upload_named(&server, &token, "tone.wav", api_common::wav(0.0, 2.0, 0.0), false).await;
+    let song_url = format!("/api/songs/{}", uploaded["song"]["id"].as_str().unwrap());
+    let path = format!("{music_dir}/tone.wav");
+    let original = std::fs::read(&path).unwrap();
+
+    let edited = server
+        .put(&song_url)
+        .add_header("Authorization", &auth)
+        .json(&json!({"title": "Tytuł", "artist": "Artist", "album": "Album"}))
+        .await;
+    assert_eq!(edited.status_code(), 200, "{}", edited.text());
+    assert!(std::fs::read(&path).unwrap() == original);
+
+    let written = server.post(&format!("{song_url}/tags")).add_header("Authorization", &auth).await;
+    assert_eq!(written.status_code(), 200, "{}", written.text());
+    assert_eq!(written.json::<serde_json::Value>()["title"], "Tytuł");
+    let file = lofty::read_from_path(&path).unwrap();
+    let tag = file.primary_tag().unwrap();
+    assert_eq!(tag.title().as_deref(), Some("Tytuł"));
+    assert_eq!(tag.artist().as_deref(), Some("Artist"));
+    assert_eq!(tag.album().as_deref(), Some("Album"));
+}

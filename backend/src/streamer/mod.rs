@@ -1,5 +1,6 @@
 pub mod controller;
 mod driver;
+mod file_check;
 pub mod gstreamer;
 mod on_air;
 mod overlays;
@@ -7,6 +8,7 @@ pub mod pipeline;
 pub mod queue_manager;
 pub mod queue_repository;
 pub mod queue_state;
+mod recovery;
 pub mod runtime;
 
 #[cfg(test)]
@@ -30,11 +32,16 @@ use self::queue_manager::QueueManager;
 use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
 use crate::blocks::models::{Placement, PlaySettings};
+use crate::broadcast::clip::ClipSource;
+use crate::broadcast::emergency::EmergencyTrack;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
 use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
 use crate::broadcast::processing::delayed;
+use crate::campaigns::plays::AdLog;
+use crate::emergency::supply::Supply;
 use crate::events::{watch_queue, Announcer, EventData, SharedOnAir, StationEvents};
 use crate::live::LiveStatus;
+use crate::program_recording::{ProgramRecording, Report, Setup};
 use crate::stations::models::QueueItemKind;
 use crate::stats::history::PlayHistory;
 use crate::stereo_tool::session::{Processing, ProcessingStatus, Settings};
@@ -54,6 +61,17 @@ pub(crate) struct Announced {
 /// Written by [`on_air`]. `None` while a DJ or nothing is on air.
 pub(crate) type SharedAnnounced = Arc<RwLock<Option<Announced>>>;
 
+/// The song that stands in for the queue, and since when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EmergencyStatus {
+    #[serde(flatten)]
+    pub track: EmergencyTrack,
+    pub started_at: DateTime<Utc>,
+}
+
+/// Written by [`on_air`], read wherever a status is published.
+pub(crate) type SharedEmergency = Arc<RwLock<Option<EmergencyStatus>>>;
+
 /// One row of the station queue: a song, a TTS block or a jingle.
 #[derive(Clone, Serialize, Debug, sqlx::FromRow)]
 pub struct SongInfo {
@@ -70,6 +88,9 @@ pub struct SongInfo {
     pub cross_start_next: f64,
     pub analyzed: bool,
     pub kind: QueueItemKind,
+    /// Speech, or a row of an ad break. No bridge lies over it.
+    #[serde(skip)]
+    pub is_spoken: bool,
     /// False for jingles that leave the title of the song before in place.
     pub show_title: bool,
     /// LUFS and dBTP; `None` until analyzed.
@@ -114,6 +135,10 @@ pub enum StatusEvent {
         duration: i32,
         /// Set while a DJ is on air instead of the queue.
         live: Option<LiveStatus>,
+        /// Playback broke down and is started again by itself.
+        recovering: bool,
+        /// Set while the queue delivers nothing and this is heard instead.
+        emergency: Option<EmergencyStatus>,
     },
     #[serde(rename = "song_change")]
     SongChange {
@@ -127,6 +152,16 @@ pub enum StatusEvent {
         /// Set while a DJ is on air instead of the queue.
         live: Option<LiveStatus>,
     },
+}
+
+impl StatusEvent {
+    /// The controller knows only the queue.
+    fn with_emergency(mut self, shared: &SharedEmergency) -> Self {
+        if let Self::State { emergency, .. } = &mut self {
+            emergency.clone_from(&shared.read().unwrap_or_else(|error| error.into_inner()));
+        }
+        self
+    }
 }
 
 /// How the item on air ends, by itself or with a skip that fades it out.
@@ -164,8 +199,11 @@ pub struct StationStreamer {
     engine: Arc<ProgramEngine>,
     outputs: Arc<OutputSet>,
     processing: Processing,
+    recording: ProgramRecording,
     live: SharedLive,
     announced: SharedAnnounced,
+    emergency: SharedEmergency,
+    emergency_supply: Supply,
     /// Asks [`OnAir`] to publish the status.
     refresh: Arc<Notify>,
     pauses: mpsc::UnboundedSender<bool>,
@@ -208,7 +246,11 @@ impl StationStreamer {
                 consumed_queue_item_ids,
                 legacy_position,
             },
-            Some((_, _, legacy_position, _)) => QueueCursor::from_position(&songs, legacy_position),
+            Some((_, heard_overlays, legacy_position, _)) => {
+                let mut cursor = QueueCursor::from_position(&songs, legacy_position);
+                cursor.consumed_queue_item_ids.extend(heard_overlays);
+                cursor
+            }
             None => QueueCursor::default(),
         };
         let queue = Arc::new(QueueManager::new_with_cursor(
@@ -220,6 +262,7 @@ impl StationStreamer {
         ));
         let live = SharedLive::default();
         let announced = SharedAnnounced::default();
+        let emergency = SharedEmergency::default();
         let (playout_status_tx, playout_status) = broadcast::channel(64);
         let (controller, playout) = StationController::new(
             queue.clone(),
@@ -229,17 +272,23 @@ impl StationStreamer {
             playout_status_tx,
             queue_tx.clone(),
             live.clone(),
+            events.clone(),
         )
         .await?;
         let (title, title_rx) = watch::channel(playout.metadata.borrow().clone());
         let (processing, mut processor) = Processing::new(station_id);
         let outputs = OutputSet::new(delayed(title_rx, processing.heard()), events.clone());
+        let (recording, mut tap) = ProgramRecording::new(station_id, db.clone());
         let (engine, engine_events) = ProgramEngine::start(playout.program, move |samples| processor.process(samples), {
             let outputs = outputs.clone();
-            move |block| outputs.push(block)
+            move |block| {
+                tap.push(block, Utc::now());
+                outputs.push(block);
+            }
         })
         .map_err(PipelineError::Initialization)?;
         let engine = Arc::new(engine);
+        let emergency_supply = Supply::start(engine.clone(), db.clone(), station_id, music_dir.into());
         let runtime = StationRuntime::spawn(controller, playout.events, engine.clone());
         let refresh = Arc::new(Notify::new());
         let (history, entries) = mpsc::unbounded_channel();
@@ -251,6 +300,8 @@ impl StationStreamer {
             queue: queue.clone(),
             live: live.clone(),
             announced: announced.clone(),
+            emergency: emergency.clone(),
+            published: events.clone(),
             events: engine_events,
             playout_status,
             playout_title: playout.metadata,
@@ -262,13 +313,15 @@ impl StationStreamer {
             history,
             logged: Logged::Nothing,
             overlays: Vec::new(),
+            deck: None,
             release: None,
         };
         let now_playing = SharedOnAir::default();
         let announcer = Announcer::new(db.clone(), events.clone(), now_playing.clone());
+        let ads = AdLog::new(db.clone(), station_id);
         let history = PlayHistory::new(db, station_id);
         let on_air = tokio::spawn(async move {
-            tokio::join!(on_air.run(), on_air::write_history(history, announcer, entries));
+            tokio::join!(on_air.run(), on_air::write_history(history, ads, announcer, entries));
         });
         Ok(Arc::new(Self {
             runtime,
@@ -278,8 +331,11 @@ impl StationStreamer {
             engine,
             outputs,
             processing,
+            recording,
             live,
             announced,
+            emergency,
+            emergency_supply,
             refresh,
             pauses,
             events,
@@ -287,6 +343,13 @@ impl StationStreamer {
             on_air: Mutex::new(Some(on_air)),
             dismissed: Mutex::default(),
         }))
+    }
+
+    /// As if the engine had begun to play this overlay.
+    #[cfg(test)]
+    pub(crate) async fn overlay_taken(&self, queue_item_id: Uuid) {
+        self.runtime.overlay_taken(queue_item_id).await;
+        self.runtime.barrier().await.expect("the runtime is alive");
     }
 
     pub(crate) async fn skip(&self) -> Result<(), PipelineError> {
@@ -311,12 +374,18 @@ impl StationStreamer {
     pub(crate) async fn play(&self) -> Result<(), PipelineError> {
         // Precedes the song that is heard then.
         let _ = self.pauses.send(false);
-        self.runtime.play().await?;
+        let played = self.runtime.play().await;
+        if !matches!(played, Err(PipelineError::LiveOnAir)) {
+            // Also after a failure, which is no pause.
+            self.engine.set_paused(false);
+        }
+        played?;
         self.refresh.notify_one();
         Ok(())
     }
     pub(crate) async fn pause(&self) -> Result<(), PipelineError> {
         self.runtime.pause().await?;
+        self.engine.set_paused(true);
         let _ = self.pauses.send(true);
         self.refresh.notify_one();
         Ok(())
@@ -344,19 +413,22 @@ impl StationStreamer {
         }
     }
 
-    /// Silences the station, disconnects the DJ and releases the mounts in a
-    /// task of its own. Resolves with the result of `playout_stopped`.
+    /// Silences the station, disconnects the DJ, releases the mounts and
+    /// completes the recording in a task of its own. Resolves with the result
+    /// of `playout_stopped`.
     fn end_program(
         &self,
         playout_stopped: impl Future<Output = Result<(), PipelineError>> + Send + 'static,
     ) -> oneshot::Receiver<Result<(), PipelineError>> {
         self.processing.stop();
+        self.emergency_supply.stop();
         self.engine.stop();
         let outputs = self.outputs.clone();
+        let recording = self.recording.finish();
         let on_air = self.on_air.lock().unwrap_or_else(|error| error.into_inner()).take();
         let (done, receiver) = oneshot::channel();
         tokio::spawn(async move {
-            let (result, ()) = tokio::join!(playout_stopped, outputs.shutdown());
+            let (result, (), ()) = tokio::join!(playout_stopped, outputs.shutdown(), recording);
             if let Some(on_air) = on_air {
                 let _ = on_air.await;
             }
@@ -371,7 +443,7 @@ impl StationStreamer {
         }
     }
     pub(crate) async fn status(&self) -> Result<StatusEvent, PipelineError> {
-        self.runtime.status().await
+        Ok(self.runtime.status().await?.with_emergency(&self.emergency))
     }
     pub(crate) async fn status_json(&self) -> Result<serde_json::Value, PipelineError> {
         match self.status().await? {
@@ -385,9 +457,12 @@ impl StationStreamer {
                 artist,
                 duration,
                 live,
+                recovering,
+                emergency,
             } => Ok(serde_json::json!({
                 "playing": playing, "queue_item_id": queue_item_id, "song_index": song_index, "total": total, "elapsed": elapsed,
                 "title": title, "artist": artist, "duration": duration, "live": live,
+                "recovering": recovering, "emergency": emergency,
             })),
             StatusEvent::SongChange { .. } => unreachable!(),
         }
@@ -423,7 +498,14 @@ impl StationStreamer {
     }
 
     pub(crate) async fn update_config(&self, config: StationPlaybackConfig) -> Result<(), PipelineError> {
+        // The loudness applies to the songs for an emergency, too.
+        self.emergency_supply.refresh();
         self.runtime.update_config(config).await
+    }
+
+    /// Reads the settings for an emergency again, and its songs.
+    pub(crate) fn refresh_emergency(&self) {
+        self.emergency_supply.refresh();
     }
 
     /// Puts a DJ on air. The returned input takes their decoded audio.
@@ -457,6 +539,16 @@ impl StationStreamer {
         self.engine.connected_streamer()
     }
 
+    /// Plays a jingle at once over whatever is on air, a DJ included.
+    pub(crate) fn play_on_deck(&self, title: String, source: ClipSource, duck: f32) -> std::io::Result<()> {
+        self.engine.play_on_deck(title, source, duck)
+    }
+
+    /// Fades out the jingle of [`Self::play_on_deck`], if one is heard.
+    pub(crate) fn stop_deck(&self) {
+        self.engine.stop_deck();
+    }
+
     /// The DJ who is heard now.
     pub(crate) fn live_status(&self) -> Option<LiveStatus> {
         self.live.read().unwrap_or_else(|error| error.into_inner()).clone()
@@ -487,6 +579,15 @@ impl StationStreamer {
 
     pub(crate) fn processing_status(&self) -> ProcessingStatus {
         self.processing.status()
+    }
+
+    /// Applies at once; `None` turns the recording of the program off.
+    pub(crate) fn configure_recording(&self, setup: Option<Setup>) {
+        self.recording.configure(setup);
+    }
+
+    pub(crate) fn recording_status(&self) -> Report {
+        self.recording.status()
     }
 }
 

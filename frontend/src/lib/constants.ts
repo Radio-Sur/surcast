@@ -1,6 +1,7 @@
 export const STORAGE_KEYS = {
   ACCESS_TOKEN: "access_token",
   REFRESH_TOKEN: "refresh_token",
+  DJ_TOKEN: "surcast-dj-token",
   THEME: "surcast-theme",
   ACCENT: "surcast-accent",
 } as const;

@@ -1,8 +1,8 @@
 import { fireEvent } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UploadSongDialog } from "@/components/upload-song-dialog";
-import { render, screen } from "@/test/test-utils";
-import type { Station } from "@/types";
+import { render, screen, waitFor } from "@/test/test-utils";
+import type { Station, UploadJobStatus } from "@/types";
 
 vi.mock("@/lib/services/uploads", () => ({
   uploadsService: {
@@ -35,6 +35,7 @@ const mockStations: Station[] = [
     default_fade_ms: 2000,
     transition_mode: "crossfade",
     autocue_fade_max_ms: 5000,
+    is_started: true,
     loudness_enabled: true,
     loudness_target: -16,
     created_by: "1",
@@ -219,5 +220,78 @@ describe("UploadSongDialog", () => {
 
     expect(screen.getByText("You will add 1 track")).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toBeInTheDocument();
+  });
+
+  describe("with files that are in the library already", () => {
+    const done = (status: Partial<UploadJobStatus>): UploadJobStatus => ({
+      id: "job-1",
+      status: "done",
+      total: 0,
+      processed: 0,
+      failed: 0,
+      skipped: 0,
+      current_file: null,
+      error: null,
+      song_ids: [],
+      duplicates: [],
+      ...status,
+    });
+    const known = { song_id: "s", title: "Known", artist: "Artist", file_path: "known.mp3" };
+
+    async function uploadAndGetRefused() {
+      vi.mocked(uploadsService.job).mockResolvedValueOnce(
+        done({
+          processed: 2,
+          skipped: 2,
+          duplicates: [
+            { ...known, file_index: 1, zip_entry: null },
+            { ...known, file_index: 2, zip_entry: "Disc 1/two.mp3" },
+          ],
+        }),
+      );
+      const onFinished = vi.fn();
+      const onClose = vi.fn();
+      render(<UploadSongDialog open={true} stations={mockStations} onFinished={onFinished} onClose={onClose} />);
+      dropFiles([audio("new.mp3"), audio("copy.mp3"), zip("album.zip")]);
+      fireEvent.click(screen.getByLabelText("Station One"));
+      fireEvent.click(screen.getByRole("button", { name: "Add 3 tracks" }));
+      expect(await screen.findByText("Disc 1/two.mp3")).toBeInTheDocument();
+      expect(onFinished).not.toHaveBeenCalled();
+      return { onFinished, onClose };
+    }
+
+    it("sends only the refused ones again", async () => {
+      const { onFinished, onClose } = await uploadAndGetRefused();
+      vi.mocked(uploadsService.job).mockResolvedValueOnce(done({ processed: 2 }));
+      fireEvent.click(screen.getByRole("button", { name: "Upload anyway" }));
+
+      await waitFor(() => expect(uploadsService.createJob).toHaveBeenCalledTimes(2));
+      const fd = getLastFormData();
+      expect(fd.getAll("file").map((file) => (file as File).name)).toEqual(["copy.mp3", "album.zip"]);
+      expect(fd.get("allow_duplicate")).toBe("true");
+      expect(JSON.parse(fd.get("zip_entries") as string)).toEqual(["Disc 1/two.mp3"]);
+      expect(JSON.parse(fd.get("station_ids") as string)).toEqual(["s1"]);
+
+      await waitFor(() => expect(onFinished).toHaveBeenCalledWith({ created: 4, failed: 0, skipped: 0 }));
+      expect(onFinished).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps asking when they could not be sent", async () => {
+      const { onFinished } = await uploadAndGetRefused();
+      vi.mocked(uploadsService.createJob).mockRejectedValueOnce(new Error("offline"));
+      fireEvent.click(screen.getByRole("button", { name: "Upload anyway" }));
+      await waitFor(() => expect(uploadsService.createJob).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Upload anyway" })).toBeEnabled());
+      expect(onFinished).not.toHaveBeenCalled();
+    });
+
+    it("keeps what was imported when they are dropped", async () => {
+      const { onFinished, onClose } = await uploadAndGetRefused();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(onFinished).toHaveBeenCalledWith({ created: 2, failed: 0, skipped: 2 });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(uploadsService.createJob).toHaveBeenCalledTimes(1);
+    });
   });
 });

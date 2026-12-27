@@ -1,8 +1,11 @@
 use std::collections::HashSet;
+use std::time::Duration;
 
 use uuid::Uuid;
 
 use super::{OverlayPlace, SongInfo};
+use crate::blocks::bridge::{self, Bridge, Room, Voice};
+use crate::blocks::models::Placement;
 use crate::blocks::plan::{row_below, Row};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -50,6 +53,9 @@ pub(crate) struct QueueState {
     items: Vec<SongInfo>,
     current: Option<SongInfo>,
     consumed: HashSet<Uuid>,
+    /// Overlays of which nothing more will be heard, although their boundary
+    /// may still be ahead.
+    silent: HashSet<Uuid>,
     legacy_position: i32,
 }
 
@@ -63,6 +69,7 @@ impl QueueState {
             items,
             current,
             consumed,
+            silent: HashSet::new(),
             legacy_position,
         }
     }
@@ -75,6 +82,7 @@ impl QueueState {
             items,
             current,
             consumed: cursor.consumed_queue_item_ids.into_iter().collect(),
+            silent: HashSet::new(),
             legacy_position: cursor.legacy_position,
         }
     }
@@ -85,8 +93,9 @@ impl QueueState {
             let row = items.iter().find(|song| song.queue_item_id == current.queue_item_id);
             match row {
                 // The pipeline plays the clip it was started with, even when
-                // the block is rendered again or loses its audio meanwhile.
-                Some(row) if retain_missing_current && !current.kind.is_song() => Some(SongInfo {
+                // the block is rendered again or loses its audio meanwhile. A
+                // song merged into another one stays the track it knows, too.
+                Some(row) if retain_missing_current && (!current.kind.is_song() || row.song_id != current.song_id) => Some(SongInfo {
                     position: row.position,
                     ..current
                 }),
@@ -100,6 +109,7 @@ impl QueueState {
         }
         let present: HashSet<_> = self.items.iter().map(|song| song.queue_item_id).collect();
         self.consumed.retain(|id| present.contains(id));
+        self.silent.retain(|id| present.contains(id));
     }
 
     /// Takes the first upcoming item as the current one. Only for a current
@@ -180,9 +190,81 @@ impl QueueState {
         self.index_of(queue_item_id).is_some() && self.consumed.insert(queue_item_id)
     }
 
+    /// Nothing more will be heard of this clip, so no item waits for it.
+    pub(crate) fn silence_overlay(&mut self, queue_item_id: Uuid) {
+        if self.index_of(queue_item_id).is_some() {
+            self.silent.insert(queue_item_id);
+        }
+    }
+
+    /// Nothing waits any more for the bridges heard so far: another item is on
+    /// air, or the current one starts from its beginning.
+    pub(crate) fn silence_aired_bridges(&mut self) {
+        let is_bridge = |item: &&SongInfo| item.overlay.as_deref().is_some_and(|place| place.play.is_bridge());
+        let aired = self.items.iter().filter(is_bridge).map(|item| item.queue_item_id);
+        self.silent.extend(aired.filter(|id| self.consumed.contains(id)));
+    }
+
+    /// How long `next` waits after the end of `previous`, for the clips over
+    /// both. Only for those that are there: one without audio keeps nobody
+    /// waiting, and one that is heard already still does.
+    pub(crate) fn wait_between(&self, previous: Uuid, next: Uuid) -> Duration {
+        let (_, bridge) = self.bridge_between(previous, Some(next));
+        Duration::from_millis(bridge.wait_ms.unsigned_abs())
+    }
+
+    /// The clips that are still to come over the end of the current item and
+    /// the beginning of `next`, and when each starts, in milliseconds from
+    /// that end.
+    pub(crate) fn bridges(&self, next: Option<Uuid>) -> Vec<(SongInfo, i64)> {
+        let Some(current) = &self.current else { return Vec::new() };
+        let (clips, bridge) = self.bridge_between(current.queue_item_id, next);
+        let starts = clips.into_iter().zip(bridge.starts_ms);
+        starts
+            .filter(|(item, _)| !self.consumed.contains(&item.queue_item_id))
+            .map(|(item, start_ms)| (item.clone(), start_ms))
+            .collect()
+    }
+
+    fn bridge_between(&self, previous: Uuid, next: Option<Uuid>) -> (Vec<&SongInfo>, Bridge) {
+        let current = self.current.as_ref().map(|current| current.queue_item_id);
+        let is_between = |item: &SongInfo, place: &OverlayPlace| match place.placement {
+            // It is heard over the end of the current item, whatever follows
+            // that by now.
+            _ if self.consumed.contains(&item.queue_item_id) => current == Some(previous),
+            Placement::After => place.anchor_item_id == Some(previous),
+            Placement::Before => next.is_some() && place.anchor_item_id == next,
+        };
+        let mut clips = Vec::new();
+        let mut voices = Vec::new();
+        for item in &self.items {
+            let Some(place) = item.overlay.as_deref().filter(|place| place.play.is_bridge()) else {
+                continue;
+            };
+            if place.ready && is_between(item, place) && !self.silent.contains(&item.queue_item_id) {
+                clips.push(item);
+                voices.push(Voice::new(&place.play, cued_ms(item)));
+            }
+        }
+        if clips.is_empty() {
+            return (clips, Bridge::default());
+        }
+        let previous = self.song_by_queue_item_id(previous);
+        let next = next.and_then(|next| self.song_by_queue_item_id(next));
+        let is_spoken = |item: &Option<SongInfo>| item.as_ref().is_some_and(|item| item.is_spoken);
+        let spoken = (is_spoken(&previous), is_spoken(&next));
+        let previous_ms = previous.map_or(0, |item| match cued_ms(&item) {
+            // Not analyzed yet.
+            0 => i64::from(item.duration) * 1_000,
+            cued_ms => cued_ms,
+        });
+        (clips, bridge::lay(Room::new(previous_ms, spoken.0, spoken.1), &voices))
+    }
+
     /// The overlays with audio that have not been heard, in queue order, and
     /// the item each lies over. Limited to those over the `staged` items and
-    /// over whatever plays when they are due (`None`).
+    /// over whatever plays when they are due (`None`). Bridges are found by
+    /// [`Self::bridges`].
     pub(crate) fn overlays(&self, staged: &[Uuid]) -> Vec<(SongInfo, Option<Uuid>)> {
         let anchors = self.anchors_around(staged);
         let pending = self.items.iter().filter_map(|item| {
@@ -190,6 +272,7 @@ impl QueueState {
             (place.ready && !self.consumed.contains(&item.queue_item_id)).then_some((item, place))
         });
         pending
+            .filter(|(_, place)| !place.play.is_bridge())
             .filter_map(|(item, place)| {
                 if place.airs_at.is_some() {
                     return Some((item.clone(), None));
@@ -242,6 +325,7 @@ impl QueueState {
     }
 
     pub(crate) fn commit_current(&mut self, song: SongInfo, anchor: QueueAnchor) -> Option<SongInfo> {
+        self.silence_aired_bridges();
         self.consumed = anchor.consumed_queue_item_ids;
         self.legacy_position = song.position;
         self.current = Some(song);
@@ -313,6 +397,11 @@ impl QueueState {
     }
 }
 
+/// The length of what is heard of an item. Zero for a song without cue points.
+fn cued_ms(item: &SongInfo) -> i64 {
+    ((item.cue_out - item.cue_in).max(0.0) * 1_000.0).round() as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,6 +422,7 @@ mod tests {
             cross_start_next: 0.0,
             analyzed: false,
             kind: QueueItemKind::Song,
+            is_spoken: false,
             show_title: true,
             loudness: None,
             true_peak_db: None,
@@ -408,6 +498,133 @@ mod tests {
         assert_eq!(below([&intro, &b]), [pair(&over_intro, &intro), pair(&over_b, &b)]);
         assert_eq!(below([&b, &outro]), [pair(&over_b, &b), pair(&over_outro, &outro)]);
         assert_eq!(below([&outro, &c]), [pair(&over_outro, &outro), pair(&before_c, &c)]);
+    }
+
+    /// A song of three minutes.
+    fn long_song(position: i32) -> SongInfo {
+        SongInfo {
+            cue_out: 180.0,
+            ..song(Uuid::new_v4(), position)
+        }
+    }
+
+    fn bridge(anchor: &SongInfo, placement: Placement, seconds: f64, leads_ms: (i32, i32)) -> SongInfo {
+        let mut item = SongInfo {
+            cue_in: 0.5,
+            cue_out: 0.5 + seconds,
+            ..overlay(anchor.queue_item_id, placement, OverlayTarget::Song)
+        };
+        let play = &mut item.overlay.as_mut().unwrap().0.play;
+        play.mode = Mode::Bridge;
+        (play.lead_in_ms, play.lead_out_ms) = leads_ms;
+        item
+    }
+
+    fn wait_ms(state: &QueueState, previous: &SongInfo, next: &SongInfo) -> u128 {
+        state.wait_between(previous.queue_item_id, next.queue_item_id).as_millis()
+    }
+
+    /// The bridges in front of `next`, and when they start.
+    fn starts(state: &QueueState, next: &SongInfo) -> Vec<(Uuid, i64)> {
+        let bridges = state.bridges(Some(next.queue_item_id));
+        bridges.into_iter().map(|(item, start_ms)| (item.queue_item_id, start_ms)).collect()
+    }
+
+    #[test]
+    fn the_next_item_waits_only_for_a_bridge_that_is_there() {
+        let [a, b, c] = [0, 2, 3].map(long_song);
+        for (seconds, leads_ms, expected_ms) in [
+            (20.0, (5_000, 10_000), 5_000),
+            (15.0, (5_000, 10_000), 0),
+            (4.0, (5_000, 10_000), 0),
+            (8.0, (0, 0), 8_000),
+        ] {
+            let voice = bridge(&a, Placement::After, seconds, leads_ms);
+            let state = QueueState::new(vec![a.clone(), voice.clone(), b.clone(), c.clone()], 0);
+            assert_eq!(wait_ms(&state, &a, &b), expected_ms, "{seconds} s");
+            assert_eq!(starts(&state, &b), [(voice.queue_item_id, i64::from(-leads_ms.0))]);
+            assert_eq!(wait_ms(&state, &b, &c), 0, "{seconds} s");
+            assert_eq!(next_id(&state), Some(b.queue_item_id), "it takes no turn");
+            assert!(state.overlays(&[a.queue_item_id, b.queue_item_id]).is_empty());
+        }
+
+        let voice = bridge(&a, Placement::After, 20.0, (5_000, 10_000));
+        let mut pending = voice.clone();
+        pending.overlay.as_mut().unwrap().0.ready = false;
+        let mut state = QueueState::new(vec![a.clone(), pending, b.clone()], 0);
+        assert_eq!((wait_ms(&state, &a, &b), starts(&state, &b)), (0, vec![]));
+        state.replace(vec![a.clone(), voice.clone(), b.clone()], true);
+        assert_eq!(wait_ms(&state, &a, &b), 5_000);
+
+        // While it is heard the next item still waits, but it does not return.
+        assert!(state.consume_overlay(voice.queue_item_id));
+        assert_eq!((wait_ms(&state, &a, &b), starts(&state, &b)), (5_000, vec![]));
+        state.silence_overlay(voice.queue_item_id);
+        assert_eq!(wait_ms(&state, &a, &b), 0);
+
+        let mut state = QueueState::new(vec![a.clone(), voice.clone(), b.clone()], 0);
+        state.consume_overlay(voice.queue_item_id);
+        // a is started once more.
+        state.silence_aired_bridges();
+        assert_eq!(wait_ms(&state, &a, &b), 0);
+        state.replace(vec![a.clone(), b.clone()], true);
+        assert_eq!(wait_ms(&state, &a, &b), 0);
+    }
+
+    #[test]
+    fn bridges_from_both_sides_of_a_boundary_follow_each_other() {
+        let [a, b, c] = [0, 3, 4].map(long_song);
+        let behind_a = bridge(&a, Placement::After, 6.0, (2_000, 60_000));
+        let before_b = bridge(&b, Placement::Before, 7.0, (60_000, 4_000));
+        let items = [&a, &behind_a, &before_b, &b, &c].map(SongInfo::clone);
+        let state = QueueState::new(items.to_vec(), 0);
+        assert_eq!(wait_ms(&state, &a, &b), 7_000);
+        assert_eq!(
+            starts(&state, &b),
+            [(behind_a.queue_item_id, -2_000), (before_b.queue_item_id, 4_000)]
+        );
+        // b is not what follows a.
+        assert_eq!(starts(&state, &c), [(behind_a.queue_item_id, -2_000)]);
+        // Nothing is queued behind a any more.
+        assert_eq!(state.bridges(None).len(), 1);
+    }
+
+    #[test]
+    fn a_bridge_that_was_heard_makes_nothing_wait_again() {
+        let [a, b] = [0, 3].map(long_song);
+        let voice = bridge(&b, Placement::Before, 20.0, (5_000, 10_000));
+        let mut state = QueueState::new(vec![a.clone(), voice.clone(), b.clone()], 0);
+        assert_eq!(wait_ms(&state, &a, &b), 5_000);
+        state.consume_overlay(voice.queue_item_id);
+
+        // Something is put in between while it is heard.
+        let inserted = block(1, true);
+        state.replace(vec![a.clone(), inserted.clone(), voice, b.clone()], true);
+        assert_eq!(wait_ms(&state, &a, &inserted), 5_000);
+        assert_eq!(wait_ms(&state, &inserted, &b), 0);
+        let anchor = state.anchor_after_current();
+        state.commit_current(inserted.clone(), anchor);
+        assert_eq!((wait_ms(&state, &inserted, &b), starts(&state, &b)), (0, vec![]));
+    }
+
+    #[test]
+    fn a_bridge_has_no_lead_beside_an_ad_or_speech() {
+        let [a, c] = [0, 4].map(long_song);
+        let spoken = SongInfo {
+            is_spoken: true,
+            cue_out: 30.0,
+            ..block(2, true)
+        };
+        let behind_a = bridge(&a, Placement::After, 20.0, (5_000, 10_000));
+        let before_c = bridge(&c, Placement::Before, 20.0, (5_000, 10_000));
+        let items = [&a, &behind_a, &spoken, &before_c, &c].map(SongInfo::clone);
+        let mut state = QueueState::new(items.to_vec(), 0);
+        assert_eq!(starts(&state, &spoken), [(behind_a.queue_item_id, -5_000)]);
+        assert_eq!(wait_ms(&state, &a, &spoken), 15_000);
+        let anchor = state.anchor_after_current();
+        state.commit_current(spoken.clone(), anchor);
+        assert_eq!(starts(&state, &c), [(before_c.queue_item_id, 0)]);
+        assert_eq!(wait_ms(&state, &spoken, &c), 10_000);
     }
 
     #[test]
@@ -507,6 +724,26 @@ mod tests {
         // A stopped station holds no audio, so it starts from the next item.
         state.replace(vec![rerendering, b.clone()], false);
         assert_eq!(state.current_song_info().unwrap().queue_item_id, b.queue_item_id);
+    }
+
+    #[test]
+    fn current_song_stays_the_track_that_plays_when_it_is_merged_into_another() {
+        let playing = song(Uuid::new_v4(), 0);
+        let b = song(Uuid::new_v4(), 1);
+        let mut state = QueueState::new(vec![playing.clone(), b.clone()], 0);
+        let merged = SongInfo {
+            position: 3,
+            ..song(playing.queue_item_id, 0)
+        };
+
+        state.replace(vec![merged.clone(), b.clone()], true);
+        let current = state.current_song_info().unwrap();
+        assert_eq!((key(&current), current.position), (key(&playing), 3));
+        assert_eq!(next_id(&state), Some(b.queue_item_id));
+
+        // Nothing plays, so it starts with the song that is left.
+        state.replace(vec![merged.clone(), b], false);
+        assert_eq!(key(&state.current_song_info().unwrap()), key(&merged));
     }
 
     #[test]

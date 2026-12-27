@@ -270,7 +270,7 @@
       "get": {
         "operationId": "listSchedules",
         "summary": "List the weekly schedules of a station",
-        "description": "A schedule plays a program on the same weekday every week. For single dates and other repetitions there are events, see `/stations/{id}/schedule-events`. While a schedule and an event are on at the same time, the schedule plays.",
+        "description": "A schedule plays a program on the same weekday every week. For single dates and other repetitions there are events, see `/stations/{id}/schedule-events`. While a schedule and an event are on at the same time, the schedule plays. What is for holidays only comes before everything that is not, see `holiday_rule`.",
         "tags": [
           "Schedules"
         ],
@@ -348,7 +348,7 @@
             "description": "No such station or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`: another schedule of that day is on at the same time"
+            "description": "`SCHEDULE_OVERLAP`: another schedule is on at the same time, also across midnight. Schedules for holidays only may overlap with others"
           }
         }
       }
@@ -409,7 +409,7 @@
             "description": "No such station, schedule or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`: another schedule of that day is on at the same time"
+            "description": "`SCHEDULE_OVERLAP`: with its new times or `holiday_rule`, another schedule is on at the same time, also across midnight. Schedules for holidays only may overlap with others"
           }
         }
       },
@@ -531,7 +531,7 @@
             "description": "No such station or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`: another event is on at the same time within the first year"
+            "description": "`SCHEDULE_OVERLAP`: another event is on at the same time, also across midnight, within the first year. Events for holidays only may overlap with others"
           }
         }
       }
@@ -592,7 +592,7 @@
             "description": "No such station, event or playlist"
           },
           "409": {
-            "description": "`SCHEDULE_OVERLAP`: another event is on at the same time within the first year"
+            "description": "`SCHEDULE_OVERLAP`: on a date that is new or has new times, another event is on at the same time, also across midnight, within the first year. Events for holidays only may overlap with others"
           }
         }
       },
@@ -813,6 +813,181 @@
           },
           "409": {
             "description": "`CLOCK_IN_USE`: AutoDJ, a schedule or an event plays it"
+          }
+        }
+      }
+    },
+    "/stations/{id}/holidays": {
+      "get": {
+        "operationId": "listHolidays",
+        "summary": "List the holidays of a station",
+        "description": "Schedules, events, TTS rules and jingle rules can leave out holidays, or take place on them only, see `holiday_rule`.",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "By date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Holiday"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createHoliday",
+        "summary": "Add a holiday",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveHolidayRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Holiday"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`HOLIDAY_INVALID`: the name is empty or too long"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        }
+      }
+    },
+    "/stations/{id}/holidays/{holiday_id}": {
+      "put": {
+        "operationId": "updateHoliday",
+        "summary": "Replace a holiday",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "holiday_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the holiday"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveHolidayRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Holiday"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`HOLIDAY_INVALID`: the name is empty or too long"
+          },
+          "404": {
+            "description": "No such station or holiday"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteHoliday",
+        "summary": "Delete a holiday",
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "holiday_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the holiday"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such station or holiday"
           }
         }
       }
@@ -1308,6 +1483,103 @@
           }
         }
       },
+      "Holiday": {
+        "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "name",
+          "date",
+          "yearly",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "yearly": {
+            "type": "boolean",
+            "description": "On this day of every year. 29 February counts only in leap years"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SaveHolidayRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "date"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "yearly": {
+            "type": "boolean",
+            "default": false,
+            "description": "On this day of every year. 29 February counts only in leap years"
+          }
+        }
+      },
+      "HolidayRule": {
+        "type": "string",
+        "enum": [
+          "any",
+          "skip",
+          "only"
+        ],
+        "description": "`any`: whatever the date. `skip`: not on holidays of the station. `only`: only on holidays; a schedule or an event then comes before all that are not `only`. The date on which it begins counts, so what runs over midnight is not cut off"
+      },
+      "ExcludedDates": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "date"
+        },
+        "description": "Dates on which it is left out. The date on which it would begin counts. Everything else about it stays the same"
+      },
+      "ValidFrom": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date",
+        "description": "The first date it may be on air, by the clock of the server at that time. `null`: no limit"
+      },
+      "ValidUntil": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "format": "date",
+        "description": "The last date it may be on air, by the clock of the server at that time. `null`: no limit"
+      },
       "Schedule": {
         "type": "object",
         "required": [
@@ -1325,7 +1597,9 @@
           "auto_dj_min_gap",
           "auto_dj_songs_ahead",
           "playlist_name",
-          "clock_name"
+          "clock_name",
+          "holiday_rule",
+          "excluded_dates"
         ],
         "properties": {
           "id": {
@@ -1370,6 +1644,12 @@
             ],
             "format": "uuid",
             "description": "Required for the source `clock`, otherwise `null`"
+          },
+          "holiday_rule": {
+            "$ref": "#/components/schemas/HolidayRule"
+          },
+          "excluded_dates": {
+            "$ref": "#/components/schemas/ExcludedDates"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
@@ -1472,6 +1752,22 @@
             "format": "uuid",
             "description": "Required for the source `clock`, otherwise `null`"
           },
+          "holiday_rule": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HolidayRule"
+              }
+            ],
+            "default": "any"
+          },
+          "excluded_dates": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExcludedDates"
+              }
+            ],
+            "default": []
+          },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
@@ -1551,6 +1847,12 @@
             "format": "uuid",
             "description": "Required for the source `clock`, otherwise `null`"
           },
+          "holiday_rule": {
+            "$ref": "#/components/schemas/HolidayRule"
+          },
+          "excluded_dates": {
+            "$ref": "#/components/schemas/ExcludedDates"
+          },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
@@ -1611,6 +1913,8 @@
           "auto_dj_songs_ahead",
           "playlist_name",
           "clock_name",
+          "holiday_rule",
+          "excluded_dates",
           "recurrence_type",
           "recurrence_interval",
           "recurrence_days",
@@ -1667,6 +1971,12 @@
             ],
             "format": "uuid",
             "description": "Required for the source `clock`, otherwise `null`"
+          },
+          "holiday_rule": {
+            "$ref": "#/components/schemas/HolidayRule"
+          },
+          "excluded_dates": {
+            "$ref": "#/components/schemas/ExcludedDates"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
@@ -1826,6 +2136,22 @@
             "format": "uuid",
             "description": "Required for the source `clock`, otherwise `null`"
           },
+          "holiday_rule": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HolidayRule"
+              }
+            ],
+            "default": "any"
+          },
+          "excluded_dates": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExcludedDates"
+              }
+            ],
+            "default": []
+          },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"
           },
@@ -1958,6 +2284,12 @@
             ],
             "format": "uuid",
             "description": "Required for the source `clock`, otherwise `null`"
+          },
+          "holiday_rule": {
+            "$ref": "#/components/schemas/HolidayRule"
+          },
+          "excluded_dates": {
+            "$ref": "#/components/schemas/ExcludedDates"
           },
           "start_mode": {
             "$ref": "#/components/schemas/StartMode"

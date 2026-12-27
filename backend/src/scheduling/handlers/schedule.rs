@@ -2,7 +2,7 @@ use axum::extract::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{NaiveTime, Timelike};
+use chrono::NaiveTime;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -11,47 +11,24 @@ use crate::auth::middleware::AuthUser;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
 use crate::scheduling::repository;
+use crate::scheduling::service::WeeklyHours;
 
-fn to_sec(t: NaiveTime) -> i32 {
-    t.hour() as i32 * 3600 + t.minute() as i32 * 60 + t.second() as i32
-}
-
-fn ranges_overlap(a_start: i32, a_end: i32, b_start: i32, b_end: i32) -> bool {
-    let a_overnight = a_end <= a_start;
-    let b_overnight = b_end <= b_start;
-
-    match (a_overnight, b_overnight) {
-        (false, false) => a_start < b_end && a_end > b_start,
-        (true, false) => b_start < a_end || b_end > a_start,
-        (false, true) => a_start < b_end || a_end > b_start,
-        (true, true) => true,
-    }
-}
-
-async fn check_schedule_overlap(
-    db: &sqlx::PgPool,
-    station_id: Uuid,
-    day_of_week: i16,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
-    exclude_id: Option<Uuid>,
-) -> Result<Vec<StationSchedule>, AppError> {
-    let all = repository::find_schedules_for_station(db, station_id).await?;
-
-    let a_start = to_sec(start_time);
-    let a_end = to_sec(end_time);
-
-    let overlapping = all
-        .into_iter()
-        .filter(|existing| existing.day_of_week == day_of_week && Some(existing.id) != exclude_id)
-        .filter(|existing| {
-            let b_start = to_sec(existing.start_time);
-            let b_end = to_sec(existing.end_time);
-            ranges_overlap(a_start, a_end, b_start, b_end)
+async fn check_schedule_overlap(db: &PgPool, station_id: Uuid, schedule: &ScheduleInput, exclude_id: Option<Uuid>) -> Result<(), AppError> {
+    let hours = WeeklyHours::from(schedule);
+    let names: Vec<String> = repository::find_schedules_for_station(db, station_id)
+        .await?
+        .iter()
+        .filter(|other| Some(other.id) != exclude_id)
+        .filter(|other| hours.overlaps(WeeklyHours::from(*other)))
+        .map(|other| match other.program.playlist_id {
+            Some(playlist_id) => playlist_id.to_string(),
+            None => other.program.source_type.to_string(),
         })
         .collect();
-
-    Ok(overlapping)
+    if names.is_empty() {
+        return Ok(());
+    }
+    Err(AppError::conflict(format!("Time range overlaps with existing schedule(s): {}", names.join(", "))).with_code("SCHEDULE_OVERLAP"))
 }
 
 fn validate_schedule_input(day_of_week: i16, start_time: NaiveTime, end_time: NaiveTime) -> Result<(), AppError> {
@@ -74,6 +51,7 @@ fn schedule_response(row: StationSchedule) -> ScheduleResponse {
         start_time: row.start_time.format("%H:%M").to_string(),
         end_time: row.end_time.format("%H:%M").to_string(),
         program: row.program,
+        limits: row.limits,
         playlist_name: row.playlist_name,
         clock_name: row.clock_name,
     }
@@ -106,29 +84,14 @@ pub async fn create_schedule(
     validate_schedule_input(req.day_of_week, start_time, end_time)?;
     let program = checked_program(&db, station_id, req.program.apply(SlotProgram::default())).await?;
 
-    let overlapping = check_schedule_overlap(&db, station_id, req.day_of_week, start_time, end_time, None).await?;
-    if !overlapping.is_empty() {
-        let names: Vec<String> = overlapping
-            .iter()
-            .map(|s| {
-                s.program
-                    .playlist_id
-                    .map(|pid| format!("{}", pid))
-                    .unwrap_or_else(|| s.program.source_type.to_string())
-            })
-            .collect();
-        return Err(
-            AppError::conflict(format!("Time range overlaps with existing schedule(s): {}", names.join(", ")))
-                .with_code("SCHEDULE_OVERLAP"),
-        );
-    }
-
     let schedule = ScheduleInput {
         day_of_week: req.day_of_week,
         start_time,
         end_time,
         program,
+        limits: req.limits.apply(DateLimits::default()),
     };
+    check_schedule_overlap(&db, station_id, &schedule, None).await?;
     let row = repository::insert_schedule(&db, station_id, &schedule).await?;
 
     Ok((StatusCode::CREATED, Json(schedule_response(row))))
@@ -165,31 +128,19 @@ pub async fn update_schedule(
         None => existing.end_time,
     };
     validate_schedule_input(day_of_week, start_time, end_time)?;
-    let program = checked_program(&db, station_id, req.program.apply(existing.program)).await?;
-
-    let overlapping = check_schedule_overlap(&db, existing.station_id, day_of_week, start_time, end_time, Some(schedule_id)).await?;
-    if !overlapping.is_empty() {
-        let names: Vec<String> = overlapping
-            .iter()
-            .map(|s| {
-                s.program
-                    .playlist_id
-                    .map(|pid| format!("{}", pid))
-                    .unwrap_or_else(|| s.program.source_type.to_string())
-            })
-            .collect();
-        return Err(
-            AppError::conflict(format!("Time range overlaps with existing schedule(s): {}", names.join(", ")))
-                .with_code("SCHEDULE_OVERLAP"),
-        );
-    }
+    let program = checked_program(&db, station_id, req.program.apply(existing.program.clone())).await?;
 
     let schedule = ScheduleInput {
         day_of_week,
         start_time,
         end_time,
         program,
+        limits: req.limits.apply(existing.limits.clone()),
     };
+    // A schedule that already overlaps can still get another program or skip a date.
+    if WeeklyHours::from(&schedule) != WeeklyHours::from(&existing) {
+        check_schedule_overlap(&db, station_id, &schedule, Some(schedule_id)).await?;
+    }
     let row = repository::update_schedule(&db, schedule_id, &schedule).await?;
 
     Ok(Json(schedule_response(row)))
@@ -205,63 +156,4 @@ pub async fn delete_schedule(
     repository::delete_schedule(&db, schedule_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::NaiveTime;
-
-    #[test]
-    fn test_to_sec_midnight() {
-        let t = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
-        assert_eq!(to_sec(t), 0);
-    }
-
-    #[test]
-    fn test_to_sec_one_thirty() {
-        let t = NaiveTime::from_hms_opt(1, 30, 0).unwrap();
-        assert_eq!(to_sec(t), 5400);
-    }
-
-    #[test]
-    fn test_to_sec_almost_midnight() {
-        let t = NaiveTime::from_hms_opt(23, 59, 0).unwrap();
-        assert_eq!(to_sec(t), 86340);
-    }
-
-    #[test]
-    fn test_ranges_overlap_full() {
-        assert!(ranges_overlap(100, 200, 120, 180));
-    }
-
-    #[test]
-    fn test_ranges_overlap_partial() {
-        assert!(ranges_overlap(100, 200, 150, 250));
-    }
-
-    #[test]
-    fn test_ranges_overlap_non_overlapping() {
-        assert!(!ranges_overlap(100, 200, 200, 300));
-        assert!(!ranges_overlap(100, 200, 300, 400));
-    }
-
-    #[test]
-    fn test_ranges_overlap_adjacent() {
-        assert!(!ranges_overlap(100, 200, 200, 300));
-    }
-
-    #[test]
-    fn test_ranges_overlap_overnight_a() {
-        assert!(ranges_overlap(36000, 7200, 0, 3600));
-    }
-
-    #[test]
-    fn test_ranges_overlap_overnight_b() {
-        assert!(ranges_overlap(0, 3600, 36000, 7200));
-    }
-
-    #[test]
-    fn test_ranges_overlap_both_overnight() {
-        assert!(ranges_overlap(36000, 7200, 40000, 6000));
-    }
 }

@@ -11,12 +11,15 @@ import type {
   UpdateJingle,
 } from "@/types/jingles";
 
-export interface JingleUpload {
-  setId: string;
+export interface AudioUpload {
   file: File;
   /** From 0 to 1. */
   onProgress: (fraction: number) => void;
   signal: AbortSignal;
+}
+
+export interface JingleUpload extends AudioUpload {
+  setId: string;
 }
 
 const base = (stationId: string) => `/stations/${stationId}/jingles`;
@@ -52,6 +55,9 @@ export function createJinglesService(client: HttpClient) {
     deleteRule: (stationId: string, ruleId: string) => client.delete(`${base(stationId)}/rules/${ruleId}`),
     queue: (stationId: string, data: QueueJingleRequest) =>
       client.post<{ id: string }>(`${base(stationId)}/queue`, data),
+    play: (stationId: string, jingleId: string) =>
+      client.post<void>(`${base(stationId)}/play`, { jingle_id: jingleId }),
+    stop: (stationId: string) => client.post<void>(`${base(stationId)}/stop`),
   };
 }
 

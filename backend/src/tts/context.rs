@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDate};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -14,6 +14,7 @@ use super::template::{self, PlaylistContext, RenderContext, SongContext, Station
 use crate::blocks::models::Placement;
 use crate::blocks::plan::{future_anchors, Item, Queue, Rule, Song};
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::validity::{air_date, valid_on};
 
 /// How many following songs `upcoming` lists.
 const UPCOMING_SONGS: usize = 10;
@@ -98,11 +99,13 @@ struct PlaylistSongRow {
     missing: bool,
 }
 
-/// The playlists with their first `limit` songs in playlist order.
+/// The playlists with their first `limit` songs in playlist order. Songs that
+/// cannot be played on the date `airs_on` count as missing.
 async fn load_playlists(
     conn: &mut PgConnection,
     ids: &[Uuid],
     limit: Option<i64>,
+    airs_on: NaiveDate,
 ) -> Result<HashMap<Uuid, (PlaylistContext, Vec<Song>)>, AppError> {
     let playlists: Vec<PlaylistRow> = sqlx::query_as("SELECT id, name, description FROM playlists WHERE id = ANY($1)")
         .bind(ids)
@@ -120,9 +123,9 @@ async fn load_playlists(
             (row.id, (playlist, Vec::new()))
         })
         .collect();
-    let songs: Vec<PlaylistSongRow> = sqlx::query_as(
+    let songs: Vec<PlaylistSongRow> = sqlx::query_as(&format!(
         "SELECT ps.playlist_id, ps.rank, ps.count, s.id, s.title, s.artist, s.album, s.duration, s.file_path,
-                s.missing_since IS NOT NULL AS missing
+                (s.missing_since IS NOT NULL OR NOT {}) AS missing
          FROM (SELECT playlist_id, song_id,
                       ROW_NUMBER() OVER (PARTITION BY playlist_id ORDER BY position, id) AS rank,
                       COUNT(*) OVER (PARTITION BY playlist_id) AS count
@@ -130,9 +133,11 @@ async fn load_playlists(
          JOIN songs s ON s.id = ps.song_id
          WHERE $2::bigint IS NULL OR ps.rank <= $2
          ORDER BY ps.playlist_id, ps.rank",
-    )
+        valid_on("s", "$3")
+    ))
     .bind(ids)
     .bind(limit)
+    .bind(airs_on)
     .fetch_all(conn)
     .await
     .db_error("failed to load playlist songs for TTS")?;
@@ -213,7 +218,7 @@ impl Sources {
             HashMap::new()
         } else {
             let ids: Vec<Uuid> = playlist_ids.into_iter().collect();
-            load_playlists(&mut *conn, &ids, Some(PLAYLIST_SONGS))
+            load_playlists(&mut *conn, &ids, Some(PLAYLIST_SONGS), air_date(Local::now()))
                 .await?
                 .into_iter()
                 .map(|(id, (playlist, _))| (id, playlist))
@@ -297,7 +302,8 @@ pub(super) async fn chart_texts(
     starts_at: Option<DateTime<Local>>,
 ) -> Result<Vec<(String, DateTime<Local>)>, AppError> {
     let station = load_station(&mut *conn, station_id).await?;
-    let Some((mut playlist, songs)) = load_playlists(conn, &[playlist_id], None).await?.remove(&playlist_id) else {
+    let airs_on = air_date(starts_at.unwrap_or_else(Local::now));
+    let Some((mut playlist, songs)) = load_playlists(conn, &[playlist_id], None, airs_on).await?.remove(&playlist_id) else {
         return Ok(Vec::new());
     };
     let (contexts, songs): (Vec<SongContext>, Vec<&Song>) =

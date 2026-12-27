@@ -18,6 +18,8 @@ export function fakeJingleBlock(overrides: Partial<QueueItem> = {}, jingle: Part
       rule_id: null,
       anchor_item_id: null,
       placement: "before",
+      ad_break: false,
+      campaign: null,
       ...jingle,
     },
     ...overrides,

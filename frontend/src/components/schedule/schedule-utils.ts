@@ -1,5 +1,10 @@
 import type { TFunction } from "i18next";
+import { formatDate } from "@/lib/format-date-time";
+import { compete, takesPlaceOn } from "@/lib/holidays";
 import type { ScheduleEntry, ScheduleEvent } from "@/types";
+import type { Holiday } from "@/types/calendar";
+
+const DAY_MINUTES = 24 * 60;
 
 export const HOURS = Array.from({ length: 24 }, (_, i) => i);
 export const HOUR_HEIGHT = 36;
@@ -43,13 +48,6 @@ export function getWeekStart(date: Date): Date {
   return d;
 }
 
-export function formatDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, "0");
-  const day = date.getDate().toString().padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 export function isDateInRecurrence(event: ScheduleEvent, date: Date): boolean {
   const eventDate = new Date(`${event.start_date}T00:00:00`);
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -76,11 +74,20 @@ export function isDateInRecurrence(event: ScheduleEvent, date: Date): boolean {
       return diffDays % 7 === 0 && withinCount(diffDays / 7);
     case "biweekly":
       return diffDays % 14 === 0 && withinCount(diffDays / 14);
-    case "monthly":
-      return (
-        day.getDate() === eventDate.getDate() &&
-        withinCount((day.getFullYear() - eventDate.getFullYear()) * 12 + day.getMonth() - eventDate.getMonth())
-      );
+    case "monthly": {
+      if (day.getDate() !== eventDate.getDate()) return false;
+      // Months without that day are passed over and do not count.
+      let earlier = 0;
+      for (
+        const month = new Date(eventDate.getFullYear(), eventDate.getMonth(), 1);
+        month.getFullYear() !== day.getFullYear() || month.getMonth() !== day.getMonth();
+        month.setMonth(month.getMonth() + 1)
+      ) {
+        const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+        if (lastDay >= eventDate.getDate()) earlier++;
+      }
+      return withinCount(earlier);
+    }
     case "custom_days": {
       const dayIdx = (date.getDay() + 6) % 7;
       const days = new Set(event.recurrence_days ?? []);
@@ -97,21 +104,18 @@ export function isDateInRecurrence(event: ScheduleEvent, date: Date): boolean {
   }
 }
 
-export function getEventsForDate(events: ScheduleEvent[], date: Date): ScheduleEvent[] {
-  return events.filter((e) => isDateInRecurrence(e, date));
+/** Whether the event begins on that date. `null` when it is not its turn. */
+export function occurrenceOn(event: ScheduleEvent, date: Date, holidays: Holiday[]): "on" | "skipped" | null {
+  const day = formatDate(date);
+  if (!isDateInRecurrence(event, date) || !takesPlaceOn(event.holiday_rule, holidays, day)) return null;
+  return event.excluded_dates.includes(day) ? "skipped" : "on";
 }
 
-export function checkTimeOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
-  const aS = timeToMinutes(aStart);
-  const aE = timeToMinutes(aEnd);
-  const bS = timeToMinutes(bStart);
-  const bE = timeToMinutes(bEnd);
-  const aOvernight = aE <= aS;
-  const bOvernight = bE <= bS;
-  if (!aOvernight && !bOvernight) return aS < bE && aE > bS;
-  if (aOvernight && !bOvernight) return bS < aE || bE > aS;
-  if (!aOvernight && bOvernight) return aS < bE || aE > bS;
-  return true;
+/** In minutes since the midnight before the start. The end may be on the next day. */
+function minutesOf({ start_time, end_time }: Pick<ScheduleEvent, "start_time" | "end_time">) {
+  const start = timeToMinutes(start_time);
+  const end = timeToMinutes(end_time);
+  return { start, end: end <= start ? end + DAY_MINUTES : end };
 }
 
 export function isPastEvent(event: ScheduleEvent): boolean {
@@ -168,37 +172,45 @@ interface ConflictInfo {
   adjEnd: string | null;
 }
 
+/**
+ * What keeps an event from beginning at its time on its first date, and when it
+ * could begin instead on that date. Later dates are left to the backend, and so
+ * are events whose hours stay as they are.
+ */
 export function computeConflictInfo(
   events: ScheduleEvent[] | undefined,
-  startDate: string,
-  startTime: string,
-  endTime: string,
+  slot: Pick<ScheduleEvent, "start_date" | "start_time" | "end_time" | "holiday_rule">,
   editingEvent: ScheduleEvent | null,
-  isReadOnly: boolean,
 ): ConflictInfo | null {
-  if (!events || !startDate || !startTime || !endTime) return null;
-  if (isReadOnly) return null;
-  const formDate = new Date(`${startDate}T00:00:00`);
-  const dayEvents = getEventsForDate(events, formDate).filter((e) => {
-    if (editingEvent && e.id === editingEvent.id) return false;
-    return checkTimeOverlap(startTime, endTime, e.start_time, e.end_time);
-  });
-  if (dayEvents.length === 0) return null;
-  dayEvents.sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time));
-  const last = dayEvents[dayEvents.length - 1];
-  const conflictEnd = timeToMinutes(last.end_time);
-  const endAdj = last.end_time <= last.start_time ? conflictEnd + 1440 : conflictEnd;
-  const duration = timeToMinutes(endTime) - timeToMinutes(startTime);
-  if (duration <= 0) return null;
+  if (!events || !slot.start_date || !slot.start_time || !slot.end_time) return null;
+  if (
+    editingEvent &&
+    (editingEvent.excluded_dates.includes(slot.start_date) ||
+      (["start_date", "start_time", "end_time", "holiday_rule"] as const).every((k) => editingEvent[k] === slot[k]))
+  )
+    return null;
 
-  const newStart = endAdj;
-  const adjStart = `${Math.floor(newStart / 60) % 24}:${(newStart % 60).toString().padStart(2, "0")}`;
-  const adjEnd = `${Math.floor((newStart + duration) / 60) % 24}:${((newStart + duration) % 60).toString().padStart(2, "0")}`;
-
-  const recheck = getEventsForDate(events, formDate).filter((e) => {
-    if (editingEvent && e.id === editingEvent.id) return false;
-    return checkTimeOverlap(adjStart, adjEnd, e.start_time, e.end_time);
+  const rivals = events.filter((e) => e.id !== editingEvent?.id && compete(e.holiday_rule, slot.holiday_rule));
+  const first = new Date(`${slot.start_date}T00:00:00`);
+  // Nothing lasts longer than a day.
+  const occurrences = [-1, 0, 1].flatMap((offset) => {
+    const date = new Date(first.getFullYear(), first.getMonth(), first.getDate() + offset);
+    return rivals
+      .filter((e) => isDateInRecurrence(e, date) && !e.excluded_dates.includes(formatDate(date)))
+      .map((event) => {
+        const { start, end } = minutesOf(event);
+        return { event, start: start + offset * DAY_MINUTES, end: end + offset * DAY_MINUTES };
+      });
   });
-  if (recheck.length > 0) return { conflict: last, adjStart: null, adjEnd: null };
-  return { conflict: last, adjStart, adjEnd };
+  const conflictsWith = (start: number, end: number) => occurrences.filter((o) => start < o.end && o.start < end);
+
+  const { start, end } = minutesOf(slot);
+  const conflicts = conflictsWith(start, end);
+  if (conflicts.length === 0) return null;
+  const last = conflicts.reduce((latest, o) => (o.end > latest.end ? o : latest));
+  const adjEnd = last.end + end - start;
+  if (last.end >= DAY_MINUTES || conflictsWith(last.end, adjEnd).length > 0) {
+    return { conflict: last.event, adjStart: null, adjEnd: null };
+  }
+  return { conflict: last.event, adjStart: minutesToTime(last.end), adjEnd: minutesToTime(adjEnd) };
 }

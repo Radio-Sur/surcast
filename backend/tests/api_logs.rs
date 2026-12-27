@@ -184,6 +184,7 @@ async fn changes_and_refusals_are_recorded_with_names_that_outlive_the_objects(d
 #[sqlx::test(migrations = "./migrations")]
 async fn sign_ins_are_recorded_without_what_was_typed_into_the_wrong_field(db: PgPool) {
     let api = Api::new(db).await;
+    let other = api.sign_in("admin").await;
     let sign_in = async |username: &str, password: &str| {
         let body = json!({ "username": username, "password": password });
         let request = api.server.post("/api/auth/login").add_header("x-forwarded-for", "192.0.2.1");
@@ -193,10 +194,10 @@ async fn sign_ins_are_recorded_without_what_was_typed_into_the_wrong_field(db: P
     assert_eq!(sign_in(PASSWORD, "admin").await, 401);
     // The same from the same address within a minute.
     assert_eq!(sign_in("nobody", "admin").await, 401);
-    let (status, _) = api.admin(Method::POST, "/api/auth/sign-out", None).await;
+    let (status, _) = api.request(&other, Method::POST, "/api/auth/sign-out", None).await;
     assert_eq!(status, 204);
 
-    let entries = api.audit(5).await;
+    let entries = api.audit(6).await;
     let names = ["username", "route", "status", "error_code"];
     assert_eq!(part(&entries[0], &names), json!(["admin", "/api/auth/sign-out", 204, null]));
     assert_eq!(
@@ -215,7 +216,7 @@ async fn sign_ins_are_recorded_without_what_was_typed_into_the_wrong_field(db: P
     for _ in 0..12 {
         sign_in("admin", "wrong-password").await;
     }
-    let locked = api.audit(5 + 9 + 1).await;
+    let locked = api.audit(6 + 9 + 1).await;
     assert_eq!(
         part(&locked[0], &names),
         json!(["admin", "/api/auth/login", 429, "LOGIN_THROTTLED"])

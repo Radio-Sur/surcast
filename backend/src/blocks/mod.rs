@@ -1,6 +1,7 @@
 //! Blocks: queue rows without a song, spoken (TTS) or jingles. Rules of both
 //! kinds share their conditions, one planner and one worker, because gluing,
 //! ordering and numbering of a queue have to be decided together.
+pub(crate) mod bridge;
 pub mod models;
 pub(crate) mod plan;
 pub mod queue;

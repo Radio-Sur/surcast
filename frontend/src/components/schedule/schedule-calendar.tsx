@@ -1,9 +1,12 @@
 import { Box, Paper, Tooltip, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { formatDate } from "@/lib/format-date-time";
+import { holidaysOn } from "@/lib/holidays";
 import type { ScheduleEvent } from "@/types";
-import { COLUMN_HEIGHT, eventLabel, HOUR_HEIGHT, HOURS, timeToMinutes } from "./schedule-utils";
+import type { Holiday } from "@/types/calendar";
+import { COLUMN_HEIGHT, eventLabel, HOUR_HEIGHT, HOURS, occurrenceOn, timeToMinutes } from "./schedule-utils";
 
-function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event: ScheduleEvent) => void }) {
+function EventBlock({ event, skipped, onClick }: { event: ScheduleEvent; skipped: boolean; onClick: () => void }) {
   const { t } = useTranslation();
   const startMinutes = timeToMinutes(event.start_time);
   const rawEndMinutes = timeToMinutes(event.end_time);
@@ -26,6 +29,9 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
           {event.recurrence_type !== "none" && (
             <Typography variant="body2">{t(`schedule:recurrence_${event.recurrence_type}`)}</Typography>
           )}
+          {event.holiday_rule !== "any" && (
+            <Typography variant="body2">{t(`calendar:summary_${event.holiday_rule}`)}</Typography>
+          )}
           {rawEndMinutes <= startMinutes && <Typography variant="body2">{t("common:continues_next_day")}</Typography>}
         </Box>
       }
@@ -34,7 +40,7 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
       <Box
         onClick={(e) => {
           e.stopPropagation();
-          onClick(event);
+          onClick();
         }}
         sx={{
           position: "absolute",
@@ -42,8 +48,8 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
           left: 1,
           right: 1,
           height,
-          bgcolor: "primary.main",
-          color: "primary.contrastText",
+          bgcolor: skipped ? "action.disabledBackground" : "primary.main",
+          color: skipped ? "text.secondary" : "primary.contrastText",
           borderRadius: 0.5,
           px: 0.5,
           py: 0.25,
@@ -55,7 +61,14 @@ function EventBlock({ event, onClick }: { event: ScheduleEvent; onClick: (event:
           zIndex: 1,
         }}
       >
-        {label}
+        <Box component="span" sx={{ textDecoration: skipped ? "line-through" : undefined }}>
+          {label}
+        </Box>
+        {skipped && (
+          <Typography variant="caption" sx={{ fontSize: "0.55rem", display: "block", lineHeight: 1.2 }}>
+            {t("calendar:skipped")}
+          </Typography>
+        )}
         {event.start_mode !== "queue" && (
           <Typography variant="caption" sx={{ fontSize: "0.55rem", opacity: 0.9, display: "block", lineHeight: 1.2 }}>
             {t(`schedule:start_mode_short_${event.start_mode}`)}
@@ -155,22 +168,29 @@ function TodayIndicators({
 
 const DAY_SHORT_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+/** What lies on top comes last: events for holidays only take the place of others, skipped ones play nothing. */
+function layerOf({ event, state }: { event: ScheduleEvent; state: "on" | "skipped" }) {
+  if (state === "skipped") return 0;
+  return event.holiday_rule === "only" ? 2 : 1;
+}
+
 export function ScheduleCalendar({
   weekDates,
-  events,
+  events = [],
+  holidays,
   queueEndEstimate,
   queueEndMinutes,
   onCreateEvent,
   onEditEvent,
-  isEventOnDate,
 }: {
   weekDates: Date[];
   events: ScheduleEvent[] | undefined;
+  holidays: Holiday[];
   queueEndEstimate: string | null | undefined;
   queueEndMinutes: number | null;
   onCreateEvent: (dayIndex: number, hour: number) => void;
-  onEditEvent: (event: ScheduleEvent) => void;
-  isEventOnDate: (event: ScheduleEvent, date: Date) => boolean;
+  /** With the date that was clicked. */
+  onEditEvent: (event: ScheduleEvent, date: Date) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -187,11 +207,15 @@ export function ScheduleCalendar({
           <Box sx={{ borderRight: "1px solid", borderColor: "divider" }} />
           {weekDates.map((date, dayIndex) => {
             const today = date.toDateString() === new Date().toDateString();
+            const names = holidaysOn(holidays, formatDate(date))
+              .map((holiday) => holiday.name)
+              .join(", ");
             return (
               <Box
                 key={dayIndex}
                 sx={{
                   textAlign: "center",
+                  minWidth: 0,
                   py: 0.5,
                   borderLeft: dayIndex > 0 ? "1px solid" : undefined,
                   borderColor: "divider",
@@ -205,6 +229,11 @@ export function ScheduleCalendar({
                 <Typography variant="caption" sx={{ display: "block", fontWeight: 700 }}>
                   {date.getDate()}
                 </Typography>
+                {names && (
+                  <Typography variant="caption" noWrap title={names} sx={{ display: "block", px: 0.5 }}>
+                    {names}
+                  </Typography>
+                )}
               </Box>
             );
           })}
@@ -233,7 +262,12 @@ export function ScheduleCalendar({
           </Box>
           {weekDates.map((date, dayIndex) => {
             const today = date.toDateString() === new Date().toDateString();
-            const dayEvents = events ? events.filter((e) => isEventOnDate(e, date)) : [];
+            const dayEvents = events
+              .flatMap((event) => {
+                const state = occurrenceOn(event, date, holidays);
+                return state ? [{ event, state }] : [];
+              })
+              .sort((a, b) => layerOf(a) - layerOf(b));
 
             return (
               <Box
@@ -267,8 +301,13 @@ export function ScheduleCalendar({
                   ))}
 
                   {today && <TodayIndicators queueEndEstimate={queueEndEstimate} queueEndMinutes={queueEndMinutes} />}
-                  {dayEvents.map((ev) => (
-                    <EventBlock key={ev.id} event={ev} onClick={onEditEvent} />
+                  {dayEvents.map(({ event, state }) => (
+                    <EventBlock
+                      key={event.id}
+                      event={event}
+                      skipped={state === "skipped"}
+                      onClick={() => onEditEvent(event, date)}
+                    />
                   ))}
                 </Box>
               </Box>

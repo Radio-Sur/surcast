@@ -1,13 +1,17 @@
 pub mod auto_fill;
 mod chart;
+mod overlap;
 mod picks;
 pub mod recurrence;
 mod rotation;
 mod selection;
 mod slots;
+mod song_merge;
 
+pub(crate) use overlap::{Series, WeeklyHours};
 pub use recurrence::*;
 pub(crate) use slots::{has_begun, ActiveSlot, Slots};
+pub(crate) use song_merge::ProgressMerge;
 
 use chrono::{DateTime, Local};
 use sqlx::{PgConnection, PgPool};
@@ -48,11 +52,37 @@ pub(crate) async fn fill_queue_from_schedule_locked(connection: &mut PgConnectio
 pub(crate) async fn fill_queue_at(connection: &mut PgConnection, station_id: Uuid, now: DateTime<Local>) -> Result<Vec<Uuid>, AppError> {
     let slots = Slots::load(&mut *connection, station_id).await?;
     let (slot, now) = slots.on_queue(&mut *connection, station_id, now).await?;
-    let filled = Fill::new(&mut *connection, station_id, slot.as_ref(), now, false)
-        .await?
-        .run(connection)
-        .await?;
-    Ok(filled.song_ids)
+    let mut fill = Fill::new(&mut *connection, station_id, slot.as_ref(), now, false).await?;
+    fill.drop_out_of_date(&mut *connection, None).await?;
+    Ok(fill.run(connection).await?.song_ids)
+}
+
+/// Chooses again what was chosen automatically and will be outside its dates
+/// when it airs, because time went on or the dates were changed. `on_air` is
+/// the item the runtime plays, which the stored cursor may not know yet.
+/// Returns whether anything had to go; the caller syncs the streamer then.
+pub(crate) async fn replace_out_of_date(
+    db: &PgPool,
+    station_id: Uuid,
+    on_air: Option<Uuid>,
+    now: DateTime<Local>,
+    music_dir: &str,
+) -> Result<bool, AppError> {
+    // Hardly any station has some, and this is asked every few seconds.
+    if !picks::has_dated(db, station_id, on_air).await? {
+        return Ok(false);
+    }
+    let mut transaction = queue_repo::begin_queue_change(db, station_id).await?;
+    let slots = Slots::load(&mut transaction, station_id).await?;
+    let (slot, now) = slots.on_queue(&mut transaction, station_id, now).await?;
+    let mut fill = Fill::new(&mut transaction, station_id, slot.as_ref(), now, false).await?;
+    if !fill.drop_out_of_date(&mut transaction, on_air).await? {
+        return Ok(false);
+    }
+    let filled = fill.run(&mut transaction).await?;
+    transaction.commit().await.db_error("failed to commit the replacement of songs")?;
+    spawn_pending_analyses(db, station_id, music_dir, &filled.song_ids);
+    Ok(true)
 }
 
 /// What a slot that took over the queue put there.

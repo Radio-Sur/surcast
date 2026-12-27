@@ -2,18 +2,23 @@ import { Box, Skeleton, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { durationBetween, playingTime } from "@/components/queue";
 import { programName, timeToMinutes } from "@/components/schedule/schedule-utils";
+import { formatDate } from "@/lib/format-date-time";
+import { takesPlaceOn } from "@/lib/holidays";
 import type { QueueItem, ScheduleEntry } from "@/types";
+import type { Holiday } from "@/types/calendar";
 
 const DAY_LONG_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 export function ScheduleInfoBanner({
   schedules,
+  holidays = [],
   isLoading,
   upcoming,
   nowPlaying,
   elapsed,
 }: {
   schedules: ScheduleEntry[] | undefined;
+  holidays?: Holiday[];
   isLoading: boolean;
   upcoming: QueueItem[];
   nowPlaying: QueueItem | null;
@@ -41,34 +46,41 @@ export function ScheduleInfoBanner({
   const dayIndex = (now.getDay() + 6) % 7;
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
-  const activeSchedule = schedules.find((s) => {
-    if (s.day_of_week !== dayIndex) return false;
-    const startMinutes = timeToMinutes(s.start_time);
-    const endMinutes = timeToMinutes(s.end_time);
-    if (endMinutes > startMinutes) return currentMinutes >= startMinutes && currentMinutes < endMinutes;
-    return currentMinutes >= startMinutes || currentMinutes < endMinutes;
-  });
+  /** Whether an occurrence begins that many days from today. */
+  const beginsIn = (s: ScheduleEntry, days: number) => {
+    const date = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+    return (
+      s.day_of_week === (dayIndex + days + 7) % 7 &&
+      !s.excluded_dates.includes(date) &&
+      takesPlaceOn(s.holiday_rule, holidays, date)
+    );
+  };
+  // Those for holidays only come before the rest.
+  const byRule = (a: ScheduleEntry, b: ScheduleEntry) =>
+    Number(b.holiday_rule === "only") - Number(a.holiday_rule === "only");
 
-  const upcomingSchedules = schedules
+  const activeSchedule = schedules
     .filter((s) => {
-      if (activeSchedule && s.id === activeSchedule.id) return false;
-      const dayDiff = (s.day_of_week - dayIndex + 7) % 7;
-      if (dayDiff > 0) return true;
-      if (dayDiff === 0) {
-        const startMinutes = timeToMinutes(s.start_time);
-        return startMinutes > currentMinutes;
-      }
-      return false;
+      const startMinutes = timeToMinutes(s.start_time);
+      const endMinutes = timeToMinutes(s.end_time);
+      const overnight = endMinutes <= startMinutes;
+      if (overnight && currentMinutes < endMinutes && beginsIn(s, -1)) return true;
+      return currentMinutes >= startMinutes && (overnight || currentMinutes < endMinutes) && beginsIn(s, 0);
     })
-    .sort((a, b) => {
-      const dayDiffA = (a.day_of_week - dayIndex + 7) % 7;
-      const dayDiffB = (b.day_of_week - dayIndex + 7) % 7;
-      if (dayDiffA !== dayDiffB) return dayDiffA - dayDiffB;
-      return timeToMinutes(a.start_time) - timeToMinutes(b.start_time);
-    });
+    .sort(byRule)
+    .at(0);
 
-  const nextSchedule = upcomingSchedules[0];
-  const todaySchedules = schedules.filter((s) => s.day_of_week === dayIndex);
+  const next = [0, 1, 2, 3, 4, 5, 6]
+    .flatMap((days) =>
+      schedules
+        .filter((s) => s.id !== activeSchedule?.id && beginsIn(s, days))
+        .filter((s) => days > 0 || timeToMinutes(s.start_time) > currentMinutes)
+        .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time) || byRule(a, b))
+        .map((schedule) => ({ schedule, days })),
+    )
+    .at(0);
+  const nextSchedule = next?.schedule;
+  const todaySchedules = schedules.filter((s) => beginsIn(s, 0));
 
   const upcomingTotalSeconds = playingTime(upcoming);
   const remainingCurrent = nowPlaying ? Math.max(0, nowPlaying.duration - elapsed) : 0;
@@ -78,11 +90,9 @@ export function ScheduleInfoBanner({
   const queueEndMinutesTotal = queueEndDate.getHours() * 60 + queueEndDate.getMinutes();
   const queueEndWrapped = queueEndMinutesTotal < currentMinutes ? queueEndMinutesTotal + 24 * 60 : queueEndMinutesTotal;
 
+  const nextDayDiff = next?.days ?? 0;
   const nextDayName =
-    nextSchedule && nextSchedule.day_of_week !== dayIndex
-      ? t(`schedule:day_${DAY_LONG_KEYS[nextSchedule.day_of_week]}`)
-      : null;
-  const nextDayDiff = nextSchedule ? (nextSchedule.day_of_week - dayIndex + 7) % 7 : 0;
+    nextSchedule && nextDayDiff > 0 ? t(`schedule:day_${DAY_LONG_KEYS[nextSchedule.day_of_week]}`) : null;
 
   const queueOverlapsNext =
     nextSchedule?.start_mode === "queue" &&

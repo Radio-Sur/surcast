@@ -2,7 +2,7 @@
 //! `lock_station_queue`.
 use std::collections::HashMap;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use rand::prelude::IndexedRandom;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::models::PlaybackOrder;
 use crate::blocks::plan::{Jingle, JinglePools};
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::validity::Validity;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct Entry {
@@ -18,10 +19,18 @@ struct Entry {
     enabled: bool,
     played_in_cycle: bool,
     last_queued_at: Option<DateTime<Utc>>,
+    #[sqlx(flatten)]
+    validity: Validity,
+}
+
+impl Entry {
+    fn plays_on(&self, date: NaiveDate) -> bool {
+        self.enabled && self.validity.includes(date)
+    }
 }
 
 /// The jingles of one set.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct JinglePool {
     order: PlaybackOrder,
     /// By position.
@@ -30,24 +39,25 @@ pub(crate) struct JinglePool {
 }
 
 impl JinglePool {
-    pub fn has_playable(&self) -> bool {
-        self.entries.iter().any(|entry| entry.enabled)
+    /// Whether there is a jingle for this date.
+    pub fn has_playable(&self, airs_on: NaiveDate) -> bool {
+        self.entries.iter().any(|entry| entry.plays_on(airs_on))
     }
 
     /// Chooses the next jingle and remembers that it was queued. `None` when
-    /// no jingle is enabled.
-    pub fn next(&mut self, now: DateTime<Utc>) -> Option<Jingle> {
+    /// no jingle is enabled and valid on the date it will air.
+    pub fn next(&mut self, now: DateTime<Utc>, airs_on: NaiveDate) -> Option<Jingle> {
         let index = match self.order {
-            PlaybackOrder::Random => self.pick(self.enabled(|_| true)),
+            PlaybackOrder::Random => self.pick(self.playable(airs_on, |_| true)),
             PlaybackOrder::Shuffle => self
-                .pick(self.enabled(|entry| !entry.played_in_cycle))
-                .or_else(|| self.begin_cycle(|pool| pool.pick(pool.enabled(|_| true)))),
+                .pick(self.playable(airs_on, |entry| !entry.played_in_cycle))
+                .or_else(|| self.begin_cycle(|pool| pool.pick(pool.playable(airs_on, |_| true)))),
             PlaybackOrder::Sequential => {
                 // Behind the last one of this round, wherever others were moved.
                 let reached = self.entries.iter().rposition(|entry| entry.played_in_cycle);
                 let start = reached.map_or(0, |index| index + 1);
-                let following = (start..self.entries.len()).find(|&index| self.entries[index].enabled);
-                following.or_else(|| self.begin_cycle(|pool| pool.enabled(|_| true).first().copied()))
+                let following = (start..self.entries.len()).find(|&index| self.entries[index].plays_on(airs_on));
+                following.or_else(|| self.begin_cycle(|pool| pool.playable(airs_on, |_| true).first().copied()))
             }
         }?;
         // Several of one tick must still have an order.
@@ -62,8 +72,8 @@ impl JinglePool {
         })
     }
 
-    fn enabled(&self, condition: impl Fn(&Entry) -> bool) -> Vec<usize> {
-        let matches = |(index, entry): (usize, &Entry)| (entry.enabled && condition(entry)).then_some(index);
+    fn playable(&self, airs_on: NaiveDate, condition: impl Fn(&Entry) -> bool) -> Vec<usize> {
+        let matches = |(index, entry): (usize, &Entry)| (entry.plays_on(airs_on) && condition(entry)).then_some(index);
         self.entries.iter().enumerate().filter_map(matches).collect()
     }
 
@@ -112,7 +122,7 @@ pub(crate) async fn load(conn: &mut PgConnection, set_ids: &[Uuid]) -> Result<Ji
         entry: Entry,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT set_id, id, duration_ms, enabled, played_in_cycle, last_queued_at FROM station_jingles
+        "SELECT set_id, id, duration_ms, enabled, played_in_cycle, last_queued_at, valid_from, valid_until FROM station_jingles
          WHERE set_id = ANY($1) ORDER BY position, created_at, id",
     )
     .bind(set_ids)
@@ -152,20 +162,26 @@ pub(crate) async fn save(conn: &mut PgConnection, pools: impl IntoIterator<Item 
     Ok(())
 }
 
-/// Chooses the next jingle of one set. `None` when it has nothing to play or
-/// is not a set of the station.
-pub(crate) async fn take_next(conn: &mut PgConnection, station_id: Uuid, set_id: Uuid) -> Result<Option<Jingle>, AppError> {
-    let is_known: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_jingle_sets WHERE id = $1 AND station_id = $2)")
-        .bind(set_id)
-        .bind(station_id)
-        .fetch_one(&mut *conn)
-        .await
-        .db_error("failed to find a jingle set")?;
+/// Chooses the next jingle of one set for this date. `None` when it has
+/// nothing to play or is not a set of the station.
+pub(crate) async fn take_next(
+    conn: &mut PgConnection,
+    station_id: Uuid,
+    set_id: Uuid,
+    airs_on: NaiveDate,
+) -> Result<Option<Jingle>, AppError> {
+    let is_known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_jingle_sets WHERE id = $1 AND station_id = $2 AND campaign_id IS NULL)")
+            .bind(set_id)
+            .bind(station_id)
+            .fetch_one(&mut *conn)
+            .await
+            .db_error("failed to find a jingle set")?;
     if !is_known {
         return Ok(None);
     }
     let mut pools: HashMap<Uuid, JinglePool> = load(&mut *conn, &[set_id]).await?;
-    let jingle = pools.get_mut(&set_id).and_then(|pool| pool.next(Utc::now()));
+    let jingle = pools.get_mut(&set_id).and_then(|pool| pool.next(Utc::now(), airs_on));
     save(conn, pools.values()).await?;
     Ok(jingle)
 }
@@ -180,12 +196,17 @@ impl JinglePool {
             enabled: index + disabled < count,
             played_in_cycle: false,
             last_queued_at: None,
+            validity: Validity::default(),
         };
         Self {
             order,
             entries: (0..count).map(entry).collect(),
             changed: false,
         }
+    }
+
+    pub fn limit(&mut self, index: usize, validity: Validity) {
+        self.entries[index].validity = validity;
     }
 }
 
@@ -195,10 +216,12 @@ mod tests {
 
     use super::*;
 
+    const DAY: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+
     /// The numbers of the next jingles, all chosen at one moment.
     fn take(pool: &mut JinglePool, count: usize) -> Vec<u128> {
         let now = Utc::now();
-        (0..count).map(|_| pool.next(now).unwrap().id.as_u128()).collect()
+        (0..count).map(|_| pool.next(now, DAY).unwrap().id.as_u128()).collect()
     }
 
     #[test]
@@ -233,8 +256,8 @@ mod tests {
     fn nothing_enabled_means_nothing_to_play() {
         for order in [PlaybackOrder::Shuffle, PlaybackOrder::Random, PlaybackOrder::Sequential] {
             let mut pool = JinglePool::sample(order, 2, 2);
-            assert!(!pool.has_playable());
-            assert!(pool.next(Utc::now()).is_none());
+            assert!(!pool.has_playable(DAY));
+            assert!(pool.next(Utc::now(), DAY).is_none());
             assert!(!pool.changed);
         }
     }
@@ -243,5 +266,32 @@ mod tests {
     fn random_reaches_every_jingle() {
         let mut pool = JinglePool::sample(PlaybackOrder::Random, 3, 0);
         assert_eq!(take(&mut pool, 200).into_iter().collect::<HashSet<_>>(), HashSet::from([1, 2, 3]));
+    }
+
+    #[test]
+    fn jingles_play_only_between_their_dates() {
+        let new_year = DAY.succ_opt().unwrap();
+        for order in [PlaybackOrder::Shuffle, PlaybackOrder::Random, PlaybackOrder::Sequential] {
+            let mut pool = JinglePool::sample(order, 2, 0);
+            pool.limit(
+                0,
+                Validity {
+                    valid_from: None,
+                    valid_until: Some(DAY),
+                },
+            );
+            pool.limit(
+                1,
+                Validity {
+                    valid_from: Some(new_year),
+                    valid_until: Some(new_year),
+                },
+            );
+            assert_eq!(take(&mut pool, 3), [1, 1, 1], "{order:?}");
+            assert_eq!(pool.next(Utc::now(), new_year).unwrap().id.as_u128(), 2, "{order:?}");
+            let later = new_year.succ_opt().unwrap();
+            assert!(!pool.has_playable(later));
+            assert!(pool.next(Utc::now(), later).is_none());
+        }
     }
 }

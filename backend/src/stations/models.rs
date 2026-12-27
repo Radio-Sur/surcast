@@ -4,6 +4,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::blocks::models::{Placement, PlaySettings};
+use crate::scheduling::validity::Validity;
 use crate::tts::models::{BlockStatus, ProviderKind};
 pub use crate::util::slugify;
 
@@ -104,7 +105,7 @@ impl From<Station> for StationResponse {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct StationSongResponse {
     pub id: Uuid,
     pub song_id: Uuid,
@@ -114,6 +115,9 @@ pub struct StationSongResponse {
     pub duration: i32,
     pub has_cover: bool,
     pub mime_type: String,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub validity: Validity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
@@ -159,6 +163,7 @@ pub struct QueueItemResponse {
 pub struct QueueJingleResponse {
     pub jingle_id: Uuid,
     pub set_id: Uuid,
+    /// The name of the campaign for a spot.
     pub set_name: String,
     pub rule_id: Option<Uuid>,
     /// `None` for an overlay over whatever plays when it is due.
@@ -166,6 +171,16 @@ pub struct QueueJingleResponse {
     pub placement: Placement,
     #[serde(flatten)]
     pub play: PlaySettings,
+    /// Whether it is a part of an ad break, whose rows stay together.
+    pub ad_break: bool,
+    /// Set for a spot.
+    pub campaign: Option<QueueCampaign>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct QueueCampaign {
+    pub id: Uuid,
+    pub advertiser: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

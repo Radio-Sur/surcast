@@ -14,7 +14,23 @@ import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useStations } from "@/hooks/use-stations";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
+import { useLiveStation } from "@/providers/live-provider";
 import type { CurrentUser } from "@/types/accounts";
+
+function OnAirDot({ stationId }: { stationId: string }) {
+  const { t } = useTranslation();
+  const { status } = useLiveStation(stationId);
+  const onAir = Boolean(status?.playing || status?.live || status?.emergency);
+  const label = t(onAir ? "stations:stream_status_on_air" : "stations:stream_status_stopped");
+  return (
+    <Box
+      role="img"
+      aria-label={label}
+      title={label}
+      sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: onAir ? "success.main" : "action.disabled" }}
+    />
+  );
+}
 
 export function DashboardPage() {
   const { t } = useTranslation();
@@ -121,14 +137,7 @@ export function DashboardPage() {
                       {station.description || t("common:no_description")}
                     </Typography>
                   </Box>
-                  <Box
-                    sx={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: "50%",
-                      bgcolor: "success.main",
-                    }}
-                  />
+                  <OnAirDot stationId={station.id} />
                 </Box>
               ))}
             </Box>

@@ -18,7 +18,7 @@ use crate::blocks::worker::{Planned, Worker};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::models::StartMode;
 use crate::scheduling::service::auto_fill::lock_station_queue;
-use crate::scheduling::service::{has_begun, spawn_pending_analyses, take_over_queue, ActiveSlot, Slots, Takeover};
+use crate::scheduling::service::{has_begun, replace_out_of_date, spawn_pending_analyses, take_over_queue, ActiveSlot, Slots, Takeover};
 use crate::streamer::{Outlook, StationStreamer, StatusEvent};
 
 /// How soon a changed schedule is noticed.
@@ -91,6 +91,8 @@ struct OnAir {
     item: Option<Uuid>,
     /// `None` unless listeners hear the item.
     playback: Option<Playback>,
+    /// Playback broke down, and would begin again with the item.
+    is_recovering: bool,
 }
 
 /// A slot that was given the queue.
@@ -185,6 +187,10 @@ impl Watcher {
         }
         let recheck = now + RECHECK;
         let Some((slot, starts_at)) = slots.next_takeover(now.naive_local()) else {
+            // A slot that takes over chooses everything again anyway.
+            if let Err(error) = self.replace_out_of_date(station_id, streamer, now).await {
+                tracing::warn!(%station_id, %error, "songs outside their dates could not be replaced");
+            }
             return Ok(recheck);
         };
         let prepare_at = prepare_at(streamer, &slot, starts_at).await?;
@@ -198,6 +204,19 @@ impl Watcher {
             }
         }
         Ok(prepare_at.min(recheck))
+    }
+
+    /// Replaces queued songs whose dates no longer fit, unless one of them is
+    /// about to be heard already.
+    async fn replace_out_of_date(&self, station_id: Uuid, streamer: &StationStreamer, now: DateTime<Local>) -> Result<(), AppError> {
+        if outlook(streamer).await?.is_some_and(|outlook| outlook.next_is_mixed(REACTION)) {
+            return Ok(());
+        }
+        let on_air = item_on_air(streamer).await?;
+        if replace_out_of_date(&self.db, station_id, on_air.item, now, &self.music_dir).await? {
+            self.blocks.sync_changed(station_id).await?;
+        }
+        Ok(())
     }
 
     /// Renders what will be said when the slot begins, unless that was done
@@ -292,8 +311,8 @@ impl Watcher {
     }
 
     /// The slot has the queue some seconds before it cuts the song on air. When
-    /// the station was started again in between, that song is back, and is cut
-    /// now.
+    /// the station was started again in between, that song is back, or will be
+    /// once playback works, and is cut now.
     async fn resume(
         &self,
         station_id: Uuid,
@@ -302,8 +321,15 @@ impl Watcher {
         begins_at: DateTime<Local>,
         clock: &Clock,
     ) -> Result<(), AppError> {
-        let Some(outlook) = outlook(streamer).await? else {
-            return Ok(());
+        let item = match outlook(streamer).await? {
+            Some(outlook) => outlook.item,
+            None => {
+                let on_air = item_on_air(streamer).await?;
+                let Some(item) = on_air.item.filter(|_| on_air.is_recovering) else {
+                    return Ok(());
+                };
+                item
+            }
         };
         let was_cut_off: bool = sqlx::query_scalar(&format!(
             "SELECT EXISTS (SELECT 1 FROM station_queue WHERE id = $2 AND song_id IS NOT NULL AND auto_pick->>'run' IS DISTINCT FROM $3)
@@ -312,13 +338,13 @@ impl Watcher {
              WHERE sq.station_id = $1 AND sq.auto_pick->>'run' = $3"
         ))
         .bind(station_id)
-        .bind(outlook.item)
+        .bind(item)
         .bind(&slot.run_key)
         .fetch_one(&self.db)
         .await
         .db_error("failed to check whether a slot is on air")?;
         if was_cut_off {
-            self.cut(streamer, &[outlook.item], begins_at, clock).await?;
+            self.cut(streamer, &[item], begins_at, clock).await?;
         }
         Ok(())
     }
@@ -397,10 +423,11 @@ impl Watcher {
         }
     }
 
-    /// Whether the slot ends the item on air. What a rule announces at this
-    /// time is not cut off.
+    /// Whether the slot ends the item on air, also one that would only come
+    /// back after a failure. What a rule announces at this time is not cut off.
     async fn cuts(&self, slot: &ActiveSlot, on_air: &OnAir) -> Result<bool, AppError> {
-        let (Some(item_id), Some(_), StartMode::Exact) = (on_air.item, on_air.playback, slot.program.start_mode) else {
+        let is_on = on_air.playback.is_some() || on_air.is_recovering;
+        let Some(item_id) = on_air.item.filter(|_| is_on && slot.program.start_mode == StartMode::Exact) else {
             return Ok(false);
         };
         sqlx::query_scalar(&format!("SELECT $1 NOT IN ({CLOCK_BLOCKS})"))
@@ -469,32 +496,46 @@ impl Watcher {
 
     /// Ends what is on air of the program before the slot, so that the slot is
     /// heard from `begins_at` on, or as soon as possible. Nothing is cut that
-    /// ends by itself until then.
+    /// ends by itself until then. While playback is down, it goes on with the
+    /// slot.
     async fn cut(&self, streamer: &StationStreamer, started: &[Uuid], begins_at: DateTime<Local>, clock: &Clock) -> Result<(), AppError> {
         let mut attempt = 1;
-        // The item may have ended by itself meanwhile, or a DJ connected.
-        while let Some(outlook) = outlook(streamer).await? {
-            if !self.is_outdated(outlook.item, started).await? {
-                break;
-            }
+        loop {
+            let outlook = outlook(streamer).await?;
             let now = clock.now();
-            let after_cut = now + outlook.lead();
-            let ends_at = now + outlook.ends_in;
-            if ends_at <= begins_at.max(after_cut) + TOLERANCE {
-                if let Some(next) = outlook.next {
-                    if !self.is_outdated(next, started).await? {
-                        // Reported in the middle of a crossfade.
-                        tokio::time::sleep((ends_at - now).to_std().unwrap_or_default().max(HANDOVER_POLL)).await;
+            let skipped = match outlook {
+                Some(outlook) => {
+                    if !self.is_outdated(outlook.item, started).await? {
+                        break;
+                    }
+                    let after_cut = now + outlook.lead();
+                    let ends_at = now + outlook.ends_in;
+                    if ends_at <= begins_at.max(after_cut) + TOLERANCE {
+                        if let Some(next) = outlook.next {
+                            if !self.is_outdated(next, started).await? {
+                                // Reported in the middle of a crossfade.
+                                tokio::time::sleep((ends_at - now).to_std().unwrap_or_default().max(HANDOVER_POLL)).await;
+                                continue;
+                            }
+                        }
+                    }
+                    if after_cut < begins_at {
+                        tokio::time::sleep((begins_at - after_cut).to_std().unwrap_or_default()).await;
                         continue;
                     }
+                    streamer.skip_with_fade().await
                 }
-            }
-            if after_cut < begins_at {
-                tokio::time::sleep((begins_at - after_cut).to_std().unwrap_or_default()).await;
-                continue;
-            }
-            match streamer.skip_with_fade().await {
-                Ok(_) => break,
+                None if !self.would_come_back(streamer, started).await? => break,
+                None if now < begins_at => {
+                    tokio::time::sleep((begins_at - now).to_std().unwrap_or_default()).await;
+                    continue;
+                }
+                // When the slot does not start either, its first item is the
+                // one that is tried again.
+                None => streamer.skip().await,
+            };
+            match skipped {
+                Ok(()) => break,
                 Err(error) if attempt == CUT_ATTEMPTS => {
                     return Err(AppError::from_pipeline(&error, "Cutting to a schedule slot failed".to_string()));
                 }
@@ -504,6 +545,17 @@ impl Watcher {
             tokio::time::sleep(CUT_PAUSE).await;
         }
         Ok(())
+    }
+
+    /// Whether playback is down and would begin again with an item from before
+    /// the slot. Otherwise nothing is heard because the item has ended, the
+    /// station is paused, or a DJ has connected.
+    async fn would_come_back(&self, streamer: &StationStreamer, started: &[Uuid]) -> Result<bool, AppError> {
+        let on_air = item_on_air(streamer).await?;
+        match on_air.item.filter(|_| on_air.is_recovering) {
+            Some(item) => self.is_outdated(item, started).await,
+            None => Ok(false),
+        }
     }
 
     /// Whether an item is from before the slot: one that had started, or one
@@ -563,6 +615,7 @@ async fn item_on_air(streamer: &StationStreamer) -> Result<OnAir, AppError> {
             elapsed,
             duration,
             live: None,
+            recovering,
             ..
         } => OnAir {
             item: queue_item_id,
@@ -570,10 +623,12 @@ async fn item_on_air(streamer: &StationStreamer) -> Result<OnAir, AppError> {
                 elapsed: TimeDelta::seconds(elapsed as i64),
                 duration: TimeDelta::seconds(duration.into()),
             }),
+            is_recovering: recovering,
         },
         _ => OnAir {
             item: None,
             playback: None,
+            is_recovering: false,
         },
     })
 }
@@ -623,7 +678,8 @@ mod tests {
         events: mpsc::UnboundedSender<PipelineEvent>,
         /// While set, the TTS provider does not answer.
         mute: Arc<AtomicBool>,
-        _tts_dir: tempfile::TempDir,
+        /// Also holds the audio of bridges.
+        dir: tempfile::TempDir,
     }
 
     async fn playlist(db: &PgPool, mode: &str, titles: &[String]) -> Uuid {
@@ -731,7 +787,7 @@ mod tests {
                 pipeline,
                 events,
                 mute,
-                _tts_dir: tts_dir,
+                dir: tts_dir,
             };
             assert_eq!(station.on_air(), "c1");
             sqlx::query("INSERT INTO songs (title, file_path) VALUES ('wish', 'wish')")
@@ -830,6 +886,55 @@ mod tests {
             .await
             .unwrap();
             rule
+        }
+
+        /// Like [`Self::jingle_behind`], but over the end of the song on air.
+        /// Without leads the next song waits for all of it, 4 s.
+        async fn bridge_behind(&self, name: &str, trigger: &str, fired_at: Option<DateTime<Local>>) -> Uuid {
+            // The engine decodes it.
+            let path = self.dir.path().join(format!("{name}.wav"));
+            write_wav(&path, Duration::from_secs(4), 1_000);
+            let rule = self.jingle_behind(name, trigger, fired_at).await;
+            sqlx::query("UPDATE station_jingles SET file_path = $2 WHERE name = $1")
+                .bind(name)
+                .bind(path.to_str().unwrap())
+                .execute(&self.db)
+                .await
+                .unwrap();
+            for (table, column) in [("station_jingle_rules", "id"), ("jingle_blocks", "rule_id")] {
+                sqlx::query(&format!(
+                    "UPDATE {table} SET mode = 'bridge', lead_in_ms = 0, lead_out_ms = 0 WHERE {column} = $1"
+                ))
+                .bind(rule)
+                .execute(&self.db)
+                .await
+                .unwrap();
+            }
+            rule
+        }
+
+        async fn last_fired_at(&self, rule: Uuid) -> DateTime<Local> {
+            let fired_at: DateTime<chrono::Utc> = sqlx::query_scalar("SELECT last_fired_at FROM station_jingle_rules WHERE id = $1")
+                .bind(rule)
+                .fetch_one(&self.db)
+                .await
+                .unwrap();
+            fired_at.with_timezone(&Local)
+        }
+
+        /// How long `song` was to wait, for each time it was staged.
+        fn waits_of(&self, song: &str) -> Vec<Duration> {
+            let rolls = self.pipeline.rolls();
+            let next = rolls.iter().filter_map(|roll| match &roll.change {
+                RollingChange::Attach(next)
+                | RollingChange::ReplaceNext {
+                    replacement: Some(next), ..
+                } => Some(&next.track),
+                RollingChange::ReplaceNext { replacement: None, .. } => None,
+            });
+            next.filter(|track| track.path.file_name().is_some_and(|name| name == song))
+                .map(|track| track.wait)
+                .collect()
         }
 
         /// Announces the first song of the slot by its title.
@@ -1005,6 +1110,75 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn a_restart_before_the_cut_that_fails_does_not_lose_the_slot(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        for attempt in 1..=CUT_ATTEMPTS {
+            station.pipeline.fail_nth(Call::Replace, attempt);
+        }
+        let mut memory = Memory::default();
+        let looked = station.watcher.look(station.id, &station.streamer, at(12, 0, 0), &mut memory).await;
+        assert!(looked.is_err());
+        let message = "mixer crashed".into();
+        station
+            .events
+            .send(PipelineEvent::FatalPipeline {
+                pipeline_epoch: 1,
+                message,
+            })
+            .unwrap();
+        wait_for("the pipeline to be torn down", || station.pipeline.count(Call::Stop) > 0).await;
+
+        // Another task, which finds the slot started and nothing on air.
+        station.check(at(12, 0, 5)).await;
+        assert_eq!(station.on_air(), "n1");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_exact_slot_begins_at_once_while_playback_is_down(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        let message = "mixer crashed".into();
+        station
+            .events
+            .send(PipelineEvent::FatalPipeline {
+                pipeline_epoch: 1,
+                message,
+            })
+            .unwrap();
+        wait_for("the pipeline to be torn down", || station.pipeline.count(Call::Stop) > 0).await;
+        assert!(item_on_air(&station.streamer).await.unwrap().is_recovering);
+
+        // Before the first attempt to bring c1 back.
+        station.check(at(12, 0, 0)).await;
+        assert_eq!(station.on_air(), "n1");
+        assert_eq!(station.queue().await[..4], ["c1", "n1", "wish", "n2"]);
+        tokio::time::sleep(Duration::from_millis(1_400)).await;
+        assert_eq!(station.on_air(), "n1");
+        assert_eq!(station.pipeline.count(Call::Replace), 2, "c1, and n1 instead of it");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_slot_that_does_not_start_either_is_what_playback_goes_on_with(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        let message = "mixer crashed".into();
+        station
+            .events
+            .send(PipelineEvent::FatalPipeline {
+                pipeline_epoch: 1,
+                message,
+            })
+            .unwrap();
+        wait_for("the pipeline to be torn down", || station.pipeline.count(Call::Stop) > 0).await;
+        station.pipeline.fail_nth(Call::Replace, 1);
+        station.check(at(12, 0, 0)).await;
+        assert_eq!(station.on_air(), "n1", "no item of the slot is lost");
+        wait_for_timeout(Duration::from_secs(5), "the next attempt", || {
+            station.pipeline.count(Call::Replace) == 3
+        })
+        .await;
+        assert_eq!(station.on_air(), "n1");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn a_paused_station_stays_paused_with_the_slot_next(db: PgPool) {
         let station = Station::new(db, "exact", 5).await;
         station.streamer.pause().await.unwrap();
@@ -1071,6 +1245,61 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn songs_whose_dates_were_changed_are_replaced(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        sqlx::query("UPDATE songs SET valid_until = '2030-01-06' WHERE title IN ('c1', 'c2', 'wish')")
+            .execute(&station.db)
+            .await
+            .unwrap();
+        // c2 is about to be heard, whatever happens to the queue.
+        let c2 = station.rows().await[1].0;
+        station
+            .pipeline
+            .set_outlook(Duration::from_secs(2), Some((c2, TimeDelta::seconds(1))));
+        station.check(at(9, 0, 0)).await;
+        assert_eq!(station.queue().await, ["c1", "c2", "c3", "c4", "wish"]);
+
+        station.pipeline.set_outlook(Duration::from_secs(2), None);
+        station.check(at(9, 0, 0)).await;
+        // What is on air and what a person queued stay.
+        assert_eq!(station.on_air(), "c1");
+        assert_eq!(station.queue().await, ["c1", "wish", "c3", "c4"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_time_a_song_will_air_decides_about_its_dates(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        sqlx::query(
+            "UPDATE songs SET duration = 600, valid_until = CASE WHEN title IN ('c2', 'c4') THEN '2030-01-07'::date END,
+                              valid_from = CASE title WHEN 'c5' THEN '2030-01-08'::date END",
+        )
+        .execute(&station.db)
+        .await
+        .unwrap();
+        // c2 begins at 23:20 and c4 at 23:40.
+        station.check(at(23, 10, 0)).await;
+        assert_eq!(station.queue().await, ["c1", "c2", "c3", "c4", "wish"]);
+        // Now c2 would begin after midnight.
+        station.check(at(23, 55, 0)).await;
+        assert_eq!(station.queue().await, ["c1", "wish", "c3", "c5"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_first_song_of_a_slot_is_judged_by_its_start(db: PgPool) {
+        let station = Station::new(db, "next", 5).await;
+        // The wish lasts until the next day, but comes behind n1.
+        sqlx::query(
+            "UPDATE songs SET duration = CASE title WHEN 'wish' THEN 50000 ELSE duration END,
+                              valid_until = CASE title WHEN 'n1' THEN '2030-01-07'::date END",
+        )
+        .execute(&station.db)
+        .await
+        .unwrap();
+        station.check(at(12, 0, 0)).await;
+        assert_eq!(station.queue().await, ["c1", "n1", "wish", "n2"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn a_cut_keeps_what_the_clock_announces(db: PgPool) {
         let station = Station::new(db, "exact", 5).await;
         // Placed for the natural end of the song, some minutes after noon.
@@ -1092,6 +1321,52 @@ mod tests {
             .await
             .unwrap();
         assert!(due_again, "two past twelve is still to come");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_cut_drops_a_bridge_that_has_not_begun(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        let noon = at(12, 0, 0);
+        let later = station.bridge_behind("later", "schedule", Some(at(12, 2, 0))).await;
+        station.bridge_behind("about", "song", None).await;
+        let signal = station.bridge_behind("noon", "schedule", Some(noon)).await;
+        let about_c1 = station.rows().await[2].0;
+        assert_eq!(station.queue().await[..5], ["c1", "noon", "about", "later", "c2"]);
+        station.watcher.blocks.sync_changed(station.id).await.unwrap();
+        // One after the other.
+        wait_for("c2 to wait", || station.waits_of("c2").contains(&Duration::from_secs(12))).await;
+
+        station.check(noon).await;
+        assert_eq!(station.on_air(), "n1");
+        let queue = station.queue().await;
+        assert_eq!(queue[..5], ["c1", "n1", "about", "wish", "n2"], "{queue:?}");
+        assert!(!queue.contains(&"noon".to_owned()) && !queue.contains(&"later".to_owned()));
+        assert!(station.rows().await.iter().all(|(id, _)| *id != about_c1), "it is about n1 now");
+        assert!(station.waits_of("n1").iter().all(Duration::is_zero));
+        // Both still have to be heard, over the end of a song of the slot.
+        assert!(station.last_fired_at(signal).await < noon);
+        assert_eq!(station.last_fired_at(later).await, noon);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_cut_while_a_bridge_is_heard_does_not_repeat_it(db: PgPool) {
+        let station = Station::new(db, "exact", 5).await;
+        let noon = at(12, 0, 0);
+        let rule = station.bridge_behind("voice", "schedule", Some(noon)).await;
+        let voice = station.rows().await[1].0;
+        station.watcher.blocks.sync_changed(station.id).await.unwrap();
+        let wait = Duration::from_secs(4);
+        wait_for("c2 to wait", || station.waits_of("c2").contains(&wait)).await;
+        station.streamer.overlay_taken(voice).await;
+
+        station.check(noon).await;
+        assert_eq!(station.on_air(), "n1");
+        assert_eq!(station.queue().await[..4], ["c1", "voice", "n1", "wish"]);
+        // Had c1 ended before the cut, n1 would not have begun in the middle.
+        let waits = station.waits_of("n1");
+        assert!(!waits.is_empty() && waits.iter().all(|staged| *staged == wait), "{waits:?}");
+        assert_eq!(station.last_fired_at(rule).await, noon, "it does not come again");
+        assert!(station.waits_of("wish").iter().all(Duration::is_zero));
     }
 
     #[sqlx::test(migrations = "./migrations")]

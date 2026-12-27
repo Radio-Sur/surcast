@@ -362,7 +362,7 @@
             }
           },
           "400": {
-            "description": "The name is empty or longer than 255 characters"
+            "description": "The name is empty or longer than 255 characters. `VALIDITY_INVALID`: `valid_until` is before `valid_from`"
           },
           "404": {
             "description": "No such station, jingle or set"
@@ -685,16 +685,91 @@
             }
           },
           "400": {
-            "description": "Not exactly one of `jingle_id` and `set_id`, or an overlay field is out of range"
+            "description": "Not exactly one of `jingle_id` and `set_id`, or a field of an overlay or a bridge is out of range"
           },
           "404": {
             "description": "No such station, jingle, set or queue item"
           },
           "409": {
-            "description": "`JINGLE_SET_EMPTY`. For an overlay without `queue_item_id` also `STREAM_NOT_PLAYING` when nothing is on air, and `LIVE_ON_AIR` during a live show"
+            "description": "`JINGLE_SET_EMPTY`. For an overlay or a bridge without `queue_item_id` also `STREAM_NOT_PLAYING` when nothing is on air, and `LIVE_ON_AIR` during a live show"
           }
         },
         "operationId": "queueJingle"
+      }
+    },
+    "/stations/{id}/jingles/play": {
+      "post": {
+        "summary": "Play a jingle at once",
+        "description": "It starts within about half a second, over whatever is on air: a song, a live DJ or silence. Everything else is turned down meanwhile unless `duck` is `false`. A jingle started this way before fades out first. The queue and the title listeners see do not change; the history gets an entry.\n\nA DJ hears it only on the stream, not in their own software. To play a jingle in its turn or over a certain song, use `POST /stations/{id}/jingles/queue`.",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayJingleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The jingle starts"
+          },
+          "400": {
+            "description": "`duck_db` is out of range"
+          },
+          "404": {
+            "description": "No such station or jingle, the jingle is disabled or outside its dates, or its file is gone"
+          },
+          "409": {
+            "description": "`STREAM_NOT_PLAYING`: the station is not started"
+          }
+        },
+        "operationId": "playJingle"
+      }
+    },
+    "/stations/{id}/jingles/stop": {
+      "post": {
+        "summary": "Stop the jingle that was started at once",
+        "description": "Fades out the jingle of `POST /stations/{id}/jingles/play`. Jingles from the queue go on. Does nothing when it is over already.",
+        "tags": [
+          "Jingles"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No such jingle is heard any more"
+          },
+          "404": {
+            "description": "No such station"
+          },
+          "409": {
+            "description": "`STREAM_NOT_PLAYING`: the station is not started"
+          }
+        },
+        "operationId": "stopJingle"
       }
     }
   },
@@ -795,6 +870,8 @@
           "mime_type",
           "duration_ms",
           "loudness",
+          "valid_from",
+          "valid_until",
           "last_queued_at",
           "created_at"
         ],
@@ -836,6 +913,12 @@
             ],
             "description": "LUFS; `null` when it could not be measured"
           },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "last_queued_at": {
             "type": [
               "string",
@@ -860,6 +943,12 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
           },
           "set_id": {
             "type": "string",
@@ -942,6 +1031,9 @@
           "times",
           "window_start",
           "window_end",
+          "holiday_rule",
+          "valid_from",
+          "valid_until",
           "created_at",
           "updated_at"
         ],
@@ -1046,6 +1138,15 @@
             "example": "08:30:00",
             "description": "Only from this time on, HH:MM or HH:MM:SS. `null`: all day"
           },
+          "holiday_rule": {
+            "$ref": "#/components/schemas/HolidayRule"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "window_end": {
             "type": [
               "string",
@@ -1066,9 +1167,10 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -1076,11 +1178,15 @@
             "maximum": 60000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -1089,6 +1195,18 @@
               "block"
             ],
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
           }
         }
       },
@@ -1201,6 +1319,20 @@
             "example": "08:30:00",
             "description": "Only from this time on, HH:MM or HH:MM:SS. `null`: all day"
           },
+          "holiday_rule": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HolidayRule"
+              }
+            ],
+            "default": "any"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "window_end": {
             "type": [
               "string",
@@ -1213,10 +1345,11 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
             "default": "insert",
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -1225,12 +1358,17 @@
             "default": 1000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "default": true,
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
             "default": -12,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -1240,6 +1378,20 @@
             ],
             "default": "song",
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 5000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 10000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
           }
         },
         "example": {
@@ -1275,7 +1427,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Neighbouring item of the queue, or the one an overlay lies over. Without it the jingle goes to the end of the queue, and an overlay airs over the program at once"
+            "description": "Neighbouring item of the queue, or the one an overlay lies over. Without it the jingle goes to the end of the queue, an overlay airs over the program at once, and a bridge lies over the end of the item on air"
           },
           "placement": {
             "type": [
@@ -1293,10 +1445,11 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
             "default": "insert",
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -1305,12 +1458,17 @@
             "default": 1000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "default": true,
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
             "default": -12,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -1320,6 +1478,55 @@
             ],
             "default": "song",
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 5000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 10000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          }
+        }
+      },
+      "PlayJingleRequest": {
+        "type": "object",
+        "required": [
+          "jingle_id"
+        ],
+        "properties": {
+          "jingle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duck": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": true,
+            "description": "Whether everything else is turned down while the jingle is heard"
+          },
+          "duck": {
+           "type": "boolean",
+           "default": true,
+           "description": "Overlay and bridge: whether the program underneath is turned down"
+         },
+         "duck_db": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -40,
+            "maximum": 0,
+            "default": -12,
+            "description": "By how much everything else is turned down"
           }
         }
       },
@@ -1344,7 +1551,9 @@
           "set_name",
           "rule_id",
           "anchor_item_id",
-          "placement"
+          "placement",
+          "ad_break",
+          "campaign"
         ],
         "properties": {
           "jingle_id": {
@@ -1356,7 +1565,8 @@
             "format": "uuid"
           },
           "set_name": {
-            "type": "string"
+            "type": "string",
+            "description": "The name of the campaign for a spot"
           },
           "rule_id": {
             "type": [
@@ -1372,7 +1582,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Queue item an automatic jingle or an overlay is attached to; `null` for an overlay over whatever is on air when it is due"
+            "description": "Queue item an automatic jingle, an overlay or a bridge is attached to; `null` for an overlay over whatever is on air when it is due"
           },
           "placement": {
             "type": "string",
@@ -1385,9 +1595,10 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -1395,11 +1606,15 @@
             "maximum": 60000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -1408,6 +1623,42 @@
               "block"
             ],
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "ad_break": {
+            "type": "boolean",
+            "description": "Part of an ad break, whose rows stay together: a spot, or the opening or closing"
+          },
+          "campaign": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Set for a spot of an advertising campaign",
+            "required": [
+              "id",
+              "advertiser"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "advertiser": {
+                "type": "string"
+              }
+            }
           }
         }
       }

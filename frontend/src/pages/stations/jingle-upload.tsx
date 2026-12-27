@@ -8,9 +8,9 @@ import LinearProgress from "@mui/material/LinearProgress";
 import Typography from "@mui/material/Typography";
 import { type ChangeEvent, type DragEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useUploadJingle } from "@/hooks/use-jingles";
 import { ErrorCode, errorMessage } from "@/lib/error-codes";
 import { isHttpError } from "@/lib/is-http-error";
+import type { AudioUpload } from "@/lib/services/jingles";
 
 /** Some systems do not know the type of the rarer formats, only their extension. */
 const ACCEPTED = "audio/*,.mp3,.wav,.ogg,.flac,.aac,.m4a,.wma,.opus";
@@ -27,8 +27,9 @@ interface UploadedFile {
  * Sends files one after another, each in a request of its own, so that every
  * one has its progress and one that fails does not take the others with it.
  */
-export function useJingleUpload(stationId: string, setId: string) {
-  const { mutateAsync } = useUploadJingle(stationId);
+export function useAudioUpload(
+  upload: (request: AudioUpload) => Promise<{ errors: { file_name: string; code: string }[] }>,
+) {
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const nextKey = useRef(0);
   const queue = useRef(Promise.resolve());
@@ -42,8 +43,7 @@ export function useJingleUpload(stationId: string, setId: string) {
     if (signal.aborted) return remove(key);
     update(key, { fraction: 0 });
     try {
-      const { errors } = await mutateAsync({
-        setId,
+      const { errors } = await upload({
         file,
         signal,
         onProgress: (fraction) => update(key, { fraction }),
@@ -74,11 +74,7 @@ export function useJingleUpload(stationId: string, setId: string) {
   return { files, add, cancel, dismiss: remove };
 }
 
-export function JingleUpload({
-  upload: { files, add, cancel, dismiss },
-}: {
-  upload: ReturnType<typeof useJingleUpload>;
-}) {
+export function UploadArea({ upload: { files, add, cancel, dismiss } }: { upload: ReturnType<typeof useAudioUpload> }) {
   const { t } = useTranslation(["jingles", "common"]);
   const [dragOver, setDragOver] = useState(false);
   const sending = files.some((file) => file.error === null);

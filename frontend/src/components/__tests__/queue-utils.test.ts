@@ -199,6 +199,18 @@ describe("overlays", () => {
     expect(rowNumbers(items)).toEqual([1, null, null]);
   });
 
+  it("take only the time the next item waits when they lie over two items", () => {
+    const leads = { mode: "bridge" as const, lead_in_ms: 5000, lead_out_ms: 10_000 };
+    const bridge = (id: string, duration: number) =>
+      fakeJingleBlock({ id, duration }, { ...leads, anchor_item_id: "a", placement: "after", overlay_target: "block" });
+    const [a, b] = [fakeQueueItem({ id: "a", duration: 100 }), fakeQueueItem({ id: "b", duration: 50 })];
+    const items = [a, bridge("long", 22), b];
+    expect(playingTime(items)).toBe(157);
+    expect(playingTime([a, bridge("short", 12), b])).toBe(150);
+    expect(rowNumbers(items)).toEqual([1, null, 2]);
+    expect(ids(displayOrder([items[1], a, b]))).toEqual(["a", "long", "b"]);
+  });
+
   it("are shown below the row they lie over, wherever they are in the queue", () => {
     const items = [
       over("over-start", "a"),
@@ -219,6 +231,17 @@ describe("overlays", () => {
       fakeQueueItem({ id: "b" }),
     ];
     expect(ids(displayOrder([items[1], items[0], ...items.slice(2)]))).toEqual(["bed", "speech", "a", "alone", "b"]);
+  });
+
+  it("an ad break moves with its song and is never split", () => {
+    const ad = (id: string, anchor: string) =>
+      fakeJingleBlock({ id }, { ad_break: true, anchor_item_id: anchor, placement: "after" });
+    const [a, b] = [fakeQueueItem({ id: "a" }), fakeQueueItem({ id: "b" })];
+    const items = [ad("late", "gone"), a, ad("one", "a"), ad("two", "a"), b];
+    const pinned = queueUnits(items).filter(isPinned);
+    expect(pinned.map((unit) => unit.item.id)).toEqual(["late"]);
+    expect(ids(reorderInGroup(items, "b", "a") ?? [])).toEqual(["late", "b", "a", "one", "two"]);
+    expect(ids(reorderInGroup(items, "a", "b") ?? [])).toEqual(["late", "b", "a", "one", "two"]);
   });
 
   it("move with a block that is glued to a song itself, but not without their row", () => {

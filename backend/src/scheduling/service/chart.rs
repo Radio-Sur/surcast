@@ -3,12 +3,14 @@
 //! in `station_chart_progress`, never derived from the queue: rows there are
 //! trimmed, moved and removed freely.
 
+use chrono::NaiveDate;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::picks::Undo;
 use super::selection::{key_columns, Candidate};
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::validity::valid_on;
 
 /// `last_position` of a chart that already played in full during its run.
 const FINISHED: i32 = i32::MAX;
@@ -47,13 +49,14 @@ struct PlacedSong {
     position: i32,
 }
 
-/// The next song of the chart, or `None` when the run is over or nothing in
-/// the chart can be played.
+/// The next song of the chart that can be played on this date, or `None` when
+/// the run is over or there is none.
 pub(super) async fn next_song(
     connection: &mut PgConnection,
     station_id: Uuid,
     playlist_id: Uuid,
     run: ChartRun<'_>,
+    airs_on: NaiveDate,
 ) -> Result<Option<ChartSong>, AppError> {
     let previous = sqlx::query_as::<_, Progress>(
         "SELECT run_key, last_song_id, last_position FROM station_chart_progress WHERE station_id = $1 AND playlist_id = $2",
@@ -70,10 +73,10 @@ pub(super) async fn next_song(
     let mut first = progress.is_none();
     let (run_key, last_song_id, last_position) = progress.unwrap_or_else(|| (run.key.to_owned(), None, -1));
 
-    let mut songs = songs_after(&mut *connection, playlist_id, last_song_id, last_position).await?;
+    let mut songs = songs_after(&mut *connection, playlist_id, last_song_id, last_position, airs_on).await?;
     if songs.is_empty() && run.looping && !first {
         first = true;
-        songs = songs_after(&mut *connection, playlist_id, None, -1).await?;
+        songs = songs_after(&mut *connection, playlist_id, None, -1, airs_on).await?;
     }
 
     Ok(songs.first().map(|placed| ChartSong {
@@ -94,21 +97,24 @@ async fn songs_after(
     playlist_id: Uuid,
     last_song_id: Option<Uuid>,
     last_position: i32,
+    airs_on: NaiveDate,
 ) -> Result<Vec<PlacedSong>, AppError> {
     sqlx::query_as(&format!(
         "SELECT s.id, s.duration AS seconds, {}, ps.position
          FROM playlist_songs ps
          JOIN songs s ON s.id = ps.song_id
          WHERE ps.playlist_id = $1
-           AND s.missing_since IS NULL
+           AND s.missing_since IS NULL AND {}
            AND ps.position > COALESCE((SELECT position FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2), $3)
          ORDER BY ps.position
          LIMIT 2",
-        key_columns("s")
+        key_columns("s"),
+        valid_on("s", "$4")
     ))
     .bind(playlist_id)
     .bind(last_song_id)
     .bind(last_position)
+    .bind(airs_on)
     .fetch_all(connection)
     .await
     .db_error("failed to find next chart songs")

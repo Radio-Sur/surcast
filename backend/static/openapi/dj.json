@@ -1,0 +1,567 @@
+{
+  "paths": {
+    "/dj/login": {
+      "post": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "djLogin",
+        "summary": "Sign in to the DJ page",
+        "description": "With the account a DJ connects with. The token opens the operations below `/dj` and nothing else. It is valid for 12 hours, or until the DJ signs out or the account is switched off, deleted or gets a new password.",
+        "x-internal": true,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DjLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DjSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body"
+          },
+          "401": {
+            "description": "`DJ_CREDENTIALS_INVALID`: the station, the username or the password is wrong"
+          },
+          "403": {
+            "description": "`ACCOUNT_DISABLED`"
+          },
+          "429": {
+            "description": "`LOGIN_THROTTLED`: 10 failed sign-ins for this username and address within 5 minutes"
+          }
+        }
+      }
+    },
+    "/dj/logout": {
+      "post": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "djLogout",
+        "summary": "End this session of the DJ page",
+        "description": "Needs the token of a DJ, which stops working. Other sessions of the same DJ go on. An expired token is accepted too, and so is one whose session has already ended.",
+        "x-internal": true,
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "No token of a DJ"
+          }
+        }
+      }
+    },
+    "/dj/me": {
+      "get": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "getDjStatus",
+        "summary": "Get everything the DJ page shows",
+        "description": "Needs the token of a DJ.",
+        "x-internal": true,
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The DJ, the station and the slots. Slots that touch or overlap count as one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DjStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token of a DJ, or its session has ended"
+          }
+        }
+      }
+    },
+    "/dj/recordings": {
+      "get": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "listDjRecordings",
+        "summary": "List the DJ's own recordings, newest first",
+        "description": "Needs the token of a DJ. Shows that were not recorded, and deleted recordings, are left out.",
+        "x-internal": true,
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PerPage"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroadcastPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token of a DJ, or its session has ended"
+          }
+        }
+      }
+    },
+    "/dj/recordings/{broadcast_id}/file": {
+      "get": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "downloadDjRecording",
+        "summary": "Play or download one of the DJ's own recordings",
+        "description": "Needs the token of a DJ.",
+        "x-internal": true,
+        "security": [],
+        "parameters": [
+          {
+            "name": "broadcast_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the broadcast"
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "default": 0
+            },
+            "description": "1 makes browsers save the file"
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token of the DJ, for players and links that cannot send the `Authorization` header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for with a `Range` header"
+          },
+          "401": {
+            "description": "No token of a DJ, or its session has ended"
+          },
+          "404": {
+            "description": "Not a broadcast of this DJ, or `RECORDING_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`RECORDING_IN_PROGRESS`"
+          },
+          "416": {
+            "description": "The range is outside the file"
+          }
+        }
+      }
+    },
+    "/dj/jingles": {
+      "get": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "listDjJingles",
+        "summary": "List the jingles the DJ can play",
+        "description": "Needs the token of the DJ who is on air.",
+        "x-internal": true,
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "By set, only those that are switched on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DjJingleSet"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token of a DJ, or its session has ended"
+          },
+          "403": {
+            "description": "`DJ_JINGLES_DISABLED`: the station does not let DJs play jingles"
+          },
+          "409": {
+            "description": "`DJ_NOT_ON_AIR`"
+          }
+        }
+      }
+    },
+    "/dj/jingles/play": {
+      "post": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "playDjJingle",
+        "summary": "Play a jingle over the show",
+        "description": "Needs the token of the DJ who is on air. Replaces the jingle started before.",
+        "x-internal": true,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayDjJingleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Playing"
+          },
+          "400": {
+            "description": "Invalid body"
+          },
+          "401": {
+            "description": "No token of a DJ, or its session has ended"
+          },
+          "403": {
+            "description": "`DJ_JINGLES_DISABLED`: the station does not let DJs play jingles"
+          },
+          "404": {
+            "description": "The station has no such jingle, or it is switched off"
+          },
+          "409": {
+            "description": "`DJ_NOT_ON_AIR`"
+          }
+        }
+      }
+    },
+    "/dj/jingles/stop": {
+      "post": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "stopDjJingle",
+        "summary": "Stop the jingle that is playing",
+        "description": "Needs the token of the DJ who is on air.",
+        "x-internal": true,
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Stopped, or none was playing"
+          },
+          "401": {
+            "description": "No token of a DJ, or its session has ended"
+          },
+          "403": {
+            "description": "`DJ_JINGLES_DISABLED`: the station does not let DJs play jingles"
+          },
+          "409": {
+            "description": "`DJ_NOT_ON_AIR`"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DjLoginRequest": {
+        "type": "object",
+        "required": [
+          "station",
+          "username",
+          "password"
+        ],
+        "properties": {
+          "station": {
+            "type": "string",
+            "description": "Slug or id"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "DjSession": {
+        "type": "object",
+        "required": [
+          "token",
+          "expires_at"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DjStatus": {
+        "type": "object",
+        "required": [
+          "now",
+          "id",
+          "name",
+          "station",
+          "live_enabled",
+          "connection",
+          "enforce_schedule",
+          "current_slot",
+          "next_slot",
+          "on_air",
+          "jingles_enabled"
+        ],
+        "properties": {
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The clock of the server. Compare the other times with it, not with the clock of the client"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "As listeners see it"
+          },
+          "station": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "is_started"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "is_started": {
+                "type": "boolean",
+                "description": "Nobody can connect to a station that is not started"
+              }
+            }
+          },
+          "live_enabled": {
+            "type": "boolean",
+            "description": "Whether the station takes DJs at all"
+          },
+          "connection": {
+            "type": "object",
+            "description": "What to type into the DJ software besides the password",
+            "required": [
+              "host",
+              "port",
+              "mount",
+              "username",
+              "formats"
+            ],
+            "properties": {
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Null while the server does not know its public address. It is then the host this answer came from"
+              },
+              "port": {
+                "type": "integer"
+              },
+              "mount": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              },
+              "formats": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "mp3",
+                    "aac",
+                    "vorbis",
+                    "opus",
+                    "flac"
+                  ]
+                }
+              }
+            }
+          },
+          "enforce_schedule": {
+            "type": "boolean",
+            "description": "The DJ can connect only within a slot and is disconnected at its end"
+          },
+          "current_slot": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "ends_at"
+            ],
+            "properties": {
+              "ends_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Null when the schedule has no gaps"
+              }
+            }
+          },
+          "next_slot": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The first one after the current slot",
+            "required": [
+              "starts_at",
+              "ends_at"
+            ],
+            "properties": {
+              "starts_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ends_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "on_air": {
+            "description": "Whoever is on air, not only this DJ",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "jingles_enabled": {
+            "type": "boolean",
+            "description": "Whether the station lets DJs play jingles while they are on air"
+          }
+        }
+      },
+      "DjJingleSet": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "jingles"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "jingles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "duration_ms"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "duration_ms": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PlayDjJingleRequest": {
+        "type": "object",
+        "required": [
+          "jingle_id"
+        ],
+        "properties": {
+          "jingle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duck": {
+            "type": "boolean",
+            "default": true,
+            "description": "Turn the show down while the jingle plays"
+          },
+          "duck_db": {
+            "type": "number",
+            "description": "By how much, in decibels"
+          }
+        }
+      }
+    }
+  }
+}

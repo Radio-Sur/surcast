@@ -12,9 +12,10 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::models::Trigger;
-use super::plan::{Content, Evaluation, Item, JinglePools, Playback, Queue, Rule, RuleContent};
+use super::plan::{renew_missed_bridges, Content, Evaluation, Item, JinglePools, Playback, Queue, Rule, RuleContent};
 use super::{queue, repository};
 use crate::api::StreamersMap;
+use crate::campaigns::breaks;
 use crate::errors::{AppError, DbResult};
 use crate::jingles::pool;
 use crate::listeners::ListenersState;
@@ -92,6 +93,8 @@ async fn active_stations(db: &PgPool) -> Result<HashSet<Uuid>, AppError> {
         "SELECT station_id FROM station_tts_rules WHERE enabled
          UNION
          SELECT station_id FROM station_jingle_rules WHERE enabled
+         UNION
+         SELECT station_id FROM station_ad_breaks WHERE enabled
          UNION
          SELECT station_id FROM station_queue WHERE song_id IS NULL",
     )
@@ -325,11 +328,15 @@ impl Worker {
     async fn plan(&self, conn: &mut PgConnection, station_id: Uuid, mut queue: Queue, moment: Moment) -> Result<Planned, AppError> {
         let mut rules = repository::load_rules(&mut *conn, station_id).await?;
         let mut jingles = load_jingles(&mut *conn, &rules).await?;
-        let members = load_members(&mut *conn, &rules, &jingles, &queue).await?;
+        let members = load_members(&mut *conn, &rules, &queue).await?;
 
         let mut removed = queue.glue();
         let passed = queue.take_passed_blocks(moment.now);
-        let evaluation = queue.apply_rules(&mut rules, &members, &mut jingles, moment.now, moment.playback);
+        removed.extend(queue.take_late_breaks(moment.now));
+        let renewed = renew_missed_bridges(&mut rules, &passed, &queue.consumed, moment.now);
+        let mut evaluation = queue.apply_rules(&mut rules, &members, &mut jingles, moment.now, moment.playback);
+        evaluation.changed_rules.extend(renewed);
+        breaks::plan(&mut *conn, station_id, &mut queue, &mut jingles, moment.now, moment.playback).await?;
         removed.extend(queue.glue());
         queue.renumber();
 
@@ -365,15 +372,10 @@ async fn load_jingles(conn: &mut PgConnection, rules: &[Rule]) -> Result<JingleP
 
 /// The (playlist, song) pairs `song` rules with a playlist need for songs
 /// that were queued without one.
-async fn load_members(
-    conn: &mut PgConnection,
-    rules: &[Rule],
-    jingles: &JinglePools,
-    queue: &Queue,
-) -> Result<HashSet<(Uuid, Uuid)>, AppError> {
+async fn load_members(conn: &mut PgConnection, rules: &[Rule], queue: &Queue) -> Result<HashSet<(Uuid, Uuid)>, AppError> {
     let filtering: Vec<(Uuid, Uuid)> = rules
         .iter()
-        .filter(|rule| rule.settings.trigger == Trigger::Song && rule.is_active(jingles))
+        .filter(|rule| rule.settings.trigger == Trigger::Song && rule.settings.enabled)
         .filter_map(|rule| Some((rule.id, rule.settings.playlist_id?)))
         .collect();
     let song_ids: Vec<Uuid> = queue.items[queue.start()..]

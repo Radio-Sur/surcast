@@ -1,5 +1,7 @@
 import type { CurrentUser } from "./accounts";
 import type { AutoDjMode, StartMode } from "./auto-dj";
+import type { DateLimits, Validity } from "./calendar";
+import type { EmergencyStatus } from "./emergency";
 import type { QueueJingle } from "./jingles";
 import type { LiveStatus } from "./live";
 import type { QueueTts } from "./tts";
@@ -17,6 +19,8 @@ export interface Station {
   default_fade_ms: number;
   transition_mode: "crossfade" | "autocue" | "off";
   autocue_fade_max_ms: number;
+  /** Whether it broadcasts, or should: also while it is paused or has nothing to play. */
+  is_started: boolean;
   /** Whether songs, speech and jingles are brought to `loudness_target`. */
   loudness_enabled: boolean;
   /** LUFS, -30 to -8. */
@@ -32,7 +36,7 @@ export interface AuthResponse {
   user: CurrentUser;
 }
 
-export interface Song {
+export interface Song extends Validity {
   id: string;
   title: string;
   artist: string;
@@ -53,6 +57,8 @@ export interface Song {
   station_ids: string[];
 }
 
+export type UpdateSong = Partial<Pick<Song, "title" | "artist" | "album" | "duration" | keyof Validity>>;
+
 export type UploadJobStatusValue = "processing" | "done" | "error";
 
 export interface DuplicateSong {
@@ -60,6 +66,14 @@ export interface DuplicateSong {
   title: string;
   artist: string;
   file_path: string;
+}
+
+/** A file that was not imported, with the song that has its audio. */
+export interface RefusedUpload extends DuplicateSong {
+  /** Which file of the request it is or was in, from 0. */
+  file_index: number;
+  /** Its path in the ZIP archive, `null` for other files. */
+  zip_entry: string | null;
 }
 
 export interface UploadJobStatus {
@@ -73,7 +87,7 @@ export interface UploadJobStatus {
   current_file: string | null;
   error: string | null;
   song_ids: string[];
-  duplicates: DuplicateSong[];
+  duplicates: RefusedUpload[];
 }
 
 export interface UploadSongResult {
@@ -94,7 +108,7 @@ export interface ScanReport {
   backfilled: number;
 }
 
-export interface StationSong {
+export interface StationSong extends Validity {
   id: string;
   song_id: string;
   title: string;
@@ -185,7 +199,26 @@ export interface Playlist {
   updated_at: string;
 }
 
-export interface PlaylistSong {
+/** Something that plays a playlist, or waits for it. */
+export interface PlaylistUse {
+  kind: "schedule" | "schedule_event" | "auto_dj" | "clock" | "emergency" | "rotation" | "tts_rule" | "jingle_rule";
+  /** Empty for what has no name. */
+  name: string;
+  /** Of a weekly schedule, 0 = Monday. */
+  day_of_week: number | null;
+  station_id: string;
+  station_name: string;
+  /** Whether it is deleted together with the playlist. Everything else stays without it. */
+  deleted: boolean;
+}
+
+export interface PlaylistUsage {
+  uses: PlaylistUse[];
+  /** More stations that use it, which the account may not see. */
+  hidden_stations: number;
+}
+
+export interface PlaylistSong extends Validity {
   id: string;
   file_name: string;
   playlist_id: string;
@@ -225,6 +258,10 @@ export interface StreamStatus {
   duration: number;
   /** Set while a DJ is on air instead of the queue. */
   live: LiveStatus | null;
+  /** Playback has failed and is being started again by itself. */
+  recovering: boolean;
+  /** Set while the queue delivers nothing and this is heard instead. */
+  emergency: EmergencyStatus | null;
 }
 
 export type ListenerRange = "24h" | "7d" | "30d";
@@ -291,7 +328,7 @@ export interface SlotProgram {
   auto_dj_songs_ahead: number | null;
 }
 
-export interface ScheduleEntry extends SlotProgram {
+export interface ScheduleEntry extends SlotProgram, DateLimits {
   id: string;
   station_id: string;
   day_of_week: number;
@@ -301,7 +338,7 @@ export interface ScheduleEntry extends SlotProgram {
   clock_name: string | null;
 }
 
-export interface CreateScheduleRequest extends Partial<SlotProgram> {
+export interface CreateScheduleRequest extends Partial<SlotProgram>, Partial<DateLimits> {
   day_of_week: number;
   start_time: string;
   end_time: string;
@@ -309,7 +346,7 @@ export interface CreateScheduleRequest extends Partial<SlotProgram> {
 
 export type RecurrenceType = "none" | "daily" | "every_n_days" | "weekly" | "biweekly" | "monthly" | "custom_days";
 
-export interface ScheduleEvent extends SlotProgram {
+export interface ScheduleEvent extends SlotProgram, DateLimits {
   id: string;
   station_id: string;
   title: string | null;
@@ -326,7 +363,7 @@ export interface ScheduleEvent extends SlotProgram {
   created_at: string;
 }
 
-export interface CreateScheduleEventRequest extends Partial<SlotProgram> {
+export interface CreateScheduleEventRequest extends Partial<SlotProgram>, Partial<DateLimits> {
   title?: string | null;
   start_date: string;
   start_time: string;

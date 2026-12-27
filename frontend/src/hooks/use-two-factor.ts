@@ -24,6 +24,7 @@ export function useEnableTwoFactor() {
     onSuccess: ({ recovery_codes: _codes, ...session }) => {
       storeSession(queryClient, session);
       queryClient.invalidateQueries({ queryKey: TWO_FACTOR_KEY });
+      queryClient.invalidateQueries({ queryKey: ["sessions"] });
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
   });

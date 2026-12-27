@@ -1,10 +1,17 @@
 import { HttpResponse, http } from "msw";
-import { fakeAuthResponse, fakeCurrentUser } from "@/mocks/accounts";
+import { fakeAuthResponse, fakeCurrentUser, fakeSession } from "@/mocks/accounts";
+import type { AccountSession } from "@/types/accounts";
 
 let setupComplete = false;
+let sessions: AccountSession[] = [fakeSession()];
 
 export function resetAuthState() {
   setupComplete = false;
+  sessions = [fakeSession()];
+}
+
+export function seedSessions(...seed: AccountSession[]) {
+  sessions = seed;
 }
 
 export const authHandlers = [
@@ -51,6 +58,19 @@ export const authHandlers = [
       );
     }
     return HttpResponse.json(fakeAuthResponse());
+  }),
+
+  http.get("/api/account/sessions", () => HttpResponse.json(sessions)),
+
+  http.delete("/api/account/sessions/:id", ({ params }) => {
+    if (!sessions.some((session) => session.id === params.id)) {
+      return HttpResponse.json(
+        { code: "NOT_FOUND", error: "Session not found", category: "not_found" },
+        { status: 404 },
+      );
+    }
+    sessions = sessions.filter((session) => session.id !== params.id);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.post("/api/account/sign-out-everywhere", () => new HttpResponse(null, { status: 204 })),

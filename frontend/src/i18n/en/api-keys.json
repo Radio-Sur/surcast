@@ -58,7 +58,7 @@
     },
     "programming": {
       "label": "Program",
-      "help": "Schedules, AutoDJ, jingles, announcements and the songs a station may play."
+      "help": "Schedules, AutoDJ, jingles, ads, announcements and the songs a station may play."
     },
     "library": {
       "label": "Music library",
@@ -78,7 +78,7 @@
     },
     "recordings": {
       "label": "Recordings",
-      "help": "Read: download recorded shows. Change: delete them."
+      "help": "Read: download recorded shows and programs. Change: delete them and set how the program is recorded."
     },
     "reports": {
       "label": "Reports",

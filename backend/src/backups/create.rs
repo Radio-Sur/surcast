@@ -15,6 +15,7 @@ use super::database::{self, TableInfo};
 use super::error::{blocking, BackupError};
 use super::models::Trigger;
 use crate::config::Config;
+use crate::program_recording::is_program_file;
 
 /// Never fill the disk to the last byte: PostgreSQL may share it.
 pub(super) const RESERVED_BYTES: u64 = 64 * 1024 * 1024;
@@ -120,7 +121,13 @@ impl Sources {
 
     fn each(&self, visit: &mut dyn FnMut(Area, &Path, &Path, &std::fs::Metadata) -> Result<(), BackupError>) -> Result<(), BackupError> {
         for (area, root) in &self.areas {
-            walk(root, &self.all, &mut |relative, metadata| visit(*area, root, relative, metadata))?;
+            walk(root, &self.all, &mut |relative, metadata| {
+                // The recordings of whole programs are too large for a backup.
+                if *area == Area::Recordings && is_program_file(relative) {
+                    return Ok(());
+                }
+                visit(*area, root, relative, metadata)
+            })?;
         }
         Ok(())
     }

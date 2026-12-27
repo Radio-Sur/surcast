@@ -5,8 +5,13 @@ import enApiKeys from "./en/api-keys.json";
 import enAuth from "./en/auth.json";
 import enAutoDj from "./en/auto-dj.json";
 import enBackups from "./en/backups.json";
+import enCalendar from "./en/calendar.json";
+import enCampaigns from "./en/campaigns.json";
 import enCommon from "./en/common.json";
 import enDashboard from "./en/dashboard.json";
+import enDj from "./en/dj.json";
+import enDuplicates from "./en/duplicates.json";
+import enEmergency from "./en/emergency.json";
 import enErrors from "./en/errors.json";
 import enFiles from "./en/files.json";
 import enHttps from "./en/https.json";
@@ -16,7 +21,9 @@ import enLogs from "./en/logs.json";
 import enMounts from "./en/mounts.json";
 import enNav from "./en/nav.json";
 import enPlaylists from "./en/playlists.json";
+import enProgramRecording from "./en/program-recording.json";
 import enSchedule from "./en/schedule.json";
+import enSessions from "./en/sessions.json";
 import enSettings from "./en/settings.json";
 import enSongs from "./en/songs.json";
 import enStations from "./en/stations.json";
@@ -32,8 +39,13 @@ import plApiKeys from "./pl/api-keys.json";
 import plAuth from "./pl/auth.json";
 import plAutoDj from "./pl/auto-dj.json";
 import plBackups from "./pl/backups.json";
+import plCalendar from "./pl/calendar.json";
+import plCampaigns from "./pl/campaigns.json";
 import plCommon from "./pl/common.json";
 import plDashboard from "./pl/dashboard.json";
+import plDj from "./pl/dj.json";
+import plDuplicates from "./pl/duplicates.json";
+import plEmergency from "./pl/emergency.json";
 import plErrors from "./pl/errors.json";
 import plFiles from "./pl/files.json";
 import plHttps from "./pl/https.json";
@@ -43,7 +55,9 @@ import plLogs from "./pl/logs.json";
 import plMounts from "./pl/mounts.json";
 import plNav from "./pl/nav.json";
 import plPlaylists from "./pl/playlists.json";
+import plProgramRecording from "./pl/program-recording.json";
 import plSchedule from "./pl/schedule.json";
+import plSessions from "./pl/sessions.json";
 import plSettings from "./pl/settings.json";
 import plSongs from "./pl/songs.json";
 import plStations from "./pl/stations.json";
@@ -72,6 +86,9 @@ const resources = {
     "api-keys": enApiKeys,
     users: enUsers,
     dashboard: enDashboard,
+    duplicates: enDuplicates,
+    dj: enDj,
+    emergency: enEmergency,
     errors: enErrors,
     stats: enStats,
     system: enSystem,
@@ -79,9 +96,13 @@ const resources = {
     "tts-rules": enTtsRules,
     "auto-dj": enAutoDj,
     backups: enBackups,
+    calendar: enCalendar,
+    campaigns: enCampaigns,
     https: enHttps,
     jingles: enJingles,
     logs: enLogs,
+    "program-recording": enProgramRecording,
+    sessions: enSessions,
     "stereo-tool": enStereoTool,
     "two-factor": enTwoFactor,
     webhooks: enWebhooks,
@@ -101,6 +122,9 @@ const resources = {
     "api-keys": plApiKeys,
     users: plUsers,
     dashboard: plDashboard,
+    duplicates: plDuplicates,
+    dj: plDj,
+    emergency: plEmergency,
     errors: plErrors,
     stats: plStats,
     system: plSystem,
@@ -108,9 +132,13 @@ const resources = {
     "tts-rules": plTtsRules,
     "auto-dj": plAutoDj,
     backups: plBackups,
+    calendar: plCalendar,
+    campaigns: plCampaigns,
     https: plHttps,
     jingles: plJingles,
     logs: plLogs,
+    "program-recording": plProgramRecording,
+    sessions: plSessions,
     "stereo-tool": plStereoTool,
     "two-factor": plTwoFactor,
     webhooks: plWebhooks,

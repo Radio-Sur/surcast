@@ -145,6 +145,10 @@ fn builtin(event_type: &str) -> &'static str {
         "station.stopped" => "{{station}} is off air.",
         "playback.paused" => "{{station}} is paused.",
         "playback.resumed" => "{{station}} is playing again.",
+        "playback.failed" => "Playback on {{station}} has failed and is being restored: {{error}}",
+        "playback.recovered" => "Playback on {{station}} has been restored.",
+        "emergency.started" => "{{station}} has nothing to play. Emergency audio is on: {{#if artist}}{{artist}} – {{/if}}{{title}}",
+        "emergency.ended" => "Emergency audio on {{station}} is off.",
         "live.started" => "{{dj}} is live on {{station}} now.",
         "live.ended" => "{{dj}} has finished the show on {{station}} after {{duration}}.",
         "recording.ready" => "The recording of {{dj}} on {{station}} is ready ({{size}}).",
@@ -304,6 +308,17 @@ pub fn sample(event_type: &str, station_id: Option<Uuid>, station: Option<(Strin
         "station.stopped" => EventData::StationStopped {},
         "playback.paused" => EventData::PlaybackPaused {},
         "playback.resumed" => EventData::PlaybackResumed {},
+        "playback.failed" => EventData::PlaybackFailed {
+            error: "GStreamer pipeline failure: Internal data stream error.".into(),
+            retry_in: 1,
+        },
+        "playback.recovered" => EventData::PlaybackRecovered {},
+        "emergency.started" => EventData::EmergencyStarted {
+            song_id: Uuid::new_v4(),
+            title: "Open Window".into(),
+            artist: "Paper Lanterns".into(),
+        },
+        "emergency.ended" => EventData::EmergencyEnded {},
         "live.started" => EventData::LiveStarted {
             broadcast_id,
             streamer_id,

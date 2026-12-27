@@ -31,12 +31,13 @@ import { PageHeader } from "@/components/page-header";
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useCreatePlaylist, useDeletePlaylist, usePlaylists } from "@/hooks/use-playlists";
+import { useCreatePlaylist, useDeletePlaylist, usePlaylists, usePlaylistUsage } from "@/hooks/use-playlists";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { PlaylistMode } from "@/types";
 import { ChartChip, PlaylistModeField } from "./playlist-mode";
+import { PlaylistUsageWarning } from "./playlist-usage";
 
 export function PlaylistsListPage() {
   const { t } = useTranslation();
@@ -52,6 +53,7 @@ export function PlaylistsListPage() {
   const [newDesc, setNewDesc] = useState("");
   const [newMode, setNewMode] = useState<PlaylistMode>("standard");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const usage = usePlaylistUsage(deleteId);
 
   const playlistToDelete = deleteId ? playlists?.find((p) => p.id === deleteId) : null;
 
@@ -302,10 +304,21 @@ export function PlaylistsListPage() {
         <DialogTitle>{t("playlists:delete_title")}</DialogTitle>
         <DialogContent>
           <Typography>{t("playlists:delete_message", { name: playlistToDelete?.name })}</Typography>
+          {usage.data && <PlaylistUsageWarning usage={usage.data} />}
+          {usage.isError && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {t("playlists:usage_unknown")}
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteId(null)}>{t("common:cancel")}</Button>
-          <Button color="error" variant="contained" onClick={handleDelete} disabled={deletePlaylist.isPending}>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={handleDelete}
+            disabled={deletePlaylist.isPending || usage.isFetching}
+          >
             {deletePlaylist.isPending ? t("common:deleting") : t("common:delete")}
           </Button>
         </DialogActions>

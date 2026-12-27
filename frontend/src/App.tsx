@@ -12,6 +12,7 @@ import { AdminSettingsPage } from "@/pages/admin/settings";
 import { AdminStereoToolPage } from "@/pages/admin/stereo-tool";
 import { AdminTtsPage } from "@/pages/admin/tts";
 import { AdminWebhooksPage } from "@/pages/admin/webhooks";
+import { DjPage } from "@/pages/dj";
 import { FilesPage } from "@/pages/files";
 import { HomePage } from "@/pages/home";
 import { LoginPage } from "@/pages/login";
@@ -44,48 +45,65 @@ const queryClient = new QueryClient({
   },
 });
 
+function Panel() {
+  return (
+    <AuthProvider>
+      <ErrorBoundary>
+        <SnackbarProvider>
+          <OnlineStatusProvider>
+            <LiveProvider>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/setup" element={<SetupPage />} />
+                <Route element={<AppLayout />}>
+                  <Route element={<RequireAccess />}>
+                    <Route path="/" element={<HomePage />} />
+                    <Route path="/stations" element={<StationsListPage />} />
+                    <Route path="/stations/:id" element={<StationDetailPage />} />
+                    <Route path="/songs" element={<SongsPage />} />
+                    <Route path="/files" element={<FilesPage />} />
+                    <Route path="/playlists" element={<PlaylistsListPage />} />
+                    <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
+                    <Route path="/account" element={<AccountPage />} />
+                    <Route path="/users" element={<UsersPage />} />
+                    <Route path="/admin/icecast" element={<AdminIcecastPage />} />
+                    <Route path="/admin/settings" element={<AdminSettingsPage />} />
+                    <Route path="/admin/tts" element={<AdminTtsPage />} />
+                    <Route path="/admin/logs" element={<AdminLogsPage />} />
+                    <Route path="/admin/stereo-tool" element={<AdminStereoToolPage />} />
+                    <Route path="/admin/backups" element={<AdminBackupsPage />} />
+                    <Route path="/admin/webhooks" element={<AdminWebhooksPage />} />
+                    <Route path="/admin/https" element={<AdminHttpsPage />} />
+                  </Route>
+                </Route>
+                <Route path="/api-keys" element={<Navigate to="/account" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </LiveProvider>
+          </OnlineStatusProvider>
+        </SnackbarProvider>
+      </ErrorBoundary>
+    </AuthProvider>
+  );
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <ThemeProvider>
-          <AuthProvider>
-            <ErrorBoundary>
-              <SnackbarProvider>
-                <OnlineStatusProvider>
-                  <LiveProvider>
-                    <Routes>
-                      <Route path="/login" element={<LoginPage />} />
-                      <Route path="/setup" element={<SetupPage />} />
-                      <Route element={<AppLayout />}>
-                        <Route element={<RequireAccess />}>
-                          <Route path="/" element={<HomePage />} />
-                          <Route path="/stations" element={<StationsListPage />} />
-                          <Route path="/stations/:id" element={<StationDetailPage />} />
-                          <Route path="/songs" element={<SongsPage />} />
-                          <Route path="/files" element={<FilesPage />} />
-                          <Route path="/playlists" element={<PlaylistsListPage />} />
-                          <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
-                          <Route path="/account" element={<AccountPage />} />
-                          <Route path="/users" element={<UsersPage />} />
-                          <Route path="/admin/icecast" element={<AdminIcecastPage />} />
-                          <Route path="/admin/settings" element={<AdminSettingsPage />} />
-                          <Route path="/admin/tts" element={<AdminTtsPage />} />
-                          <Route path="/admin/logs" element={<AdminLogsPage />} />
-                          <Route path="/admin/stereo-tool" element={<AdminStereoToolPage />} />
-                          <Route path="/admin/backups" element={<AdminBackupsPage />} />
-                          <Route path="/admin/webhooks" element={<AdminWebhooksPage />} />
-                          <Route path="/admin/https" element={<AdminHttpsPage />} />
-                        </Route>
-                      </Route>
-                      <Route path="/api-keys" element={<Navigate to="/account" replace />} />
-                      <Route path="*" element={<Navigate to="/" replace />} />
-                    </Routes>
-                  </LiveProvider>
-                </OnlineStatusProvider>
-              </SnackbarProvider>
-            </ErrorBoundary>
-          </AuthProvider>
+          <Routes>
+            {/* Has nothing to do with the accounts and the session of the panel. */}
+            <Route
+              path="/dj"
+              element={
+                <ErrorBoundary>
+                  <DjPage />
+                </ErrorBoundary>
+              }
+            />
+            <Route path="*" element={<Panel />} />
+          </Routes>
         </ThemeProvider>
       </BrowserRouter>
     </QueryClientProvider>

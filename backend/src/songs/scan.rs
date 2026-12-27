@@ -6,10 +6,12 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::errors::AppError;
+use crate::errors::{AppError, DbResult};
+use crate::songs::cover::read_embedded_cover;
 use crate::songs::handlers::is_audio_file;
 use crate::songs::import::{import_song_file, sha256_file, ImportOrigin, ImportOutcome, ImportRequest};
 use crate::songs::repository;
+use crate::songs::tagging::LIBRARY_FILES;
 use crate::util::normalize_lexically;
 
 /// Minimum seconds between two full scans; more frequent calls get a cached
@@ -36,12 +38,22 @@ pub struct ScanReport {
 }
 
 struct DiskFile {
+    path: PathBuf,
     relative_path: String,
     size: i64,
     mtime: i64,
 }
 
-fn unix_mtime(metadata: &std::fs::Metadata) -> i64 {
+impl DiskFile {
+    /// Whether it is still the file that was listed.
+    async fn is_current(&self) -> bool {
+        tokio::fs::symlink_metadata(&self.path)
+            .await
+            .is_ok_and(|metadata| (metadata.len() as i64, unix_mtime(&metadata)) == (self.size, self.mtime))
+    }
+}
+
+pub(super) fn unix_mtime(metadata: &std::fs::Metadata) -> i64 {
     metadata
         .modified()
         .ok()
@@ -105,6 +117,7 @@ async fn list_disk_files(music_dir: &str) -> Result<Vec<DiskFile>, AppError> {
                 .to_string_lossy()
                 .replace('\\', "/");
             out.push(DiskFile {
+                path: entry.path(),
                 relative_path: relative,
                 size: symlink_meta.len() as i64,
                 mtime: unix_mtime(&symlink_meta),
@@ -114,24 +127,59 @@ async fn list_disk_files(music_dir: &str) -> Result<Vec<DiskFile>, AppError> {
     Ok(out)
 }
 
+/// Taken by the scan that runs, whichever process it runs in.
+const SCAN_LOCK: &str = "SELECT pg_try_advisory_xact_lock(hashtextextended('library_scan:' || current_schema(), 0))";
+
+fn throttled() -> ScanReport {
+    ScanReport {
+        throttled: true,
+        ..Default::default()
+    }
+}
+
 /// Lazy library scan. Imports files dropped into the music directory
 /// (FTP/manual copies), follows renames/moves by content hash, refreshes
 /// changed files in place and flags deleted ones as missing. Never runs
 /// autocue analysis — that happens when a song reaches a station queue.
+/// Does nothing while another scan runs: both would import the same files.
 pub async fn scan_library(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&str>) -> Result<ScanReport, AppError> {
+    // The transaction only holds the lock, so that it is released whatever
+    // happens to this request.
+    let mut lock = db.begin().await.db_error("failed to begin library scan")?;
+    let is_free: bool = sqlx::query_scalar(SCAN_LOCK)
+        .fetch_one(&mut *lock)
+        .await
+        .db_error("failed to lock the library for a scan")?;
+    if !is_free {
+        return Ok(throttled());
+    }
+    let report = scan_locked(db, music_dir, lastfm_api_key).await;
+    // Otherwise the lock would outlive this call for a moment.
+    lock.commit().await.db_error("failed to end library scan")?;
+    report
+}
+
+async fn scan_locked(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&str>) -> Result<ScanReport, AppError> {
     if let Some(last) = repository::get_last_scan_at(db).await? {
         let age = now_unix() - last.timestamp();
         if age < SCAN_THROTTLE_SECS {
-            return Ok(ScanReport {
-                throttled: true,
-                ..Default::default()
-            });
+            return Ok(throttled());
         }
     }
 
-    let mut report = ScanReport::default();
     let disk = list_disk_files(music_dir).await?;
-    report.scanned_files = disk.len() as i64;
+    let report = take_over(db, music_dir, lastfm_api_key, &disk).await?;
+    repository::set_last_scan_at(db).await?;
+    Ok(report)
+}
+
+/// Brings the library in line with the files that were found. More of them may
+/// have been added since.
+async fn take_over(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&str>, disk: &[DiskFile]) -> Result<ScanReport, AppError> {
+    let mut report = ScanReport {
+        scanned_files: disk.len() as i64,
+        ..Default::default()
+    };
 
     let known: HashMap<String, repository::LibraryFile> = repository::list_library_files(db)
         .await?
@@ -141,7 +189,13 @@ pub async fn scan_library(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&
     let seen_paths: HashSet<&str> = disk.iter().map(|file| file.relative_path.as_str()).collect();
     let stable_before = now_unix() - SCAN_STABLE_SECS as i64;
 
-    for file in &disk {
+    for file in disk {
+        // Tags may be written between two files. What was read of such a file
+        // above is outdated and must not be saved; the next scan sees it.
+        let _turn = LIBRARY_FILES.lock().await;
+        if !file.is_current().await {
+            continue;
+        }
         match known.get(&file.relative_path) {
             // Known path, untouched: nothing to do (clears a stale missing
             // flag — the file is provably back).
@@ -164,17 +218,36 @@ pub async fn scan_library(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&
                 }
                 let full = crate::songs::import::resolve_music_path(music_dir, &file.relative_path)?;
                 let hash = sha256_file(&full).await?;
-                if Some(&hash) == row.file_hash.as_ref() {
+                let song = match row.song_id {
+                    Some(song_id) => repository::find_song_by_id(db, song_id).await?,
+                    None => None,
+                };
+                // The song has another hash than its row when the server was
+                // killed while tags were written. The file is either of them.
+                let own = song.as_ref().filter(|song| song.file_path == file.relative_path);
+                let is_in_library = own.is_some_and(|song| song.audio_hash.as_ref() == Some(&hash));
+                if is_in_library || row.file_hash.as_ref() == Some(&hash) {
+                    if own.is_some() && !is_in_library {
+                        let rewritten = repository::RewrittenFile {
+                            hash: hash.clone(),
+                            size: file.size,
+                            mtime: file.mtime,
+                            has_cover: read_embedded_cover(full).await.is_some(),
+                        };
+                        let mut tx = db.begin().await.db_error("failed to begin following written tags")?;
+                        repository::update_rewritten_file(&mut tx, &file.relative_path, &rewritten).await?;
+                        tx.commit().await.db_error("failed to follow written tags")?;
+                    }
                     repository::upsert_library_file(db, &file.relative_path, row.song_id, Some(hash), file.size, file.mtime).await?;
                     continue;
                 }
-                match row.song_id {
-                    Some(song_id) if repository::find_song_by_id(db, song_id).await?.is_some() => {
-                        refresh_track(db, music_dir, lastfm_api_key, song_id, &file.relative_path, file.size).await?;
-                        repository::upsert_library_file(db, &file.relative_path, Some(song_id), Some(hash), file.size, file.mtime).await?;
+                match song {
+                    Some(song) => {
+                        refresh_track(db, music_dir, lastfm_api_key, song.id, &file.relative_path, file.size).await?;
+                        repository::upsert_library_file(db, &file.relative_path, Some(song.id), Some(hash), file.size, file.mtime).await?;
                         report.reimported += 1;
                     }
-                    _ => {
+                    None => {
                         import_new_track(db, music_dir, lastfm_api_key, &file.relative_path, &mut report).await?;
                     }
                 }
@@ -230,7 +303,7 @@ pub async fn scan_library(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&
             // Only flag when the song's own path is gone (rename targets
             // were already handled above).
             if let Some(song) = repository::find_song_by_id(db, song_id).await? {
-                if song.file_path == *path && song.missing_since.is_none() {
+                if song.file_path == *path && song.missing_since.is_none() && !is_on_disk(music_dir, path).await {
                     repository::mark_song_missing(db, song_id).await?;
                     report.marked_missing += 1;
                 }
@@ -243,9 +316,15 @@ pub async fn scan_library(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&
     // One-time backfill of content hashes for rows imported before hashing
     // existed (capped per scan). Needed so future renames match by content.
     report.backfilled = backfill_hashes(db, music_dir).await?;
-
-    repository::set_last_scan_at(db).await?;
     Ok(report)
+}
+
+/// An upload may have added the file after the folders were listed.
+async fn is_on_disk(music_dir: &str, relative_path: &str) -> bool {
+    let Ok(path) = crate::songs::import::resolve_music_path(music_dir, relative_path) else {
+        return false;
+    };
+    tokio::fs::metadata(path).await.is_ok_and(|metadata| metadata.is_file())
 }
 
 async fn import_new_track(
@@ -369,4 +448,82 @@ async fn backfill_hashes(db: &PgPool, music_dir: &str) -> Result<i64, AppError> 
         done += 1;
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file that is no longer being written.
+    fn drop_file(music_dir: &std::path::Path, name: &str) {
+        let path = music_dir.join(name);
+        std::fs::write(&path, name).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::now() - std::time::Duration::from_secs(300)).unwrap();
+    }
+
+    async fn songs(db: &PgPool) -> Vec<String> {
+        sqlx::query_scalar("SELECT file_path FROM songs ORDER BY file_path")
+            .fetch_all(db)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_one_scan_runs_at_a_time() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let dir = tempfile::tempdir().unwrap();
+            let music_dir = dir.path().to_str().unwrap();
+            for number in 0..5 {
+                drop_file(dir.path(), &format!("{number}.mp3"));
+            }
+
+            // Another process is at it.
+            let mut other = db.begin().await.unwrap();
+            assert!(sqlx::query_scalar::<_, bool>(SCAN_LOCK).fetch_one(&mut *other).await.unwrap());
+            let report = scan_library(db, music_dir, None).await.unwrap();
+            assert!(report.throttled && report.added == 0);
+            assert!(songs(db).await.is_empty());
+            other.rollback().await.unwrap();
+
+            let (first, second) = tokio::join!(scan_library(db, music_dir, None), scan_library(db, music_dir, None));
+            let (first, second) = (first.unwrap(), second.unwrap());
+            assert!(first.throttled != second.throttled, "{first:?} {second:?}");
+            assert_eq!(first.added + second.added, 5);
+            assert_eq!(songs(db).await, ["0.mp3", "1.mp3", "2.mp3", "3.mp3", "4.mp3"]);
+
+            // The lock is free right after a scan.
+            sqlx::query("DELETE FROM library_scan").execute(db).await.unwrap();
+            drop_file(dir.path(), "5.mp3");
+            let report = scan_library(db, music_dir, None).await.unwrap();
+            assert_eq!((report.throttled, report.added), (false, 1));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_song_uploaded_during_a_scan_is_not_missing() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let dir = tempfile::tempdir().unwrap();
+            let music_dir = dir.path().to_str().unwrap();
+            let listed = list_disk_files(music_dir).await.unwrap();
+            drop_file(dir.path(), "new.mp3");
+            sqlx::query(
+                "WITH song AS (INSERT INTO songs (title, file_path) VALUES ('New', 'new.mp3') RETURNING id)
+                 INSERT INTO library_files (path, song_id) SELECT 'new.mp3', id FROM song",
+            )
+            .execute(db)
+            .await
+            .unwrap();
+            let report = take_over(db, music_dir, None, &listed).await.unwrap();
+            assert_eq!(report.marked_missing, 0);
+
+            std::fs::remove_file(dir.path().join("new.mp3")).unwrap();
+            let report = take_over(db, music_dir, None, &listed).await.unwrap();
+            assert_eq!(report.marked_missing, 1);
+        })
+        .await;
+    }
 }

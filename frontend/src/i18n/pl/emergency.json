@@ -1,0 +1,17 @@
+{
+  "title": "Dźwięk awaryjny",
+  "hint": "Gdy stacja jest uruchomiona, ale nic nie gra, na przykład kolejka jest pusta albo odtwarzanie się zepsuło, słuchacze zamiast ciszy słyszą utwory z wybranej playlisty. Gdy kolejka znów zacznie grać, dźwięk awaryjny zostanie wyciszony.",
+  "enable": "Zamiast ciszy odtwarzaj dźwięk awaryjny",
+  "enable_hint": "Podczas pauzy stacja pozostaje cicha.",
+  "playlist": "Playlista",
+  "playlist_required": "Wybierz playlistę.",
+  "playlist_hint": "Utwory są odtwarzane w losowej kolejności. Wybierz takie, które pasują o każdej porze.",
+  "playlist_unknown": "Nieznana playlista",
+  "after": "Włącz po (sekundy ciszy)",
+  "after_invalid": "Wpisz liczbę całkowitą od {{min}} do {{max}}.",
+  "saved": "Zapisano ustawienia dźwięku awaryjnego",
+  "status_recovering": "PRZYWRACANIE ODTWARZANIA",
+  "status_on": "DŹWIĘK AWARYJNY",
+  "recovering_hint": "Odtwarzanie się zepsuło. Stacja cały czas próbuje je wznowić.",
+  "on_hint": "Kolejka nie gra. Słuchacze słyszą: {{song}}"
+}

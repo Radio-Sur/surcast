@@ -169,17 +169,17 @@ pub async fn update_station_fields(db: &PgPool, params: &UpdateStationParams) ->
     Ok(())
 }
 
-pub async fn find_station_songs_joined(
-    conn: &mut PgConnection,
-    station_id: Uuid,
-) -> Result<Vec<(Uuid, Uuid, String, String, String, i32, String, bool)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, String, String, String, i32, String, bool)>(
-        r#"SELECT ss.id, ss.song_id, s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover
+const LIBRARY_COLUMNS: &str =
+    "ss.id, ss.song_id, s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover, s.valid_from, s.valid_until";
+
+pub async fn find_station_songs_joined(conn: &mut PgConnection, station_id: Uuid) -> Result<Vec<StationSongResponse>, AppError> {
+    sqlx::query_as(&format!(
+        "SELECT {LIBRARY_COLUMNS}
            FROM station_songs ss
            JOIN songs s ON s.id = ss.song_id
            WHERE ss.station_id = $1
-           ORDER BY s.title"#,
-    )
+           ORDER BY s.title"
+    ))
     .bind(station_id)
     .fetch_all(&mut *conn)
     .await
@@ -191,15 +191,15 @@ pub async fn find_station_songs_joined_paginated(
     station_id: Uuid,
     limit: i64,
     offset: i64,
-) -> Result<Vec<(Uuid, Uuid, String, String, String, i32, String, bool)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, String, String, String, i32, String, bool)>(
-        r#"SELECT ss.id, ss.song_id, s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover
+) -> Result<Vec<StationSongResponse>, AppError> {
+    sqlx::query_as(&format!(
+        "SELECT {LIBRARY_COLUMNS}
            FROM station_songs ss
            JOIN songs s ON s.id = ss.song_id
            WHERE ss.station_id = $1
            ORDER BY s.title
-           LIMIT $2 OFFSET $3"#,
-    )
+           LIMIT $2 OFFSET $3"
+    ))
     .bind(station_id)
     .bind(limit)
     .bind(offset)
@@ -291,17 +291,21 @@ pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &s
                   COALESCE(s.cross_start_next, GREATEST(clip.ends_at - 0.25, 0), 0) AS cross_start_next,
                   (sq.song_id IS NULL OR s.analyzed_at IS NOT NULL) AS analyzed,
                   CASE WHEN sq.song_id IS NOT NULL THEN 'song' WHEN jb.queue_item_id IS NOT NULL THEN 'jingle' ELSE 'tts' END AS kind,
+                  (b.queue_item_id IS NOT NULL OR jb.ad_group IS NOT NULL) AS is_spoken,
                   COALESCE(js.show_title, true) AS show_title,
                   COALESCE(s.loudness, c.loudness, j.loudness) AS loudness,
                   COALESCE(s.true_peak_db, c.true_peak_db, j.true_peak_db) AS true_peak_db,
                   audio.is_ready AND COALESCE(b.mode, jb.mode, 'insert') = 'insert' AS playable,
-                  CASE WHEN COALESCE(b.mode, jb.mode) = 'overlay' THEN jsonb_build_object(
+                  CASE WHEN COALESCE(b.mode, jb.mode, 'insert') <> 'insert' THEN jsonb_build_object(
                       'anchor_item_id', COALESCE(b.anchor_item_id, jb.anchor_item_id),
                       'placement', COALESCE(b.placement, jb.placement),
-                      'mode', 'overlay',
+                      'mode', COALESCE(b.mode, jb.mode),
                       'overlay_offset_ms', COALESCE(b.overlay_offset_ms, jb.overlay_offset_ms),
+                      'duck', COALESCE(b.duck, jb.duck),
                       'duck_db', COALESCE(b.duck_db, jb.duck_db),
                       'overlay_target', COALESCE(b.overlay_target, jb.overlay_target),
+                      'lead_in_ms', COALESCE(b.lead_in_ms, jb.lead_in_ms),
+                      'lead_out_ms', COALESCE(b.lead_out_ms, jb.lead_out_ms),
                       'airs_at', COALESCE(b.airs_at, jb.airs_at),
                       'by_rule', COALESCE(b.rule_id, jb.rule_id) IS NOT NULL,
                       'ready', audio.is_ready

@@ -4,11 +4,12 @@ use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::models::{EntryKind, HistoryEntry};
 
-/// Starts with a byte order mark, without which Excel does not read UTF-8.
+/// What a table starts with. Without it Excel does not read UTF-8.
+pub(crate) const BYTE_ORDER_MARK: &str = "\u{feff}";
+
 pub(super) const HEADER: &str = "\u{feff}started_at,ended_at,kind,title,artist,album,playlist,listeners_start,listeners_end\r\n";
 
 pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
-    let time = |time: DateTime<Utc>| time.to_rfc3339_opts(SecondsFormat::Secs, true);
     out.push_str(&time(entry.started_at));
     out.push(',');
     out.push_str(&entry.ended_at.map(time).unwrap_or_default());
@@ -18,6 +19,7 @@ pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
         EntryKind::Tts => "tts",
         EntryKind::Live => "live",
         EntryKind::Jingle => "jingle",
+        EntryKind::Ad => "ad",
     });
     for text in [&entry.title, &entry.artist, &entry.album, &entry.playlist_name] {
         out.push(',');
@@ -32,9 +34,13 @@ pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
     out.push_str("\r\n");
 }
 
+pub(crate) fn time(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
 /// Quotes a text and keeps spreadsheets from running it: titles come from
 /// tags of uploaded files and from DJs.
-fn append_text(out: &mut String, text: &str) {
+pub(crate) fn append_text(out: &mut String, text: &str) {
     out.push('"');
     if text.starts_with(['\t', '\r', '\n']) || text.trim_start().starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠']) {
         out.push('\'');

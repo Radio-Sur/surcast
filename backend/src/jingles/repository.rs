@@ -8,6 +8,7 @@ use crate::blocks::models::BlockKind;
 use crate::blocks::plan;
 use crate::blocks::repository as rules;
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::validity;
 
 pub(super) fn set_not_found() -> AppError {
     AppError::not_found("Jingle set not found".into())
@@ -26,10 +27,12 @@ fn set_error(error: sqlx::Error) -> AppError {
     }
 }
 
-/// All sets of a station, or only one of them.
+/// All sets of a station, or only one of them. Those that hold the spots of a
+/// campaign belong to [`crate::campaigns`].
 async fn fetch_sets(db: &PgPool, station_id: Uuid, set_id: Option<Uuid>) -> Result<Vec<JingleSet>, AppError> {
     let mut sets: Vec<JingleSet> = sqlx::query_as(
-        "SELECT * FROM station_jingle_sets WHERE station_id = $1 AND ($2::uuid IS NULL OR id = $2) ORDER BY LOWER(name), id",
+        "SELECT * FROM station_jingle_sets WHERE station_id = $1 AND campaign_id IS NULL AND ($2::uuid IS NULL OR id = $2)
+         ORDER BY LOWER(name), id",
     )
     .bind(station_id)
     .bind(set_id)
@@ -96,7 +99,7 @@ pub async fn update_set(conn: &mut PgConnection, station_id: Uuid, set_id: Uuid,
 
 /// Keeps the set, and the positions in it, as they are until the commit.
 pub async fn lock_set(conn: &mut PgConnection, station_id: Uuid, set_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("SELECT 1 FROM station_jingle_sets WHERE id = $1 AND station_id = $2 FOR UPDATE")
+    sqlx::query("SELECT 1 FROM station_jingle_sets WHERE id = $1 AND station_id = $2 AND campaign_id IS NULL FOR UPDATE")
         .bind(set_id)
         .bind(station_id)
         .fetch_optional(conn)
@@ -127,7 +130,7 @@ pub async fn delete_set(conn: &mut PgConnection, station_id: Uuid, set_id: Uuid)
 
 /// Also takes the one on air out of the queue; it plays to its end like a
 /// removed song.
-async fn remove_from_queue(conn: &mut PgConnection, jingle_ids: &[Uuid]) -> Result<(), AppError> {
+pub(crate) async fn remove_from_queue(conn: &mut PgConnection, jingle_ids: &[Uuid]) -> Result<(), AppError> {
     sqlx::query("DELETE FROM station_queue sq USING jingle_blocks b WHERE b.queue_item_id = sq.id AND b.jingle_id = ANY($1)")
         .bind(jingle_ids)
         .execute(conn)
@@ -176,10 +179,16 @@ pub struct NewJingle {
     pub true_peak_db: Option<f32>,
 }
 
-/// Appends a jingle to a set.
+/// Appends a jingle to a set, or a spot to the set of a campaign.
 pub async fn insert_jingle(db: &PgPool, station_id: Uuid, set_id: Uuid, jingle: &NewJingle) -> Result<Jingle, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin saving a jingle")?;
-    lock_set(&mut tx, station_id, set_id).await?;
+    sqlx::query("SELECT 1 FROM station_jingle_sets WHERE id = $1 AND station_id = $2 FOR UPDATE")
+        .bind(set_id)
+        .bind(station_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .db_error("failed to lock a jingle set")?
+        .ok_or_else(set_not_found)?;
     let stored = sqlx::query_as(
         "INSERT INTO station_jingles (id, set_id, name, position, file_path, file_size, mime_type, duration_ms, cue_in, cue_out,
                                       loudness, true_peak_db)
@@ -214,14 +223,16 @@ pub async fn update_jingle(
         lock_set(&mut *conn, station_id, set_id).await?;
     }
     // In a new set it has not been played yet.
-    sqlx::query_as(
+    let validity = &request.validity;
+    let jingle: Jingle = sqlx::query_as(
         "UPDATE station_jingles j
          SET name = COALESCE($3, j.name), enabled = COALESCE($4, j.enabled), set_id = target.set_id,
              position = CASE WHEN target.set_id = j.set_id THEN j.position
                              ELSE (SELECT COALESCE(MAX(position) + 1, 0) FROM station_jingles WHERE set_id = target.set_id) END,
-             played_in_cycle = j.played_in_cycle AND target.set_id = j.set_id
+             played_in_cycle = j.played_in_cycle AND target.set_id = j.set_id,
+             valid_from = CASE WHEN $6 THEN $7 ELSE j.valid_from END, valid_until = CASE WHEN $8 THEN $9 ELSE j.valid_until END
          FROM (SELECT j.id, COALESCE($5, j.set_id) AS set_id FROM station_jingles j JOIN station_jingle_sets s ON s.id = j.set_id
-               WHERE j.id = $1 AND s.station_id = $2) target
+               WHERE j.id = $1 AND s.station_id = $2 AND s.campaign_id IS NULL) target
          WHERE j.id = target.id
          RETURNING j.*",
     )
@@ -230,10 +241,17 @@ pub async fn update_jingle(
     .bind(&request.name)
     .bind(request.enabled)
     .bind(request.set_id)
+    .bind(validity.valid_from.is_some())
+    .bind(validity.valid_from.flatten())
+    .bind(validity.valid_until.is_some())
+    .bind(validity.valid_until.flatten())
     .fetch_optional(conn)
     .await
     .db_error("failed to update a jingle")?
-    .ok_or_else(jingle_not_found)
+    .ok_or_else(jingle_not_found)?;
+    // The caller rolls back.
+    jingle.validity.check().map_err(validity::invalid)?;
+    Ok(jingle)
 }
 
 /// Expects `lock_station_queue`; returns the file to delete.
@@ -252,7 +270,7 @@ pub async fn delete_jingle(conn: &mut PgConnection, station_id: Uuid, jingle_id:
 pub async fn find_file(conn: &mut PgConnection, station_id: Uuid, jingle_id: Uuid) -> Result<(PathBuf, String), AppError> {
     let file: Option<(String, String)> = sqlx::query_as(
         "SELECT j.file_path, j.mime_type FROM station_jingles j JOIN station_jingle_sets s ON s.id = j.set_id
-         WHERE j.id = $1 AND s.station_id = $2",
+         WHERE j.id = $1 AND s.station_id = $2 AND s.campaign_id IS NULL",
     )
     .bind(jingle_id)
     .bind(station_id)
@@ -268,7 +286,7 @@ pub async fn find_file(conn: &mut PgConnection, station_id: Uuid, jingle_id: Uui
 pub async fn take_jingle(conn: &mut PgConnection, station_id: Uuid, jingle_id: Uuid) -> Result<plan::Jingle, AppError> {
     let duration_ms: Option<i32> = sqlx::query_scalar(
         "UPDATE station_jingles j SET last_queued_at = NOW() FROM station_jingle_sets s
-         WHERE s.id = j.set_id AND j.id = $1 AND s.station_id = $2 RETURNING j.duration_ms",
+         WHERE s.id = j.set_id AND j.id = $1 AND s.station_id = $2 AND s.campaign_id IS NULL RETURNING j.duration_ms",
     )
     .bind(jingle_id)
     .bind(station_id)

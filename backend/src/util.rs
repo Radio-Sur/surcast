@@ -50,6 +50,17 @@ pub fn slugify(name: &str) -> String {
     s.join("-")
 }
 
+/// `text` as a LIKE pattern that matches nothing but itself.
+pub fn escape_like(text: &str) -> String {
+    text.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_")
+}
+
+/// An ILIKE pattern that finds `text` literally, `None` when it is blank.
+pub fn contains_pattern(text: Option<&str>) -> Option<String> {
+    let text = text.map(str::trim).filter(|text| !text.is_empty())?;
+    Some(format!("%{}%", escape_like(text)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

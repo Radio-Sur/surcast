@@ -61,6 +61,29 @@ impl Station {
         }
     }
 
+    /// Songs with `past` at the end of their title played until yesterday,
+    /// those with `future` will from next month on.
+    async fn date_songs(&self) {
+        sqlx::query(
+            "UPDATE songs SET valid_until = CASE WHEN title LIKE '%past' THEN $1::date - 1 END,
+                              valid_from = CASE WHEN title LIKE '%future' THEN $1::date + 30 END",
+        )
+        .bind(Local::now().date_naive())
+        .execute(&self.db)
+        .await
+        .unwrap();
+    }
+
+    async fn queued(&self) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT s.title FROM station_queue sq JOIN songs s ON s.id = sq.song_id WHERE sq.station_id = $1 ORDER BY sq.position",
+        )
+        .bind(self.id)
+        .fetch_all(&self.db)
+        .await
+        .unwrap()
+    }
+
     async fn playlist(&self, mode: &str, titles: &str) -> Uuid {
         let id: Uuid = sqlx::query_scalar("INSERT INTO playlists (name, created_by, mode) VALUES ('List', $1, $2) RETURNING id")
             .bind(self.user)
@@ -445,4 +468,132 @@ async fn rotations_leave_the_run_of_a_slot_alone(db: PgPool) {
             row("n3", news, false),
         ]
     );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn songs_outside_their_dates_are_never_chosen_in_any_mode(db: PgPool) {
+    let station = Station::new(db.clone(), 2).await;
+    station.library("a1 a-past a2 a-future").await;
+    let list = station.playlist("standard", "b-past b1 b-future b2").await;
+    station.date_songs().await;
+    sqlx::query("INSERT INTO station_auto_fill_playlists (station_id, playlist_id, weight) VALUES ($1, $2, 1)")
+        .bind(station.id)
+        .bind(list)
+        .execute(&db)
+        .await
+        .unwrap();
+    // Too long to be kept with two songs, so every rule is relaxed.
+    station
+        .set(&format!("song_separation_minutes = 600, source_playlist_id = '{list}'"))
+        .await;
+    for (source, songs) in [
+        ("station_library", vec!["a1", "a2"]),
+        ("playlist", vec!["b1", "b2"]),
+        ("weighted_playlists", vec!["b1", "b2"]),
+        ("global_library", vec!["a1", "a2", "b1", "b2"]),
+    ] {
+        for mode in ["random", "shuffle", "oldest", "sequential", "reverse"] {
+            sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+            station.set(&format!("source_type = '{source}', mode = '{mode}'")).await;
+            let mut played = station.play(8).await;
+            played.sort_unstable();
+            played.dedup();
+            assert_eq!(played, songs, "{source} {mode}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_source_with_nothing_but_old_songs_is_silent(db: PgPool) {
+    let station = Station::new(db.clone(), 2).await;
+    station.library("past future").await;
+    station.date_songs().await;
+    station.fill().await;
+    assert!(station.queued().await.is_empty());
+
+    // Neither does a slot play them.
+    let list = station.playlist("standard", "l-past").await;
+    station.date_songs().await;
+    station.slot("playlist", Some(list), None, None).await;
+    station.fill().await;
+    assert!(station.queued().await.is_empty());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn charts_and_slots_pass_over_songs_outside_their_dates(db: PgPool) {
+    let station = Station::new(db.clone(), 1).await;
+    let chart = station.playlist("chart", "c1 c-past c2 c3 c-future").await;
+    station.date_songs().await;
+    station
+        .set(&format!("source_type = 'playlist', source_playlist_id = '{chart}'"))
+        .await;
+    assert_eq!(station.play(5).await, ["c1", "c2", "c3", "c1", "c2"]);
+
+    sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+    let list = station.playlist("standard", "l-future l1 l-past l2").await;
+    station.date_songs().await;
+    station.slot("playlist", Some(list), None, None).await;
+    assert_eq!(station.play(4).await, ["l1", "l2", "l1", "l2"]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn clocks_and_rotations_pass_over_songs_outside_their_dates(db: PgPool) {
+    let station = Station::new(db.clone(), 2).await;
+    station.library("lib lib-past").await;
+    let hits = station.playlist("standard", "h1 h-past h2").await;
+    let old = station.playlist("standard", "o-past o-future").await;
+    let chart = station.playlist("chart", "c-past c1 c2").await;
+    station.date_songs().await;
+    let clock = station
+        .clock(&[
+            (Some(hits), 2, "sequential"),
+            (Some(old), 2, "random"),
+            (Some(chart), 1, "random"),
+            (None, 1, "random"),
+        ])
+        .await;
+    station.set(&format!("source_type = 'clock', clock_id = '{clock}'")).await;
+    assert_eq!(station.play(8).await, ["h1", "h2", "c1", "lib", "h1", "h2", "c2", "lib"]);
+
+    sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+    station.set("source_type = 'station_library', clock_id = NULL").await;
+    let power = station.playlist("standard", "p-future p1").await;
+    station.date_songs().await;
+    station.rotation(old, 0, 1).await;
+    station.rotation(power, 1, 2).await;
+    assert_eq!(station.play(6).await, ["lib", "lib", "p1", "lib", "lib", "p1"]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn queued_songs_leave_when_their_dates_end_unless_a_person_queued_them(db: PgPool) {
+    let station = Station::new(db.clone(), 3).await;
+    let chart = station.playlist("chart", "1 2-past 3 4 5").await;
+    station
+        .set(&format!("source_type = 'playlist', source_playlist_id = '{chart}'"))
+        .await;
+    station.fill().await;
+    assert_eq!(station.queued().await, ["1", "2-past", "3", "4"]);
+    let wish = station.song("wish-past", "").await;
+    sqlx::query("INSERT INTO station_queue (station_id, song_id, position) VALUES ($1, $2, 9)")
+        .bind(station.id)
+        .bind(wish)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE stations SET current_queue_cursor_format = 1,
+             current_queue_item_id = (SELECT id FROM station_queue ORDER BY position LIMIT 1)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    station.date_songs().await;
+    // What is on air plays to its end.
+    sqlx::query("UPDATE songs SET valid_until = '2000-01-01' WHERE title = '1'")
+        .execute(&db)
+        .await
+        .unwrap();
+    station.fill().await;
+    // The chart went back to its place, and lost nothing but the old song.
+    assert_eq!(station.queued().await, ["1", "wish-past", "3", "4"]);
 }

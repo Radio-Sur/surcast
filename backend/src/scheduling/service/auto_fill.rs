@@ -5,7 +5,7 @@ use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use chrono::{DateTime, Local, TimeDelta, Utc};
+use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use sqlx::types::Json;
@@ -13,7 +13,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::chart::{self, ChartRun, ChartSong};
-use super::picks::{AutoPick, Undo};
+use super::picks::{self, AutoPick, Undo};
 use super::rotation;
 use super::selection::{key_columns, Airings, Breach, Candidate, Rules};
 use super::slots::ActiveSlot;
@@ -22,6 +22,7 @@ use crate::jingles;
 use crate::playlists::models::PlaylistMode;
 use crate::scheduling::models::{AutoDjMode, ClockItem, ClockSource, Rotation, SourceType, StationAutoFill};
 use crate::scheduling::repository;
+use crate::scheduling::validity::{air_date, valid_on, Validity};
 
 /// `run_key` of the station's own AutoDJ.
 const AUTO_FILL_RUN: &str = "auto_fill";
@@ -213,7 +214,7 @@ pub(super) struct Fill<'a> {
     /// The slot's own program gave some of them, not the AutoDJ behind it.
     by_slot: bool,
     timeline: Option<Timeline>,
-    songs: HashMap<(Source, bool), Arc<Vec<Candidate>>>,
+    songs: HashMap<(Source, bool, NaiveDate), Arc<Vec<Candidate>>>,
     cycles: HashMap<Source, HashMap<Uuid, i32>>,
     rng: StdRng,
 }
@@ -230,11 +231,16 @@ struct Timeline {
     airs_at: DateTime<Utc>,
     whole_history: bool,
     rotations: Vec<Rotation>,
+    /// Rows that will air outside the dates of their song.
+    out_of_date: Vec<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
 struct QueuedSong {
+    id: Uuid,
     song_id: Option<Uuid>,
+    #[sqlx(flatten)]
+    validity: Validity,
     #[sqlx(flatten)]
     keys: Keys,
     seconds: i32,
@@ -289,6 +295,21 @@ impl<'a> Fill<'a> {
             cycles: HashMap::new(),
             rng,
         })
+    }
+
+    /// Removes songs chosen automatically that will be outside their dates when
+    /// they air, and what was chosen after the first of them: the choices are
+    /// taken back in order. Returns whether there were any.
+    pub async fn drop_out_of_date(&mut self, connection: &mut PgConnection, on_air: Option<Uuid>) -> Result<bool, AppError> {
+        if !picks::has_dated(&mut *connection, self.station_id, on_air).await? {
+            return Ok(false);
+        }
+        let timeline = self.load_timeline(&mut *connection).await?;
+        let dropped = picks::drop_from_first_of(connection, self.station_id, on_air, &timeline.out_of_date).await?;
+        if !dropped {
+            self.timeline = Some(timeline);
+        }
+        Ok(dropped)
     }
 
     /// Tops the queue up for the slot, or else from the station's AutoDJ.
@@ -449,6 +470,16 @@ impl<'a> Fill<'a> {
         self.timeline.as_mut().expect("loaded before the first song")
     }
 
+    /// The date the next song has to be valid on.
+    fn airs_on(&self) -> NaiveDate {
+        if self.takes_over && self.added.is_empty() {
+            // It will be moved in front of what was queued by hand.
+            return air_date(self.now);
+        }
+        let timeline = self.timeline.as_ref().expect("loaded before the first song");
+        air_date(timeline.airs_at)
+    }
+
     fn rules(&self, artist_gap: usize) -> Rules {
         let minutes = |minutes: fn(&StationAutoFill) -> i32| {
             let minutes = self.config.as_ref().map_or(0, minutes);
@@ -481,9 +512,13 @@ impl<'a> Fill<'a> {
         .await
         .db_error("failed to load the play history")?;
         let queue: Vec<QueuedSong> = sqlx::query_as(&format!(
-            "SELECT sq.song_id, {},
-                    CASE WHEN COALESCE(b.mode, jb.mode) = 'overlay' THEN 0
-                         ELSE COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) END AS seconds,
+            "SELECT sq.id, sq.song_id, s.valid_from, s.valid_until, {},
+                    CASE COALESCE(b.mode, jb.mode, 'insert')
+                        WHEN 'overlay' THEN 0
+                        -- As long as the next item waits for it.
+                        WHEN 'bridge' THEN CEIL(GREATEST(COALESCE(c.duration_ms, j.duration_ms, 0) - COALESCE(b.lead_in_ms, jb.lead_in_ms)
+                                                         - COALESCE(b.lead_out_ms, jb.lead_out_ms), 0) / 1000.0)::int
+                        ELSE COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) END AS seconds,
                     sq.id IS NOT DISTINCT FROM st.current_queue_item_id AS is_current,
                     (sq.id = ANY(st.consumed_queue_item_ids)
                      OR (st.current_queue_cursor_format = 0 AND sq.position < st.current_song_index)) AS is_played
@@ -516,6 +551,7 @@ impl<'a> Fill<'a> {
             airings.exclude(last);
         }
         let mut airs_at = now;
+        let mut out_of_date = Vec::new();
         for row in &queue {
             let song = row.song_id.map(|id| Candidate {
                 id,
@@ -539,6 +575,9 @@ impl<'a> Fill<'a> {
             if let Some(song) = &song {
                 airings.queue(song, starts_at);
             }
+            if !row.is_current && !row.validity.includes(air_date(starts_at)) {
+                out_of_date.push(row.id);
+            }
             airs_at = (starts_at + TimeDelta::seconds(row.seconds.into())).max(now);
         }
         Ok(Timeline {
@@ -546,6 +585,7 @@ impl<'a> Fill<'a> {
             airs_at,
             whole_history: false,
             rotations: repository::list_rotations(connection, self.station_id).await?,
+            out_of_date,
         })
     }
 
@@ -708,7 +748,8 @@ impl<'a> Fill<'a> {
         playlist_id: Uuid,
         program: Program<'_>,
     ) -> Result<Option<Choice>, AppError> {
-        let next = chart::next_song(connection, self.station_id, playlist_id, program.run).await?;
+        let airs_on = self.airs_on();
+        let next = chart::next_song(connection, self.station_id, playlist_id, program.run, airs_on).await?;
         let rules = self.rules(program.artist_gap);
         let timeline = self.timeline();
         Ok(next.map(|next| Choice {
@@ -804,9 +845,10 @@ impl<'a> Fill<'a> {
             moves += 1;
         };
 
+        let airs_on = self.airs_on();
         for set_id in jingle_sets {
             // An empty set is passed over.
-            if jingles::append_to_queue(&mut *connection, self.station_id, set_id).await? {
+            if jingles::append_to_queue(&mut *connection, self.station_id, set_id, airs_on).await? {
                 self.mark_newest_row(&mut *connection).await?;
             }
         }
@@ -938,11 +980,12 @@ impl<'a> Fill<'a> {
         Ok(())
     }
 
-    /// The playable songs of the source, in its order for the modes that
-    /// follow one.
+    /// The songs of the source that can be played on the date the next song
+    /// airs, in its order for the modes that follow one.
     async fn songs(&mut self, connection: &mut PgConnection, source: Source, mode: AutoDjMode) -> Result<Arc<Vec<Candidate>>, AppError> {
         let ordered = matches!(mode, AutoDjMode::Sequential | AutoDjMode::Reverse);
-        if let Some(songs) = self.songs.get(&(source, ordered)) {
+        let airs_on = self.airs_on();
+        if let Some(songs) = self.songs.get(&(source, ordered, airs_on)) {
             return Ok(songs.clone());
         }
         // As the panel lists them.
@@ -959,18 +1002,20 @@ impl<'a> Fill<'a> {
         };
         let order = if ordered { format!("ORDER BY {order}") } else { String::new() };
         let songs: Vec<Candidate> = sqlx::query_as(&format!(
-            "SELECT s.id, {}, s.duration AS seconds FROM {from} s.missing_since IS NULL {order}",
-            key_columns("s")
+            "SELECT s.id, {}, s.duration AS seconds FROM {from} s.missing_since IS NULL AND {} {order}",
+            key_columns("s"),
+            valid_on("s", "$2")
         ))
         .bind(match source {
             Source::Playlist(playlist_id) => playlist_id,
             Source::StationLibrary | Source::GlobalLibrary => self.station_id,
         })
+        .bind(airs_on)
         .fetch_all(connection)
         .await
         .db_error("failed to load the songs of a source")?;
         let songs = Arc::new(songs);
-        self.songs.insert((source, ordered), songs.clone());
+        self.songs.insert((source, ordered, airs_on), songs.clone());
         Ok(songs)
     }
 
@@ -1073,7 +1118,7 @@ async fn playlist_mode(connection: &mut PgConnection, playlist_id: Uuid) -> Resu
 
 /// The indices of `songs` in the order they are due, from the one after `last`
 /// (a song and its former index) once around.
-fn sequence_from(songs: &[Candidate], last: Option<(Uuid, i32)>, reverse: bool) -> Vec<usize> {
+pub(super) fn sequence_from(songs: &[Candidate], last: Option<(Uuid, i32)>, reverse: bool) -> Vec<usize> {
     let count = songs.len();
     // The songs behind a removed one moved up to its index.
     let start = last.map_or(0, |(song_id, index)| {

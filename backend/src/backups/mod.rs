@@ -14,6 +14,7 @@ mod service;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use archive::free_bytes;
 pub use cli::run_command;
 pub use restore::restore_pending;
 pub use service::{spawn_schedule, BackupService};

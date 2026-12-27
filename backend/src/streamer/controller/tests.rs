@@ -16,6 +16,7 @@ use crate::blocks::models::{Mode, Placement, PlaySettings};
 use crate::blocks::plan::{Content, Jingle};
 use crate::blocks::queue::{before_items_removed, insert_manual};
 use crate::broadcast::overlay::Cue;
+use crate::events::EventBus;
 use crate::stations::models::QueueItemKind;
 use crate::stations::queue_repo::begin_queue_change;
 use crate::streamer::driver::{PipelineDriver, PipelineOperation};
@@ -263,11 +264,16 @@ impl ControllerHarness {
             state: PipelineState::Stopped,
             status_tx,
             queue_tx,
+            events: StationEvents::new(EventBus::new(), station_id, false),
             generation: 0,
             pipeline_epoch: 0,
             planned_next: None,
+            staged_wait: Duration::ZERO,
             idle: false,
             held: None,
+            recovery: Recovery::default(),
+            files: FileCheck::default(),
+            paused_start: None,
             pending_resume: None,
             resume_attempt_seq: 0,
             pending_play: None,
@@ -1381,7 +1387,7 @@ async fn current_media_branch_fatal_error_skips_to_next_song() {
 }
 
 #[tokio::test]
-async fn fatal_pipeline_event_prepares_stop() {
+async fn fatal_pipeline_event_prepares_stop_and_a_restart() {
     let mut harness = ControllerHarness::playing_queue(&["current"]).await;
     harness.assert_state(PipelineState::Playing);
 
@@ -1396,13 +1402,15 @@ async fn fatal_pipeline_event_prepares_stop() {
         .expect("stop operation should succeed");
     assert!(matches!(operation.operation, PipelineOperation::Stop));
     harness.assert_matches(&ExpectedState::stopped());
+    harness.assert_idle(false);
+    assert!(harness.controller.retry_at().is_some());
 }
 
 #[tokio::test]
-async fn backbone_fatal_error_at_runtime_stops_station_and_pipeline() {
+async fn backbone_fatal_errors_at_runtime_restart_the_station_after_growing_delays() {
     let pipeline = Arc::new(RecordingPipeline::new());
     let harness = ControllerScenario::stopped()
-        .with_queue(&["current"])
+        .with_queue(&["current", "next"])
         .with_pipeline(pipeline.clone())
         .build()
         .await;
@@ -1412,21 +1420,624 @@ async fn backbone_fatal_error_at_runtime_stops_station_and_pipeline() {
     pipeline.assert_count(Call::Replace, 1);
     expect_song_change(&mut status, "current").await;
 
-    events
-        .send(PipelineEvent::FatalPipeline {
+    // The second failure is the second one of the same song.
+    for (pipeline_epoch, delay, title) in [(1, 1, "current"), (2, 2, "next")] {
+        let stops = pipeline.count(Call::Stop);
+        let failed = Instant::now();
+        events
+            .send(PipelineEvent::FatalPipeline {
+                pipeline_epoch,
+                message: "encoder crashed".into(),
+            })
+            .unwrap();
+        testsupport::wait_for("the pipeline to be torn down", || pipeline.count(Call::Stop) > stops).await;
+        let is_recovering = |status: &StatusEvent| {
+            matches!(
+                status,
+                StatusEvent::State {
+                    playing: false,
+                    recovering: true,
+                    ..
+                }
+            )
+        };
+        assert!(is_recovering(&status.try_recv().unwrap()));
+        assert!(is_recovering(&runtime.status().await.unwrap()));
+
+        testsupport::wait_for_timeout(Duration::from_secs(5), "the restart", || {
+            pipeline.count(Call::Replace) as u64 == pipeline_epoch + 1
+        })
+        .await;
+        assert!(failed.elapsed() >= Duration::from_secs(delay), "after {:?}", failed.elapsed());
+        expect_song_change(&mut status, title).await;
+        assert!(matches!(
+            runtime.status().await.unwrap(),
+            StatusEvent::State {
+                playing: true,
+                recovering: false,
+                ..
+            }
+        ));
+    }
+    runtime.shutdown().await.unwrap();
+}
+
+/// The title of the next song that starts.
+async fn next_song(status: &mut broadcast::Receiver<StatusEvent>) -> String {
+    let song = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let StatusEvent::SongChange { title, .. } = status.recv().await.unwrap() {
+                return title;
+            }
+        }
+    });
+    song.await.expect("a song starts")
+}
+
+/// A station whose pipeline has just broken down while `A` was on air.
+struct BrokenDown {
+    runtime: StationRuntime,
+    events: mpsc::UnboundedSender<PipelineEvent>,
+    pipeline: Arc<RecordingPipeline>,
+    status: broadcast::Receiver<StatusEvent>,
+}
+
+impl BrokenDown {
+    /// Longer than the first delay.
+    const LATER: Duration = Duration::from_millis(1_400);
+
+    async fn new() -> Self {
+        let pipeline = Arc::new(RecordingPipeline::new());
+        let harness = Harness::with_pipeline(pipeline.clone(), queued_songs(&["A", "B", "C"]));
+        let mut status = harness.controller.status_tx.subscribe();
+        let (runtime, events) = harness.into_runtime();
+        runtime.play().await.unwrap();
+        expect_song_change(&mut status, "A").await;
+        let fatal = PipelineEvent::FatalPipeline {
             pipeline_epoch: 1,
             message: "encoder crashed".into(),
-        })
-        .unwrap();
+        };
+        // The second one is an echo of the first.
+        events.send(fatal.clone()).unwrap();
+        events.send(fatal).unwrap();
+        testsupport::wait_for("the pipeline to be torn down", || pipeline.count(Call::Stop) > 0).await;
+        assert!(matches!(status.recv().await, Ok(StatusEvent::State { recovering: true, .. })));
+        Self {
+            runtime,
+            events,
+            pipeline,
+            status,
+        }
+    }
 
-    testsupport::wait_for("the station to stop after fatal pipeline error", || pipeline.count(Call::Stop) > 0).await;
-    assert!(matches!(status.try_recv(), Ok(StatusEvent::State { playing: false, .. })));
+    async fn assert_stays_silent(&self) {
+        tokio::time::sleep(Self::LATER).await;
+        assert_eq!(self.pipeline.count(Call::Replace), 1, "the restart must be called off");
+        assert_eq!(self.pipeline.snapshot_state(), PipelineState::Stopped);
+    }
 
-    assert!(matches!(
-        runtime.status().await.unwrap(),
-        crate::streamer::StatusEvent::State { playing: false, .. }
-    ));
+    async fn assert_started_once(&mut self, title: &str) {
+        assert_eq!(next_song(&mut self.status).await, title);
+        tokio::time::sleep(Self::LATER).await;
+        assert_eq!(self.pipeline.count(Call::Replace), 2, "nothing may start it again");
+        assert_eq!(self.pipeline.snapshot_state(), PipelineState::Playing);
+        assert_eq!(self.runtime.state().await.unwrap(), PipelineState::Playing);
+        // The event loop ends with its events.
+        assert!(!self.events.is_closed());
+        self.runtime.shutdown().await.unwrap();
+    }
 }
+
+#[tokio::test]
+async fn a_pause_calls_the_restart_off_until_somebody_presses_play() {
+    let mut station = BrokenDown::new().await;
+    // Pressed twice.
+    station.runtime.pause().await.unwrap();
+    station.runtime.pause().await.unwrap();
+    station.assert_stays_silent().await;
+    assert!(matches!(
+        station.runtime.status().await.unwrap(),
+        StatusEvent::State { recovering: false, .. }
+    ));
+    station.runtime.play().await.unwrap();
+    station.assert_started_once("A").await;
+}
+
+#[tokio::test]
+async fn a_stop_or_a_shutdown_calls_the_restart_off() {
+    let station = BrokenDown::new().await;
+    station.runtime.stop().await.unwrap();
+    station.assert_stays_silent().await;
+    station.runtime.shutdown().await.unwrap();
+
+    let station = BrokenDown::new().await;
+    station.runtime.shutdown().await.unwrap();
+    station.assert_stays_silent().await;
+}
+
+#[tokio::test]
+async fn a_dj_calls_the_restart_off_and_playback_goes_on_after_the_show() {
+    let mut station = BrokenDown::new().await;
+    station.runtime.hold().await.unwrap();
+    station.assert_stays_silent().await;
+    station.runtime.release().await.unwrap();
+    station.assert_started_once("A").await;
+}
+
+#[tokio::test]
+async fn play_and_skip_do_not_wait_for_the_restart() {
+    let mut station = BrokenDown::new().await;
+    station.runtime.play().await.unwrap();
+    assert_eq!(station.pipeline.count(Call::Replace), 2, "at once");
+    station.assert_started_once("A").await;
+
+    let mut station = BrokenDown::new().await;
+    station.runtime.skip().await.unwrap();
+    assert_eq!(station.pipeline.count(Call::Replace), 2, "at once");
+    station.assert_started_once("B").await;
+}
+
+/// What the restart begins with, which is submitted to nothing.
+async fn retry(controller: &mut StationController) -> (String, u64) {
+    files_checked(controller).await;
+    let (operation, attempt_id) = controller.retry().await.expect("something must start");
+    let PipelineOperation::Replace(plan) = operation else {
+        panic!("a restart is an initial replace, not {operation:?}");
+    };
+    assert!(matches!(plan.mode, ReplaceMode::InitialReplaceFromStopped));
+    assert_eq!(
+        controller.queue.current_song_info().as_ref().map(StationController::key_of),
+        Some(plan.current.key)
+    );
+    (plan.current.metadata.unwrap().title, attempt_id)
+}
+
+async fn files_checked(controller: &StationController) {
+    testsupport::wait_for("the files to be looked at", || !controller.files.is_running()).await;
+}
+
+async fn break_down(controller: &mut StationController) {
+    let event = PipelineEvent::FatalPipeline {
+        pipeline_epoch: controller.pipeline_epoch,
+        message: "mixer crashed".into(),
+    };
+    let prepared = controller.handle_event(event).await.expect("the pipeline is torn down").unwrap();
+    assert!(matches!(prepared.operation, PipelineOperation::Stop));
+}
+
+fn failure() -> Result<(), PipelineError> {
+    Err(PipelineError::Pipeline("no audio".into()))
+}
+
+#[tokio::test]
+async fn an_item_that_is_on_air_for_two_failures_in_a_row_is_passed_over() {
+    let (mut controller, _) = Harness::playing_queue(&["A", "B", "C"]).await.into_parts();
+    break_down(&mut controller).await;
+    let (title, attempt) = retry(&mut controller).await;
+    assert_eq!(title, "A", "the item that was on air gets a second chance");
+    // Whether it breaks down again or does not start at all is the same.
+    controller.on_resume_result(attempt, failure());
+    let (title, attempt) = retry(&mut controller).await;
+    assert_eq!(title, "B");
+    controller.on_resume_result(attempt, Ok(()));
+    break_down(&mut controller).await;
+    assert_eq!(retry(&mut controller).await.0, "B", "its first failure");
+    break_down(&mut controller).await;
+    let (title, attempt) = retry(&mut controller).await;
+    assert_eq!(title, "C");
+    controller.on_resume_result(attempt, failure());
+    controller.on_resume_result(attempt, failure());
+    assert_eq!(retry(&mut controller).await.0, "C", "a late answer is no second failure");
+}
+
+#[tokio::test]
+async fn a_restart_moves_past_a_song_that_cannot_be_decoded() {
+    let (mut controller, _) = Harness::playing_queue(&["A", "B"]).await.into_parts();
+    let song = StationController::key_of(&controller.queue.current_song_info().unwrap());
+    break_down(&mut controller).await;
+    let (_, attempt) = retry(&mut controller).await;
+    let generation = controller.generation;
+    let skip = inject_decode_failure(&mut controller, generation, &song, "broken file")
+        .await
+        .unwrap();
+    controller.on_resume_result(attempt, failure());
+    // Nothing plays that the skip could replace.
+    assert!(controller.commit_skip(skip.attempt_id.unwrap(), &failure()).await.0);
+    assert_eq!(retry(&mut controller).await.0, "B");
+}
+
+/// The storage is gone for a while: whatever is tried fails.
+#[tokio::test]
+async fn a_song_that_ended_with_nothing_to_follow_is_a_breakdown() {
+    let pipeline = Arc::new(RecordingPipeline::new());
+    let songs = queued_songs(&["A", "B", "C"]);
+    let current = StationController::key_of(&songs[0]);
+    let harness = Harness::with_pipeline(pipeline.clone(), songs);
+    let mut status = harness.controller.status_tx.subscribe();
+    let (runtime, events) = harness.into_runtime();
+    runtime.play().await.unwrap();
+    assert_eq!(next_song(&mut status).await, "A");
+
+    // The skip and its one repetition.
+    pipeline.fail_nth(Call::Replace, 1);
+    pipeline.fail_nth(Call::Replace, 2);
+    events.send(PipelineEvent::CurrentEos { generation: 1, current }).unwrap();
+    testsupport::wait_for("the pipeline to be torn down", || pipeline.count(Call::Stop) > 0).await;
+    assert_eq!(pipeline.count(Call::Replace), 3);
+    let recovering = runtime.status().await.unwrap();
+    assert!(
+        matches!(
+            recovering,
+            StatusEvent::State {
+                playing: false,
+                recovering: true,
+                ..
+            }
+        ),
+        "{recovering:?}"
+    );
+
+    assert_eq!(next_song(&mut status).await, "B", "A has ended");
+    assert_eq!(pipeline.count(Call::Replace), 4);
+    assert_eq!(runtime.state().await.unwrap(), PipelineState::Playing);
+    runtime.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unreadable_item_is_left_out_behind_the_one_that_starts() {
+    let mut harness = ControllerScenario::idle().with_queue(&["A", "B", "C", "D", "E"]).build().await;
+    let bus = EventBus::new();
+    let (_, mut published) = bus.subscribe();
+    harness.controller.events = StationEvents::new(bus, harness.controller.station_id, false);
+    let (_, attempt) = harness.controller.resume_from_idle().await.expect("the queue is filled");
+    harness.assert_staged_next("B");
+
+    // Known before the start is given up.
+    let (generation, b) = (harness.controller.generation, harness.track_key(1));
+    harness.inject_decode_failure(generation, &b, "no such file").await;
+    harness.controller.on_resume_result(attempt, failure());
+    assert!(!harness.controller.idle() && harness.controller.retry_at().is_some());
+    assert_eq!(published.try_recv().unwrap().data.event_type(), "playback.failed");
+
+    let (title, attempt) = retry(&mut harness.controller).await;
+    assert_eq!(title, "A");
+    harness.assert_staged_next("C");
+    // Only known after that. A is not to blame for either.
+    harness.controller.on_resume_result(attempt, failure());
+    let (generation, c) = (harness.controller.generation, harness.track_key(2));
+    assert!(harness.inject_decode_failure(generation, &c, "no such file").await.is_none());
+
+    let (title, attempt) = retry(&mut harness.controller).await;
+    assert_eq!(title, "A");
+    harness.assert_staged_next("D");
+    // Now it is A itself.
+    harness.controller.on_resume_result(attempt, failure());
+    let (title, attempt) = retry(&mut harness.controller).await;
+    assert_eq!(title, "A");
+    harness.controller.on_resume_result(attempt, failure());
+    assert_ne!(retry(&mut harness.controller).await.0, "A");
+}
+
+#[tokio::test]
+async fn several_unreadable_items_are_left_out_without_waiting_longer_each_time() {
+    let mut harness = ControllerScenario::idle()
+        .with_queue(&["A", "1", "2", "3", "4", "5", "B"])
+        .build()
+        .await;
+    let (_, mut attempt) = harness.controller.resume_from_idle().await.expect("the queue is filled");
+    for index in 1..=5 {
+        let (generation, broken) = (harness.controller.generation, harness.track_key(index));
+        // Known before the start is given up, only after that, or both.
+        if index != 2 {
+            harness.inject_decode_failure(generation, &broken, "no such file").await;
+        }
+        harness.controller.on_resume_result(attempt, failure());
+        if index != 1 {
+            harness.inject_decode_failure(generation, &broken, "no such file").await;
+        }
+        let wait = harness.controller.retry_at().unwrap() - Instant::now();
+        assert!(wait <= Duration::from_secs(1), "{wait:?} after {index} items");
+        let (title, next_attempt) = retry(&mut harness.controller).await;
+        assert_eq!(title, "A");
+        attempt = next_attempt;
+    }
+    harness.assert_staged_next("B");
+}
+
+/// `readable` of the songs have a file, in the order of the queue.
+fn songs_in(dir: &std::path::Path, titles: &[&str], readable: &[&str]) -> Vec<SongInfo> {
+    let mut songs = queued_songs(titles);
+    for song in &mut songs {
+        let path = dir.join(&song.title);
+        if readable.contains(&song.title.as_str()) {
+            std::fs::write(&path, "audio").unwrap();
+        }
+        song.file_path = path.to_str().unwrap().to_owned();
+    }
+    songs
+}
+
+/// A restart that fails because `song` cannot be decoded.
+async fn fail_to_decode(controller: &mut StationController, attempt: u64, song: &SongInfo) {
+    let (generation, key) = (controller.generation, StationController::key_of(song));
+    let prepared = inject_decode_failure(controller, generation, &key, "no such file").await;
+    controller.on_resume_result(attempt, failure());
+    // Nothing plays that the skip could replace.
+    if let Some(skip) = prepared.and_then(|prepared| prepared.attempt_id) {
+        assert!(controller.commit_skip(skip, &failure()).await.0);
+    }
+}
+
+#[tokio::test]
+async fn a_queue_waits_unchanged_while_the_storage_is_gone() {
+    // Also with nothing behind the item on air, and with jingles, which are on
+    // another disk.
+    for titles in [&["A", "B", "C", "D", "E"][..], &["A"][..], &["A", "jingle", "B", "jingle", "C"][..]] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut songs = songs_in(dir.path(), titles, &[]);
+        for jingle in songs.iter_mut().filter(|item| item.title == "jingle") {
+            jingle.kind = QueueItemKind::Jingle;
+            jingle.file_path = "/dev/null".into();
+        }
+        let ids = |songs: &[SongInfo]| songs.iter().map(|song| song.queue_item_id).collect::<Vec<_>>();
+        let (mut controller, _) = Harness::playing(songs.clone()).await.into_parts();
+        // It is lost in the middle of the song.
+        let lost = inject_decode_failure(&mut controller, 1, &StationController::key_of(&songs[0]), "read error")
+            .await
+            .unwrap();
+        if let Some(mut skip) = lost.attempt_id {
+            while controller.retry_at().is_none() {
+                let (_, followup) = controller.commit_skip(skip, &failure()).await;
+                let SkipFollowup::Operation(prepared) = followup else {
+                    panic!("it has to go on somehow: {followup:?}");
+                };
+                skip = prepared.attempt_id.unwrap_or(skip);
+            }
+        }
+        for attempts in 0..5 {
+            let (title, attempt) = retry(&mut controller).await;
+            assert_eq!(title, "A", "after {attempts} attempts");
+            if attempts % 2 == 0 {
+                fail_to_decode(&mut controller, attempt, &songs[0]).await;
+            } else {
+                controller.on_resume_result(attempt, failure());
+            }
+            assert_eq!(ids(&controller.queue.songs()), ids(&songs));
+            let next = controller.queue.peek_next_song().map(|song| song.queue_item_id);
+            assert_eq!(next, ids(&songs).get(1).copied(), "nothing was passed over");
+        }
+
+        files_checked(&controller).await;
+        for song in &songs {
+            std::fs::write(&song.file_path, "audio").unwrap();
+        }
+        let (title, attempt) = retry(&mut controller).await;
+        assert_eq!(title, "A");
+        controller.on_resume_result(attempt, Ok(()));
+        assert_eq!(controller.state, PipelineState::Playing);
+    }
+}
+
+#[tokio::test]
+async fn one_bad_file_is_passed_over_when_another_one_near_it_is_readable() {
+    let titles = ["A", "B", "C", "D", "E"];
+    let cases = [
+        (&["B", "C", "D", "E"][..], "B"),
+        (&["D"][..], "B"),
+        (&["A"][..], "B"),
+        (&["E"][..], "A"),
+    ];
+    for (readable, expected) in cases {
+        for is_decode_failure in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let songs = songs_in(dir.path(), &titles, readable);
+            let (mut controller, _) = Harness::playing(songs.clone()).await.into_parts();
+            break_down(&mut controller).await;
+            let (title, attempt) = retry(&mut controller).await;
+            assert_eq!(title, "A");
+            if is_decode_failure {
+                fail_to_decode(&mut controller, attempt, &songs[0]).await;
+            } else {
+                controller.on_resume_result(attempt, failure());
+            }
+            assert_eq!(retry(&mut controller).await.0, expected, "{readable:?} can be read");
+        }
+    }
+}
+
+/// A named pipe without a writer: whoever opens it waits for ever, like on a
+/// network share that is gone.
+#[tokio::test]
+async fn a_storage_that_does_not_answer_blocks_nobody() {
+    enum Then {
+        Skip,
+        Stop,
+        Wait,
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join("share").to_str().unwrap().to_owned();
+    let path = std::ffi::CString::new(pipe.as_str()).unwrap();
+    // SAFETY: `path` is a valid C string for the whole call.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    for then in [Then::Skip, Then::Stop, Then::Wait] {
+        let mut songs = queued_songs(&["A", "B", "C"]);
+        for song in &mut songs {
+            song.file_path.clone_from(&pipe);
+        }
+        let pipeline = Arc::new(RecordingPipeline::new());
+        let harness = Harness::with_pipeline(pipeline.clone(), songs);
+        let mut status = harness.controller.status_tx.subscribe();
+        let (runtime, events) = harness.into_runtime();
+        runtime.play().await.unwrap();
+        assert_eq!(next_song(&mut status).await, "A");
+        // The second failure in a row has the files looked at.
+        pipeline.fail_nth(Call::Replace, 1);
+        let message = "read error".into();
+        events
+            .send(PipelineEvent::FatalPipeline {
+                pipeline_epoch: 1,
+                message,
+            })
+            .unwrap();
+        testsupport::wait_for("the first restart", || pipeline.count(Call::Replace) == 2).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let soon = Duration::from_secs(3);
+        match then {
+            Then::Skip => {
+                tokio::time::timeout(soon, runtime.skip()).await.expect("in time").unwrap();
+                assert_eq!(next_song(&mut status).await, "B");
+            }
+            Then::Stop => {
+                tokio::time::timeout(soon, runtime.stop()).await.expect("in time").unwrap();
+                assert_eq!(runtime.state().await.unwrap(), PipelineState::Stopped);
+            }
+            Then::Wait => assert_eq!(next_song(&mut status).await, "A", "no answer is no reason to go on"),
+        }
+        runtime.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_pause_without_songs_holds_until_play_which_waits_for_them() {
+    let (mut controller, _) = Harness::stopped(Vec::new()).into_parts();
+    controller.play().await.unwrap();
+    assert!(controller.idle());
+    assert!(matches!(controller.pause(), PipelineOperation::Stop), "nothing is there to pause");
+
+    controller.reload(vec![queued_song("A", 0)], true).await.unwrap();
+    assert!(controller.resume_from_idle().await.is_none() && controller.retry_at().is_none());
+    controller.reload(Vec::new(), true).await.unwrap();
+
+    let prepared = controller.play().await.unwrap();
+    assert!(matches!(prepared.operation, PipelineOperation::Stop));
+    controller.reload(vec![queued_song("B", 0)], true).await.unwrap();
+    let (operation, attempt) = controller.resume_from_idle().await.expect("songs came");
+    assert!(matches!(operation, PipelineOperation::Replace(_)));
+    controller.on_resume_result(attempt, Ok(()));
+    assert_eq!(controller.state, PipelineState::Playing);
+}
+
+#[tokio::test]
+async fn a_pause_holds_when_the_last_item_is_skipped() {
+    let (mut controller, _) = Harness::paused(vec![queued_song("A", 0)]).await.into_parts();
+    let skipped = controller.skip().await.unwrap();
+    assert!(matches!(skipped.operation, PipelineOperation::Stop));
+    // Once more, with nothing left at all.
+    controller.skip().await.unwrap();
+    controller.reload(vec![queued_song("B", 1)], true).await.unwrap();
+    assert!(!controller.idle());
+    assert!(controller.resume_from_idle().await.is_none(), "nobody pressed play");
+
+    let prepared = controller.play().await.unwrap();
+    assert!(matches!(prepared.operation, PipelineOperation::Replace(_)));
+}
+
+#[tokio::test]
+async fn play_waits_for_songs_when_the_paused_one_has_ended() {
+    let songs = queued_songs(&["A", "B"]);
+    let (mut controller, _) = Harness::paused(songs.clone()).await.into_parts();
+    let ended = PipelineEvent::CurrentEos {
+        generation: controller.generation,
+        current: StationController::key_of(&songs[0]),
+    };
+    let skip = controller.handle_event(ended).await.unwrap().unwrap();
+    assert!(controller.commit_skip(skip.attempt_id.unwrap(), &failure()).await.0);
+    controller.reload(vec![songs[0].clone()], false).await.unwrap();
+
+    let prepared = controller.play().await.unwrap();
+    assert!(matches!(prepared.operation, PipelineOperation::Stop), "nothing is left");
+    assert!(controller.idle(), "but the station is to play");
+}
+
+#[tokio::test]
+async fn a_queue_without_songs_is_waited_for_instead() {
+    let (mut controller, _) = Harness::playing_queue(&["A"]).await.into_parts();
+    break_down(&mut controller).await;
+    let (_, attempt) = retry(&mut controller).await;
+    controller.on_resume_result(attempt, failure());
+    files_checked(&controller).await;
+    assert!(controller.retry().await.is_none(), "the only song failed twice");
+    assert!(controller.idle() && controller.retry_at().is_none());
+
+    controller.reload(vec![queued_song("B", 1)], true).await.unwrap();
+    let (_, attempt) = controller.resume_from_idle().await.expect("a song came");
+    // It is still the same breakdown, so the delay goes on growing.
+    controller.on_resume_result(attempt, failure());
+    assert!(!controller.idle());
+    assert!(controller.retry_at().unwrap() - Instant::now() > Duration::from_secs(4));
+}
+
+#[tokio::test]
+async fn a_paused_station_whose_pipeline_breaks_down_stays_silent_and_can_go_on() {
+    let (mut controller, _) = Harness::paused(queued_songs(&["A", "B"])).await.into_parts();
+    break_down(&mut controller).await;
+    assert_eq!(controller.retry_at(), None);
+    assert!(matches!(controller.pause(), PipelineOperation::Stop), "nothing is left to pause");
+    let prepared = controller.play().await.unwrap();
+    assert!(
+        matches!(prepared.operation, PipelineOperation::Replace(_)),
+        "nothing is left to resume"
+    );
+    assert!(controller.commit_play(prepared.play_attempt_id.unwrap(), &Ok(())));
+    assert_eq!(controller.state, PipelineState::Playing);
+}
+
+#[tokio::test]
+async fn a_pause_during_a_restart_that_fails_leaves_nothing_to_resume() {
+    let (mut controller, _) = Harness::playing_queue(&["A", "B"]).await.into_parts();
+    break_down(&mut controller).await;
+    let (_, attempt) = retry(&mut controller).await;
+    assert!(matches!(controller.pause(), PipelineOperation::SetPlaying(false)));
+    controller.on_resume_result(attempt, failure());
+    assert_eq!((controller.state, controller.retry_at()), (PipelineState::Stopped, None));
+    let prepared = controller.play().await.unwrap();
+    assert!(matches!(prepared.operation, PipelineOperation::Replace(_)));
+
+    // The same with a start by hand, and play pressed again before it failed.
+    controller.pause();
+    assert!(matches!(
+        controller.play().await.unwrap().operation,
+        PipelineOperation::SetPlaying(true)
+    ));
+    assert!(!controller.commit_play(prepared.play_attempt_id.unwrap(), &failure()));
+    assert_eq!(controller.state, PipelineState::Stopped);
+    assert!(controller.retry_at().is_some());
+}
+
+#[tokio::test]
+async fn a_breakdown_is_published_once_and_so_is_its_end() {
+    let mut harness = ControllerScenario::stopped().with_queue(&["A", "B"]).build().await;
+    let bus = EventBus::new();
+    let (_, mut published) = bus.subscribe();
+    harness.controller.events = StationEvents::new(bus, harness.controller.station_id, false);
+    let mut types = move || -> Vec<&'static str> {
+        std::iter::from_fn(|| published.try_recv().ok())
+            .map(|event| event.data.event_type())
+            .collect()
+    };
+    let controller = &mut harness.controller;
+
+    // It does not even start.
+    let id = controller.play().await.unwrap().play_attempt_id.unwrap();
+    controller.commit_play(id, &failure());
+    assert_eq!(types(), ["playback.failed"]);
+    let (_, attempt) = retry(controller).await;
+    controller.on_resume_result(attempt, failure());
+    assert!(types().is_empty(), "one message for all attempts");
+    let (_, attempt) = retry(controller).await;
+    controller.on_resume_result(attempt, Ok(()));
+    assert_eq!(types(), ["playback.recovered"]);
+
+    controller.pause();
+    controller.play().await.unwrap();
+    assert!(types().is_empty());
+    break_down(controller).await;
+    let id = controller.play().await.unwrap().play_attempt_id.unwrap();
+    controller.commit_play(id, &Ok(()));
+    assert_eq!(types(), ["playback.failed", "playback.recovered"], "also when a user restores it");
+}
+
 #[tokio::test]
 async fn fatal_pipeline_during_pending_skip_stops_station_before_commit() {
     let song_a = queued_song("A", 0);
@@ -1453,6 +2064,13 @@ async fn fatal_pipeline_during_pending_skip_stops_station_before_commit() {
 
     assert!(matches!(operation.operation, PipelineOperation::Stop));
     assert_eq!(controller.state, PipelineState::Stopped);
+
+    // The skip is not lost: its answer decides what the restart begins with.
+    assert!(controller.retry().await.is_none());
+    assert!(controller.retry_at().is_some());
+    let skip = controller.pending_skip().unwrap();
+    assert!(controller.commit_skip(skip, &failure()).await.0);
+    assert_eq!(retry(&mut controller).await.0, "B");
 }
 
 #[tokio::test]
@@ -1484,6 +2102,11 @@ async fn fatal_pipeline_during_initial_play_stops_station_before_commit() {
     assert!(matches!(operation.operation, PipelineOperation::Stop));
     assert_eq!(controller.state, PipelineState::Stopped);
     assert!(controller.pending_play.is_none());
+    // The replace fails as well, which is the same failure.
+    let retry_at = controller.retry_at();
+    assert!(retry_at.is_some());
+    assert!(!controller.commit_play(play_op.play_attempt_id.unwrap(), &failure()));
+    assert_eq!(controller.retry_at(), retry_at);
 }
 
 #[ignore]
@@ -1653,10 +2276,9 @@ async fn stale_fatal_pipeline_error_after_controller_epoch_advance_is_ignored() 
 async fn current_eos_stops_an_exhausted_queue() {
     let song = queued_song("current", 0);
     let pipeline = Arc::new(RecordingPipeline::new());
-    let mut harness = Harness::with_pipeline(pipeline.clone(), vec![song.clone()]);
-    harness.controller.generation = 1;
-    let (runtime, events) = harness.into_runtime();
-    runtime.pause().await.unwrap();
+    let (runtime, events) = Harness::with_pipeline(pipeline.clone(), vec![song.clone()]).into_runtime();
+    runtime.play().await.unwrap();
+    assert_eq!(pipeline.calls(), [Call::Replace], "the only item plays");
     events
         .send(PipelineEvent::CurrentEos {
             generation: 1,
@@ -1666,9 +2288,9 @@ async fn current_eos_stops_an_exhausted_queue() {
     // With no database reachable the exhaustion refill fails and is
     // retried (bounded, ~750ms of backoff) before the controller stops.
     testsupport::wait_for("the exhausted station to stop", || pipeline.count(Call::Stop) > 0).await;
-    assert_eq!(pipeline.count(Call::SetPlaying), 1);
-    assert_eq!(pipeline.count(Call::Stop), 1);
-    assert_eq!(pipeline.count(Call::Replace), 0);
+    // Long enough for the idle ticker, which finds nothing to start.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(pipeline.calls(), [Call::Replace, Call::Stop], "one stop, and no start after it");
     runtime.shutdown().await.unwrap();
     assert!(runtime.play().await.is_err());
 }
@@ -2162,14 +2784,11 @@ async fn failed_idle_resume_keeps_the_station_retryable_until_a_replace_succeeds
     assert!(controller.idle(), "a pending resume must not clear the idle flag");
     controller.on_resume_result(attempt_id, Err(PipelineError::Pipeline("boom: replace failed".into())));
     // A transient pipeline failure must not turn into a manual-stop-like
-    // state: the next tick may retry.
-    assert!(controller.idle(), "a failed resume must stay retryable");
+    // state: it is retried like every other failure.
+    assert!(controller.retry_at().is_some(), "a failed resume must stay retryable");
     assert_eq!(controller.state, PipelineState::Stopped);
 
-    let (operation, attempt_id) = controller
-        .resume_from_idle()
-        .await
-        .expect("an idle station must retry the resume on the next tick");
+    let (operation, attempt_id) = controller.retry().await.expect("the resume must be retried");
     assert!(matches!(operation, PipelineOperation::Replace(_)));
     assert!(controller.idle());
     controller.on_resume_result(attempt_id, Ok(()));
@@ -2204,11 +2823,7 @@ async fn idle_resume_keeps_at_most_one_replace_in_flight() {
     );
 
     controller.on_resume_result(attempt_id, Err(PipelineError::Pipeline("boom: replace failed".into())));
-    assert!(controller.idle());
-    let (operation, second_attempt) = controller
-        .resume_from_idle()
-        .await
-        .expect("a failed resume must allow a retry on the next tick");
+    let (operation, second_attempt) = controller.retry().await.expect("a failed resume must allow a retry");
     assert!(matches!(operation, PipelineOperation::Replace(_)));
     assert_ne!(attempt_id, second_attempt, "every resume attempt must carry a fresh id");
     controller.on_resume_result(second_attempt, Ok(()));
@@ -2297,7 +2912,7 @@ async fn seed_station(db: &sqlx::PgPool, station_id: Uuid, current: Option<Uuid>
     for song in songs {
         sqlx::query(
             "INSERT INTO songs (id, title, artist, duration, file_path, uploaded_by)
-             VALUES ($1, $2, 'skip-regression', 1, '/tmp/skip-regression', $3)",
+             VALUES ($1, $2, 'skip-regression', 1, '/dev/null', $3)",
         )
         .bind(song.song_id)
         .bind(&song.title)
@@ -2421,7 +3036,7 @@ async fn replace_persisted_successor(db: &sqlx::PgPool, station_id: Uuid, remove
         .unwrap();
     sqlx::query(
         "INSERT INTO songs (id, title, artist, duration, file_path, uploaded_by)
-         VALUES ($1, $2, 'skip-regression', 1, '/tmp/skip-regression', $3)",
+         VALUES ($1, $2, 'skip-regression', 1, '/dev/null', $3)",
     )
     .bind(inserted.song_id)
     .bind(&inserted.title)
@@ -4556,7 +5171,7 @@ async fn replacenext_desired_hands_over_at_runtime_before_realign_completion() {
         replace_persisted_successor(&db.pool, station_id, &b_key, &c).await;
         sqlx::query(
             "INSERT INTO songs (id, title, artist, duration, file_path, uploaded_by)
-             VALUES ($1, $2, 'skip-regression', 1, '/tmp/skip-regression', $3)",
+             VALUES ($1, $2, 'skip-regression', 1, '/dev/null', $3)",
         )
         .bind(d.song_id)
         .bind(&d.title)
@@ -4963,7 +5578,7 @@ async fn idle_runtime_queues_only_one_resume_replace_while_one_is_in_flight() {
 
 #[ignore]
 #[tokio::test]
-async fn idle_runtime_retries_a_failed_auto_resume_on_the_next_tick() {
+async fn idle_runtime_retries_a_failed_auto_resume() {
     let song = queued_song("A", 0);
     let fresh = queued_song("B", 1);
     let pipeline = Arc::new(RecordingPipeline::new());
@@ -5002,9 +5617,9 @@ async fn idle_runtime_retries_a_failed_auto_resume_on_the_next_tick() {
         }
     })
     .await
-    .expect("the idle tick must retry the failed resume");
+    .expect("the failed resume must be retried");
     assert_eq!(pipeline.count(Call::Replace), 3);
-    assert_eq!(pipeline.count(Call::Stop), 1);
+    assert_eq!(pipeline.count(Call::Stop), 2, "a retry begins with a clean pipeline");
     runtime.shutdown().await.unwrap();
 }
 
@@ -7160,6 +7775,8 @@ async fn a_dj_on_air_is_the_status_until_the_show_ends() {
                 artist,
                 duration: 0,
                 live: Some(status),
+                recovering: false,
+                emergency: None,
             } = event
             else {
                 panic!("{event:?}");
@@ -7183,6 +7800,41 @@ impl HoldFixture {
     /// Puts a jingle over a song, or over whatever plays now, and returns its
     /// queue item id.
     async fn lay_over(&self, db: &sqlx::PgPool, song: Option<usize>, placement: Placement) -> Uuid {
+        let play = PlaySettings {
+            mode: Mode::Overlay,
+            overlay_offset_ms: 2_000,
+            duck_db: -20.0,
+            ..PlaySettings::default()
+        };
+        self.insert_over(db, song, placement, play).await
+    }
+
+    /// Puts a jingle of 2.5 s over the end of a song, which keeps the next one
+    /// waiting for 1.5 s.
+    async fn bridge_behind(&self, db: &sqlx::PgPool, song: usize) -> Uuid {
+        let play = PlaySettings {
+            mode: Mode::Bridge,
+            lead_in_ms: 500,
+            lead_out_ms: 500,
+            ..PlaySettings::default()
+        };
+        self.insert_over(db, Some(song), Placement::After, play).await
+    }
+
+    /// How long the staged song was to wait, in milliseconds, for each roll.
+    fn waits(&self) -> Vec<u128> {
+        let rolls = self.pipeline.rolls();
+        let waits = rolls.iter().map(|roll| match &roll.change {
+            RollingChange::Attach(next)
+            | RollingChange::ReplaceNext {
+                replacement: Some(next), ..
+            } => next.track.wait.as_millis(),
+            RollingChange::ReplaceNext { replacement: None, .. } => panic!("a song follows"),
+        });
+        waits.collect()
+    }
+
+    async fn insert_over(&self, db: &sqlx::PgPool, song: Option<usize>, placement: Placement, play: PlaySettings) -> Uuid {
         let (id,): (Uuid,) = sqlx::query_as(
             "WITH jingle_set AS (INSERT INTO station_jingle_sets (station_id, name) VALUES ($1, gen_random_uuid()::text) RETURNING id)
              INSERT INTO station_jingles (set_id, name, file_path, duration_ms, cue_in, cue_out)
@@ -7192,12 +7844,6 @@ impl HoldFixture {
         .fetch_one(db)
         .await
         .unwrap();
-        let play = PlaySettings {
-            mode: Mode::Overlay,
-            overlay_offset_ms: 2_000,
-            duck_db: -20.0,
-            ..PlaySettings::default()
-        };
         let jingle = Content::Jingle(Jingle { id, duration_ms: 2_500 });
         let over = song.map(|index| self.songs[index].queue_item_id);
         let mut tx = begin_queue_change(db, self.station_id).await.unwrap();
@@ -7325,6 +7971,64 @@ async fn a_skip_a_dj_or_a_removed_song_takes_its_overlays_back() {
         fixture.runtime.hold().await.unwrap();
         fixture.runtime.barrier().await.unwrap();
         assert!(fixture.on_deck().is_empty(), "nothing may wait for the end of the show");
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_next_song_waits_for_a_bridge_until_nothing_more_is_heard_of_it() {
+    crate::test_db::run_with_test_db(async |db| {
+        let db = &db.pool;
+        let fixture = HoldFixture::playing(db, &["A", "B", "C"]).await;
+        let bridge = fixture.bridge_behind(db, 0).await;
+        fixture.reload_from(db).await;
+        testsupport::wait_for("B to wait", || fixture.waits() == [1_500]).await;
+        let snapshot = fixture.runtime.test_snapshot().await.unwrap();
+        assert_eq!(snapshot.planned_next, Some(StationController::key_of(&fixture.songs[1])));
+        assert_eq!(fixture.on_deck(), [bridge]);
+        let item = fixture.songs[0].queue_item_id;
+        assert_eq!(fixture.deck.overlays()[0].2, Cue::Bridge { item, start: -22_050 });
+
+        // It is heard. Nothing changes for B.
+        fixture.runtime.overlay_taken(bridge).await;
+        fixture.reload_from(db).await;
+        assert_eq!(fixture.consumed(db).await, [bridge]);
+        assert_eq!(fixture.waits(), [1_500]);
+
+        fixture.runtime.overlay_missed(bridge).await;
+        testsupport::wait_for("B to follow at once", || fixture.waits() == [1_500, 0]).await;
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_removed_bridge_or_a_skip_ends_the_wait() {
+    crate::test_db::run_with_test_db(async |db| {
+        let db = &db.pool;
+        let mut fixture = HoldFixture::playing(db, &["A", "B", "C"]).await;
+        let removed = fixture.bridge_behind(db, 0).await;
+        fixture.reload_from(db).await;
+        testsupport::wait_for("B to wait", || fixture.waits() == [1_500]).await;
+        sqlx::query("DELETE FROM station_queue WHERE id = $1")
+            .bind(removed)
+            .execute(db)
+            .await
+            .unwrap();
+        fixture.reload_from(db).await;
+        testsupport::wait_for("B to follow at once", || fixture.waits() == [1_500, 0]).await;
+        assert!(fixture.on_deck().is_empty());
+
+        let skipped = fixture.bridge_behind(db, 0).await;
+        fixture.reload_from(db).await;
+        testsupport::wait_for("B to wait again", || fixture.waits() == [1_500, 0, 1_500]).await;
+        assert_eq!(fixture.on_deck(), [skipped]);
+        fixture.runtime.skip().await.unwrap();
+        fixture.expect_song("B").await;
+        fixture.runtime.barrier().await.unwrap();
+        assert!(fixture.on_deck().is_empty(), "the end of A is not heard");
+        assert_eq!(fixture.waits().len(), 3, "C was staged without a wait");
         fixture.runtime.shutdown().await.unwrap();
     })
     .await;

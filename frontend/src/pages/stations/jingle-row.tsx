@@ -13,8 +13,10 @@ import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { fmt, GripDots } from "@/components/queue";
 import { RowActionsMenu } from "@/components/row-actions-menu";
+import { ValidityChip } from "@/components/validity-chip";
 import { useAuth } from "@/hooks/use-auth";
 import { useUpdateJingle } from "@/hooks/use-jingles";
+import { usePeriodText } from "@/hooks/use-period-text";
 import { formatBytes } from "@/lib/format-bytes";
 import { reportHttpError } from "@/lib/report-error";
 import { jingleUrl } from "@/lib/services/jingles";
@@ -44,6 +46,7 @@ export function JingleRow({
   const { token } = useAuth();
   const { showError } = useSnackbar();
   const updateJingle = useUpdateJingle(stationId);
+  const period = usePeriodText()(jingle);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: jingle.id,
     disabled: !onMove,
@@ -88,11 +91,15 @@ export function JingleRow({
           {playing ? <Close /> : <PlayArrow />}
         </IconButton>
         <Box sx={{ flex: 1, minWidth: 0, opacity: enabled ? 1 : 0.6 }}>
-          <Typography variant="body2" sx={{ fontWeight: 500, overflowWrap: "anywhere" }}>
-            {name}
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 500, overflowWrap: "anywhere" }}>
+              {name}
+            </Typography>
+            <ValidityChip dates={jingle} />
+          </Box>
           <Typography variant="caption" color="text.secondary">
             {fmt(Math.max(1, Math.round(jingle.duration_ms / 1000)))} · {formatBytes(jingle.file_size)}
+            {period && ` · ${period}`}
           </Typography>
         </Box>
         <Switch

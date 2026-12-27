@@ -54,7 +54,7 @@ export function InsertDialog({
   const [playback, setPlayback] = useState({ ...DEFAULT_PLAYBACK, placement });
 
   const anchor = item ? "item" : "now";
-  const overlay = playback.mode === "overlay";
+  const { mode } = playback;
   const { isPending, error, reset } = kind === "tts" ? insertTts : queueJingle;
   const refusal = refusalOf(error);
   const chosen = kind === "tts" ? templateId !== "" : jingle !== null;
@@ -62,7 +62,7 @@ export function InsertDialog({
   const handleInsert = () => {
     const position: BlockPosition = {
       ...(item && { queue_item_id: item.id, placement: playback.placement }),
-      ...(overlay && formToPlayback(playback)),
+      ...(mode !== "insert" && formToPlayback(playback)),
     };
     const callbacks = {
       onSuccess: onClose,
@@ -74,17 +74,21 @@ export function InsertDialog({
     else if (jingle) queueJingle.mutate({ ...jingle, ...position }, callbacks);
   };
 
-  const place = item
-    ? t(`${kind === "tts" ? "tts-rules" : "jingles"}:insert_${playback.placement}_song`, { title: item.title })
-    : t(kind === "tts" ? "tts-rules:insert_at_end" : "jingles:insert_at_end");
+  const describePlace = () => {
+    if (mode === "overlay") return item ? t("insert_over_item", { title: item.title }) : t("insert_over_now");
+    if (mode === "bridge") {
+      return item ? t(`insert_bridge_${playback.placement}`, { title: item.title }) : t("insert_bridge_now");
+    }
+    return item
+      ? t(`${kind === "tts" ? "tts-rules" : "jingles"}:insert_${playback.placement}_song`, { title: item.title })
+      : t(kind === "tts" ? "tts-rules:insert_at_end" : "jingles:insert_at_end");
+  };
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
       <DialogTitle id={titleId}>{t(kind === "tts" ? "tts-rules:insert" : "jingles:insert")}</DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <DialogContentText sx={{ overflowWrap: "anywhere" }}>
-          {!overlay ? place : item ? t("insert_over_item", { title: item.title }) : t("insert_over_now")}
-        </DialogContentText>
+        <DialogContentText sx={{ overflowWrap: "anywhere" }}>{describePlace()}</DialogContentText>
         {kind === "tts" ? (
           <TtsTemplateSelect stationId={stationId} value={templateId} onChange={setTemplateId} />
         ) : (
@@ -109,7 +113,7 @@ export function InsertDialog({
           disabled={!chosen || !isPlaybackValid(playback, anchor) || isPending}
           onClick={handleInsert}
         >
-          {isPending ? t("common:adding") : overlay && !item ? t("play_now") : t("common:add")}
+          {isPending ? t("common:adding") : mode === "overlay" && !item ? t("play_now") : t("common:add")}
         </Button>
       </DialogActions>
     </Dialog>

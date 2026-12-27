@@ -546,27 +546,6 @@
           }
         }
       }
-    },
-    "/auth/sign-out": {
-      "post": {
-        "tags": [
-          "Accounts"
-        ],
-        "operationId": "noteSignOut",
-        "summary": "Note the end of a session",
-        "description": "For the activity log only. The client forgets its tokens itself; to make them invalid use `/account/sign-out-everywhere`.",
-        "x-internal": true,
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Noted"
-          }
-        }
-      }
     }
   },
   "components": {
@@ -676,7 +655,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Null once the account is deleted"
+            "description": "Null once the account is deleted, and for DJs, whose accounts belong to a station"
           },
           "username": {
             "type": "string",

@@ -2,6 +2,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::auth::models::*;
+use crate::auth::sessions;
 use crate::errors::{AppError, DbResult};
 
 const USER_RESPONSE: &str = "SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.last_login_at, u.created_at, \
@@ -29,6 +30,38 @@ pub async fn find_user_by_id(db: &PgPool, id: Uuid) -> Result<Option<User>, AppE
         .fetch_optional(db)
         .await
         .db_error("failed to find user")
+}
+
+/// An account together with one of its sessions.
+#[derive(sqlx::FromRow)]
+pub struct SignedIn {
+    #[sqlx(flatten)]
+    pub user: User,
+    /// `false` when the session has ended or never was.
+    pub has_session: bool,
+    pub last_use_outdated: bool,
+}
+
+pub async fn find_session(db: &PgPool, user_id: Uuid, session: Uuid) -> Result<Option<SignedIn>, AppError> {
+    sqlx::query_as(
+        "SELECT u.*, s.id IS NOT NULL AS has_session, COALESCE(s.last_used_at < NOW() - INTERVAL '1 minute', false) AS last_use_outdated \
+         FROM users u LEFT JOIN user_sessions s ON s.id = $2 AND s.user_id = u.id AND s.expires_at > NOW() \
+         WHERE u.id = $1",
+    )
+    .bind(user_id)
+    .bind(session)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to find user and session")
+}
+
+/// Writes at most once a minute, even when many requests come at once.
+pub async fn note_session_use(db: &PgPool, session: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE user_sessions SET last_used_at = NOW() WHERE id = $1 AND last_used_at < NOW() - INTERVAL '1 minute'")
+        .bind(session)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn find_user_response(db: &PgPool, id: Uuid) -> Result<Option<UserResponse>, AppError> {
@@ -131,6 +164,9 @@ pub async fn update_user(db: &PgPool, id: Uuid, changes: &UserChanges) -> Result
     .execute(&mut *tx)
     .await
     .db_error("failed to update user")?;
+    if sign_out {
+        sessions::end_all(&mut tx, id).await?;
+    }
     if role != Role::User {
         replace_roles(&mut tx, id, &[]).await?;
     } else if let Some(role_ids) = &changes.role_ids {
@@ -185,9 +221,9 @@ pub async fn set_display_name(db: &PgPool, id: Uuid, display_name: &str) -> Resu
     Ok(())
 }
 
-/// Replaces the password that was checked on `user` and ends all sessions.
-/// `None` when the account changed in the meantime.
-pub async fn change_password(db: &PgPool, user: &User, password_hash: &str) -> Result<Option<User>, AppError> {
+/// Replaces the password that was checked on `user`, after which no token
+/// issued before works. `None` when the account changed in the meantime.
+pub async fn change_password(conn: &mut PgConnection, user: &User, password_hash: &str) -> Result<Option<User>, AppError> {
     sqlx::query_as(
         "UPDATE users SET password_hash = $3, token_version = token_version + 1, updated_at = NOW() \
          WHERE id = $1 AND token_version = $2 AND is_active RETURNING *",
@@ -195,18 +231,20 @@ pub async fn change_password(db: &PgPool, user: &User, password_hash: &str) -> R
     .bind(user.id)
     .bind(user.token_version)
     .bind(password_hash)
-    .fetch_optional(db)
+    .fetch_optional(conn)
     .await
     .db_error("failed to change password")
 }
 
-pub async fn sign_out_everywhere(db: &PgPool, id: Uuid) -> Result<(), AppError> {
-    sqlx::query("UPDATE users SET token_version = token_version + 1 WHERE id = $1")
+/// `false` when there is no such account.
+pub async fn sign_out_everywhere(conn: &mut PgConnection, id: Uuid) -> Result<bool, AppError> {
+    let result = sqlx::query("UPDATE users SET token_version = token_version + 1 WHERE id = $1")
         .bind(id)
-        .execute(db)
+        .execute(&mut *conn)
         .await
         .db_error("failed to sign out")?;
-    Ok(())
+    sessions::end_all(conn, id).await?;
+    Ok(result.rows_affected() > 0)
 }
 
 /// The stored state of the codes from an authenticator app.
@@ -315,9 +353,9 @@ pub async fn remove_two_factor(conn: &mut PgConnection, user_id: Uuid) -> Result
     Ok(())
 }
 
-/// Ends the sessions the account had when `user` was loaded. `None` when it
-/// changed in the meantime.
-pub async fn end_sessions(conn: &mut PgConnection, user: &User) -> Result<Option<User>, AppError> {
+/// Makes the tokens issued before `user` was loaded worthless, whatever
+/// session they belong to. `None` when the account changed in the meantime.
+pub async fn invalidate_tokens(conn: &mut PgConnection, user: &User) -> Result<Option<User>, AppError> {
     sqlx::query_as(
         "UPDATE users SET token_version = token_version + 1 \
          WHERE id = $1 AND token_version = $2 AND is_active AND role <> 'demo' RETURNING *",
@@ -326,21 +364,17 @@ pub async fn end_sessions(conn: &mut PgConnection, user: &User) -> Result<Option
     .bind(user.token_version)
     .fetch_optional(conn)
     .await
-    .db_error("failed to end sessions")
+    .db_error("failed to invalidate tokens")
 }
 
 /// Turns two-factor sign-in off for someone else and signs the account out
 /// everywhere. `false` when there is no such account.
 pub async fn reset_two_factor(db: &PgPool, user_id: Uuid) -> Result<bool, AppError> {
     let mut tx = db.begin().await.db_error("begin two-factor reset")?;
-    let result = sqlx::query("UPDATE users SET token_version = token_version + 1 WHERE id = $1")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await
-        .db_error("failed to sign out")?;
+    let found = sign_out_everywhere(&mut tx, user_id).await?;
     remove_two_factor(&mut tx, user_id).await?;
     tx.commit().await.db_error("commit two-factor reset")?;
-    Ok(result.rows_affected() > 0)
+    Ok(found)
 }
 
 /// Deletes the account. Its stations and playlists stay: another administrator

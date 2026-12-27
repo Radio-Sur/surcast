@@ -7,15 +7,15 @@ import Typography from "@mui/material/Typography";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/page-header";
-import { useChangePassword, useSignOutEverywhere, useUpdateAccount } from "@/hooks/use-account";
+import { useChangePassword, useUpdateAccount } from "@/hooks/use-account";
 import { useAuth } from "@/hooks/use-auth";
 import { ErrorCode } from "@/lib/error-codes";
 import { isHttpError } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
-import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { CurrentUser } from "@/types/accounts";
 import { ApiTokensSection } from "./api-tokens-section";
+import { SessionsSection } from "./sessions-section";
 import { TwoFactorSection } from "./two-factor-section";
 
 function Section({
@@ -171,35 +171,6 @@ function PasswordSection({ user }: { user: CurrentUser }) {
       >
         {t("account_password_change")}
       </Button>
-    </Section>
-  );
-}
-
-function SessionsSection() {
-  const { t } = useTranslation("auth");
-  const { showError } = useSnackbar();
-  const signOut = useSignOutEverywhere();
-  const [confirming, setConfirming] = useState(false);
-
-  return (
-    <Section title={t("account_sessions")} help={t("account_sessions_help")} onSubmit={() => setConfirming(true)}>
-      <Button type="submit" variant="outlined" color="error">
-        {t("account_sessions_button")}
-      </Button>
-      {confirming && (
-        <ConfirmDialog
-          title={t("account_sessions_confirm_title")}
-          message={t("account_sessions_confirm")}
-          confirmLabel={t("account_sessions_button")}
-          pending={signOut.isPending}
-          onConfirm={() =>
-            signOut.mutate(undefined, {
-              onError: (error) => reportHttpError(showError, error, t("account_sessions_failed")),
-            })
-          }
-          onClose={() => setConfirming(false)}
-        />
-      )}
     </Section>
   );
 }

@@ -43,6 +43,7 @@ import { ErrorDetails } from "@/components/error-details";
 import { MobileList } from "@/components/mobile-list";
 import { fmt, GripDots } from "@/components/queue";
 import { SongCover } from "@/components/song-cover";
+import { ValidityChip } from "@/components/validity-chip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { usePermissions } from "@/hooks/use-permissions";
 import {
@@ -114,9 +115,12 @@ function SortablePlaylistSongRow({
           )}
           <SongCover songId={song.song_id} hasCover={song.has_cover} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
-              {song.title}
-            </Typography>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
+                {song.title}
+              </Typography>
+              <ValidityChip dates={song} />
+            </Box>
             <Typography variant="caption" color="text.secondary" component="div" noWrap>
               {song.artist || "—"}
               {song.album ? ` · ${song.album}` : ""}
@@ -166,9 +170,12 @@ function SortablePlaylistSongRow({
         <SongCover songId={song.song_id} hasCover={song.has_cover} />
       </TableCell>
       <TableCell sx={{ maxWidth: 200 }}>
-        <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
-          {song.title}
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+            {song.title}
+          </Typography>
+          <ValidityChip dates={song} />
+        </Box>
         <Typography variant="caption" color="text.secondary" component="div" noWrap title={song.file_name}>
           {song.file_name}
         </Typography>

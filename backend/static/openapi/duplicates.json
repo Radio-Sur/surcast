@@ -1,0 +1,354 @@
+{
+  "paths": {
+    "/songs/duplicates": {
+      "get": {
+        "summary": "Find songs that are in the library twice",
+        "description": "Groups of songs with identical audio (`same_audio`), and of songs with the same artist and title whose length differs by at most two seconds (`similar`). Case, accents, punctuation and guests (\"feat.\") do not matter; a remix or a live version is another song. A song is in one group only. The audio of new songs is examined in the background.",
+        "tags": [
+          "Songs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "Groups per page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of groups, identical audio first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicatePage"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "listDuplicates"
+      }
+    },
+    "/songs/duplicates/merge": {
+      "post": {
+        "summary": "Merge songs into one",
+        "description": "The kept song takes the place of the others in playlists, station libraries, queues, the history and the progress of AutoDJ. A playlist that had several of them keeps the first place. Then the others are deleted together with their files. This cannot be undone.",
+        "tags": [
+          "Songs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "keep",
+                  "remove"
+                ],
+                "properties": {
+                  "keep": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "remove": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The kept song",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Song"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`remove` is empty or contains the song to keep"
+          },
+          "404": {
+            "description": "No such song"
+          },
+          "409": {
+            "description": "`SONG_ON_AIR`: one of the songs to remove is on air. `SONG_FILE_MISSING`: the file of the song to keep is not on the disk. Nothing was changed"
+          },
+          "500": {
+            "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
+          }
+        },
+        "operationId": "mergeDuplicates"
+      }
+    },
+    "/songs/duplicates/dismiss": {
+      "post": {
+        "summary": "Mark songs as different",
+        "description": "They are not shown as duplicates of each other any more.",
+        "tags": [
+          "Songs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "song_ids"
+                ],
+                "properties": {
+                  "song_ids": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Remembered"
+          },
+          "400": {
+            "description": "Fewer than two songs"
+          },
+          "404": {
+            "description": "No such song"
+          }
+        },
+        "operationId": "dismissDuplicates"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "NamedReference": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DuplicateCandidate": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "artist",
+          "album",
+          "duration",
+          "file_path",
+          "format",
+          "file_size",
+          "bitrate_kbps",
+          "loudness",
+          "has_cover",
+          "missing_since",
+          "valid_from",
+          "valid_until",
+          "created_at",
+          "playlists",
+          "stations",
+          "plays"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string"
+          },
+          "album": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Relative to the music folder"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extension of the file, e.g. `mp3`"
+          },
+          "file_size": {
+            "type": "integer",
+            "description": "Bytes"
+          },
+          "bitrate_kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "`null` when the file cannot be read"
+          },
+          "loudness": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "LUFS; `null` until the song was analyzed"
+          },
+          "has_cover": {
+            "type": "boolean"
+          },
+          "missing_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set when the file is gone"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedReference"
+            },
+            "description": "Playlists with the song"
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedReference"
+            },
+            "description": "Stations with the song in their library, as far as you may see them"
+          },
+          "plays": {
+            "type": "integer",
+            "description": "Times it was on air, on the stations you may see"
+          }
+        }
+      },
+      "DuplicateGroup": {
+        "type": "object",
+        "required": [
+          "kind",
+          "suggested_id",
+          "songs"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "same_audio",
+              "similar"
+            ]
+          },
+          "suggested_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The song worth keeping: the best quality, then the most used one"
+          },
+          "songs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidate"
+            },
+            "description": "Oldest first"
+          }
+        }
+      },
+      "DuplicatePage": {
+        "type": "object",
+        "required": [
+          "groups",
+          "total",
+          "unexamined",
+          "page",
+          "per_page"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateGroup"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Groups on all pages"
+          },
+          "unexamined": {
+            "type": "integer",
+            "description": "Songs whose audio was not compared yet"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

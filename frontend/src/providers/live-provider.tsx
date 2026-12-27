@@ -2,8 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { renewAccessToken } from "@/lib/api";
 import { WS_RECONNECT_BASE_MS, WS_RECONNECT_MAX_MS } from "@/lib/constants";
 import { reportHttpError } from "@/lib/report-error";
+import { hasExpired } from "@/lib/session";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { LiveListeners, QueueItem, StreamStatus } from "@/types";
 
@@ -39,6 +41,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCount = useRef(0);
+  /** The server did not accept the token of the last connection. */
+  const refused = useRef(false);
   const subCountsRef = useRef<Record<string, number>>({});
 
   const send = useCallback((msg: unknown) => {
@@ -106,7 +110,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
             return;
           }
           case "error": {
-            if (msg.code !== "STREAM_NOT_PLAYING") {
+            if (msg.code === "UNAUTHORIZED") {
+              refused.current = true;
+            } else if (msg.code !== "STREAM_NOT_PLAYING") {
               reportHttpError(
                 showError,
                 { code: msg.code ?? "STREAM_ERROR", diagnostic: msg.data },
@@ -136,6 +142,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
                     artist: data.artist ?? "",
                     duration: data.duration ?? 0,
                     live: data.live ?? null,
+                    recovering: data.recovering ?? false,
+                    emergency: data.emergency ?? null,
                   },
                   connected: true,
                 },
@@ -186,12 +194,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     let closed = false;
 
     function connect() {
-      if (closed) return;
+      refused.current = false;
       const ws = new WebSocket(wsUrl());
       wsRef.current = ws;
 
       ws.onopen = () => {
-        retryCount.current = 0;
         ws.send(JSON.stringify({ type: "auth", token }));
       };
 
@@ -199,16 +206,33 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
       ws.onclose = () => {
         setSocketConnected(false);
-        if (!closed) {
-          const delay = Math.min(WS_RECONNECT_BASE_MS * 2 ** retryCount.current, WS_RECONNECT_MAX_MS);
-          retryCount.current += 1;
-          reconnectTimer.current = setTimeout(connect, delay);
-        }
+        scheduleReconnect();
       };
 
       ws.onerror = () => {
         ws.close();
       };
+    }
+
+    function scheduleReconnect() {
+      if (closed) return;
+      const delay = Math.min(WS_RECONNECT_BASE_MS * 2 ** retryCount.current, WS_RECONNECT_MAX_MS);
+      retryCount.current += 1;
+      reconnectTimer.current = setTimeout(reconnect, delay);
+    }
+
+    async function reconnect() {
+      if (refused.current || hasExpired(token)) {
+        try {
+          // Another token starts this effect again, which connects.
+          if ((await renewAccessToken(token)) !== token) return;
+        } catch {
+          // Signed out, which ends this effect, or the server is out of reach.
+          scheduleReconnect();
+          return;
+        }
+      }
+      if (!closed) connect();
     }
 
     connect();

@@ -48,6 +48,8 @@ export function fakeJingle(overrides?: Partial<Jingle>): Jingle {
     duration_ms: 5_000,
     loudness: -16,
     last_queued_at: null,
+    valid_from: null,
+    valid_until: null,
     created_at: CREATED_AT,
     ...overrides,
   };
@@ -89,6 +91,9 @@ export function seedJingleRule(overrides?: Partial<JingleRule>): JingleRule {
     times: [],
     window_start: null,
     window_end: null,
+    holiday_rule: "any",
+    valid_from: null,
+    valid_until: null,
     ...INSERTED,
     created_at: CREATED_AT,
     updated_at: CREATED_AT,
@@ -217,4 +222,11 @@ export const jinglesHandlers = [
     }
     return HttpResponse.json({ id: `jingle-block-${nextId++}` }, { status: 201 });
   }),
+
+  http.post(`${BASE}/play`, async ({ request }) => {
+    const { jingle_id } = (await request.json()) as { jingle_id: string };
+    return jingles().some((jingle) => jingle.id === jingle_id && jingle.enabled) ? noContent() : notFound();
+  }),
+
+  http.post(`${BASE}/stop`, () => noContent()),
 ];

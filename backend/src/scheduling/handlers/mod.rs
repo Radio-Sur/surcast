@@ -27,6 +27,7 @@ const MAX_SONG_GAP: i32 = 1000;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .merge(super::holidays::routes())
         .route("/api/stations/{id}/clocks", get(clocks::list_clocks).post(clocks::create_clock))
         .route(
             "/api/stations/{id}/clocks/{clock_id}",

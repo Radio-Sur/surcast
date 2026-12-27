@@ -46,10 +46,21 @@ fn invalid_multipart(error: axum::extract::multipart::MultipartError) -> AppErro
 pub async fn upload_jingles(
     State(state): State<AppState>,
     UrlPath((station, set_id)): UrlPath<(String, Uuid)>,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> Result<(StatusCode, Json<UploadResponse>), AppError> {
     let station_id = find_station(&state.db, &station).await?;
     repository::find_set(&state.db, station_id, set_id).await?;
+    let response = store_files(&state, station_id, set_id, multipart).await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// Adds the uploaded files to a set, which may belong to a campaign.
+pub(crate) async fn store_files(
+    state: &AppState,
+    station_id: Uuid,
+    set_id: Uuid,
+    mut multipart: Multipart,
+) -> Result<UploadResponse, AppError> {
     let folder = Path::new(&state.config.jingles_dir).join(station_id.to_string());
     tokio::fs::create_dir_all(&folder).await.map_err(write_error)?;
 
@@ -94,7 +105,7 @@ pub async fn upload_jingles(
     if response.jingles.is_empty() && response.errors.is_empty() {
         return Err(AppError::bad_request("No file provided".into()));
     }
-    Ok((StatusCode::CREATED, Json(response)))
+    Ok(response)
 }
 
 /// Writes one uploaded file to disk. `None` when it is too large; the rest of
@@ -162,7 +173,7 @@ fn display_name(file_name: &str) -> String {
 /// Shows playback the queue without the deleted jingles, then deletes their
 /// files. One that is on air has its file open and plays on. Runs to the end
 /// even when the client is gone.
-pub(super) async fn finish_deletion(state: AppState, station_id: Uuid, files: Vec<PathBuf>) -> Result<(), AppError> {
+pub(crate) async fn finish_deletion(state: AppState, station_id: Uuid, files: Vec<PathBuf>) -> Result<(), AppError> {
     tokio::spawn(async move {
         let synced = sync_station(&state, station_id).await;
         for file in files {

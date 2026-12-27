@@ -67,7 +67,6 @@
   "dialog_validation_end_time": "Godzina zakończenia musi różnić się od godziny rozpoczęcia",
   "dialog_validation_playlist": "Wybierz playlistę",
   "dialog_validation_clock": "Wybierz zegar",
-  "dialog_validation_conflict": "Konflikt czasu z \"{{label}}\" — nie można dostosować.",
   "dialog_validation_no_slot": "Nie można automatycznie dostosować — brak dostępnego przedziału z powodu wielu nakładających się wydarzeń.",
   "dialog_validation_overlap": "{{message}}. Dostosuj godzinę ręcznie.",
   "dialog_create": "Utwórz",

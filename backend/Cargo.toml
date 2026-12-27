@@ -39,6 +39,7 @@ regex = "1"
 mime_guess = "2"
 # The version axum routes with, so that both match paths alike.
 matchit = "0.8"
+unicode-normalization = "0.1"
 libc = "0.2"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 hyper = { version = "1", features = ["server", "http1", "http2"] }

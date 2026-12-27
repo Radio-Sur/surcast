@@ -74,12 +74,14 @@ struct Chunk {
     starts_at: u64,
 }
 
-/// When an item is in the mixed audio, as running time of the pipeline. The
-/// end is the start of the next item, also when both overlap.
+/// When an item is in the mixed audio, as running time of the pipeline.
 pub(super) struct Slot {
     pub item: Uuid,
     pub start: Duration,
+    /// The start of the next item, whether both overlap or it waits.
     pub end: Option<Duration>,
+    /// The end of this item itself.
+    pub over: Option<Duration>,
 }
 
 impl Output {
@@ -110,10 +112,22 @@ impl Output {
         self.reading().schedule = schedule;
     }
 
+    /// The same after an item was `removed` or another one attached. What is
+    /// still being read of the items before stays known.
+    pub(super) fn update_schedule(&self, schedule: Vec<Slot>, removed: Option<Uuid>) {
+        let mut reading = self.reading();
+        let position = reading.running_time();
+        let is_known = |item: Uuid| schedule.iter().any(|slot| slot.item == item);
+        reading.schedule.retain(|slot| {
+            let is_read = slot.over.max(slot.end).is_some_and(|until| until > position);
+            is_read && Some(slot.item) != removed && !is_known(slot.item)
+        });
+        reading.schedule.extend(schedule);
+    }
+
     /// Running time up to which the audio was read.
     pub(super) fn position(&self) -> Duration {
-        let frames = self.reading().position.unwrap_or_default();
-        Duration::from_nanos(frames * 1_000_000_000 / u64::from(SAMPLE_RATE))
+        self.reading().running_time()
     }
 
     fn reading(&self) -> MutexGuard<'_, Reading> {
@@ -130,6 +144,12 @@ impl Output {
             offset: 0,
             starts_at,
         })
+    }
+}
+
+impl Reading {
+    fn running_time(&self) -> Duration {
+        Duration::from_nanos(self.position.unwrap_or_default() * 1_000_000_000 / u64::from(SAMPLE_RATE))
     }
 }
 
@@ -166,6 +186,12 @@ impl PcmSource for Program {
         self.0.reading().open
     }
 
+    fn is_paused(&self) -> bool {
+        let reading = self.0.reading();
+        // A stop also forgets the items.
+        !reading.open && !reading.schedule.is_empty()
+    }
+
     fn place(&self, item: Uuid) -> Option<Place> {
         let reading = self.0.reading();
         let position = reading.position? as i64;
@@ -174,6 +200,7 @@ impl PcmSource for Program {
         Some(Place {
             start: relative(slot.start),
             end: slot.end.map(relative),
+            over: slot.over.map(relative),
         })
     }
 }

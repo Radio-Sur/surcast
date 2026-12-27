@@ -253,6 +253,16 @@ describe("saving an event", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("saves on which days of the year an event takes place", async () => {
+    const { user, onClose } = open();
+    await choose(user, "Playlist", /Morning Mix/);
+    await choose(user, "On holidays", /^Only on holidays/);
+    expect(screen.getByText(/takes the place of other events/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved).toMatchObject({ holiday_rule: "only" });
+  });
+
   it("offers no clocks to demo accounts", async () => {
     setupAuth({ role: "demo" });
     const { user } = open();

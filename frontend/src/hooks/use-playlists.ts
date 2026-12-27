@@ -52,6 +52,16 @@ export function useDeletePlaylist() {
   });
 }
 
+/** What uses the playlist. Asked again each time, because the answer decides about deleting it. */
+export function usePlaylistUsage(id: string | null) {
+  return useQuery({
+    queryKey: ["playlist-usage", id],
+    queryFn: () => playlistsService.usage(id ?? ""),
+    enabled: !!id,
+    staleTime: 0,
+  });
+}
+
 export function usePlaylistSongs(id: string, page: number = 1, perPage: number = 50) {
   return useQuery({
     queryKey: ["playlists", id, "songs", page, perPage],

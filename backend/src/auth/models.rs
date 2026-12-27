@@ -221,6 +221,13 @@ pub struct Claims {
     /// Missing in tokens issued before versions existed.
     #[serde(default)]
     pub token_version: i32,
+    /// See `auth/sessions.rs`. Missing in the challenge of a login, and in
+    /// tokens issued before sessions existed, which no longer work.
+    #[serde(default, rename = "sid", skip_serializing_if = "Option::is_none")]
+    pub session: Option<Uuid>,
+    /// Hash of the refresh token this one took the place of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,4 +237,6 @@ pub enum TokenPurpose {
     Refresh,
     /// Proves that the password was right; good for the second step only.
     TwoFactor,
+    /// A DJ on their own page. Opens nothing of the panel, see `live::portal`.
+    Dj,
 }

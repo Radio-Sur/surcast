@@ -21,6 +21,7 @@ import { NowPlaying } from "@/components/queue/now-playing";
 import { NowPlayingLive } from "@/components/queue/now-playing-live";
 import { ScheduleInfoBanner } from "@/components/schedule/schedule-info-banner";
 import { useAuth } from "@/hooks/use-auth";
+import { useHolidays } from "@/hooks/use-holidays";
 import { useSchedules } from "@/hooks/use-schedules";
 import { useRemoveFromQueue, useRemovePlaylistFromQueue } from "@/hooks/use-station-queue";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
@@ -125,6 +126,7 @@ export function QueueSection(props: QueueSectionProps) {
     isError: schedulesError,
     error: schedulesLoadError,
   } = useSchedules(stationId);
+  const { data: holidays } = useHolidays(stationId);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Demo accounts may neither generate speech nor use jingles.
   const canInsert = useAuth().user?.role !== "demo" && !readOnly;
@@ -256,6 +258,7 @@ export function QueueSection(props: QueueSectionProps) {
             ) : (
               <ScheduleInfoBanner
                 schedules={schedules}
+                holidays={holidays}
                 isLoading={schedulesLoading}
                 upcoming={queueSections.upcoming}
                 nowPlaying={queueSections.nowPlaying}

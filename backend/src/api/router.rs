@@ -129,6 +129,7 @@ pub fn create_router_with(
     let _ = lifecycle
         .stereo_tool
         .set(crate::stereo_tool::Installation::new(&config.stereo_tool_dir));
+    let _ = lifecycle.recordings_dir.set((&config.recordings_dir).into());
     let state = AppState {
         auth_db: db.clone(),
         demos,
@@ -312,6 +313,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
                 .put(playlists::handlers::update_playlist)
                 .delete(playlists::handlers::delete_playlist),
         )
+        .route("/api/playlists/{id}/usage", get(playlists::handlers::get_playlist_usage))
         .route(
             "/api/playlists/{id}/songs",
             get(playlists::handlers::list_playlist_songs).post(playlists::handlers::add_playlist_songs),
@@ -426,11 +428,17 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/admin/tts/python/setup", post(tts::handlers::setup_python))
         .route("/api/admin/tts/python/packages", post(tts::handlers::install_package))
         .route("/api/admin/tts/python/packages/{name}", delete(tts::handlers::uninstall_package))
+        .merge(auth::sessions::routes())
         .merge(auth::two_factor::routes())
         .merge(crate::backups::routes())
+        .merge(crate::campaigns::routes())
+        .merge(crate::emergency::routes())
         .merge(crate::jingles::routes())
         .merge(crate::logs::routes())
+        .merge(crate::program_recording::routes())
         .merge(scheduling::routes())
+        .merge(songs::handlers::duplicates::routes())
+        .merge(songs::handlers::tags::routes())
         .merge(crate::stereo_tool::routes())
         .merge(crate::web::routes())
         .merge(crate::webhooks::routes())
@@ -449,9 +457,11 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/auth/login", axum::routing::post(auth::handlers::login))
         .route("/api/auth/refresh", axum::routing::post(auth::handlers::refresh))
         .route("/api/ws", get(stations::handlers::global_ws))
+        .merge(auth::sessions::sign_out_routes())
         .merge(auth::two_factor::login_routes())
         .merge(crate::events::gateway::routes())
         .merge(icecast::proxy::routes())
+        .merge(live::portal::routes())
         .merge(protected_routes)
         .route("/api/v1/openapi.json", get(openapi_json))
         .route("/api/docs", get(docs_page))

@@ -31,7 +31,7 @@ use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
 /// A normal queued song: distinct queue and song ids, title and position set
-/// by the caller, everything else at neutral defaults.
+/// by the caller, everything else at neutral defaults. Its file is readable.
 pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
     SongInfo {
         queue_item_id: Uuid::new_v4(),
@@ -39,13 +39,14 @@ pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
         title: title.to_owned(),
         artist: String::new(),
         duration: 1,
-        file_path: String::new(),
+        file_path: "/dev/null".into(),
         position,
         cue_in: 0.0,
         cue_out: 0.0,
         cross_start_next: 0.0,
         analyzed: false,
         kind: QueueItemKind::Song,
+        is_spoken: false,
         show_title: true,
         loudness: None,
         true_peak_db: None,
@@ -86,6 +87,7 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
         analyzed: false,
         kind: QueueItemKind::Song,
         gain: 1.0,
+        wait: Duration::ZERO,
     }
 }
 

@@ -15,6 +15,7 @@ use super::{PcmBlock, CHANNELS, SAMPLE_RATE};
 /// PCM waiting for the encoder plus encoded data waiting for the consumer,
 /// each in this many seconds at most. Reaching it means the consumer is stuck.
 const MAX_BACKLOG_SECONDS: u64 = 10;
+const MAX_PCM: u64 = SAMPLE_RATE as u64 * CHANNELS as u64 * 2 * MAX_BACKLOG_SECONDS;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncoderError {
@@ -118,8 +119,7 @@ impl Encoder {
 
     /// Queues one block. Never blocks.
     pub fn push(&mut self, block: &PcmBlock) -> Result<(), EncoderError> {
-        let max_pcm = u64::from(SAMPLE_RATE) * CHANNELS as u64 * 2 * MAX_BACKLOG_SECONDS;
-        if self.source.current_level_bytes() > max_pcm || self.running.pending_bytes.load(Ordering::Relaxed) > self.max_pending_bytes {
+        if self.source.current_level_bytes() > MAX_PCM || self.running.pending_bytes.load(Ordering::Relaxed) > self.max_pending_bytes {
             return Err(EncoderError::Overflow);
         }
         // Copies the header only; the samples stay shared between encoders.
@@ -136,6 +136,11 @@ impl Encoder {
             .push_buffer(buffer)
             .map(|_| ())
             .map_err(|error| EncoderError::Failed(error.to_string()))
+    }
+
+    /// Whether half of what [`Self::push`] accepts is waiting already.
+    pub fn is_behind(&self) -> bool {
+        self.source.current_level_bytes() > MAX_PCM / 2 || self.running.pending_bytes.load(Ordering::Relaxed) > self.max_pending_bytes / 2
     }
 }
 

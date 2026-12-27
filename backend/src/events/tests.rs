@@ -348,6 +348,17 @@ fn every_event_is_documented_as_it_is_sent() {
         EventData::StationStopped {},
         EventData::PlaybackPaused {},
         EventData::PlaybackResumed {},
+        EventData::PlaybackFailed {
+            error: text(),
+            retry_in: 1,
+        },
+        EventData::PlaybackRecovered {},
+        EventData::EmergencyStarted {
+            song_id: id,
+            title: text(),
+            artist: text(),
+        },
+        EventData::EmergencyEnded {},
         EventData::LiveStarted {
             broadcast_id: id,
             streamer_id: id,

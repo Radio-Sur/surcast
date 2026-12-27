@@ -151,6 +151,7 @@ async fn a_restore_brings_back_every_value_and_file() {
         put(Path::new(&site.config.stereo_tool_dir).join("stereo_tool"), "program");
         put(Path::new(&site.config.recordings_dir).join("b1/show.mp3"), "talk");
         put(Path::new(&site.config.recordings_dir).join("b1/now.mp3.part"), "tal");
+        put(Path::new(&site.config.recordings_dir).join("b1/program/2026-01-02_03-00-00.mp3"), "all day");
 
         let mut conn = site.connect().await;
         let before = snapshot(&mut conn).await;
@@ -161,13 +162,24 @@ async fn a_restore_brings_back_every_value_and_file() {
         // The archive comes from a server with other directories.
         site.forge(&created.file_name, "moved.zip", |manifest, entries| {
             assert_eq!(manifest["skipped_count"], 0);
-            assert!(!entries.contains_key("database/tts_clips") && !entries.contains_key("database/upload_jobs"));
+            for table in [
+                "tts_clips",
+                "upload_jobs",
+                "user_sessions",
+                "station_streamer_sessions",
+                "station_program_recordings",
+            ] {
+                assert!(!entries.contains_key(&format!("database/{table}")), "{table}");
+            }
+            let recordings: Vec<_> = entries.keys().filter(|name| name.starts_with("files/recordings/")).collect();
+            assert_eq!(recordings, ["files/recordings/b1/show.mp3"], "whole programs are not included");
             manifest["directories"] = json!({"music": "/old/music", "jingles": "/old/jingles"});
         });
 
         // Everything changes: rows, passwords, files, the list of backups.
         conn.execute(
             "UPDATE users SET password_hash = 'new' WHERE username LIKE 'Za%'; \
+             DELETE FROM user_sessions WHERE refresh_hash = 'r3'; \
              DELETE FROM stations; DELETE FROM songs; DELETE FROM tts_settings; \
              DELETE FROM api_keys WHERE name = 'revoked'; \
              UPDATE api_keys SET scopes = ARRAY['metadata:read'] WHERE name = 'all'; \
@@ -243,6 +255,12 @@ async fn a_restore_brings_back_every_value_and_file() {
         // Only the account that differs has to sign in again.
         assert_eq!(token_version(&mut conn, ADMIN).await, 0);
         assert_eq!(token_version(&mut conn, "00000000-0000-0000-0000-0000000000a2").await, 1);
+        // Neither does a session come back that ended since the backup.
+        let sessions: Vec<String> = sqlx::query_scalar("SELECT refresh_hash FROM user_sessions")
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(sessions, ["r1"]);
         // Tokens do not get back what was taken from them.
         let tokens: Vec<(String, bool, Option<Vec<String>>)> =
             sqlx::query_as("SELECT name, is_active, scopes[1:1] FROM api_keys ORDER BY name")

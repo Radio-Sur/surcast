@@ -1,11 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import { api } from "@/lib/api";
+import type * as Constants from "@/lib/constants";
+import { fakeAuthResponse } from "@/mocks/accounts";
 import { fakeQueueItem, fakeStreamStatus } from "@/mocks/data";
 import { server } from "@/mocks/server";
 import { AuthProvider } from "@/providers/auth-provider";
@@ -13,6 +17,13 @@ import { LiveProvider, useLiveSocketConnected, useLiveStation, useLiveStatusUpda
 import { SnackbarProvider } from "@/providers/snackbar-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 import { setupAuth } from "@/test/test-utils";
+
+const { RECONNECT_MS } = vi.hoisted(() => ({ RECONNECT_MS: 7 }));
+
+vi.mock("@/lib/constants", async (original) => ({
+  ...(await original<typeof Constants>()),
+  WS_RECONNECT_BASE_MS: RECONNECT_MS,
+}));
 
 function createWrapper() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -42,6 +53,8 @@ function getWS(): MockWebSocket {
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
+  /** How the server answers the token. */
+  static onAuth: (socket: MockWebSocket, token: string) => void = (socket) => socket.accept();
   static OPEN = 1;
   static CONNECTING = 0;
   static CLOSING = 2;
@@ -63,8 +76,17 @@ class MockWebSocket {
     this.sentCommands.push(data);
     const parsed = JSON.parse(data);
     if (parsed.type === "auth") {
-      Promise.resolve().then(() => this.onmessage?.({ data: JSON.stringify({ type: "auth_ok" }) }));
+      Promise.resolve().then(() => MockWebSocket.onAuth(this, parsed.token));
     }
+  }
+
+  accept() {
+    this.onmessage?.({ data: JSON.stringify({ type: "auth_ok" }) });
+  }
+
+  refuse() {
+    this.onmessage?.({ data: JSON.stringify({ type: "error", code: "UNAUTHORIZED", data: "unauthorized" }) });
+    this.onclose?.({ code: 1005 });
   }
 
   close() {
@@ -74,7 +96,33 @@ class MockWebSocket {
 
   static clear() {
     MockWebSocket.instances = [];
+    MockWebSocket.onAuth = (socket) => socket.accept();
   }
+
+  /** The tokens of all connections so far. */
+  static tokens() {
+    return MockWebSocket.instances.flatMap((socket) =>
+      socket.sentCommands.slice(0, 1).map((command) => JSON.parse(command).token),
+    );
+  }
+}
+
+/** Answers a refresh with `fresh-access` and counts how often that happens. */
+function renewals(answer: () => Promise<number> | number = () => 200) {
+  const renewed = vi.fn();
+  server.use(
+    http.post("/api/auth/refresh", async () => {
+      renewed();
+      const status = await answer();
+      if (status !== 200) return HttpResponse.json(null, { status });
+      return HttpResponse.json({
+        ...fakeAuthResponse(),
+        access_token: "fresh-access",
+        refresh_token: "fresh-refresh",
+      });
+    }),
+  );
+  return renewed;
 }
 
 beforeEach(() => {
@@ -274,5 +322,90 @@ describe("LiveProvider", () => {
     expect(result.current.connected).toBe(false);
     expect(result.current.status).toBeNull();
     expect(result.current.queue).toBeNull();
+  });
+
+  it("renews a refused token once, together with requests, and connects with the new one", async () => {
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const renewed = renewals(async () => {
+      await gate;
+      return 200;
+    });
+    const refusedRequest = vi.fn();
+    server.use(
+      http.get("/api/test-shared", ({ request }) => {
+        if (request.headers.get("Authorization") === "Bearer fresh-access") return HttpResponse.json({ ok: true });
+        refusedRequest();
+        return HttpResponse.json(null, { status: 401 });
+      }),
+    );
+    MockWebSocket.onAuth = (socket, token) => (token === "fresh-access" ? socket.accept() : socket.refuse());
+    const { result } = renderHook(() => useLiveSocketConnected(), { wrapper: createWrapper() });
+    await waitFor(() => expect(renewed).toHaveBeenCalled());
+    const request = api.get("/test-shared");
+    await waitFor(() => expect(refusedRequest).toHaveBeenCalled());
+    finish();
+
+    expect((await request).data).toEqual({ ok: true });
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(MockWebSocket.tokens()).toEqual(["mock-token", "fresh-access"]);
+    expect(renewed).toHaveBeenCalledOnce();
+    expect(localStorage.getItem("refresh_token")).toBe("fresh-refresh");
+    expect(document.body).not.toHaveTextContent("Please sign in to continue.");
+  });
+
+  it("does not send a token again that has expired while the socket was open", async () => {
+    const expired = `header.${btoa(JSON.stringify({ exp: 1_000_000_000 }))}.signature`;
+    localStorage.setItem("access_token", expired);
+    const renewed = renewals();
+    const { result } = renderHook(() => useLiveSocketConnected(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current).toBe(true));
+    act(() => getWS().onclose?.({ code: 1005 }));
+    expect(result.current).toBe(false);
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(MockWebSocket.tokens()).toEqual([expired, "fresh-access"]);
+    expect(renewed).toHaveBeenCalledOnce();
+  });
+
+  it("stays signed in and tries again while the server cannot renew the token", async () => {
+    const answers = [503, 502];
+    const renewed = renewals(() => answers.shift() ?? 200);
+    MockWebSocket.onAuth = (socket, token) => (token === "fresh-access" ? socket.accept() : socket.refuse());
+    const { result } = renderHook(() => useLiveSocketConnected(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(renewed).toHaveBeenCalledTimes(3);
+    expect(MockWebSocket.tokens()).toEqual(["mock-token", "fresh-access"]);
+  });
+
+  it("signs out when the session has ended", async () => {
+    const renewed = renewals(() => 401);
+    MockWebSocket.onAuth = (socket) => socket.refuse();
+    renderHook(() => useLiveSocketConnected(), { wrapper: createWrapper() });
+    await waitFor(() => expect(localStorage.getItem("access_token")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, RECONNECT_MS * 10));
+    expect(MockWebSocket.tokens()).toEqual(["mock-token"]);
+    expect(renewed).toHaveBeenCalledOnce();
+  });
+
+  it("waits longer each time until the server has accepted the sign-in", async () => {
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const waits = () =>
+      timer.mock.calls
+        .map(([, delay]) => delay ?? 0)
+        .filter((delay) => Number.isInteger(Math.log2(delay / RECONNECT_MS)));
+    // The connection opens every time, but breaks before the answer.
+    MockWebSocket.onAuth = (socket) => socket.onclose?.({ code: 1006 });
+    const { result } = renderHook(() => useLiveSocketConnected(), { wrapper: createWrapper() });
+    await waitFor(() => expect(waits().length).toBeGreaterThanOrEqual(3));
+    expect(waits().slice(0, 3)).toEqual([RECONNECT_MS, 2 * RECONNECT_MS, 4 * RECONNECT_MS]);
+
+    MockWebSocket.onAuth = (socket) => socket.accept();
+    await waitFor(() => expect(result.current).toBe(true));
+    const before = waits().length;
+    act(() => MockWebSocket.instances.at(-1)?.onclose?.({ code: 1006 }));
+    expect(waits()[before]).toBe(RECONNECT_MS);
+    timer.mockRestore();
   });
 });

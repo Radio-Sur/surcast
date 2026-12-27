@@ -58,7 +58,7 @@
     },
     "programming": {
       "label": "Program",
-      "help": "Harmonogram, AutoDJ, dżingle, zapowiedzi i utwory, które może grać stacja."
+      "help": "Harmonogram, AutoDJ, dżingle, reklamy, zapowiedzi i utwory, które może grać stacja."
     },
     "library": {
       "label": "Biblioteka muzyki",
@@ -78,7 +78,7 @@
     },
     "recordings": {
       "label": "Nagrania",
-      "help": "Odczyt: pobieranie nagranych audycji. Zmiany: usuwanie nagrań."
+      "help": "Odczyt: pobieranie nagrań audycji i programu. Zmiany: usuwanie ich i ustawienia nagrywania programu."
     },
     "reports": {
       "label": "Raporty",

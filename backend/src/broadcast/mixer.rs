@@ -1,5 +1,5 @@
-//! Decides what is heard: AutoDJ, the DJ, or a transition between them, and
-//! the clips over AutoDJ.
+//! Decides what is heard: AutoDJ, the DJ, or a transition between them, the
+//! clips over AutoDJ, and the jingles over everything.
 //! Pure sample arithmetic without threads, clocks or GStreamer.
 
 use std::collections::VecDeque;
@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::deck::Deck;
+use super::emergency::Emergency;
 use super::overlay::{Overlay, Overlays, Place};
 use super::{samples_in_ms, BLOCK_SAMPLES, CHANNELS};
 
@@ -19,6 +21,11 @@ pub(crate) trait PcmSource: Send {
     /// False while it is paused or stopped, whatever it still holds.
     fn is_open(&self) -> bool {
         true
+    }
+
+    /// Whether it was paused in the middle of something that will go on.
+    fn is_paused(&self) -> bool {
+        false
     }
 
     /// Where an item lies. `None` for one that is not known (any more).
@@ -64,13 +71,25 @@ pub(crate) enum MixerEvent {
     PlayoutNeeded,
     /// Nothing is left of this DJ. Not sent for a DJ replaced by the next one.
     Over(Uuid),
-    /// This clip will be heard after the one that is heard now. Nothing but a
-    /// DJ takes its turn away.
+    /// This clip will be heard, very soon or after the one that is heard now.
+    /// Nothing but a DJ or a skip takes its turn away.
     OverlayTaken(Uuid),
     /// The program is being turned down for this clip.
     OverlayBegun(Uuid),
     /// This clip is over, was cut off, or did not get its turn in time.
     OverlayOver(Uuid),
+    /// A jingle started by hand is heard from now on.
+    DeckBegun,
+    /// It is over, or was replaced or stopped. Always follows `DeckBegun`.
+    DeckOver,
+    /// A song that can stand in for the playout is needed soon.
+    EmergencyNeeded,
+    /// The one supplied last cannot be played. Another one is needed.
+    EmergencyUnplayable,
+    /// It is heard from now on, see [`Emergency::track`].
+    EmergencyBegun,
+    /// The playout, or a DJ, is heard again. Follows the last `EmergencyBegun`.
+    EmergencyOver,
 }
 
 /// A linear change of volume, counted in frames.
@@ -198,6 +217,10 @@ pub(crate) struct ProgramMixer {
     pending_holds: usize,
     /// Never begin over a DJ, or while one is about to be heard.
     overlays: Overlays,
+    /// Laid over everything else.
+    pub deck: Deck,
+    /// Heard while neither a DJ nor the playout delivers.
+    pub emergency: Emergency,
 }
 
 impl ProgramMixer {
@@ -209,6 +232,8 @@ impl ProgramMixer {
             fade_in: Ramp::DONE,
             pending_holds: 0,
             overlays: Overlays::new(),
+            deck: Deck::new(),
+            emergency: Emergency::new(),
         }
     }
 
@@ -217,7 +242,7 @@ impl ProgramMixer {
         self.overlays.add(overlay);
     }
 
-    /// Takes back a clip, unless it is heard or will follow the one that is.
+    /// Takes back a clip, unless it is heard or will be for certain.
     pub fn remove_overlay(&mut self, id: Uuid) -> Option<Overlay> {
         self.overlays.remove(id)
     }
@@ -256,20 +281,22 @@ impl ProgramMixer {
 
     /// Fills `out`, whole frames of at most one block, and appends what
     /// happened to `events`.
-    pub fn render(&mut self, playout: &mut dyn PcmSource, mut out: &mut [i16], events: &mut Vec<MixerEvent>) {
-        while !out.is_empty() {
+    pub fn render(&mut self, playout: &mut dyn PcmSource, out: &mut [i16], events: &mut Vec<MixerEvent>) {
+        let mut rest = &mut *out;
+        while !rest.is_empty() {
             self.advance(events);
             let may_begin = self.on_air.is_none() && self.takeover.is_none() && self.pending_holds == 0;
             let overlay = self.overlays.advance(playout, may_begin, events);
-            let length = out.len().min(self.unchanged_samples()).min(overlay.saturating_mul(CHANNELS));
-            let (segment, rest) = out.split_at_mut(length);
-            self.render_segment(playout, segment);
+            let length = rest.len().min(self.unchanged_samples()).min(overlay.saturating_mul(CHANNELS));
+            let (segment, following) = rest.split_at_mut(length);
+            self.render_segment(playout, segment, events);
             self.overlays.mix(segment);
             if let Some(takeover) = &mut self.takeover {
                 takeover.fade_out(segment);
             }
-            out = rest;
+            rest = following;
         }
+        self.deck.mix(out, events);
     }
 
     /// Applies every change that is due before the next sample.
@@ -303,6 +330,7 @@ impl ProgramMixer {
                 return;
             }
             let dj = self.waiting.pop_front().expect("checked above");
+            self.emergency.yield_to_dj(events);
             events.push(MixerEvent::OnAir(dj.id));
             self.overlays.yield_to_dj(events);
             self.takeover = None;
@@ -331,7 +359,7 @@ impl ProgramMixer {
         takeover.min(on_air)
     }
 
-    fn render_segment(&mut self, playout: &mut dyn PcmSource, out: &mut [i16]) {
+    fn render_segment(&mut self, playout: &mut dyn PcmSource, out: &mut [i16], events: &mut Vec<MixerEvent>) {
         let held = self.pending_holds > 0;
         let fade_in = &mut self.fade_in;
         let mut read_playout = |out: &mut [i16]| {
@@ -345,6 +373,7 @@ impl ProgramMixer {
         let Some(OnAir { dj, delivery }) = &mut self.on_air else {
             let count = read_playout(out);
             out[count..].fill(0);
+            self.emergency.render(count, out, events);
             return;
         };
         if matches!(delivery, Delivery::Refilling) && dj.is_ready() {

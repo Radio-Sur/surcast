@@ -314,6 +314,7 @@ async fn invalid_rules_are_rejected(pool: PgPool) {
         json!({"pregenerate_songs": 101}),
         json!({"match_album": "x".repeat(256)}),
         json!({"name": "x".repeat(256)}),
+        json!({"valid_from": "2026-02-01", "valid_until": "2026-01-31"}),
     ] {
         let (status, body) = api.post(&api.rules_path(), rule(&template_id, change.clone())).await;
         assert_eq!((status, &body["code"]), (400, &json!("TTS_RULE_INVALID")), "{change}: {body}");

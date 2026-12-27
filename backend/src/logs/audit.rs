@@ -13,7 +13,7 @@ use axum::extract::{MatchedPath, Query, RawPathParams, Request, State};
 use axum::http::{Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::Router;
 use chrono::{DateTime, Utc};
 use jsonwebtoken::{decode, DecodingKey, Validation};
@@ -28,6 +28,8 @@ use crate::api::AppState;
 use crate::auth::middleware::{AuthUser, TokenGrant};
 use crate::auth::throttle::{network, ClientAddress};
 use crate::errors::{generic_code, AppError, DbResult, ErrorCode};
+use crate::live::portal::entered_station;
+use crate::live::repository::find_login_station;
 
 const QUEUE: usize = 1024;
 /// How often the program log says that entries are missing.
@@ -46,6 +48,8 @@ const NO_ANSWER: u16 = 499;
 const LOGIN: &str = "/api/auth/login";
 const SECOND_STEP: &str = "/api/auth/login/two-factor";
 const SETUP: &str = "/api/setup/init";
+const SIGN_OUT: &str = "/api/auth/sign-out";
+const DJ_LOGIN: &str = "/api/dj/login";
 
 /// They answer a question and change nothing.
 const NOT_CHANGES: [&str; 7] = [
@@ -59,14 +63,7 @@ const NOT_CHANGES: [&str; 7] = [
 ];
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/api/admin/audit", get(list::list))
-        .route("/api/auth/sign-out", post(sign_out))
-}
-
-/// The panel forgets its tokens on its own. This is how the log learns of it.
-async fn sign_out() -> StatusCode {
-    StatusCode::NO_CONTENT
+    Router::new().route("/api/admin/audit", get(list::list))
 }
 
 /// Who does something, and from where.
@@ -87,6 +84,9 @@ enum Account {
     /// Entered at a sign-in. Kept only if there is such an account: people
     /// type their password into the wrong field.
     Entered(String),
+    /// Entered at a sign-in to the DJ page and kept under the same condition,
+    /// which holds once `Record::station_id` is set. No account of the panel.
+    Dj { station: String, username: String },
 }
 
 #[derive(Debug)]
@@ -190,6 +190,18 @@ impl AuditLog {
         };
         self.changes(db).send(record);
     }
+
+    /// The end of a session at the wish of its owner. Not seen by [`record`],
+    /// because it also works with an expired token.
+    pub(crate) fn signed_out(&self, db: &PgPool, actor: &Actor) {
+        let account = Account::Known {
+            id: actor.user_id,
+            username: None,
+        };
+        let mut record = Record::new(account, actor.address, &Method::POST, SIGN_OUT.into(), SIGN_OUT);
+        record.status = StatusCode::NO_CONTENT.as_u16();
+        self.changes(db).send(record);
+    }
 }
 
 async fn write_all(
@@ -204,7 +216,11 @@ async fn write_all(
     loop {
         tokio::select! {
             record = records.recv() => {
-                let Some(record) = record else { return };
+                let Some(mut record) = record else { return };
+                if let Account::Dj { station, username } = &record.account {
+                    // Logged there; the entry goes without the name.
+                    record.station_id = find_login_station(&db, station, username).await.unwrap_or_default();
+                }
                 if let Some(limit) = &mut limit {
                     if !was_checked(&db, &record).await && !limit.admits(&record, Instant::now()) {
                         continue;
@@ -235,8 +251,9 @@ async fn was_checked(db: &PgPool, record: &Record) -> bool {
     match record.error_code {
         None => record.status < 400,
         Some("TWO_FACTOR_INVALID") => true,
+        Some("DJ_CREDENTIALS_INVALID") => record.station_id.is_some(),
         Some("AUTH_INVALID_CREDENTIALS") => match &record.account {
-            Account::Known { .. } => true,
+            Account::Known { .. } | Account::Dj { .. } => true,
             Account::Entered(name) => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)")
                 .bind(name)
                 .fetch_one(db)
@@ -284,6 +301,7 @@ async fn write(db: &PgPool, record: &Record) -> Result<(), sqlx::Error> {
     let (user_id, entered, username) = match &record.account {
         Account::Known { id, username } => (Some(id), None, username.as_deref()),
         Account::Entered(name) => (None, Some(name), None),
+        Account::Dj { username, .. } => (None, None, record.station_id.map(|_| username.as_str())),
     };
     sqlx::query(INSERT)
         .bind(record.created_at)
@@ -402,6 +420,7 @@ fn object(route: &str) -> Option<Object> {
         ["users", "{id}", ..] => Row("id", "users", "username"),
         ["roles", "{id}", ..] => Row("id", "roles", "name"),
         ["api-keys", "{id}", ..] => Row("id", "api_keys", "name"),
+        ["account", "sessions", "{session_id}"] => Row("session_id", "user_sessions", "address"),
         ["playlists", "{id}", ..] => Row("id", "playlists", "name"),
         ["songs", "{id}", ..] => Row("id", "songs", "title"),
         ["files", ..] => File,
@@ -410,12 +429,16 @@ fn object(route: &str) -> Option<Object> {
         ["admin", "backups", "{file_name}", ..] => Parameter("file_name"),
         ["admin", "webhooks", "{webhook_id}", ..] => Row("webhook_id", "webhooks", "name"),
         ["stations", "{id}", rest @ ..] => match rest {
+            ["holidays", "{holiday_id}"] => Row("holiday_id", "station_holidays", "name"),
             ["mounts", "{mount_id}", ..] => Row("mount_id", "station_mounts", "path"),
             ["streamers", "{streamer_id}", ..] => Row("streamer_id", "station_streamers", "username"),
             ["webhooks", "{webhook_id}", ..] => Row("webhook_id", "webhooks", "name"),
             ["jingles", "sets", "{set_id}", ..] => Row("set_id", "station_jingle_sets", "name"),
             ["jingles", "items", "{jingle_id}", ..] => Row("jingle_id", "station_jingles", "name"),
             ["jingles", "rules", "{rule_id}"] => Row("rule_id", "station_jingle_rules", "NULLIF(name, '')"),
+            ["campaigns", "{campaign_id}", "spots", "{spot_id}"] => Row("spot_id", "station_jingles", "name"),
+            ["campaigns", "{campaign_id}", ..] => Row("campaign_id", "station_campaigns", "name"),
+            ["ad-breaks", "{break_id}"] => Row("break_id", "station_ad_breaks", "NULLIF(name, '')"),
             ["tts", "rules", "{rule_id}"] => Row("rule_id", "station_tts_rules", "NULLIF(name, '')"),
             ["clocks", "{clock_id}", ..] => Row("clock_id", "station_clocks", "name"),
             ["rotations", "{rotation_id}", ..] => Row("rotation_id", "station_rotations", "name"),
@@ -428,6 +451,8 @@ fn object(route: &str) -> Option<Object> {
                 "station_auto_fill_playlists",
                 "(SELECT name FROM playlists WHERE id = playlist_id)",
             ),
+            // Its file name is the time at which it began.
+            ["program-recordings", "{recording_id}", ..] => Row("recording_id", "station_program_recordings", "split_part(path, '/', 3)"),
             _ => return None,
         },
         _ => return None,
@@ -493,14 +518,18 @@ pub async fn record_sign_in(
     next: Next,
 ) -> Response {
     let route = matched_route(&request);
-    if request.method() != Method::POST || !matches!(route.as_str(), LOGIN | SECOND_STEP | SETUP) {
+    if request.method() != Method::POST || !matches!(route.as_str(), LOGIN | SECOND_STEP | SETUP | DJ_LOGIN) {
         return next.run(request).await;
     }
     let (parts, body) = request.into_parts();
     let Ok(body) = to_bytes(body, MAX_SIGN_IN_BODY).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let mut account = entered_account(&body, &state.config.jwt_secret);
+    let mut account = if route == DJ_LOGIN {
+        entered_dj(&body)
+    } else {
+        entered_account(&body, &state.config.jwt_secret)
+    };
     if let Account::Entered(name) = &mut account {
         // The new account is named without these spaces. A login compares the
         // name as it is, which would be a different account.
@@ -528,6 +557,20 @@ pub async fn record_sign_in(
     let response = Response::from_parts(parts, body.into());
     pending.finish(&response, unfinished.then_some("TWO_FACTOR_REQUIRED"));
     response
+}
+
+fn entered_dj(body: &[u8]) -> Account {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Entered {
+        station: String,
+        username: String,
+    }
+    let Entered { station, username } = serde_json::from_slice(body).unwrap_or_default();
+    Account::Dj {
+        station: entered_station(&station),
+        username,
+    }
 }
 
 /// The account a sign-in is about: its name with the password, its id within

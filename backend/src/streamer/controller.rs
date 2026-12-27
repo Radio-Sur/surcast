@@ -5,15 +5,19 @@ use std::time::Duration;
 use chrono::TimeDelta;
 use sqlx::PgPool;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::time::Instant;
 
 use super::driver::{PipelineDriver, PipelineOperation, PipelineOperationResult};
+use super::file_check::FileCheck;
 use super::overlays::Wanted;
 use super::pipeline::{
     LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
     PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
 };
+use super::recovery::Recovery;
 use super::{Outlook, QueueManager, SharedLive, SongInfo, StatusEvent};
 use crate::broadcast::mixer::PcmSource;
+use crate::events::{EventData, StationEvents};
 use crate::live::LiveStatus;
 use crate::stations::repository;
 
@@ -26,6 +30,7 @@ pub(crate) struct StationController {
     status_tx: broadcast::Sender<StatusEvent>,
     queue_tx: broadcast::Sender<String>,
     live: SharedLive,
+    events: StationEvents,
     generation: u64,
     pipeline_epoch: u64,
     /// The exact branch the physical pipeline stages (the PairPlan's next),
@@ -35,6 +40,9 @@ pub(crate) struct StationController {
     /// always describes physical reality, never a desired future state —
     /// it only advances once the pipeline actually adopted the branch.
     planned_next: Option<(SongInfo, super::queue_state::QueueAnchor)>,
+    /// How long the branch in `planned_next` waits for a bridge, as the
+    /// pipeline stages it (see [`PipelineTrack::wait`]).
+    staged_wait: Duration,
     /// True when the station is stopped because its queue was empty
     /// (AutoDJ / schedule fill), as opposed to a manual stop. Only this
     /// state may auto-resume playback once the queue fills again.
@@ -43,7 +51,20 @@ pub(crate) struct StationController {
     /// The state is `Stopped` with nothing in flight all the time, and the
     /// runtime refuses play, pause and skip.
     held: Option<bool>,
-    /// Monotonic id of the single in-flight automatic idle resume, if any.
+    /// Playback broke down, or did not start, and is tried again later. While
+    /// an attempt is waited for, the state is `Stopped` with no start in
+    /// flight, and `idle` is false. Every decision of a user, a DJ and the
+    /// shutdown calls the attempt off. The attempt itself is an automatic
+    /// resume (`pending_resume`).
+    recovery: Recovery,
+    /// Whether the item to be passed over is to blame. When none of the files
+    /// ahead can be read either, the storage is, and the item keeps its turn.
+    files: FileCheck,
+    /// The start that was in flight when the station was paused. Whether it
+    /// left anything that can go on after the pause is only known once it is
+    /// done.
+    paused_start: Option<Start>,
+    /// Monotonic id of the single in-flight automatic resume, if any.
     /// Guards the idle ticker against queueing several resume replaces and
     /// lets a stale completion (a superseding user decision arrived first)
     /// be ignored instead of overwriting it.
@@ -98,9 +119,9 @@ pub(crate) struct StationController {
     /// The staged branches known to have failed decoding under the current
     /// playback identity `(generation, current)`. Staged-next selection
     /// skips all tracks in this collection across reloads and follow-up
-    /// realigns, even across idle gaps when no roll is in flight. A
-    /// transition to a new current identity (handover, skip commit, stop,
-    /// new playback) clears this collection.
+    /// realigns, even across idle gaps when no roll is in flight, and when a
+    /// failed start of the same item is repeated. A transition to a new
+    /// current item (handover, skip commit) or a stop clears this collection.
     decode_exclusions: Option<DecodeExclusions>,
 }
 
@@ -158,6 +179,8 @@ struct PendingSkip {
     /// for the same reason: `planned_next` must keep describing it while its
     /// realign roll is in flight).
     staged_next: Option<SongInfo>,
+    /// The wait of `staged_next`, as in the PairPlan.
+    staged_wait: Duration,
     /// The manual caller's response, answered by the runtime only after the
     /// commit (or abandon) ran — never before the pipeline replaced.
     response: Option<oneshot::Sender<Result<(), PipelineError>>>,
@@ -176,6 +199,16 @@ struct PendingSkip {
     failed_current: Option<TrackKey>,
     failed_staged_next: Option<TrackKey>,
     is_play_resume: bool,
+    /// The pipeline broke down before the replacement was reported. Playback
+    /// starts again behind the skipped item even if the replacement failed.
+    is_interrupted: bool,
+}
+
+/// An initial replace by its attempt id.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Start {
+    Play(u64),
+    Resume(u64),
 }
 
 /// A deferred terminal event: generation/track of the ended track and how
@@ -183,6 +216,9 @@ struct PendingSkip {
 struct DeferredTerminal {
     generation: u64,
     track: TrackKey,
+    /// Why it could not be decoded (any more). `None` for one that was heard
+    /// to its end.
+    failure: Option<String>,
     retries_left: u8,
 }
 
@@ -203,14 +239,18 @@ struct DeferredTerminal {
 /// Tracks the staged branches that have failed decoding under the current
 /// playback identity `(generation, current)`. Staged-next selection skips
 /// all known-broken branches for this identity across reloads and follow-up
-/// realigns, even across idle gaps when no roll is in flight. A transition
-/// to a new current identity (handover, skip commit, stop, new playback)
-/// clears this collection.
+/// realigns, even across idle gaps when no roll is in flight. A start that
+/// failed because of such a branch leaves it out when it is repeated. A
+/// transition to a new current item (handover, skip commit) or a stop clears
+/// this collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DecodeExclusions {
     generation: u64,
     current: TrackKey,
     tracks: Vec<TrackKey>,
+    /// The generation in which the last one failed. Older than `generation`
+    /// when they were kept for another start of the same item.
+    failed_in: u64,
 }
 
 impl DecodeExclusions {
@@ -219,6 +259,7 @@ impl DecodeExclusions {
             generation,
             current,
             tracks: Vec::new(),
+            failed_in: generation,
         }
     }
 
@@ -227,6 +268,7 @@ impl DecodeExclusions {
     }
 
     fn add(&mut self, track: TrackKey) {
+        self.failed_in = self.generation;
         if !self.tracks.contains(&track) {
             self.tracks.push(track);
         }
@@ -257,6 +299,8 @@ struct PendingRealign {
     /// may change again while the roll is in flight, and the claimed branch
     /// must stay representable even if it is then removed from the queue.
     desired: Option<SongInfo>,
+    /// The wait of `desired`, as in the roll.
+    wait: Duration,
     /// A queue reload while the roll was in flight changed the successor
     /// away from `desired`: the completion must re-read the latest queue and
     /// prepare another correlated realign toward it (the reload's alignment
@@ -291,6 +335,7 @@ impl StationController {
         status_tx: broadcast::Sender<StatusEvent>,
         queue_tx: broadcast::Sender<String>,
         live: SharedLive,
+        events: StationEvents,
     ) -> Result<(Self, Playout), PipelineError> {
         let station_id = queue.station_id();
         let settings = repository::find_playback_settings(&db, station_id)
@@ -320,11 +365,16 @@ impl StationController {
                 status_tx,
                 queue_tx,
                 live,
+                events,
                 generation: 0,
                 pipeline_epoch: 0,
                 planned_next: None,
+                staged_wait: Duration::ZERO,
                 idle: false,
                 held: None,
+                recovery: Recovery::default(),
+                files: FileCheck::default(),
+                paused_start: None,
                 pending_resume: None,
                 resume_attempt_seq: 0,
                 pending_play: None,
@@ -369,11 +419,16 @@ pub(crate) fn test_controller(pipeline: Arc<dyn super::pipeline::PlaybackPipelin
         status_tx,
         queue_tx,
         live: SharedLive::default(),
+        events: StationEvents::new(crate::events::EventBus::new(), station_id, false),
         generation: 0,
         pipeline_epoch: 0,
         planned_next: None,
+        staged_wait: Duration::ZERO,
         idle: false,
         held: None,
+        recovery: Recovery::default(),
+        files: FileCheck::default(),
+        paused_start: None,
         pending_resume: None,
         resume_attempt_seq: 0,
         pending_play: None,
@@ -400,7 +455,7 @@ impl StationController {
             } => {
                 tracing::warn!(station_id = %self.station_id, generation, %message, "GStreamer decoder exposed no usable audio branch");
                 let current = self.queue.current_song_info();
-                if let Some(operation) = self.resolve_current_terminal(generation, &track).await {
+                if let Some(operation) = self.resolve_current_terminal(generation, &track, Some(message)).await {
                     return Some(operation);
                 }
                 if generation == self.generation && self.planned_next.as_ref().is_some_and(|(song, _)| Self::key_of(song) == track) {
@@ -409,13 +464,20 @@ impl StationController {
                     // under the current identity so every queue alignment under
                     // this identity skips it, and select the next unconsumed
                     // playable song.
+                    let is_known = self.follower_failed();
                     self.record_decode_exclusion(track.clone());
+                    if self.state == PipelineState::Stopped && !self.is_starting() {
+                        // Heard of only after the start had failed because of
+                        // it. The next one leaves it out.
+                        if !is_known {
+                            self.recovery.acquit_item(Instant::now());
+                        }
+                        return None;
+                    }
                     let replacement_song = self.effective_successor();
                     let replacement = replacement_song.clone().map(|successor| {
-                        let track = self.leveled(successor);
-                        let current = current_track.clone().expect("a successor only exists while a current does");
-                        let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current, Some(&track));
-                        PlannedNext { track, transition }
+                        let current = current_track.as_ref().expect("a successor only exists while a current does");
+                        self.follower(current, successor)
                     });
                     if let Some(current) = current {
                         // Two-phase like every staged-next change:
@@ -462,7 +524,7 @@ impl StationController {
                 generation,
                 current: track,
             } => {
-                if let Some(operation) = self.resolve_current_terminal(generation, &track).await {
+                if let Some(operation) = self.resolve_current_terminal(generation, &track, None).await {
                     return Some(operation);
                 }
             }
@@ -521,8 +583,7 @@ impl StationController {
 
                     if let (Some(current), Some(next_song)) = (self.queue.current_song_info(), self.effective_successor()) {
                         let current_track = self.leveled(current);
-                        let next = self.leveled(next_song.clone());
-                        let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&next));
+                        let next = self.follower(&current_track, next_song.clone());
                         // The Attach is a staged-next physical operation
                         // like any other: two-phase. `planned_next` STAYS
                         // None — the pipeline stages nothing after the
@@ -536,7 +597,7 @@ impl StationController {
                                 current_track.key,
                                 None,
                                 Some(next_song),
-                                RollingChange::Attach(PlannedNext { track: next, transition }),
+                                RollingChange::Attach(next),
                                 "handover attach",
                                 false,
                                 0,
@@ -553,10 +614,19 @@ impl StationController {
                         station_id = %self.station_id,
                         pipeline_epoch,
                         %message,
-                        "fatal GStreamer pipeline failure; stopping station"
+                        "fatal GStreamer pipeline failure; tearing the pipeline down"
                     );
+                    let was_paused = self.state == PipelineState::Paused;
+                    if let Some(pending) = &mut self.pending_skip {
+                        pending.is_interrupted = true;
+                    }
                     let operation = self.stop();
-                    let _ = self.status_tx.send(self.state_event(false, 0));
+                    if was_paused {
+                        // Stays silent. The next play starts from `Stopped`.
+                        self.publish_state();
+                    } else {
+                        self.schedule_retry(message);
+                    }
                     return Some(Ok(PreparedOperation {
                         operation,
                         attempt_id: None,
@@ -580,7 +650,13 @@ impl StationController {
         None
     }
 
-    async fn resolve_current_terminal(&mut self, generation: u64, track: &TrackKey) -> Option<Result<PreparedOperation, PipelineError>> {
+    /// `failure` tells why the track cannot be decoded, unless it is over.
+    async fn resolve_current_terminal(
+        &mut self,
+        generation: u64,
+        track: &TrackKey,
+        failure: Option<String>,
+    ) -> Option<Result<PreparedOperation, PipelineError>> {
         // A downstream output failure can emit a fatal backbone error,
         // followed by secondary "streaming stopped" errors from the media
         // source. Once stopped, those late events must not consume a valid
@@ -594,19 +670,6 @@ impl StationController {
         }
         let current = self.queue.current_song_info().map(|song| song.queue_item_id);
         if generation == self.generation && current == Some(track.queue_item_id) {
-            if self.pending_skip.is_some() {
-                // A skip for this identity is already in flight: the terminal
-                // event is deferred until that skip resolves. Dropping it
-                // here would strand the station at end-of-track if the
-                // in-flight skip fails — the deferred event is what re-triggers
-                // the progression then.
-                self.deferred_terminal = Some(DeferredTerminal {
-                    generation,
-                    track: track.clone(),
-                    retries_left: 1,
-                });
-                return None;
-            }
             // The event-driven skip gets the same two-phase treatment as a
             // manual one; the terminal condition is remembered so a failed
             // replacement retries it (bounded) instead of stranding the
@@ -614,12 +677,182 @@ impl StationController {
             self.deferred_terminal = Some(DeferredTerminal {
                 generation,
                 track: track.clone(),
+                failure: failure.clone(),
                 retries_left: 1,
             });
-            Some(self.skip().await)
+            if self.pending_skip.is_some() {
+                // A skip for this identity is already in flight: the terminal
+                // event is deferred until that skip resolves. Dropping it
+                // here would strand the station at end-of-track if the
+                // in-flight skip fails — the deferred event is what re-triggers
+                // the progression then.
+                return None;
+            }
+            Some(self.advance(failure).await)
         } else {
             None
         }
+    }
+
+    /// Playback broke down or did not start: tries again after a while, for as
+    /// long as it takes. The state is `Stopped`.
+    fn schedule_retry(&mut self, error: String) {
+        let now = Instant::now();
+        let failure = if self.follower_failed() {
+            // A start takes the item behind the current one along, and fails
+            // with it. That says nothing against this one.
+            self.recovery.failed_behind(now)
+        } else {
+            let item = self.queue.current_song_info().map(|song| song.queue_item_id);
+            self.recovery.failed(now, item)
+        };
+        self.check_files();
+        self.idle = false;
+        tracing::warn!(station_id = %self.station_id, %error, retry_in = ?failure.delay, "playback failed; it will be started again");
+        if failure.is_new {
+            self.events.publish(EventData::PlaybackFailed {
+                error,
+                retry_in: failure.delay.as_secs(),
+            });
+        }
+        self.publish_state();
+    }
+
+    /// When playback that broke down starts again, see [`Self::retry`].
+    pub(crate) fn retry_at(&self) -> Option<Instant> {
+        self.recovery.retry_at()
+    }
+
+    /// Starts playback again after it broke down, like an idle station whose
+    /// queue filled up. The outcome goes to [`Self::on_resume_result`]. Without
+    /// songs the station is idle from now on. A known item is started without
+    /// asking the database, which may be the next thing that is down.
+    pub(crate) async fn retry(&mut self) -> Option<(PipelineOperation, u64)> {
+        if self.pending_skip.is_some() {
+            // Decides what comes next, and is about to be answered.
+            self.recovery.postpone(Instant::now());
+            return None;
+        }
+        self.recovery.interrupted(Instant::now());
+        self.idle = true;
+        self.pass_over_failed_item().await;
+        if self.queue.current_song_info().is_some() {
+            return Some(self.begin_resume());
+        }
+        let resumed = self.resume_from_idle().await;
+        if resumed.is_none() {
+            self.publish_state();
+        }
+        resumed
+    }
+
+    /// The item that was on air for two failures in a row, or that cannot be
+    /// decoded, gets no further chance, so that one bad file cannot hold the
+    /// station. When the storage is to blame, the queue waits for it instead.
+    async fn pass_over_failed_item(&mut self) {
+        let Some(item) = self.recovery.take_item_to_pass_over() else {
+            return;
+        };
+        if self.queue.current_song_info().is_none_or(|song| song.queue_item_id != item) {
+            return;
+        }
+        if !self.files.take(item) {
+            tracing::warn!(station_id = %self.station_id, queue_item_id = %item, "no file of the next items can be read; waiting for the storage");
+            return;
+        }
+        tracing::warn!(station_id = %self.station_id, queue_item_id = %item, "this item cannot be played; going on with the next one");
+        self.leave_current().await;
+        let _ = self.push_queue_update().await;
+    }
+
+    /// The current item cannot be decoded. The next start passes it over,
+    /// unless the storage is to blame.
+    fn give_up_current(&mut self) {
+        if let Some(song) = self.queue.current_song_info() {
+            self.recovery.give_up(song.queue_item_id);
+            self.check_files();
+        }
+    }
+
+    /// Begins to find out whether the item to be passed over is to blame. Known
+    /// by the next start, if the storage answers at all.
+    fn check_files(&mut self) {
+        /// Of the upcoming items.
+        const CHECKED: usize = 3;
+        let Some(item) = self.recovery.item_to_pass_over() else {
+            return;
+        };
+        let Some(current) = self.queue.current_song_info().filter(|song| song.queue_item_id == item) else {
+            return;
+        };
+        let upcoming = std::iter::successors(self.queue.peek_next_song(), |song| self.queue.successor_after(&Self::key_of(song)));
+        // Speech and jingles lie elsewhere, so they say nothing about the storage
+        // of the songs.
+        let is_song = current.kind.is_song();
+        let upcoming = upcoming.filter(|item| !is_song || item.kind.is_song());
+        let items = std::iter::once(current).chain(upcoming.take(CHECKED));
+        let paths = items.map(|song| PathBuf::from(song.file_path)).collect();
+        self.files.begin(item, paths);
+    }
+
+    /// The current item has ended or cannot be decoded, and nothing could be
+    /// started behind it, for example because the storage is gone. Goes on
+    /// once that works, unless the station is paused.
+    async fn break_down(&mut self, error: String) -> PipelineOperation {
+        let goes_on = self.is_meant_to_play();
+        let was_heard = self.current_failure().is_none();
+        let operation = self.stop();
+        self.generation += 1;
+        if was_heard {
+            self.leave_current().await;
+        } else {
+            self.give_up_current();
+        }
+        if goes_on {
+            self.schedule_retry(error);
+        } else {
+            self.publish_state();
+        }
+        let _ = self.push_queue_update().await;
+        operation
+    }
+
+    /// Moves on to the next item, while nothing plays. Works on what is known
+    /// of the queue when the database is not available.
+    async fn leave_current(&self) {
+        self.queue.finish_current().await;
+        self.queue.reselect_current();
+    }
+
+    /// Playback has started or goes on.
+    fn set_playing(&mut self) {
+        self.state = PipelineState::Playing;
+        if self.recovery.playing(Instant::now()) {
+            self.events.publish(EventData::PlaybackRecovered {});
+        }
+    }
+
+    fn publish_state(&self) {
+        let _ = self.status_tx.send(self.state_event(false, 0));
+    }
+
+    /// Whether playback broke down and is started again without anybody's help.
+    fn is_recovering(&self) -> bool {
+        self.recovery.is_waiting() || self.recovery.is_down() && self.is_starting()
+    }
+
+    fn is_starting(&self) -> bool {
+        self.pending_play.is_some() || self.pending_resume.is_some()
+    }
+
+    /// Whether the station plays, or will as soon as it can. False after a
+    /// pause and after a stop.
+    fn is_meant_to_play(&self) -> bool {
+        self.state == PipelineState::Playing
+            || self.idle
+            || self.recovery.is_waiting()
+            || self.is_starting()
+            || self.pending_skip.as_ref().is_some_and(|pending| pending.is_play_resume)
     }
 
     fn key_of(song: &SongInfo) -> TrackKey {
@@ -654,7 +887,26 @@ impl StationController {
             analyzed: song.analyzed,
             kind: song.kind,
             gain: 1.0,
+            wait: Duration::ZERO,
         }
+    }
+
+    /// What the pipeline gets to play `song` behind `current`.
+    fn follower(&self, current: &PipelineTrack, song: SongInfo) -> PlannedNext {
+        let track = PipelineTrack {
+            wait: self.queue.wait_between(current.key.queue_item_id, song.queue_item_id),
+            ..self.leveled(song)
+        };
+        let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, current, Some(&track));
+        PlannedNext { track, transition }
+    }
+
+    /// How long `next` has to wait for the bridges behind the current item.
+    fn wait_of(&self, next: Option<&SongInfo>) -> Duration {
+        let (Some(current), Some(next)) = (self.queue.current_song_info(), next) else {
+            return Duration::ZERO;
+        };
+        self.queue.wait_between(current.queue_item_id, next.queue_item_id)
     }
 
     fn replace_current(&mut self, mode: ReplaceMode) -> PipelineOperation {
@@ -662,17 +914,24 @@ impl StationController {
             self.state = PipelineState::Stopped;
             return PipelineOperation::Stop;
         };
+        if matches!(mode, ReplaceMode::InitialReplaceFromStopped) {
+            self.queue.silence_aired_bridges();
+        }
         let current_track = self.leveled(current);
         let anchor = self.queue.anchor_after_current();
-        let next_song = self.queue.peek_next_song();
-        self.planned_next = next_song.as_ref().map(|song| (song.clone(), anchor));
-        let next = next_song.map(|song| {
-            let track = self.leveled(song);
-            let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
-            PlannedNext { track, transition }
-        });
         self.generation += 1;
-        self.decode_exclusions = None;
+        // The start before may have failed because of these.
+        let excluded = self.decode_exclusions.take();
+        self.decode_exclusions = excluded
+            .filter(|excluded| excluded.current == current_track.key)
+            .map(|excluded| DecodeExclusions {
+                generation: self.generation,
+                ..excluded
+            });
+        let next_song = self.effective_successor();
+        self.planned_next = next_song.as_ref().map(|song| (song.clone(), anchor));
+        let next = next_song.map(|song| self.follower(&current_track, song));
+        self.staged_wait = next.as_ref().map_or(Duration::ZERO, |next| next.track.wait);
         self.pending_realign = None;
         if matches!(mode, ReplaceMode::InitialReplaceFromStopped) {
             self.pipeline_epoch = self.pipeline_epoch.wrapping_add(1).max(1);
@@ -698,67 +957,20 @@ impl StationController {
             if self.pending_skip.is_some() {
                 return Err(PipelineError::Pipeline("a skip is already in progress".into()));
             }
-            self.last_failed_play = None;
-            self.resolved_play_success = None;
-            self.pending_play_resolved_by_skip = None;
-            if self.queue.current_song_info().is_none() {
-                // An empty queue is not immediately terminal: Auto DJ /
-                // schedule fill may have rows to add. Give it a chance and
-                // reload from the DB before falling back to Stopped; only a
-                // failing fill is retried, bounded, so a transient DB error
-                // cannot leave the station dead.
-                let mut attempts = 0u32;
-                loop {
-                    let ran = self.queue.refill().await;
-                    self.queue.reload_from_db().await;
-                    if self.queue.current_song_info().is_some() || ran || attempts >= 2 {
-                        break;
-                    }
-                    attempts += 1;
-                    tokio::time::sleep(Duration::from_millis(250 * u64::from(attempts))).await;
-                }
-                if self.queue.current_song_info().is_none() {
-                    self.idle = true;
-                    return Ok(PreparedOperation {
-                        operation: PipelineOperation::Stop,
-                        attempt_id: None,
-                        realign_id: None,
-                        play_attempt_id: None,
-                    });
-                }
-                let _ = self.push_queue_update().await;
-            } else {
-                // The queue may hold fewer upcoming songs than the configured
-                // AutoDJ songs_ahead minimum (e.g. songs were removed while
-                // the station was stopped). Top the database queue up before
-                // starting; the fill is count-based and no-ops when nothing
-                // is missing. Reload before staging the pair so a newly
-                // filled successor is ready for the first handover too.
-                if self.queue.refill().await {
-                    self.queue.reload_from_db().await;
-                }
-                let _ = self.push_queue_update().await;
-            }
-            let operation = self.replace_current(ReplaceMode::InitialReplaceFromStopped);
-            self.idle = false;
-            self.play_attempt_seq = self.play_attempt_seq.wrapping_add(1).max(1);
-            let attempt_id = self.play_attempt_seq;
-            self.pending_play = Some(attempt_id);
-            Ok(PreparedOperation {
-                operation,
-                attempt_id: None,
-                realign_id: None,
-                play_attempt_id: Some(attempt_id),
-            })
+            self.recovery.interrupted(Instant::now());
+            self.pass_over_failed_item().await;
+            Ok(self.start().await)
         } else {
             self.idle = false;
             if let Some(prepared) = self.retry_deferred_terminal().await? {
-                if let Some(pending) = self.pending_skip.as_mut() {
-                    pending.is_play_resume = true;
+                match self.pending_skip.as_mut() {
+                    Some(pending) => pending.is_play_resume = true,
+                    // Nothing is left to play, so it waits for songs.
+                    None => self.idle = true,
                 }
                 return Ok(prepared);
             }
-            self.state = PipelineState::Playing;
+            self.set_playing();
             Ok(PreparedOperation {
                 operation: PipelineOperation::SetPlaying(true),
                 attempt_id: None,
@@ -768,14 +980,75 @@ impl StationController {
         }
     }
 
+    /// Prepares an initial play of the current item, or of the first one that
+    /// AutoDJ adds. The state is `Stopped`, with nothing in flight.
+    async fn start(&mut self) -> PreparedOperation {
+        self.last_failed_play = None;
+        self.resolved_play_success = None;
+        self.pending_play_resolved_by_skip = None;
+        if self.queue.current_song_info().is_none() {
+            // An empty queue is not immediately terminal: Auto DJ /
+            // schedule fill may have rows to add. Give it a chance and
+            // reload from the DB before falling back to Stopped; only a
+            // failing fill is retried, bounded, so a transient DB error
+            // cannot leave the station dead.
+            let mut attempts = 0u32;
+            loop {
+                let ran = self.queue.refill().await;
+                self.queue.reload_from_db().await;
+                if self.queue.current_song_info().is_some() || ran || attempts >= 2 {
+                    break;
+                }
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(250 * u64::from(attempts))).await;
+            }
+            if self.queue.current_song_info().is_none() {
+                self.idle = true;
+                return PreparedOperation {
+                    operation: PipelineOperation::Stop,
+                    attempt_id: None,
+                    realign_id: None,
+                    play_attempt_id: None,
+                };
+            }
+            let _ = self.push_queue_update().await;
+        } else {
+            // The queue may hold fewer upcoming songs than the configured
+            // AutoDJ songs_ahead minimum (e.g. songs were removed while
+            // the station was stopped). Top the database queue up before
+            // starting; the fill is count-based and no-ops when nothing
+            // is missing. Reload before staging the pair so a newly
+            // filled successor is ready for the first handover too.
+            if self.queue.refill().await {
+                self.queue.reload_from_db().await;
+            }
+            let _ = self.push_queue_update().await;
+        }
+        let operation = self.replace_current(ReplaceMode::InitialReplaceFromStopped);
+        self.idle = false;
+        self.play_attempt_seq = self.play_attempt_seq.wrapping_add(1).max(1);
+        let attempt_id = self.play_attempt_seq;
+        self.pending_play = Some(attempt_id);
+        PreparedOperation {
+            operation,
+            attempt_id: None,
+            realign_id: None,
+            play_attempt_id: Some(attempt_id),
+        }
+    }
+
     pub(crate) fn pause(&mut self) -> PipelineOperation {
         // A manual pause is a newer playback decision: it ends the auto-idle
         // state (no future idle tick may start playback), invalidates any
         // in-flight automatic resume, and a stale completion must not flip
         // the station back to Playing.
         self.idle = false;
-        self.pending_resume = None;
-        self.pending_play = None;
+        // Broke down, waits for songs, or never played.
+        let is_empty = self.state == PipelineState::Stopped && !self.is_starting();
+        let play = self.pending_play.take().map(Start::Play);
+        if let Some(start) = self.pending_resume.take().map(Start::Resume).or(play) {
+            self.paused_start = Some(start);
+        }
         self.last_failed_play = None;
         self.resolved_play_success = None;
         self.pending_play_resolved_by_skip = None;
@@ -783,14 +1056,22 @@ impl StationController {
             pending.resolving_play_attempt = None;
             pending.is_play_resume = false;
         }
+        self.recovery.interrupted(Instant::now());
+        if is_empty {
+            // The pipeline holds nothing that could go on. Stays `Stopped`, so
+            // that the next play starts it.
+            return PipelineOperation::Stop;
+        }
         self.state = PipelineState::Paused;
         PipelineOperation::SetPlaying(false)
     }
 
     pub(crate) fn stop(&mut self) -> PipelineOperation {
         // A stop is a newer playback decision than anything in flight.
+        self.recovery.interrupted(Instant::now());
         self.idle = false;
         self.pending_resume = None;
+        self.paused_start = None;
         self.pending_play = None;
         self.last_failed_play = None;
         self.resolved_play_success = None;
@@ -803,6 +1084,7 @@ impl StationController {
         self.deferred_terminal = None;
         self.pending_realign = None;
         self.planned_next = None;
+        self.files.forget();
         self.state = PipelineState::Stopped;
         PipelineOperation::Stop
     }
@@ -834,9 +1116,7 @@ impl StationController {
     ///
     /// The controller state is NOT advanced here: the caller (runtime)
     /// submits the replace to the pipeline executor and reports the outcome
-    /// back through `on_resume_result`. A failed replace must leave the
-    /// station idle/retryable — marking it `Playing` before the pipeline
-    /// actually started would suppress every later automatic retry. The
+    /// back through `on_resume_result`, which has a failed one repeated. The
     /// returned attempt id correlates the completion with this exact
     /// attempt; a newer user decision (play/pause/stop) invalidates it.
     pub(crate) async fn resume_from_idle(&mut self) -> Option<(PipelineOperation, u64)> {
@@ -844,48 +1124,74 @@ impl StationController {
             return None;
         }
         self.pending_play = None;
+        self.pass_over_failed_item().await;
         self.queue.refill().await;
         self.queue.reload_from_db().await;
+        if self.recovery.is_down() && self.queue.current_song_info().is_none() {
+            // The database may be down as well.
+            self.queue.reselect_current();
+        }
         self.queue.current_song_info()?;
         let _ = self.push_queue_update().await;
+        Some(self.begin_resume())
+    }
+
+    fn begin_resume(&mut self) -> (PipelineOperation, u64) {
         self.resume_attempt_seq = self.resume_attempt_seq.wrapping_add(1).max(1);
         let attempt_id = self.resume_attempt_seq;
         self.pending_resume = Some(attempt_id);
-        Some((self.replace_current(ReplaceMode::InitialReplaceFromStopped), attempt_id))
+        (self.replace_current(ReplaceMode::InitialReplaceFromStopped), attempt_id)
     }
 
-    /// Outcome of an automatic idle resume, reported by the pipeline
-    /// executor after the replace ran. Only the outcome of the current
+    /// Outcome of an automatic resume, reported by the pipeline executor
+    /// after the replace ran. Only the outcome of the current
     /// attempt is applied: a stale completion (a newer user decision or a
     /// newer resume attempt superseded it) must never touch `idle`, `state`,
     /// or the user's decision. Success moves the controller to `Playing`; a
-    /// failure keeps it idle so the next tick retries instead of leaving the
-    /// radio dead.
+    /// failure is one of the playback and is tried again like any other.
     pub(crate) fn on_resume_result(&mut self, attempt_id: u64, result: Result<(), PipelineError>) {
         if self.pending_resume != Some(attempt_id) {
+            self.on_paused_start(Start::Resume(attempt_id), &result);
             return;
         }
         self.pending_resume = None;
         match result {
             Ok(()) => {
                 self.idle = false;
-                self.state = PipelineState::Playing;
+                self.set_playing();
                 self.publish_song_change();
             }
             Err(error) => {
-                tracing::warn!(station_id = %self.station_id, %error, "automatic idle resume failed; retrying on the next tick");
-                self.idle = true;
                 self.state = PipelineState::Stopped;
+                self.schedule_retry(error.to_string());
             }
         }
     }
 
+    /// Outcome of a start during which the station was paused. After a failure
+    /// there was nothing to pause, and nothing can go on after the pause.
+    fn on_paused_start(&mut self, start: Start, result: &Result<(), PipelineError>) {
+        if self.paused_start != Some(start) {
+            return;
+        }
+        self.paused_start = None;
+        let Err(error) = result else { return };
+        let was_playing = self.state == PipelineState::Playing;
+        self.state = PipelineState::Stopped;
+        if was_playing {
+            // The pause is over already.
+            self.schedule_retry(error.to_string());
+        }
+    }
+
     async fn stop_after_current(&mut self) -> PipelineOperation {
+        let goes_on = self.is_meant_to_play();
         self.queue.finish_current().await;
         let operation = self.stop();
         self.generation += 1;
-        // not a manual stop, so the runtime may auto-resume later.
-        self.idle = true;
+        // Not a manual stop, so the runtime may auto-resume later, unless the
+        // user has paused the station.
+        self.idle = goes_on;
         // No StatusEvent is pushed anywhere else on this path; without this
         // the panel live feed keeps the last playing state forever and shows
         // an exhausted station as still broadcasting.
@@ -907,13 +1213,8 @@ impl StationController {
         if self.held.is_some() {
             return PipelineOperation::Stop;
         }
+        self.held = Some(self.is_meant_to_play());
         let pending_skip = self.pending_skip.take();
-        let resume = self.state == PipelineState::Playing
-            || self.idle
-            || self.pending_play.is_some()
-            || self.pending_resume.is_some()
-            || pending_skip.as_ref().is_some_and(|pending| pending.is_play_resume);
-        self.held = Some(resume);
         if self.state != PipelineState::Stopped || pending_skip.is_some() {
             self.queue.finish_current().await;
         }
@@ -939,6 +1240,13 @@ impl StationController {
     }
 
     pub(crate) async fn skip(&mut self) -> Result<PreparedOperation, PipelineError> {
+        self.advance(None).await
+    }
+
+    /// Goes on with the next item. `failure` tells why the current one cannot
+    /// be decoded, if that is the reason. It keeps its turn then when nothing
+    /// can follow it.
+    async fn advance(&mut self, failure: Option<String>) -> Result<PreparedOperation, PipelineError> {
         // Skips are single-flight: while one replacement is in flight the
         // next skip is refused rather than prepared against pre-commit state
         // — its plan would be stale the moment the first replace adopts the
@@ -947,6 +1255,18 @@ impl StationController {
         // and the manual caller is answered without touching the pipeline.
         if self.pending_skip.is_some() {
             return Err(PipelineError::Pipeline("a skip is already in progress".into()));
+        }
+        if self.recovery.is_waiting() {
+            // Nothing plays that could be replaced, and the next item need not
+            // wait for the attempt to restore this one.
+            self.recovery.interrupted(Instant::now());
+            self.recovery.take_item_to_pass_over();
+            self.leave_current().await;
+            let prepared = self.start().await;
+            if prepared.play_attempt_id.is_none() {
+                self.publish_state();
+            }
+            return Ok(prepared);
         }
         let Some(current) = self.queue.current_song_info() else {
             return Ok(PreparedOperation {
@@ -988,7 +1308,10 @@ impl StationController {
             // the operation carries no attempt id and the runtime submits
             // it without a skip completion (answering the caller directly).
             return Ok(PreparedOperation {
-                operation: self.stop_after_current().await,
+                operation: match failure {
+                    Some(error) => self.break_down(error).await,
+                    None => self.stop_after_current().await,
+                },
                 attempt_id: None,
                 realign_id: None,
                 play_attempt_id: None,
@@ -1011,11 +1334,8 @@ impl StationController {
         let anchor = self.queue.anchor_after_current();
         let next_track = self.leveled(next.clone());
         let staged_song = self.queue.successor_after(&next_key);
-        let next_staged = staged_song.clone().map(|successor| {
-            let track = self.leveled(successor);
-            let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &next_track, Some(&track));
-            PlannedNext { track, transition }
-        });
+        let next_staged = staged_song.clone().map(|successor| self.follower(&next_track, successor));
+        let staged_wait = next_staged.as_ref().map_or(Duration::ZERO, |next| next.track.wait);
         self.skip_attempt_seq = self.skip_attempt_seq.wrapping_add(1).max(1);
         let attempt_id = self.skip_attempt_seq;
         let resolving_play_attempt = self.pending_play;
@@ -1026,11 +1346,13 @@ impl StationController {
             next_song: next,
             anchor,
             staged_next: staged_song,
+            staged_wait,
             response: None,
             resolving_play_attempt,
             failed_current: None,
             failed_staged_next: None,
             is_play_resume: false,
+            is_interrupted: false,
         });
         // An in-flight realign roll of an earlier commit stays in place: its
         // roll was already submitted to the sequential executor, and its
@@ -1143,6 +1465,7 @@ impl StationController {
     /// play attempt can retry `InitialReplaceFromStopped`.
     pub(crate) fn commit_play(&mut self, attempt_id: u64, result: &Result<(), PipelineError>) -> bool {
         if self.pending_play != Some(attempt_id) {
+            self.on_paused_start(Start::Play(attempt_id), result);
             return false;
         }
         self.pending_play = None;
@@ -1153,7 +1476,7 @@ impl StationController {
                 self.idle = false;
                 self.last_failed_play = None;
                 self.resolved_play_success = if was_resolved_by_skip { None } else { Some(attempt_id) };
-                self.state = PipelineState::Playing;
+                self.set_playing();
                 // A fresh initial replace starts the track from the
                 // beginning: announce it so live panels resync their clocks
                 // instead of ticking on from a stale pre-start timestamp.
@@ -1169,6 +1492,7 @@ impl StationController {
                     self.last_failed_play = None;
                 }
                 self.state = PipelineState::Stopped;
+                self.schedule_retry(error.to_string());
             }
         }
         true
@@ -1248,13 +1572,13 @@ impl StationController {
                     }
                 }
                 if pending.is_play_resume && !is_stopped {
-                    self.state = PipelineState::Playing;
+                    self.set_playing();
                 }
                 if let Some(play_id) = pending.resolving_play_attempt {
                     if self.resolved_play_success == Some(play_id) {
                         self.resolved_play_success = None;
                         self.pending_play_resolved_by_skip = None;
-                        self.state = PipelineState::Playing;
+                        self.set_playing();
                     } else if self.last_failed_play == Some(play_id) {
                         self.last_failed_play = None;
                         self.pending_play_resolved_by_skip = None;
@@ -1286,12 +1610,13 @@ impl StationController {
                         self.deferred_terminal = Some(DeferredTerminal {
                             generation: self.generation,
                             track: failed_track,
+                            failure: Some("the item cannot be decoded".into()),
                             retries_left: 1,
                         });
                         if self.state == PipelineState::Playing {
                             self.publish_song_change();
                             let _ = self.push_queue_update().await;
-                            if let Ok(prepared) = self.skip().await {
+                            if let Ok(prepared) = self.advance(self.current_failure()).await {
                                 return (true, SkipFollowup::Operation(prepared));
                             }
                         }
@@ -1304,15 +1629,14 @@ impl StationController {
                 // but ONLY while the pipeline is active (Playing or Paused).
                 // A stopped station must never issue new pipeline operations
                 // or create a pending_realign.
-                let realign = if matches!(self.state, PipelineState::Playing | PipelineState::Paused)
-                    && desired_successor.as_ref().map(Self::key_of) != pending.staged_next.as_ref().map(Self::key_of)
-                {
+                let staged = (pending.staged_next.as_ref().map(Self::key_of), pending.staged_wait);
+                let desired = (
+                    desired_successor.as_ref().map(Self::key_of),
+                    self.wait_of(desired_successor.as_ref()),
+                );
+                let realign = if matches!(self.state, PipelineState::Playing | PipelineState::Paused) && desired != staged {
                     let current_track = self.leveled(self.queue.current_song_info().expect("a committed skip has a current track"));
-                    let replacement = desired_successor.clone().map(|song| {
-                        let track = self.leveled(song);
-                        let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
-                        PlannedNext { track, transition }
-                    });
+                    let replacement = desired_successor.clone().map(|song| self.follower(&current_track, song));
                     let change = match &pending.staged_next {
                         Some(staged) => RollingChange::ReplaceNext {
                             expected_next: Self::key_of(staged),
@@ -1340,6 +1664,7 @@ impl StationController {
                     None
                 };
 
+                self.staged_wait = pending.staged_wait;
                 match &realign {
                     Some(_) => {
                         self.planned_next = pending.staged_next.clone().map(|song| (song, anchor));
@@ -1374,13 +1699,23 @@ impl StationController {
                 let followup = if self.state == PipelineState::Playing {
                     match self.retry_deferred_terminal().await {
                         Ok(Some(prepared)) => SkipFollowup::Operation(prepared),
-                        _ => SkipFollowup::None,
+                        // The current item goes on.
+                        Ok(None) => SkipFollowup::None,
+                        Err(_) => SkipFollowup::Operation(PreparedOperation {
+                            operation: self.break_down(error.to_string()).await,
+                            attempt_id: None,
+                            realign_id: None,
+                            play_attempt_id: None,
+                        }),
                     }
                 } else {
                     // An automatic start failed because its song cannot be
                     // decoded. The next attempt has to take another one.
-                    if self.idle && self.current_ended() {
-                        self.queue.finish_current().await;
+                    let starts_again = self.is_meant_to_play();
+                    if !pending.is_interrupted && starts_again && self.current_failure().is_some() {
+                        self.give_up_current();
+                    } else if pending.is_interrupted || starts_again && self.current_ended() {
+                        self.leave_current().await;
                     }
                     SkipFollowup::None
                 };
@@ -1398,12 +1733,17 @@ impl StationController {
         })
     }
 
+    /// Why the current item cannot be decoded, if a terminal event said so.
+    fn current_failure(&self) -> Option<String> {
+        let deferred = self.deferred_terminal.as_ref().filter(|_| self.current_ended())?;
+        deferred.failure.clone()
+    }
+
     async fn retry_deferred_terminal(&mut self) -> Result<Option<PreparedOperation>, PipelineError> {
         let Some(deferred) = self.deferred_terminal.as_ref() else {
             return Ok(None);
         };
-        let generation = deferred.generation;
-        let track = deferred.track.clone();
+        let retries_left = deferred.retries_left;
         if !self.current_ended() {
             // Truly stale: the logical identity physically changed
             self.deferred_terminal = None;
@@ -1417,19 +1757,16 @@ impl StationController {
                 "play is refused while skip is in flight for terminal track; wait for skip to commit".into(),
             ));
         }
-        if deferred.retries_left == 0 {
+        if retries_left == 0 {
             tracing::warn!(station_id = %self.station_id, "terminal retry budget exhausted; waiting for the next event or a manual skip");
             return Err(PipelineError::Pipeline(
                 "terminal retry budget exhausted; manual skip required".into(),
             ));
         }
-        let retries_left = deferred.retries_left - 1;
-        self.deferred_terminal = Some(DeferredTerminal {
-            generation,
-            track,
-            retries_left,
-        });
-        match self.skip().await {
+        if let Some(deferred) = &mut self.deferred_terminal {
+            deferred.retries_left -= 1;
+        }
+        match self.advance(self.current_failure()).await {
             Ok(prepared) => Ok(Some(prepared)),
             Err(error) => {
                 tracing::warn!(station_id = %self.station_id, %error, "terminal retry refused");
@@ -1484,6 +1821,7 @@ impl StationController {
             Ok(()) => {
                 let anchor = self.queue.anchor_after_current();
                 self.planned_next = pending.desired.clone().map(|song| (song, anchor));
+                self.staged_wait = pending.wait;
                 pending.desired.as_ref().map(Self::key_of)
             }
             Err(error) => {
@@ -1505,10 +1843,8 @@ impl StationController {
                 .expect("a decode-failure realign always replaces a staged branch");
             let successor = self.effective_successor();
             let replacement = successor.clone().map(|song| {
-                let track = self.leveled(song);
                 let current = self.leveled(self.queue.current_song_info().expect("a decode retry needs the current song"));
-                let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current, Some(&track));
-                PlannedNext { track, transition }
+                self.follower(&current, song)
             });
             let prepared = self
                 .prepare_realign(
@@ -1586,12 +1922,18 @@ impl StationController {
         self.realign_seq = self.realign_seq.wrapping_add(1).max(1);
         let id = self.realign_seq;
         let generation = self.generation;
+        let next = match &change {
+            RollingChange::Attach(next) => Some(next),
+            RollingChange::ReplaceNext { replacement, .. } => replacement.as_ref(),
+        };
+        let wait = next.map_or(Duration::ZERO, |next| next.track.wait);
         self.pending_realign = Some(PendingRealign {
             id,
             generation,
             current: current.clone(),
             expected_next,
             desired,
+            wait,
             dirty: false,
             expected_is_broken,
             decode_retries_left: if expected_is_broken { decode_retries_left } else { 0 },
@@ -1621,6 +1963,14 @@ impl StationController {
             }
             entry.add(track);
         }
+    }
+
+    /// Whether the item behind the current one could not be decoded in this
+    /// generation.
+    fn follower_failed(&self) -> bool {
+        self.decode_exclusions
+            .as_ref()
+            .is_some_and(|excluded| excluded.generation == self.generation && excluded.failed_in == self.generation)
     }
 
     /// The queue's effective desired next staged branch for the current
@@ -1660,17 +2010,16 @@ impl StationController {
     /// state, never an automatic "no work".
     fn prepare_realign_followup(&mut self, pending: &PendingRealign, physical_next: Option<TrackKey>) -> Option<(u64, PreparedOperation)> {
         let successor = self.effective_successor();
-        if successor.as_ref().map(Self::key_of) == physical_next {
+        let is_staged = successor.as_ref().map(Self::key_of) == physical_next;
+        if is_staged && (physical_next.is_none() || self.wait_of(successor.as_ref()) == self.staged_wait) {
             // The latest queue already wants the branch the pipeline holds;
             // nothing to align.
             return None;
         }
         let desired = successor.clone();
         let replacement = successor.map(|song| {
-            let track = self.leveled(song);
             let current = self.leveled(self.queue.current_song_info().expect("a realign follow-up needs the current song"));
-            let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current, Some(&track));
-            PlannedNext { track, transition }
+            self.follower(&current, song)
         });
         let change = match &physical_next {
             Some(expected) => RollingChange::ReplaceNext {
@@ -1718,8 +2067,22 @@ impl StationController {
             // interfering with an already pending initial replace.
             return Ok(None);
         }
-        if !align_next || !matches!(self.state, PipelineState::Playing | PipelineState::Paused) {
-            return Ok(None);
+        Ok(if align_next { self.align_next() } else { None })
+    }
+
+    /// Nothing is heard of this overlay: its clip cannot be decoded, or its
+    /// item was skipped. If the next item was to wait for it, it no longer does.
+    pub(crate) async fn overlay_missed(&mut self, queue_item_id: uuid::Uuid) -> Option<PreparedOperation> {
+        self.queue.silence_overlay(queue_item_id).await;
+        let _ = self.push_queue_update().await;
+        self.align_next()
+    }
+
+    /// Brings the staged item, and how long it waits for a bridge, in line with
+    /// the queue.
+    fn align_next(&mut self) -> Option<PreparedOperation> {
+        if !matches!(self.state, PipelineState::Playing | PipelineState::Paused) {
+            return None;
         }
         // While a skip (or its realign roll) is in flight, the alignment is
         // owned by the skip commit: it re-reads the queue at commit time and
@@ -1734,50 +2097,41 @@ impl StationController {
         // remembered on the pending record (`dirty`): the completion then
         // reconciles toward the latest queue instead of forgetting it.
         if self.pending_skip.is_some() || self.pending_realign.is_some() {
-            let successor = self.effective_successor().map(|song| Self::key_of(&song));
+            let successor = self.effective_successor();
+            let wait = self.wait_of(successor.as_ref());
             if let Some(realign) = &mut self.pending_realign {
-                if successor != realign.desired.as_ref().map(Self::key_of) {
+                if (successor.as_ref().map(Self::key_of), wait) != (realign.desired.as_ref().map(Self::key_of), realign.wait) {
                     tracing::info!(station_id = %self.station_id, "queue changed while a realign is in flight; the realign completion will reconcile the successor");
                     realign.dirty = true;
                 }
             }
-            return Ok(None);
+            return None;
         }
-        let Some(current) = self.queue.current_song_info() else {
-            return Ok(None);
-        };
-        let current_track = self.leveled(current.clone());
+        let current = self.queue.current_song_info()?;
+        let current_track = self.leveled(current);
         let next = self.effective_successor();
-        let next_key = next.as_ref().map(Self::key_of);
         let Some((staged_song, _)) = self.planned_next.clone() else {
             // Nothing is staged — e.g. a failed handover Attach left the
             // pipeline without a staged next — so the queue successor is
             // attached with the same correlated two-phase realign: a
             // failure claims nothing and a later reload may attach again.
-            let Some(next_song) = next.clone() else {
-                return Ok(None);
-            };
-            let track = self.leveled(next_song);
-            let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
-            return Ok(self.prepare_realign(
+            let next_song = next?;
+            let follower = self.follower(&current_track, next_song.clone());
+            return self.prepare_realign(
                 current_track.key,
                 None,
-                next.clone(),
-                RollingChange::Attach(PlannedNext { track, transition }),
+                Some(next_song),
+                RollingChange::Attach(follower),
                 "reload attach",
                 false,
                 0,
-            ));
+            );
         };
         let staged_key = Self::key_of(&staged_song);
-        if next_key.as_ref() == Some(&staged_key) {
-            return Ok(None);
+        if next.as_ref().map(Self::key_of).as_ref() == Some(&staged_key) && self.wait_of(next.as_ref()) == self.staged_wait {
+            return None;
         }
-        let replacement = next.clone().map(|song| {
-            let track = self.leveled(song);
-            let transition = super::pipeline::TransitionPlanner::plan(self.playback.transition, &current_track, Some(&track));
-            PlannedNext { track, transition }
-        });
+        let replacement = next.clone().map(|song| self.follower(&current_track, song));
         // Ordinary queue realignment is two-phase exactly like the skip
         // commit's: `planned_next` keeps describing the branch the pipeline
         // physically stages until the roll SUCCEEDED (`prepare_realign`
@@ -1787,10 +2141,10 @@ impl StationController {
         // stale-plan rejection) would then leave the controller split from
         // the pipeline and a physically valid handover of the still-staged
         // branch would be dropped as stale.
-        Ok(self.prepare_realign(
+        self.prepare_realign(
             current_track.key,
             Some(staged_key.clone()),
-            next.clone(),
+            next,
             RollingChange::ReplaceNext {
                 expected_next: staged_key,
                 replacement,
@@ -1798,7 +2152,7 @@ impl StationController {
             "queue realignment",
             false,
             0,
-        ))
+        )
     }
     pub(crate) fn update_config(&mut self, playback: StationPlaybackConfig) -> Vec<PipelineOperation> {
         let previous = std::mem::replace(&mut self.playback, playback);
@@ -1863,17 +2217,20 @@ impl StationController {
         let current = self.queue.current_song_info().map(|song| song.queue_item_id);
         let next = self.planned_next.as_ref().map(|(song, _)| song.queue_item_id);
         let staged: Vec<_> = current.into_iter().chain(next).collect();
-        self.queue
-            .overlays(&staged)
-            .iter()
-            .filter_map(|(item, below)| {
-                let wanted = Wanted::new(item, item.overlay.as_deref()?, *below, &self.playback.loudness);
-                Some((item.queue_item_id, wanted))
-            })
-            .collect()
+        let overlays = self.queue.overlays(&staged);
+        let overlays = overlays.iter().filter_map(|(item, below)| {
+            let wanted = Wanted::new(item, item.overlay.as_deref()?, *below, &self.playback.loudness);
+            Some((item.queue_item_id, wanted))
+        });
+        let bridges = self.queue.bridges(next);
+        let bridges = bridges.iter().filter_map(|(item, start_ms)| {
+            let wanted = Wanted::bridge(item, item.overlay.as_deref()?, current?, *start_ms, &self.playback.loudness);
+            Some((item.queue_item_id, wanted))
+        });
+        overlays.chain(bridges).collect()
     }
 
-    /// The engine plays this overlay, now or after another one.
+    /// The engine plays this overlay, very soon or after another one.
     pub(crate) async fn overlay_taken(&self, queue_item_id: uuid::Uuid) {
         self.queue.consume_overlay(queue_item_id).await;
         // Logged there; the next change of the queue sends it as well.
@@ -1914,6 +2271,8 @@ impl StationController {
                 artist: live.streamer_name.clone(),
                 duration: 0,
                 live: Some(live),
+                recovering: false,
+                emergency: None,
             };
         }
         StatusEvent::State {
@@ -1926,6 +2285,8 @@ impl StationController {
             artist: song.as_ref().map_or_else(String::new, |song| song.artist.clone()),
             duration: song.map_or(0, |song| song.duration),
             live: None,
+            recovering: self.is_recovering(),
+            emergency: None,
         }
     }
 

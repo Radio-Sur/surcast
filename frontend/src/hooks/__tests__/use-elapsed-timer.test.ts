@@ -14,6 +14,8 @@ function makeStatus(overrides: Partial<import("@/types").StreamStatus> = {}): im
     artist: "",
     duration: 300,
     live: null,
+    recovering: false,
+    emergency: null,
     ...overrides,
   };
 }

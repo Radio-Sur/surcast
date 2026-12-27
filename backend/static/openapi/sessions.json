@@ -1,0 +1,162 @@
+{
+  "paths": {
+    "/auth/sign-out": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "operationId": "signOut",
+        "summary": "End this session",
+        "description": "Its access token, refresh token and WebSockets stop working. An expired access token is accepted too. One whose session has already ended, or that was made invalid by a new password, is answered the same way and ends nothing.",
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "`AUTH_MISSING`, or `AUTH_EXPIRED` for a token that was not issued by this server or belongs to no session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/sessions": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "operationId": "listSessions",
+        "summary": "List where your account is signed in",
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your sessions, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountSession"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "Accounts"
+        ],
+        "operationId": "endSession",
+        "summary": "Sign out one of your sessions",
+        "description": "Its tokens are refused at once, and its WebSockets close within seconds.",
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the session"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "404": {
+            "description": "You have no such session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountSession": {
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "last_used_at",
+          "expires_at",
+          "user_agent",
+          "address",
+          "current"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Accurate to a minute"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Moves on with every refresh"
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the browser or program calls itself, as of the last refresh"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it signed in or refreshed last"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Whether this request belongs to it"
+          }
+        }
+      }
+    }
+  }
+}

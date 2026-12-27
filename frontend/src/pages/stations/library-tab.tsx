@@ -18,6 +18,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fmt } from "@/components/queue";
 import { SongCover } from "@/components/song-cover";
+import { ValidityChip } from "@/components/validity-chip";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import type { StationSong } from "@/types";
 import { AddSongsToStationDialog } from "./add-songs-dialog";
@@ -93,9 +94,12 @@ export function LibraryTab({
                 >
                   <SongCover songId={song.song_id} hasCover={song.has_cover} />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
-                      {song.title}
-                    </Typography>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+                      <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
+                        {song.title}
+                      </Typography>
+                      <ValidityChip dates={song} />
+                    </Box>
                     <Typography variant="caption" color="text.secondary" component="div" noWrap>
                       {song.artist || "—"}
                       {song.album ? ` · ${song.album}` : ""}
@@ -130,7 +134,12 @@ export function LibraryTab({
                     <TableCell sx={{ pl: 6 }}>
                       <SongCover songId={song.song_id} hasCover={song.has_cover} />
                     </TableCell>
-                    <TableCell sx={{ fontWeight: 500 }}>{song.title}</TableCell>
+                    <TableCell sx={{ fontWeight: 500 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                        <span>{song.title}</span>
+                        <ValidityChip dates={song} />
+                      </Box>
+                    </TableCell>
                     <TableCell color="text.secondary">{song.artist || "\u2014"}</TableCell>
                     <TableCell color="text.secondary">{song.album || "\u2014"}</TableCell>
                     <TableCell>

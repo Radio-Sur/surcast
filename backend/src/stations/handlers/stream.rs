@@ -1,7 +1,9 @@
 use axum::extract::{Path, Query, State};
 use axum::Json;
+use chrono::Local;
 use sqlx::PgPool;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedMutexGuard};
@@ -9,13 +11,14 @@ use uuid::Uuid;
 
 use crate::api::{AppState, StreamersMap};
 use crate::auth::permissions::StationPermission;
-use crate::blocks::models::PlaySettings;
+use crate::blocks::models::{Placement, PlaySettings};
 use crate::broadcast::output::{MountOutput, OutputState};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 use crate::events::{EventBus, EventData, StationEvents};
 use crate::logs::audit::Actor;
 use crate::scheduling::service::auto_fill::count_upcoming;
+use crate::scheduling::service::replace_out_of_date;
 use crate::stations::models::Station;
 use crate::stations::repository;
 use crate::stereo_tool::Installation;
@@ -65,6 +68,8 @@ pub struct StationLifecycleLocks {
     /// Where stations that start find the sound processing program. Set by
     /// the router; without it nothing is processed.
     pub(crate) stereo_tool: OnceLock<Installation>,
+    /// Where stations that start record their program. Set by the router, too.
+    pub(crate) recordings_dir: OnceLock<PathBuf>,
 }
 
 /// With events that nobody reads.
@@ -83,6 +88,7 @@ impl StationLifecycleLocks {
             notifications,
             events,
             stereo_tool: OnceLock::new(),
+            recordings_dir: OnceLock::new(),
         }
     }
 
@@ -494,6 +500,9 @@ pub(crate) async fn get_or_create_streamer_for_station(
         .await?
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
 
+    if find_streamer(streamers, station_id).is_none() {
+        crate::campaigns::plays::skip_heard_spot(db, station_id).await?;
+    }
     let songs = repository::find_station_song_info(db, station_id, music_dir).await?;
 
     if songs.is_empty() {
@@ -584,10 +593,20 @@ async fn start_station_runtime(
     events: StationEvents,
 ) -> Result<Arc<StationStreamer>, AppError> {
     let station_id = events.station_id;
+    let is_new = !streamers.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&station_id);
+    if is_new {
+        // The queue may have been filled days ago.
+        if let Err(error) = replace_out_of_date(db, station_id, None, Local::now(), music_dir).await {
+            tracing::warn!(station_id = %station_id, %error, "songs outside their dates could not be replaced");
+        }
+    }
     lifecycle.hooks.before_runtime_create.wait().await;
     let streamer = get_or_create_streamer_for_station(db, streamers, music_dir, events).await?;
     if let Some(installation) = lifecycle.stereo_tool.get() {
         streamer.configure_processing(crate::stereo_tool::settings_for(db, installation, station_id).await?);
+    }
+    if let Some(recordings_dir) = lifecycle.recordings_dir.get() {
+        streamer.configure_recording(crate::program_recording::setup_for(db, recordings_dir, station_id).await?);
     }
     streamer.play().await.map_err(|error| {
         tracing::error!(station_id = %station_id, %error, "stream playback failed");
@@ -1111,7 +1130,7 @@ impl StationCommand {
     }
 }
 
-fn find_streamer(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<StationStreamer>> {
+pub(crate) fn find_streamer(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<StationStreamer>> {
     let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
     map.get(&station_id).cloned()
 }
@@ -1154,23 +1173,28 @@ async fn play_station(
     Ok(())
 }
 
-/// Whether a block can be inserted by hand. An overlay without an item to lie
-/// over needs a program at this moment.
+/// Whether a block can be inserted by hand. An overlay or a bridge without an
+/// item to lie over needs a program at this moment. Returns where the bridge
+/// goes then: behind the item on air.
 pub(crate) async fn check_insert(
     streamers: &StreamersMap,
     station_id: Uuid,
     play: &PlaySettings,
     queue_item_id: Option<Uuid>,
-) -> Result<(), AppError> {
+) -> Result<Option<(Uuid, Placement)>, AppError> {
     play.check().map_err(AppError::bad_request)?;
-    if !play.is_overlay() || queue_item_id.is_some() {
-        return Ok(());
+    if play.takes_turn() || queue_item_id.is_some() {
+        return Ok(None);
     }
     let nothing_plays = || AppError::conflict("Nothing is on air".to_string()).with_code("STREAM_NOT_PLAYING");
     let streamer = find_streamer(streamers, station_id).ok_or_else(nothing_plays)?;
     refuse_while_live(&streamer)?;
     match streamer.status().await {
-        Ok(StatusEvent::State { playing: true, .. }) => Ok(()),
+        Ok(StatusEvent::State {
+            playing: true,
+            queue_item_id: on_air,
+            ..
+        }) => Ok(on_air.filter(|_| play.is_bridge()).map(|item| (item, Placement::After))),
         _ => Err(nothing_plays()),
     }
 }
@@ -1274,6 +1298,7 @@ pub async fn stream_status(
     } else {
         serde_json::json!({
             "playing": false, "queue_item_id": null, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "duration": 0, "live": null,
+            "recovering": false, "emergency": null,
         })
     };
     if query.verify_output {
@@ -1706,6 +1731,14 @@ pub(crate) mod tests {
             streamer.reload_songs(queued_songs(&["A"]), false).await.unwrap();
             streamer.play().await.unwrap();
             assert_eq!(refusal(None).await, None);
+            let bridge = PlaySettings {
+                mode: Mode::Bridge,
+                ..play
+            };
+            let on_air = streamer.current_song_info().unwrap().queue_item_id;
+            for (play, beside) in [(play, None), (bridge, Some((on_air, Placement::After)))] {
+                assert_eq!(check_insert(&map, station_id, &play, None).await.unwrap(), beside);
+            }
             streamer.pause().await.unwrap();
             assert_eq!(refusal(None).await, not_playing);
             streamer.play().await.unwrap();

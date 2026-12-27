@@ -1,4 +1,5 @@
-//! Writes the DJ's own audio to a file while they are on air.
+//! Writes audio to a file while it is on air: the shows of DJs, and the whole
+//! program (`program_recording`).
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +17,7 @@ use crate::broadcast::{PcmBlock, CHANNELS};
 /// Lost at most in a crash.
 const WRITE_BUFFER: usize = 32 * 1024;
 
-pub(super) struct Recorder {
+pub(crate) struct Recorder {
     /// `None` once the recording failed.
     encoder: Option<Encoder>,
     /// Returns what went wrong.
@@ -31,11 +32,18 @@ pub(super) struct Recorder {
 
 impl Recorder {
     pub async fn start(root: &Path, station_id: Uuid, dj: &str, started_at: DateTime<Local>, spec: EncoderSpec) -> Result<Self, String> {
-        fs::create_dir_all(root.join(station_id.to_string()))
-            .await
-            .map_err(|error| format!("cannot create the recordings folder: {error}"))?;
         let base = format!("{station_id}/{}_{}", started_at.format("%Y-%m-%d_%H-%M-%S"), file_name_part(dj));
-        let (file, partial) = create_file(root, &base, spec.format.extension())
+        Self::create(root, &base, spec).await
+    }
+
+    /// Records to `<base>.<extension>` below `root`.
+    pub async fn create(root: &Path, base: &str, spec: EncoderSpec) -> Result<Self, String> {
+        if let Some(folder) = root.join(base).parent() {
+            fs::create_dir_all(folder)
+                .await
+                .map_err(|error| format!("cannot create the recordings folder: {error}"))?;
+        }
+        let (file, partial) = create_file(root, base, spec.format.extension())
             .await
             .map_err(|error| format!("cannot create the recording: {error}"))?;
         Self::record_to(file, root, partial, spec)
@@ -62,6 +70,12 @@ impl Recorder {
             bytes: 0,
             error: None,
         }
+    }
+
+    /// Whether the disk or the encoder is far behind. Pushing more would soon
+    /// fail the recording. `false` once it failed.
+    pub fn is_behind(&self) -> bool {
+        !self.writer.is_finished() && self.encoder.as_ref().is_some_and(Encoder::is_behind)
     }
 
     /// Never blocks. `false` means the recording failed and has to be
@@ -145,11 +159,16 @@ async fn create_file(root: &Path, base: &str, extension: &str) -> std::io::Resul
         } else {
             format!("{base}-{number}.{extension}")
         };
-        if !fs::try_exists(root.join(&name)).await? {
-            let partial = format!("{name}{PARTIAL_SUFFIX}");
-            match OpenOptions::new().write(true).create_new(true).open(root.join(&partial)).await {
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                result => return result.map(|file| (file, partial)),
+        let partial = format!("{name}{PARTIAL_SUFFIX}");
+        match OpenOptions::new().write(true).create_new(true).open(root.join(&partial)).await {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+            Ok(file) => {
+                // Checked last: a recording may be getting its final name just now.
+                if !fs::try_exists(root.join(&name)).await? {
+                    return Ok((file, partial));
+                }
+                fs::remove_file(root.join(&partial)).await?;
             }
         }
         number += 1;

@@ -143,6 +143,25 @@ describe("AuthProvider", () => {
     expect(queryClient.getQueryData(["songs"])).toEqual(["song"]);
   });
 
+  it.each([
+    ["another account signs in", "2"],
+    ["the account signs out", null],
+  ])("forgets the account data when in another tab %s", async (_, sub) => {
+    setupAuth();
+    const token = (id: string) => `header.${btoa(JSON.stringify({ sub: id }))}.signature`;
+    localStorage.setItem("access_token", token("1"));
+    const { queryClient } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("isAuthenticated")).toHaveTextContent("true"));
+    queryClient.setQueryData(["songs"], ["song"]);
+    const newValue = sub && token(sub);
+    if (newValue) localStorage.setItem("access_token", newValue);
+    else localStorage.removeItem("access_token");
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "access_token", oldValue: token("1"), newValue }));
+    });
+    expect(queryClient.getQueryData(["songs"])).toBeUndefined();
+  });
+
   it("refreshSetupStatus updates setup status", async () => {
     let status = false;
     server.use(http.get("/api/setup/status", () => HttpResponse.json({ setup_complete: status })));

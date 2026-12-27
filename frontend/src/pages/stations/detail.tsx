@@ -6,6 +6,7 @@ import PlaylistPlay from "@mui/icons-material/PlaylistPlay";
 import Podcasts from "@mui/icons-material/Podcasts";
 import RecordVoiceOver from "@mui/icons-material/RecordVoiceOver";
 import ScheduleIcon from "@mui/icons-material/Schedule";
+import Sell from "@mui/icons-material/Sell";
 import SettingsIcon from "@mui/icons-material/Settings";
 import SpeakerGroup from "@mui/icons-material/SpeakerGroup";
 import Webhook from "@mui/icons-material/Webhook";
@@ -24,12 +25,16 @@ import { useNavigate, useParams } from "react-router-dom";
 import { EditStationDialog } from "@/components/edit-station-dialog";
 import { ErrorDetails } from "@/components/error-details";
 import { countSongs } from "@/components/queue";
+import { HolidaysCard } from "@/components/schedule/holidays-card";
 import { ScheduleSection } from "@/components/schedule/schedule-section";
 import { usePermissions } from "@/hooks/use-permissions";
 import { type StationTab, useStationDetail } from "@/hooks/use-station-detail";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import type { StationPermission } from "@/types/accounts";
 import { AutoDJSection } from "./auto-dj-section";
+import { CampaignsTab } from "./campaigns-tab";
+import { EmergencyCard } from "./emergency-card";
+import { JingleDeckCard } from "./jingle-deck-card";
 import { JinglesTab } from "./jingles-tab";
 import { LibraryTab } from "./library-tab";
 import { ListenersTab } from "./listeners-tab";
@@ -132,6 +137,12 @@ export function StationDetailPage() {
       label: t("jingles:title"),
       visible: allowed("station.programming") && !isDemo,
     },
+    {
+      value: "ads",
+      icon: <Sell />,
+      label: t("campaigns:tab"),
+      visible: (allowed("station.programming") || allowed("station.reports")) && !isDemo,
+    },
     { value: "live", icon: <Mic />, label: t("live:tab"), visible: allowed("station.streamers") },
     {
       value: "recordings",
@@ -171,11 +182,13 @@ export function StationDetailPage() {
         playing={d.playing}
         live={d.live}
         elapsed={d.elapsed}
+        recovering={d.recovering}
+        emergency={d.emergency}
         operation={d.streamOperation}
         onBack={() => navigate("/stations")}
         onToggle={() => {
           if (d.streamOperation) return;
-          if (d.playing) {
+          if (d.playing || d.recovering || d.emergency) {
             d.setConfirmAction("stop");
           } else {
             d.streamPlay.mutate(undefined, {
@@ -230,6 +243,15 @@ export function StationDetailPage() {
             canBrowseLibrary={can("library.view")}
           />
         ))}
+
+      {tab === "queue" && allowed("station.queue") && !isDemo && (
+        <JingleDeckCard
+          stationId={station.id}
+          live={d.live !== null}
+          // A started station does not play while its queue is empty.
+          started={station.is_started || d.playing || d.live !== null}
+        />
+      )}
 
       {tab === "queue" && (
         <QueueSection
@@ -290,29 +312,41 @@ export function StationDetailPage() {
       {tab === "settings" && !isDemo && (
         <>
           <LoudnessCard station={station} />
+          <EmergencyCard stationId={station.id} playlists={d.playlists || []} />
           <StereoToolCard stationId={station.id} />
         </>
       )}
 
       {tab === "jingles" && <JinglesTab stationId={station.id} playlists={d.playlists || []} />}
 
+      {tab === "ads" && (
+        <CampaignsTab
+          stationId={station.id}
+          canEdit={allowed("station.programming")}
+          canReport={allowed("station.reports")}
+        />
+      )}
+
       {tab === "webhooks" && <WebhooksTab stationId={station.id} />}
 
       {tab === "tts" && <TtsRulesTab stationId={station.id} playlists={d.playlists || []} />}
 
       {tab === "schedule" && (
-        <Card variant="outlined" sx={{ borderRadius: 3 }}>
-          <CardContent sx={{ p: { xs: 2, sm: 4 }, "&:last-child": { pb: { xs: 2, sm: 4 } } }}>
-            <ScheduleSection
-              stationId={station.id}
-              playlists={d.playlists || []}
-              queueEndEstimate={d.queueEndEstimate}
-            />
-            <Box sx={{ mt: 4, pt: 4, borderTop: 1, borderColor: "divider" }}>
-              <AutoDJSection stationId={station.id} playlists={d.playlists || []} />
-            </Box>
-          </CardContent>
-        </Card>
+        <>
+          <Card variant="outlined" sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: { xs: 2, sm: 4 }, "&:last-child": { pb: { xs: 2, sm: 4 } } }}>
+              <ScheduleSection
+                stationId={station.id}
+                playlists={d.playlists || []}
+                queueEndEstimate={d.queueEndEstimate}
+              />
+              <Box sx={{ mt: 4, pt: 4, borderTop: 1, borderColor: "divider" }}>
+                <AutoDJSection stationId={station.id} playlists={d.playlists || []} />
+              </Box>
+            </CardContent>
+          </Card>
+          {!isDemo && <HolidaysCard stationId={station.id} />}
+        </>
       )}
 
       <QueueAddDialog

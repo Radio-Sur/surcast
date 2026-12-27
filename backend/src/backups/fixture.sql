@@ -15,6 +15,9 @@ INSERT INTO songs (id, title, file_path, uploaded_by, loudness, cue_in, audio_ha
     ('00000000-0000-0000-0000-0000000000c1', 'Song', 'Artist/Song.mp3', NULL, -14.37, 0.1, NULL),
     ('00000000-0000-0000-0000-0000000000c2', '\N', '/old/music/Second.mp3', '00000000-0000-0000-0000-0000000000a1', NULL, 1e-9, '');
 INSERT INTO library_files (path, song_id, mtime) VALUES ('Artist/Song.mp3', '00000000-0000-0000-0000-0000000000c1', 1767225600);
+INSERT INTO duplicate_dismissals (dismissal_id, song_id) VALUES
+    ('00000000-0000-0000-0000-000000000081', '00000000-0000-0000-0000-0000000000c1'),
+    ('00000000-0000-0000-0000-000000000081', '00000000-0000-0000-0000-0000000000c2');
 INSERT INTO library_scan (key, last_scan_at) VALUES ('library', NOW());
 INSERT INTO folder_cover_cache (folder_path, signature, covers) VALUES ('Artist', 's', ARRAY['00000000-0000-0000-0000-0000000000c1']::uuid[]);
 INSERT INTO playlists (id, name, created_by, mode) VALUES ('00000000-0000-0000-0000-0000000000d1', 'Chart', '00000000-0000-0000-0000-0000000000a1', 'chart');
@@ -47,19 +50,33 @@ INSERT INTO station_streamers (id, station_id, username, password_hash) VALUES
     ('00000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-0000000000b1', 'dj', 'x');
 INSERT INTO station_streamer_schedules (streamer_id, day_of_week, start_time, end_time) VALUES
     ('00000000-0000-0000-0000-000000000031', 4, '22:00', '02:00');
+INSERT INTO station_streamer_sessions (streamer_id, expires_at) VALUES ('00000000-0000-0000-0000-000000000031', NOW() + INTERVAL '12 hours');
 INSERT INTO live_broadcasts (station_id, streamer_id, streamer_name, recording_path) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000031', 'DJ', 'b1/show.mp3');
+INSERT INTO station_program_recording_settings (station_id, enabled, segment_minutes, max_gb) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', true, 180, 0);
+INSERT INTO station_program_recordings (station_id, path, format, started_at, ended_at, bytes) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', 'b1/program/2026-01-02_03-00-00.mp3', 'mp3', '2026-01-02 03:00:00+00', NULL, 5);
 INSERT INTO play_history (station_id, kind, title) SELECT '00000000-0000-0000-0000-0000000000b1', 'song', 'T' || n FROM generate_series(1, 25) n;
 INSERT INTO listener_sessions (station_id, listener_hash, connected_at) VALUES ('00000000-0000-0000-0000-0000000000b1', 'h', NOW());
 INSERT INTO listener_stats (station_id, listeners, recorded_at)
     SELECT '00000000-0000-0000-0000-0000000000b1', n, NOW() - n * INTERVAL '30 seconds' FROM generate_series(1, 5000) n;
 INSERT INTO station_jingle_sets (id, station_id, name) VALUES ('00000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-0000000000b1', 'Idents');
+INSERT INTO station_campaigns (id, station_id, name, advertiser, starts_on, ends_on, plays_per_day, days, window_start, window_end) VALUES
+    ('00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-0000000000b1', 'Spring', 'Acme', '2026-01-01', '2026-12-31', 8, '{0,6}', '06:00', '20:00');
+INSERT INTO station_jingle_sets (station_id, name, campaign_id) VALUES ('00000000-0000-0000-0000-0000000000b1', 'Spring', '00000000-0000-0000-0000-000000000091');
+INSERT INTO station_ad_breaks (station_id, times, max_seconds, opening_set_id) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', '{07:30,12:00}', 90, '00000000-0000-0000-0000-000000000041');
+INSERT INTO ad_plays (station_id, campaign_id, spot_id, queue_item_id, campaign_name, advertiser, spot_name, duration_ms, started_at, ended_at, seconds_heard, completed, listeners) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000091', uuid_generate_v4(), uuid_generate_v4(), 'Spring', 'Acme', 'Sale', 30000, '2026-01-02 03:04:05+00', '2026-01-02 03:04:35+00', 29.75, true, 3);
+INSERT INTO ad_campaign_days (campaign_id, day, station_id, campaign_name, advertiser, planned) VALUES
+    ('00000000-0000-0000-0000-000000000091', '2026-01-02', '00000000-0000-0000-0000-0000000000b1', 'Spring', 'Acme', 8);
 INSERT INTO station_jingles (id, set_id, name, file_path, duration_ms) VALUES
     ('00000000-0000-0000-0000-000000000042', '00000000-0000-0000-0000-000000000041', 'Ident', '/old/jingles/b1/ident.mp3', 3000);
 INSERT INTO station_jingle_rules (station_id, set_id, trigger, placement) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000041', 'interval', 'after');
-INSERT INTO jingle_blocks (queue_item_id, jingle_id, mode, overlay_offset_ms, duck_db, overlay_target, airs_at) VALUES
-    ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-000000000042', 'overlay', 2500, -18.5, 'block', '2026-01-02 03:04:05+00');
+INSERT INTO jingle_blocks (queue_item_id, jingle_id, mode, overlay_offset_ms, duck, duck_db, overlay_target, lead_in_ms, lead_out_ms, airs_at) VALUES
+    ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-000000000042', 'bridge', 2500, false, -18.5, 'block', 0, 60000, '2026-01-02 03:04:05+00');
 INSERT INTO webhooks (id, name, kind, events, config) VALUES
     ('00000000-0000-0000-0000-000000000051', 'Hook', 'generic', ARRAY['backup.failed'], '{"url": "https://example.com/?a=\"b\"", "secret": "ż"}');
 INSERT INTO webhook_deliveries (webhook_id, event_id, event_type, payload) VALUES
@@ -77,13 +94,20 @@ INSERT INTO station_sequence_progress (station_id, source_key, mode, last_song_i
     ('00000000-0000-0000-0000-0000000000b1', 'station_library', 'sequential', '00000000-0000-0000-0000-0000000000c1', 0);
 INSERT INTO station_slot_starts (station_id, run_key) VALUES ('00000000-0000-0000-0000-0000000000b1', 'schedule:1');
 INSERT INTO station_schedules (station_id, day_of_week, start_time, end_time) VALUES ('00000000-0000-0000-0000-0000000000b1', 0, '00:00', '01:00');
-INSERT INTO station_schedule_events (station_id, start_date, start_time, end_time) VALUES
-    ('00000000-0000-0000-0000-0000000000b1', '2026-12-31', '23:00', '23:59:59');
+INSERT INTO station_schedule_events (station_id, start_date, start_time, end_time, holiday_rule, excluded_dates) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', '2026-12-31', '23:00', '23:59:59', 'skip', '{2027-01-01,2028-02-29}');
+INSERT INTO station_holidays (station_id, name, date, yearly) VALUES ('00000000-0000-0000-0000-0000000000b1', 'Leap day', '2028-02-29', true);
 INSERT INTO station_auto_fill (station_id, clock_id) VALUES ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000061');
 INSERT INTO station_auto_fill_playlists (station_id, playlist_id) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000d1');
 INSERT INTO user_two_factor (user_id, secret) VALUES ('00000000-0000-0000-0000-0000000000a1', 'BASE32');
 INSERT INTO user_recovery_codes (user_id, code_hash) VALUES ('00000000-0000-0000-0000-0000000000a1', 'x');
+INSERT INTO user_sessions (id, user_id, expires_at, refresh_hash) VALUES
+    ('00000000-0000-0000-0000-000000000081', '00000000-0000-0000-0000-0000000000a1', NOW() + INTERVAL '7 days', 'r1'),
+    ('00000000-0000-0000-0000-000000000082', '00000000-0000-0000-0000-0000000000a2', NOW() + INTERVAL '7 days', 'r2'),
+    ('00000000-0000-0000-0000-000000000083', '00000000-0000-0000-0000-0000000000a1', NOW() + INTERVAL '7 days', 'r3');
+INSERT INTO station_emergency (station_id, enabled, playlist_id, after_seconds) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', true, '00000000-0000-0000-0000-0000000000d1', 25);
 INSERT INTO station_stereo_tool (station_id, preset_name) VALUES ('00000000-0000-0000-0000-0000000000b1', 'Loud.sts');
 INSERT INTO audit_log (username, method, route, path, status) VALUES ('admin', 'PUT', '/api/users/{id}', '/api/users/1', 200);
 INSERT INTO backup_runs (id, trigger, state, file_name, finished_at) VALUES

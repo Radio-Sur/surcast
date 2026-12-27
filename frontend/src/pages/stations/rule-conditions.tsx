@@ -9,6 +9,8 @@ import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { HolidayRuleField } from "@/components/holiday-rule-field";
+import { ValidityFields } from "@/components/validity-fields";
 import type { Playlist } from "@/types";
 import type { RuleTrigger } from "@/types/blocks";
 import { songAnchor } from "./playback-form";
@@ -19,7 +21,15 @@ const TRIGGERS: RuleTrigger[] = ["song", "playlist_start", "playlist_end", "sche
 const MAX_TEXT = { htmlInput: { maxLength: 255 } };
 const TIME_LABEL = { inputLabel: { shrink: true } };
 
-function TimesField({ times, hint, onChange }: { times: string[]; hint: string; onChange: (times: string[]) => void }) {
+export function TimesField({
+  times,
+  hint,
+  onChange,
+}: {
+  times: string[];
+  hint: string;
+  onChange: (times: string[]) => void;
+}) {
   const { t } = useTranslation();
   const labelId = useId();
   const [draft, setDraft] = useState("");
@@ -64,7 +74,7 @@ function TimesField({ times, hint, onChange }: { times: string[]; hint: string; 
   );
 }
 
-function DaysField({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
+export function DaysField({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
   const { t } = useTranslation();
   const labelId = useId();
   return (
@@ -229,6 +239,9 @@ export function RuleConditions({
           </FormHelperText>
         </Box>
       )}
+
+      <HolidayRuleField value={form.holiday_rule} onChange={(holiday_rule) => onChange({ holiday_rule })} />
+      <ValidityFields value={form} onChange={onChange} />
     </>
   );
 }

@@ -2,6 +2,9 @@ use chrono::NaiveTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::scheduling::holidays::HolidayRule;
+use crate::scheduling::validity::Validity;
+
 macro_rules! text_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident),+ $(,)? }) => {
         $(#[$meta])*
@@ -19,8 +22,9 @@ text_enum!(
 );
 text_enum!(Placement { Before, After });
 text_enum!(
-    /// Whether a block takes a turn in the queue or is heard over the program.
-    Mode { Insert, Overlay }
+    /// Whether a block takes a turn in the queue, is heard over the program, or
+    /// lies over the end of one item and the beginning of the next.
+    Mode { Insert, Overlay, Bridge }
 );
 text_enum!(
     /// What an overlay beside a song lies over: the song, or the inserted
@@ -28,17 +32,25 @@ text_enum!(
     OverlayTarget { Song, Block }
 );
 
-/// How a block is played. The other fields only matter for overlays.
+/// How a block is played. The other fields matter only for the modes they
+/// name.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
 #[serde(default)]
 pub struct PlaySettings {
     pub mode: Mode,
-    /// From the beginning (`before`) or to the end (`after`) of what it lies
-    /// over.
+    /// For overlays: from the beginning (`before`) or to the end (`after`) of
+    /// what it lies over.
     pub overlay_offset_ms: i32,
-    /// Volume of the program underneath.
+    /// For overlays and bridges: whether the program underneath is turned
+    /// down.
+    pub duck: bool,
+    /// Volume of the program underneath. Kept while `duck` is off.
     pub duck_db: f32,
     pub overlay_target: OverlayTarget,
+    /// For bridges: how long before the end of the first item it starts.
+    pub lead_in_ms: i32,
+    /// For bridges: how long before its end the second item starts.
+    pub lead_out_ms: i32,
 }
 
 impl Default for PlaySettings {
@@ -47,21 +59,47 @@ impl Default for PlaySettings {
         Self {
             mode: Mode::Insert,
             overlay_offset_ms: 1_000,
+            duck: true,
             duck_db: -12.0,
             overlay_target: OverlayTarget::Song,
+            lead_in_ms: 5_000,
+            lead_out_ms: 10_000,
         }
     }
 }
 
 impl PlaySettings {
+    /// Overlays and bridges are heard over what does.
+    pub fn takes_turn(&self) -> bool {
+        self.mode == Mode::Insert
+    }
+
     pub fn is_overlay(&self) -> bool {
         self.mode == Mode::Overlay
+    }
+
+    pub fn is_bridge(&self) -> bool {
+        self.mode == Mode::Bridge
+    }
+
+    /// Linear volume of the program underneath.
+    pub fn duck_gain(&self) -> f32 {
+        if self.duck {
+            10.0f32.powf(self.duck_db / 20.0)
+        } else {
+            1.0
+        }
     }
 
     /// The error says what is wrong.
     pub(crate) fn check(&self) -> Result<(), String> {
         if !(0..=60_000).contains(&self.overlay_offset_ms) {
             return Err("overlay_offset_ms must be 0-60000".into());
+        }
+        for (field, lead_ms) in [("lead_in_ms", self.lead_in_ms), ("lead_out_ms", self.lead_out_ms)] {
+            if !(0..=60_000).contains(&lead_ms) {
+                return Err(format!("{field} must be 0-60000"));
+            }
         }
         if !(-40.0..=0.0).contains(&self.duck_db) {
             return Err("duck_db must be between -40 and 0".into());
@@ -132,6 +170,12 @@ pub struct RuleSettings {
     pub times: Vec<NaiveTime>,
     pub window_start: Option<NaiveTime>,
     pub window_end: Option<NaiveTime>,
+    /// The date a time window opens on counts.
+    #[serde(default)]
+    pub holiday_rule: HolidayRule,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub validity: Validity,
     #[serde(flatten)]
     #[sqlx(flatten)]
     pub play: PlaySettings,
@@ -201,6 +245,7 @@ impl RuleSettings {
         if !(1..=1440).contains(&self.every_minutes) {
             return Err("every_minutes must be 1-1440".into());
         }
+        self.validity.check()?;
         self.play.check()
     }
 }

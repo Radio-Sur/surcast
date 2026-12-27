@@ -6,6 +6,7 @@ import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import type { QueueItem } from "@/types";
 import { QueueCover } from "./queue-cover";
+import { describeJingle } from "./queue-utils";
 
 /** What is said about the current item below its title. */
 export function NowPlayingDetails({ item }: { item: QueueItem }) {
@@ -13,7 +14,7 @@ export function NowPlayingDetails({ item }: { item: QueueItem }) {
   if (item.kind === "tts") return <SpokenText text={item.tts?.text} />;
   const details =
     item.kind === "jingle"
-      ? t("jingles:queue_details", { set: item.jingle?.set_name })
+      ? describeJingle(t, item.jingle)
       : [item.artist || t("common:unknown_artist"), item.album].filter(Boolean).join(" · ");
   return (
     <Typography variant="body2" noWrap title={details} sx={{ opacity: 0.8 }}>

@@ -21,7 +21,8 @@ const weekDates = Array.from({ length: 7 }, (_, i) => {
 
 const mockEvent = fakeScheduleEvent({
   id: "e1",
-  start_date: monday.toISOString().split("T")[0],
+  start_date: "2026-01-01",
+  recurrence_type: "daily",
   playlist_id: "p1",
   playlist_name: "Morning Mix",
 });
@@ -29,11 +30,11 @@ const mockEvent = fakeScheduleEvent({
 const defaultProps = {
   weekDates,
   events: [mockEvent] as ScheduleEvent[],
+  holidays: [],
   queueEndEstimate: null as string | null,
   queueEndMinutes: null as number | null,
   onCreateEvent: vi.fn(),
   onEditEvent: vi.fn(),
-  isEventOnDate: () => true,
 };
 
 describe("ScheduleCalendar", () => {

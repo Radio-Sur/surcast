@@ -199,7 +199,8 @@ async fn watch_admission(harbor: &Harbor, dj: &Dj) -> &'static str {
         let pause = slot.filter(|_| known.enforce_schedule).unwrap_or(ADMISSION_INTERVAL);
         tokio::time::sleep(pause.min(ADMISSION_INTERVAL)).await;
         match repository::find_dj(&harbor.db, dj.id).await {
-            Ok(Some(dj)) => known = dj,
+            Ok(Some(saved)) if saved.password_hash != dj.password_hash => return "the DJ account got a new password",
+            Ok(Some(saved)) => known = saved,
             Ok(None) => return "the DJ account was deleted",
             // Judged by what was known last.
             Err(_) => {}

@@ -45,6 +45,17 @@ export interface CurrentUser extends User {
   permissions: Permissions;
 }
 
+/** A browser or program the account is signed in with. */
+export interface AccountSession {
+  id: string;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+  user_agent: string | null;
+  address: string | null;
+  current: boolean;
+}
+
 export interface CreateUser {
   username: string;
   password: string;

@@ -1051,6 +1051,14 @@ async fn turning_a_demo_account_into_a_user_retires_its_sandbox(pool: PgPool) {
         .add_header("Authorization", &demo)
         .await;
     assert_eq!(refused.json::<Value>()["code"], "DEMO_RESTRICTED");
+    let refused = server.get("/api/account/sessions").add_header("Authorization", &demo).await;
+    assert_eq!(refused.json::<Value>()["code"], "DEMO_RESTRICTED");
+    // Many visitors share the account. Signing out ends only their own session.
+    let visitor = login("demo").await;
+    let signed_out = server.post("/api/auth/sign-out").add_header("Authorization", &visitor).await;
+    assert_eq!(signed_out.status_code(), 204, "{}", signed_out.text());
+    let stations = server.get("/api/stations").add_header("Authorization", &visitor).await;
+    assert_eq!(stations.status_code(), 401);
 
     server
         .put(&format!("/api/users/{user}"))

@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -93,6 +94,46 @@ pub async fn delete_playlist(db: &PgPool, id: Uuid) -> Result<u64, AppError> {
     Ok(result.rows_affected())
 }
 
+/// Everything that refers to the playlist on any station, except for songs
+/// queued from it, which stay.
+pub async fn find_playlist_uses(db: &PgPool, playlist_id: Uuid) -> Result<Vec<PlaylistUse>, AppError> {
+    sqlx::query_as(
+        "SELECT uses.kind, uses.name, uses.day_of_week, s.id AS station_id, s.name::text AS station_name, uses.deleted
+         FROM (
+             SELECT station_id, 'schedule'::text AS kind, left(start_time::text, 5) || '-' || left(end_time::text, 5) AS name,
+                    day_of_week, false AS deleted
+             FROM station_schedules WHERE playlist_id = $1 AND source_type = 'playlist'
+             UNION ALL
+             SELECT station_id, 'schedule_event', COALESCE(NULLIF(title, ''), start_date::text || ' ' || left(start_time::text, 5)),
+                    NULL, false
+             FROM station_schedule_events WHERE playlist_id = $1 AND source_type = 'playlist'
+             UNION ALL
+             SELECT id, 'auto_dj', '', NULL, false FROM stations
+             WHERE id IN (SELECT station_id FROM station_auto_fill WHERE source_playlist_id = $1 AND source_type = 'playlist')
+                OR id IN (SELECT station_id FROM station_auto_fill_playlists WHERE playlist_id = $1)
+             UNION ALL
+             SELECT station_id, 'clock', name::text, NULL, false FROM station_clocks c
+             WHERE EXISTS (SELECT 1 FROM station_clock_items WHERE clock_id = c.id AND playlist_id = $1)
+             UNION ALL
+             SELECT station_id, 'emergency', '', NULL, false FROM station_emergency WHERE playlist_id = $1
+             UNION ALL
+             SELECT station_id, 'rotation', name::text, NULL, true FROM station_rotations WHERE playlist_id = $1
+             UNION ALL
+             SELECT r.station_id, 'tts_rule', COALESCE(NULLIF(r.name, ''), t.name)::text, NULL, true
+             FROM station_tts_rules r JOIN tts_templates t ON t.id = r.template_id WHERE r.playlist_id = $1
+             UNION ALL
+             SELECT r.station_id, 'jingle_rule', COALESCE(NULLIF(r.name, ''), js.name)::text, NULL, true
+             FROM station_jingle_rules r JOIN station_jingle_sets js ON js.id = r.set_id WHERE r.playlist_id = $1
+         ) uses
+         JOIN stations s ON s.id = uses.station_id
+         ORDER BY LOWER(s.name), s.id, uses.deleted DESC, uses.kind, uses.day_of_week, uses.name",
+    )
+    .bind(playlist_id)
+    .fetch_all(db)
+    .await
+    .db_error("failed to find what uses a playlist")
+}
+
 pub async fn playlist_exists(db: &PgPool, playlist_id: Uuid) -> Result<bool, AppError> {
     let exists: (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM playlists WHERE id = $1)")
         .bind(playlist_id)
@@ -136,13 +177,27 @@ pub async fn find_playlist_song_ids(db: &PgPool, playlist_id: Uuid) -> Result<Ve
     Ok(songs.into_iter().map(|(id,)| id).collect())
 }
 
-pub async fn find_playlist_songs_with_details(
-    conn: &mut PgConnection,
-    playlist_id: Uuid,
-) -> Result<Vec<(Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>(
+/// Id, playlist, song, position, title, artist, album, seconds, whether it has a
+/// cover, path, and the dates it is valid from and until.
+pub type PlaylistSongRow = (
+    Uuid,
+    Uuid,
+    Uuid,
+    i32,
+    String,
+    String,
+    String,
+    i32,
+    bool,
+    String,
+    Option<NaiveDate>,
+    Option<NaiveDate>,
+);
+
+pub async fn find_playlist_songs_with_details(conn: &mut PgConnection, playlist_id: Uuid) -> Result<Vec<PlaylistSongRow>, AppError> {
+    sqlx::query_as(
         r#"SELECT ps.id, ps.playlist_id, ps.song_id, ps.position,
-                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path
+                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path, s.valid_from, s.valid_until
            FROM playlist_songs ps
            JOIN songs s ON s.id = ps.song_id
            WHERE ps.playlist_id = $1
@@ -159,10 +214,10 @@ pub async fn find_playlist_songs_with_details_paginated(
     playlist_id: Uuid,
     limit: i64,
     offset: i64,
-) -> Result<Vec<(Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>, AppError> {
-    sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)>(
+) -> Result<Vec<PlaylistSongRow>, AppError> {
+    sqlx::query_as(
         r#"SELECT ps.id, ps.playlist_id, ps.song_id, ps.position,
-                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path
+                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path, s.valid_from, s.valid_until
            FROM playlist_songs ps
            JOIN songs s ON s.id = ps.song_id
            WHERE ps.playlist_id = $1

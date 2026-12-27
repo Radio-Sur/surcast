@@ -33,6 +33,7 @@ const saved = {
   record: false,
   record_format: "mp3",
   record_bitrate_kbps: 192,
+  dj_jingles: true,
 };
 
 async function openEditor() {
@@ -91,6 +92,17 @@ describe("LiveTab settings", () => {
     expect(within(await screen.findByRole("group", { name: "Host" })).getByText("localhost")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Port" })).getByText("8005")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Mount point" })).getByText("/test-station")).toBeInTheDocument();
+    const link = `${window.location.origin}/dj?station=test-station`;
+    expect(within(screen.getByRole("group", { name: "Link for DJs" })).getByText(link)).toBeInTheDocument();
+  });
+
+  it("turns the jingle buttons of DJs off", async () => {
+    const user = await openEditor();
+    const jingles = await screen.findByRole("switch", { name: "Jingle buttons for DJs" });
+    expect(jingles).toBeChecked();
+    await user.click(jingles);
+    await user.click(settingsSave());
+    await waitFor(() => expect(sent).toEqual([{ ...saved, dj_jingles: false }]));
   });
 });
 
@@ -151,6 +163,7 @@ describe("LiveTab DJ accounts", () => {
     await user.click(within(row).getByRole("button", { name: "Actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Edit" }));
     fireEvent.change(await screen.findByLabelText("Name on air"), { target: { value: "Nova" } });
+    expect(screen.getByText(/A new password disconnects a running show\./)).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent[1]).toEqual({ ...unchanged, display_name: "Nova", is_active: false }));
   });

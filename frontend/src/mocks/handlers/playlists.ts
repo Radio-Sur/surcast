@@ -47,6 +47,10 @@ export const playlistsHandlers = [
     return HttpResponse.json({ success: true });
   }),
 
+  http.get("/api/playlists/:id/usage", () => {
+    return HttpResponse.json({ uses: [], hidden_stations: 0 });
+  }),
+
   http.get("/api/playlists/:id/songs", () => {
     return HttpResponse.json([]);
   }),

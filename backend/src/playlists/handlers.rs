@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -9,11 +10,13 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 use crate::playlists::models::*;
 use crate::playlists::repository;
 use crate::playlists::sort::file_name;
+use crate::scheduling::validity::Validity;
 use crate::stations::handlers::stream::StationLifecycleLocks;
 use crate::stations::queue_repo;
 
@@ -122,6 +125,24 @@ pub async fn update_playlist(
     Ok(Json(build_response(&updated, count, total_dur)))
 }
 
+/// What would miss the playlist if it were deleted.
+pub async fn get_playlist_usage(
+    Extension(access): Extension<Arc<Access>>,
+    State(db): State<PgPool>,
+    Path(id_or_slug): Path<String>,
+) -> Result<Json<PlaylistUsage>, AppError> {
+    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
+    if !repository::playlist_exists(&db, id).await? {
+        return Err(AppError::not_found("Playlist not found".into()));
+    }
+    let (uses, hidden): (Vec<_>, Vec<_>) = repository::find_playlist_uses(&db, id)
+        .await?
+        .into_iter()
+        .partition(|used| access.sees(used.station_id));
+    let hidden_stations = hidden.iter().map(|used| used.station_id).collect::<HashSet<_>>().len();
+    Ok(Json(PlaylistUsage { uses, hidden_stations }))
+}
+
 pub async fn delete_playlist(
     Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
@@ -138,7 +159,7 @@ pub async fn delete_playlist(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn build_playlist_song(r: (Uuid, Uuid, Uuid, i32, String, String, String, i32, bool, String)) -> PlaylistSongResponse {
+fn build_playlist_song(r: repository::PlaylistSongRow) -> PlaylistSongResponse {
     PlaylistSongResponse {
         id: r.0,
         playlist_id: r.1,
@@ -151,6 +172,10 @@ fn build_playlist_song(r: (Uuid, Uuid, Uuid, i32, String, String, String, i32, b
         has_cover: r.8,
         mime_type: "audio/mpeg".to_string(),
         file_name: file_name(&r.9).to_owned(),
+        validity: Validity {
+            valid_from: r.10,
+            valid_until: r.11,
+        },
     }
 }
 

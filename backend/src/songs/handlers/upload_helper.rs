@@ -1,23 +1,41 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use crate::util::normalize_lexically;
 
-pub(super) fn expand_files(files: Vec<(String, Vec<u8>)>) -> Result<Vec<(String, Vec<u8>)>, crate::errors::AppError> {
-    expand_files_bounded(files, 500 * 1024 * 1024, 10_000)
+/// One audio file of an upload.
+#[derive(Debug)]
+pub(super) struct UploadEntry {
+    /// For files out of an archive their path in it.
+    pub name: String,
+    pub bytes: Vec<u8>,
+    /// The uploaded file it is or was in, counted from 0.
+    pub file_index: usize,
+    pub is_archived: bool,
+}
+
+/// The audio files among `files` and in their archives, there only those named
+/// in `wanted` if it is given.
+pub(super) fn expand_files(
+    files: Vec<(String, Vec<u8>)>,
+    wanted: Option<&HashSet<String>>,
+) -> Result<Vec<UploadEntry>, crate::errors::AppError> {
+    expand_files_bounded(files, wanted, 500 * 1024 * 1024, 10_000)
 }
 
 fn expand_files_bounded(
     files: Vec<(String, Vec<u8>)>,
+    wanted: Option<&HashSet<String>>,
     max_bytes: u64,
     max_entries: usize,
-) -> Result<Vec<(String, Vec<u8>)>, crate::errors::AppError> {
+) -> Result<Vec<UploadEntry>, crate::errors::AppError> {
     use crate::errors::AppError;
     use std::io::Read;
     let limit_error = || AppError::bad_request("Archive exceeds the expanded size or entry limit".into()).with_code("INVALID_ARCHIVE");
     let mut result = Vec::new();
     let mut total = 0;
     let mut entries = 0;
-    for (name, bytes) in files {
+    for (file_index, (name, bytes)) in files.into_iter().enumerate() {
         if name.to_lowercase().ends_with(".zip") || bytes.starts_with(b"PK\x03\x04") {
             let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
                 .map_err(|_| AppError::bad_request("Invalid ZIP archive".into()).with_code("INVALID_ARCHIVE"))?;
@@ -33,6 +51,9 @@ fn expand_files_bounded(
                     continue;
                 }
                 let name = crate::songs::import::sanitize_relative_path(entry.name())?;
+                if wanted.is_some_and(|wanted| !wanted.contains(&name)) {
+                    continue;
+                }
                 if entry.size() > max_bytes - total {
                     return Err(limit_error());
                 }
@@ -45,7 +66,12 @@ fn expand_files_bounded(
                 if total > max_bytes {
                     return Err(limit_error());
                 }
-                result.push((name, bytes));
+                result.push(UploadEntry {
+                    name,
+                    bytes,
+                    file_index,
+                    is_archived: true,
+                });
             }
         } else {
             entries += 1;
@@ -54,7 +80,12 @@ fn expand_files_bounded(
                 return Err(limit_error());
             }
             if is_audio_file(&name) {
-                result.push((name, bytes));
+                result.push(UploadEntry {
+                    name,
+                    bytes,
+                    file_index,
+                    is_archived: false,
+                });
             }
         }
     }
@@ -71,9 +102,12 @@ fn archive_limits_apply_to_expanded_bytes_and_entry_count() {
         zip.write_all(&[0; 32]).unwrap();
     }
     let bytes = zip.finish().unwrap().into_inner();
-    assert!(expand_files_bounded(vec![("audio.zip".into(), bytes.clone())], 63, 2).is_err());
-    assert!(expand_files_bounded(vec![("audio.zip".into(), bytes.clone())], 64, 1).is_err());
-    assert_eq!(expand_files_bounded(vec![("audio.zip".into(), bytes)], 64, 2).unwrap().len(), 2);
+    assert!(expand_files_bounded(vec![("audio.zip".into(), bytes.clone())], None, 63, 2).is_err());
+    assert!(expand_files_bounded(vec![("audio.zip".into(), bytes.clone())], None, 64, 1).is_err());
+    assert_eq!(
+        expand_files_bounded(vec![("audio.zip".into(), bytes)], None, 64, 2).unwrap().len(),
+        2
+    );
 }
 
 /// Resolves a library-relative path (possibly with subfolders) against the

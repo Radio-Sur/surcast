@@ -86,16 +86,18 @@ pub fn required_scope(method: &Method, route: &str) -> Option<Scope> {
             ("stream" | "live", ["status"]) => Some(S::MetadataRead),
             ("stream", _) => Some(S::PlaybackWrite),
             ("queue" | "playlist", _) => either(S::QueueRead, S::QueueWrite),
-            ("tts", ["blocks", ..]) | ("jingles", ["queue"]) => Some(S::QueueWrite),
-            ("songs" | "schedules" | "schedule-events" | "auto-fill" | "clocks" | "rotations" | "jingles" | "tts", _) => {
+            ("tts", ["blocks", ..]) | ("jingles", ["queue" | "play" | "stop"]) => Some(S::QueueWrite),
+            ("campaigns", ["plays", ..] | [_, "plays", ..]) => Some(S::ReportsRead),
+            ("campaigns" | "ad-breaks", _) => either(S::ProgrammingRead, S::ProgrammingWrite),
+            ("songs" | "schedules" | "schedule-events" | "auto-fill" | "clocks" | "rotations" | "holidays" | "jingles" | "tts", _) => {
                 either(S::ProgrammingRead, S::ProgrammingWrite)
             }
             ("mounts", _) => either(S::MountsRead, S::MountsWrite),
             ("live" | "streamers", _) => either(S::LiveRead, S::LiveWrite),
-            ("broadcasts", _) => either(S::RecordingsRead, S::RecordingsWrite),
+            ("broadcasts" | "program-recording" | "program-recordings", _) => either(S::RecordingsRead, S::RecordingsWrite),
             ("listeners" | "history" | "reports", _) => Some(S::ReportsRead),
             ("webhooks", _) => either(S::WebhooksRead, S::WebhooksWrite),
-            ("stereo-tool", _) => either(S::StationsRead, S::StationsWrite),
+            ("stereo-tool" | "emergency", _) => either(S::StationsRead, S::StationsWrite),
             _ => None,
         },
         ["listeners", "overview"] => Some(S::ReportsRead),
@@ -103,6 +105,8 @@ pub fn required_scope(method: &Method, route: &str) -> Option<Scope> {
         ["songs", _, "stations", ..] => Some(S::ProgrammingWrite),
         // Answers a selection made while reading the library.
         ["songs", "count"] => Some(S::LibraryRead),
+        ["songs", _, "cover"] if *method == Method::DELETE => Some(S::LibraryWrite),
+        ["songs", "duplicates", "merge"] => Some(S::LibraryDelete),
         ["songs" | "files", ..] if *method == Method::DELETE => Some(S::LibraryDelete),
         ["songs" | "files" | "uploads", ..] => either(S::LibraryRead, S::LibraryWrite),
         ["playlists", _, "add-to-queue", _] => Some(S::QueueWrite),

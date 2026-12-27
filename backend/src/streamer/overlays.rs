@@ -63,6 +63,17 @@ impl Wanted {
                 })
             }
         };
+        Self::starting(item, place, start, loudness)
+    }
+
+    /// A bridge that starts `start_ms` after the end of the item `previous`,
+    /// or before it when negative.
+    pub(crate) fn bridge(item: &SongInfo, place: &OverlayPlace, previous: Uuid, start_ms: i64, loudness: &LoudnessConfig) -> Self {
+        let start = frames(Duration::from_millis(start_ms.unsigned_abs())) as i64 * start_ms.signum();
+        Self::starting(item, place, Start::On(Cue::Bridge { item: previous, start }), loudness)
+    }
+
+    fn starting(item: &SongInfo, place: &OverlayPlace, start: Start, loudness: &LoudnessConfig) -> Self {
         Self {
             source: ClipSource {
                 path: PathBuf::from(&item.file_path),
@@ -71,7 +82,7 @@ impl Wanted {
                 gain: loudness.gain(item.loudness, item.true_peak_db),
             },
             start,
-            duck: 10.0f32.powf(place.play.duck_db / 20.0),
+            duck: place.play.duck_gain(),
         }
     }
 }
@@ -112,7 +123,8 @@ impl Overlays {
         }
     }
 
-    /// The engine plays it, now or after another one. It is out of reach.
+    /// The engine plays it, very soon or after another one, or gave it up. It
+    /// is out of reach.
     pub fn taken(&mut self, id: Uuid) {
         self.waiting.remove(&id);
     }

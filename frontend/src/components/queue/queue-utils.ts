@@ -1,6 +1,8 @@
 import { arrayMove } from "@dnd-kit/sortable";
+import type { TFunction } from "i18next";
 import { isPlaylistGroup, type PlaylistGroup, type QueueItem, type StreamStatus } from "@/types";
 import type { QueueBlock } from "@/types/blocks";
+import type { QueueJingle } from "@/types/jingles";
 
 const PLAYLIST_PREFIX = "playlist:";
 const DURATION_UNKNOWN = "--:--";
@@ -36,14 +38,27 @@ export function blockOf(item: QueueItem): QueueBlock | null {
   return item.tts ?? item.jingle;
 }
 
-/** Overlays lie over another row and take no turn of their own. */
-export function isOverlay(item: QueueItem) {
-  return blockOf(item)?.mode === "overlay";
+/** Where a jingle comes from: its set, or the campaign of a spot. */
+export function describeJingle(t: TFunction, jingle: QueueJingle | null) {
+  return jingle?.campaign
+    ? t("campaigns:queue_details", { advertiser: jingle.campaign.advertiser, campaign: jingle.set_name })
+    : t("jingles:queue_details", { set: jingle?.set_name });
 }
 
-/** How long the items play one after another, in seconds. */
+/** Overlays and bridges lie over other rows and take no turn of their own. */
+export function isOverlay(item: QueueItem) {
+  const mode = blockOf(item)?.mode;
+  return mode === "overlay" || mode === "bridge";
+}
+
+/** How long the items play one after another, in seconds. The item behind a long bridge waits for it. */
 export function playingTime(items: QueueItem[]) {
-  return items.reduce((sum, item) => (isOverlay(item) ? sum : sum + item.duration), 0);
+  return items.reduce((sum, item) => {
+    if (!isOverlay(item)) return sum + item.duration;
+    const block = blockOf(item);
+    if (block?.mode !== "bridge") return sum;
+    return sum + Math.max(Math.ceil(item.duration - (block.lead_in_ms + block.lead_out_ms) / 1000), 0);
+  }, 0);
 }
 
 /**
@@ -56,7 +71,7 @@ export function rowBelow(overlay: QueueItem, items: QueueItem[]): QueueItem | nu
   if (!block || index === -1) return null;
   const anchor = items[index];
   if (isOverlay(anchor)) return rowBelow(anchor, items);
-  if (block.overlay_target === "block" && anchor.kind === "song") {
+  if (block.mode === "overlay" && block.overlay_target === "block" && anchor.kind === "song") {
     const step = block.placement === "before" ? -1 : 1;
     for (let i = index + step; items[i] && items[i].kind !== "song"; i += step) {
       if (!isOverlay(items[i])) return items[i];
@@ -164,15 +179,20 @@ export function rowNumbers(rows: (QueueItem | PlaylistGroup)[]): (number | null)
   });
 }
 
-/** The row a block of a rule or an overlay is glued to; `null` for songs and blocks added by hand. */
+/**
+ * The row a block of a rule, a row of an ad break or an overlay is glued to; `null` for songs and blocks added by hand.
+ */
 export function gluedTo(item: QueueItem): string | null {
   const block = blockOf(item);
-  return block && (block.rule_id || block.mode === "overlay") ? block.anchor_item_id : null;
+  return block && (block.rule_id || block.mode === "overlay" || item.jingle?.ad_break) ? block.anchor_item_id : null;
 }
 
-/** Whether a row cannot be moved by itself. An overlay without an anchor belongs to what is on air. */
+/**
+ * Whether a row cannot be moved by itself. An overlay without an anchor belongs to what is on air, and an ad break
+ * keeps together.
+ */
 export function isAttached(item: QueueItem) {
-  return gluedTo(item) !== null || isOverlay(item);
+  return gluedTo(item) !== null || isOverlay(item) || !!item.jingle?.ad_break;
 }
 
 /** A song or a block added by hand, moved together with the blocks glued to it. */

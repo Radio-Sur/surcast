@@ -10,6 +10,8 @@ pub enum EntryKind {
     Tts,
     Live,
     Jingle,
+    /// A spot of a campaign.
+    Ad,
 }
 
 /// Something that was on air.
@@ -20,7 +22,7 @@ pub struct HistoryEntry {
     pub song_id: Option<Uuid>,
     pub broadcast_id: Option<Uuid>,
     pub title: String,
-    /// The DJ's name for `live`.
+    /// The DJ's name for `live`, the advertiser for `ad`.
     pub artist: String,
     pub album: String,
     pub playlist_name: String,

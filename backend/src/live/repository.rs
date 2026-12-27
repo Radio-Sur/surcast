@@ -4,15 +4,15 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::models::{Broadcast, LiveSettings, Recording, ScheduleEntry, Streamer};
+use super::models::{Broadcast, LiveSettings, Recording, SaveLiveSettings, ScheduleEntry, Streamer};
 use crate::broadcast::format::AudioFormat;
 use crate::errors::{AppError, DbResult};
 
 /// Ends the name of a recording that is still being written.
-pub(super) const PARTIAL_SUFFIX: &str = ".part";
+pub(crate) const PARTIAL_SUFFIX: &str = ".part";
 
 const SETTINGS_COLUMNS: &str = "enabled, buffer_ms, transition_before, transition_before_ms, transition_after, transition_after_ms, \
-                                record, record_format, record_bitrate_kbps";
+                                record, record_format, record_bitrate_kbps, dj_jingles";
 
 pub async fn load_settings(db: &PgPool, station_id: Uuid) -> Result<LiveSettings, AppError> {
     sqlx::query_as(&format!(
@@ -25,10 +25,14 @@ pub async fn load_settings(db: &PgPool, station_id: Uuid) -> Result<LiveSettings
     .map(Option::unwrap_or_default)
 }
 
-pub async fn save_settings(db: &PgPool, station_id: Uuid, settings: &LiveSettings) -> Result<(), AppError> {
+/// `dj_jingles` keeps its value when it is not given.
+pub async fn save_settings(db: &PgPool, station_id: Uuid, request: &SaveLiveSettings) -> Result<(), AppError> {
+    let settings = &request.settings;
     sqlx::query(&format!(
-        "INSERT INTO station_live_settings (station_id, {SETTINGS_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
-         ON CONFLICT (station_id) DO UPDATE SET (updated_at, {SETTINGS_COLUMNS}) = (NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $10)"
+        "INSERT INTO station_live_settings (station_id, {SETTINGS_COLUMNS}) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, true)) \
+         ON CONFLICT (station_id) DO UPDATE SET (updated_at, {SETTINGS_COLUMNS}) = \
+             (NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, station_live_settings.dj_jingles))"
     ))
     .bind(station_id)
     .bind(settings.enabled)
@@ -40,6 +44,7 @@ pub async fn save_settings(db: &PgPool, station_id: Uuid, settings: &LiveSetting
     .bind(settings.record)
     .bind(settings.record_format)
     .bind(settings.record_bitrate_kbps)
+    .bind(request.dj_jingles)
     .execute(db)
     .await
     .db_error("failed to save live settings")?;
@@ -119,7 +124,7 @@ pub async fn find_streamer(db: &PgPool, station_id: Uuid, id: Uuid) -> Result<Op
     Ok(Some(streamer))
 }
 
-async fn find_schedule(db: &PgPool, streamer_id: Uuid) -> Result<Vec<ScheduleEntry>, AppError> {
+pub(super) async fn find_schedule(db: &PgPool, streamer_id: Uuid) -> Result<Vec<ScheduleEntry>, AppError> {
     sqlx::query_as(
         "SELECT day_of_week, start_time, end_time FROM station_streamer_schedules WHERE streamer_id = $1 ORDER BY day_of_week, start_time",
     )
@@ -194,6 +199,13 @@ pub async fn update_streamer(db: &PgPool, station_id: Uuid, id: Uuid, changes: &
     if updated.rows_affected() == 0 {
         return Ok(false);
     }
+    if changes.password_hash.is_some() || changes.is_active == Some(false) {
+        sqlx::query("DELETE FROM station_streamer_sessions WHERE streamer_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .db_error("failed to sign a DJ out")?;
+    }
     if let Some(schedule) = changes.schedule {
         sqlx::query("DELETE FROM station_streamer_schedules WHERE streamer_id = $1")
             .bind(id)
@@ -238,6 +250,7 @@ pub async fn delete_streamer(db: &PgPool, station_id: Uuid, id: Uuid) -> Result<
 #[derive(sqlx::FromRow)]
 pub(super) struct Login {
     pub streamer_id: Uuid,
+    pub station_id: Uuid,
     pub password_hash: String,
 }
 
@@ -245,7 +258,7 @@ pub(super) struct Login {
 /// not unique; the oldest station that has such a DJ wins.
 pub(super) async fn find_login(db: &PgPool, station: &str, username: &str) -> Result<Option<Login>, AppError> {
     sqlx::query_as(
-        "SELECT d.id AS streamer_id, d.password_hash \
+        "SELECT d.id AS streamer_id, d.station_id, d.password_hash \
          FROM station_streamers d JOIN stations s ON s.id = d.station_id \
          WHERE d.username = $1 AND (s.id = $2 OR ($2 IS NULL AND s.slug = $3)) \
          ORDER BY s.created_at, s.id LIMIT 1",
@@ -259,12 +272,14 @@ pub(super) async fn find_login(db: &PgPool, station: &str, username: &str) -> Re
 }
 
 /// A DJ account with everything that decides whether and how it goes on air.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(super) struct Dj {
     pub id: Uuid,
     pub station_id: Uuid,
     /// The display name, or the username without one.
     pub name: String,
+    /// Tells whether the password is still the one that was checked.
+    pub password_hash: String,
     pub is_active: bool,
     pub enforce_schedule: bool,
     pub schedule: Vec<ScheduleEntry>,
@@ -272,21 +287,22 @@ pub(super) struct Dj {
 }
 
 pub(super) async fn find_dj(db: &PgPool, id: Uuid) -> Result<Option<Dj>, AppError> {
-    let row: Option<(Uuid, String, bool, bool)> = sqlx::query_as(
-        "SELECT station_id, COALESCE(NULLIF(display_name, ''), username), is_active, enforce_schedule \
+    let row: Option<(Uuid, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT station_id, COALESCE(NULLIF(display_name, ''), username), password_hash, is_active, enforce_schedule \
          FROM station_streamers WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(db)
     .await
     .db_error("failed to load a DJ")?;
-    let Some((station_id, name, is_active, enforce_schedule)) = row else {
+    let Some((station_id, name, password_hash, is_active, enforce_schedule)) = row else {
         return Ok(None);
     };
     Ok(Some(Dj {
         id,
         station_id,
         name,
+        password_hash,
         is_active,
         enforce_schedule,
         schedule: if enforce_schedule {
@@ -296,6 +312,87 @@ pub(super) async fn find_dj(db: &PgPool, id: Uuid) -> Result<Option<Dj>, AppErro
         },
         settings: load_settings(db, station_id).await?,
     }))
+}
+
+/// The station of the DJ that [`find_login`] would find, for the activity log.
+pub(crate) async fn find_login_station(db: &PgPool, station: &str, username: &str) -> Result<Option<Uuid>, AppError> {
+    Ok(find_login(db, station, username).await?.map(|login| login.station_id))
+}
+
+/// A DJ account as its owner sees it on the DJ page.
+#[derive(Debug, sqlx::FromRow)]
+pub(super) struct Account {
+    pub id: Uuid,
+    pub station_id: Uuid,
+    pub station_name: String,
+    pub username: String,
+    /// The display name, or the username without one.
+    pub name: String,
+    pub is_active: bool,
+    pub enforce_schedule: bool,
+}
+
+const ACCOUNTS: &str = "SELECT d.id, d.station_id, s.name AS station_name, d.username, \
+                               COALESCE(NULLIF(d.display_name, ''), d.username) AS name, d.is_active, d.enforce_schedule \
+                        FROM station_streamers d JOIN stations s ON s.id = d.station_id";
+
+pub(super) async fn find_account(db: &PgPool, id: Uuid) -> Result<Option<Account>, AppError> {
+    sqlx::query_as(&format!("{ACCOUNTS} WHERE d.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await
+        .db_error("failed to load a DJ account")
+}
+
+/// The account a session belongs to, as long as both are good.
+pub(super) async fn find_signed_in(db: &PgPool, session_id: Uuid) -> Result<Option<Account>, AppError> {
+    sqlx::query_as(&format!(
+        "{ACCOUNTS} JOIN station_streamer_sessions t ON t.streamer_id = d.id WHERE t.id = $1 AND t.expires_at > NOW() AND d.is_active"
+    ))
+    .bind(session_id)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to load the session of a DJ")
+}
+
+/// Begins a session after the password was compared with `login`. `None` when
+/// the account was changed since: such a change ends all sessions, and none may
+/// begin behind its back.
+pub(super) async fn start_session(db: &PgPool, login: &Login, expires_at: DateTime<Utc>) -> Result<Option<Uuid>, AppError> {
+    sqlx::query("DELETE FROM station_streamer_sessions WHERE expires_at <= NOW()")
+        .execute(db)
+        .await
+        .db_error("failed to remove expired sessions of DJs")?;
+    // The lock waits for a change that is being saved.
+    sqlx::query_scalar(
+        "INSERT INTO station_streamer_sessions (streamer_id, expires_at) \
+         SELECT id, $3 FROM station_streamers WHERE id = $1 AND password_hash = $2 AND is_active FOR SHARE \
+         RETURNING id",
+    )
+    .bind(login.streamer_id)
+    .bind(&login.password_hash)
+    .bind(expires_at)
+    .fetch_optional(db)
+    .await
+    .db_error("failed to start a session of a DJ")
+}
+
+/// Nothing happens when the session is over already.
+pub(super) async fn end_session(db: &PgPool, session_id: Uuid) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM station_streamer_sessions WHERE id = $1")
+        .bind(session_id)
+        .execute(db)
+        .await
+        .db_error("failed to end a session of a DJ")?;
+    Ok(())
+}
+
+/// The public address of the panel, empty when it is not set.
+pub(super) async fn public_address(db: &PgPool) -> Result<String, AppError> {
+    sqlx::query_scalar("SELECT public_url FROM web_settings WHERE id = 1")
+        .fetch_one(db)
+        .await
+        .db_error("failed to read the public address")
 }
 
 /// The id and the beginning of the new broadcast.
@@ -333,7 +430,7 @@ pub(super) async fn end_broadcast(db: &PgPool, id: Uuid, at: DateTime<Utc>) -> R
 /// State of a recording as stored with its broadcast. `path` is relative to
 /// the recordings directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct StoredRecording {
+pub(crate) struct StoredRecording {
     pub path: Option<String>,
     pub format: AudioFormat,
     pub bytes: i64,
@@ -436,6 +533,29 @@ pub async fn count_broadcasts(db: &PgPool, station_id: Uuid, streamer_id: Option
         .db_error("failed to count broadcasts")
 }
 
+/// Recordings of one DJ that exist or are being made, newest first.
+pub(super) async fn find_own_recordings(db: &PgPool, streamer_id: Uuid, limit: i64, offset: i64) -> Result<Vec<Broadcast>, AppError> {
+    let rows: Vec<BroadcastRow> = sqlx::query_as(
+        "SELECT * FROM live_broadcasts WHERE streamer_id = $1 AND recording_path IS NOT NULL \
+         ORDER BY started_at DESC, id LIMIT $2 OFFSET $3",
+    )
+    .bind(streamer_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+    .db_error("failed to list the recordings of a DJ")?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+pub(super) async fn count_own_recordings(db: &PgPool, streamer_id: Uuid) -> Result<i64, AppError> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM live_broadcasts WHERE streamer_id = $1 AND recording_path IS NOT NULL")
+        .bind(streamer_id)
+        .fetch_one(db)
+        .await
+        .db_error("failed to count the recordings of a DJ")
+}
+
 #[derive(sqlx::FromRow)]
 pub(super) struct RecordingFile {
     pub recording_path: Option<String>,
@@ -455,6 +575,16 @@ pub(super) async fn find_recording(db: &PgPool, station_id: Uuid, broadcast_id: 
         .fetch_optional(db)
         .await
         .db_error("failed to look up a recording")
+}
+
+/// Like [`find_recording`], for a broadcast of this DJ.
+pub(super) async fn find_own_recording(db: &PgPool, streamer_id: Uuid, broadcast_id: Uuid) -> Result<Option<RecordingFile>, AppError> {
+    sqlx::query_as("SELECT recording_path, recording_format FROM live_broadcasts WHERE streamer_id = $1 AND id = $2")
+        .bind(streamer_id)
+        .bind(broadcast_id)
+        .fetch_optional(db)
+        .await
+        .db_error("failed to look up a recording of a DJ")
 }
 
 /// Forgets the file; the broadcast and the format of its recording stay.

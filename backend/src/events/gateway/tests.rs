@@ -1,14 +1,13 @@
 use std::net::SocketAddr;
 
 use futures::SinkExt;
-use jsonwebtoken::{encode, EncodingKey, Header};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite;
 
 use super::*;
-use crate::auth::models::{Claims, TokenPurpose};
+use crate::auth::sessions::{self, Client as SessionClient};
 use crate::events::testsupport::{is_documented, state, station, user, Radio};
 use crate::test_db::run_with_test_db;
 
@@ -38,17 +37,12 @@ impl Server {
         self.state.services.events.publish(Some(station), data);
     }
 
-    /// The access token of a session.
-    fn session(&self, user: Uuid) -> String {
-        let claims = Claims {
-            sub: user.to_string(),
-            exp: 9_999_999_999,
-            iat: 1_000_000_000,
-            purpose: TokenPurpose::Access,
-            token_version: 0,
-        };
-        let key = EncodingKey::from_secret(self.state.config.jwt_secret.as_bytes());
-        encode(&Header::default(), &claims, &key).unwrap()
+    /// The access token of a new session.
+    async fn session(&self, user: Uuid) -> String {
+        let user = find_user_by_id(&self.state.db, user).await.unwrap().unwrap();
+        let mut conn = self.state.db.acquire().await.unwrap();
+        let tokens = sessions::start(&mut conn, &self.state.config, &user, &SessionClient::default()).await;
+        tokens.unwrap().access
     }
 
     async fn api_token(&self, user: Uuid, scopes: Option<&[&str]>, stations: Option<&[Uuid]>) -> String {
@@ -179,7 +173,7 @@ async fn programs_and_sessions_identify_themselves() {
         let server = Server::start(state(db, "/nowhere"), FAST).await;
         server.publish(mine, EventData::StationStarted {});
 
-        for token in [server.session(owner), server.api_token(owner, None, None).await] {
+        for token in [server.session(owner).await, server.api_token(owner, None, None).await] {
             let (mut client, ready) = server.identified(&token, json!({})).await;
             assert_eq!(ready["user"], json!({ "id": owner, "username": "ana" }));
             assert_eq!(
@@ -203,7 +197,7 @@ async fn programs_and_sessions_identify_themselves() {
             client.is_quiet().await;
         }
 
-        let (mut client, ready) = server.identified(&server.session(admin), json!({})).await;
+        let (mut client, ready) = server.identified(&server.session(admin).await, json!({})).await;
         assert_eq!(ready["stations"].as_array().unwrap().len(), 2);
         server
             .state
@@ -221,7 +215,7 @@ async fn others_are_turned_away() {
         let db = &db.pool;
         let (owner, demo) = (user(db, "ana", "user").await, user(db, "demo", "demo").await);
         let server = Server::start(state(db, "/nowhere"), FAST).await;
-        let token = server.session(owner);
+        let token = server.session(owner).await;
         let expired = server.api_token(owner, None, None).await;
         server.execute("UPDATE api_keys SET expires_at = NOW() - INTERVAL '1 minute'").await;
 
@@ -231,7 +225,7 @@ async fn others_are_turned_away() {
             (identify("sur_unknown"), 4001),
             (identify("unknown"), 4001),
             (identify(&expired), 4001),
-            (identify(&server.session(demo)), 4001),
+            (identify(&server.session(demo).await), 4001),
             (identify(&server.api_token(demo, None, None).await), 4001),
             (json!({ "op": "identify", "d": {} }), 4002),
             (json!({ "op": "dance" }), 4002),
@@ -266,7 +260,7 @@ async fn filters_select_events_and_stations() {
         let (first, second) = (station(db, "First", owner).await, station(db, "Second", owner).await);
         let server = Server::start(state(db, "/nowhere"), FAST).await;
         let selection = json!({ "events": ["station.started", "queue.changed"], "station_ids": [first] });
-        let (mut client, ready) = server.identified(&server.session(owner), selection).await;
+        let (mut client, ready) = server.identified(&server.session(owner).await, selection).await;
         assert_eq!(ready["stations"].as_array().unwrap().len(), 1);
 
         let publish_all = || {
@@ -323,7 +317,7 @@ async fn permissions_and_tokens_are_followed_while_connected() {
         server.publish(shared, EventData::StationStopped {});
         assert_eq!(client.event().await, "station.stopped");
 
-        let (session, _) = server.identified(&server.session(member), json!({})).await;
+        let (session, _) = server.identified(&server.session(member).await, json!({})).await;
         server.execute("UPDATE api_keys SET is_active = false").await;
         assert_eq!(client.close_code().await, 4001);
         server.execute("UPDATE users SET is_active = false WHERE username = 'ben'").await;
@@ -349,6 +343,10 @@ async fn tokens_need_a_scope_for_events_and_commands() {
             "station.stopped",
             "playback.paused",
             "playback.resumed",
+            "playback.failed",
+            "playback.recovered",
+            "emergency.started",
+            "emergency.ended",
             "live.started",
             "live.ended",
         ];
@@ -400,7 +398,7 @@ async fn an_interrupted_client_catches_up_without_gaps_or_duplicates() {
         let owner = user(db, "ana", "user").await;
         let mine = station(db, "Mine", owner).await;
         let server = Server::start(state(db, "/nowhere"), FAST).await;
-        let token = server.session(owner);
+        let token = server.session(owner).await;
         let queue = |songs_ahead| server.publish(mine, EventData::QueueChanged { songs_ahead });
         let (mut client, ready) = server.identified(&token, json!({})).await;
         queue(1);
@@ -507,8 +505,8 @@ async fn a_client_that_does_not_read_is_dropped() {
             ..FAST
         };
         let server = Server::start(state(db, "/nowhere"), limits).await;
-        let (client, _) = server.identified(&server.session(owner), json!({})).await;
-        let (mut reader, _) = server.identified(&server.session(owner), json!({})).await;
+        let (client, _) = server.identified(&server.session(owner).await, json!({})).await;
+        let (mut reader, _) = server.identified(&server.session(owner).await, json!({})).await;
         // More than the buffers of both ends hold.
         for number in 0..20 {
             server.publish(
@@ -541,7 +539,7 @@ async fn a_client_that_falls_behind_is_dropped_instead_of_missing_events() {
         let owner = user(db, "ana", "user").await;
         let mine = station(db, "Mine", owner).await;
         let server = Server::start(state(db, "/nowhere"), FAST).await;
-        let (client, _) = server.identified(&server.session(owner), json!({})).await;
+        let (client, _) = server.identified(&server.session(owner).await, json!({})).await;
         // At once: the single thread of this test serves nobody meanwhile.
         for songs_ahead in 0..3000 {
             server.publish(mine, EventData::QueueChanged { songs_ahead });
@@ -564,7 +562,7 @@ async fn noisy_silent_and_too_many_clients_are_dropped() {
             ..FAST
         };
         let server = Server::start(state(db, "/nowhere"), limits).await;
-        let token = server.session(owner);
+        let token = server.session(owner).await;
 
         // At the allowed pace a client may go on forever.
         let (mut steady, _) = server.identified(&token, json!({})).await;
@@ -599,7 +597,7 @@ async fn the_end_of_the_server_is_announced_to_everyone() {
         let mine = station(db, "Mine", owner).await;
         let server = Server::start(state(db, "/nowhere"), FAST).await;
         let waiting = server.connect().await;
-        let (mut client, _) = server.identified(&server.session(owner), json!({})).await;
+        let (mut client, _) = server.identified(&server.session(owner).await, json!({})).await;
         server.publish(mine, EventData::StationStopped {});
         server.state.services.events.close();
         assert_eq!(client.event().await, "station.stopped");

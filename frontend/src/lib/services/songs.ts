@@ -7,6 +7,7 @@ import type {
   ScanReport,
   Song,
   SongDetails,
+  UpdateSong,
   UploadSongResult,
 } from "@/types";
 
@@ -46,8 +47,15 @@ export function createSongsService(client: HttpClient) {
       const qs = data.allow_duplicate ? "?allow_duplicate=true" : "";
       return client.postFormData<UploadSongResult[]>(`/songs/zip${qs}`, fd);
     },
-    update: (id: string, data: { title?: string; artist?: string; album?: string; duration?: number }) =>
-      client.put<Song>(`/songs/${id}`, data),
+    update: (id: string, data: UpdateSong) => client.put<Song>(`/songs/${id}`, data),
+    /** Writes title, artist and album of the library into the audio file. */
+    writeTags: (id: string) => client.post<Song>(`/songs/${id}/tags`),
+    setCover: (id: string, file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return client.putFormData<Song>(`/songs/${id}/cover`, fd);
+    },
+    removeCover: (id: string) => client.delete(`/songs/${id}/cover`),
     delete: (id: string) => client.delete(`/songs/${id}`),
     deleteBatch: (ids: string[]) => client.delete("/songs/batch", { ids }),
     purgeMissing: () => client.delete("/songs/missing"),

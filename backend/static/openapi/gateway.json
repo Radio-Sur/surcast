@@ -75,6 +75,18 @@
             "$ref": "#/components/schemas/EventPlaybackResumed"
           },
           {
+            "$ref": "#/components/schemas/EventPlaybackFailed"
+          },
+          {
+            "$ref": "#/components/schemas/EventPlaybackRecovered"
+          },
+          {
+            "$ref": "#/components/schemas/EventEmergencyStarted"
+          },
+          {
+            "$ref": "#/components/schemas/EventEmergencyEnded"
+          },
+          {
             "$ref": "#/components/schemas/EventLiveStarted"
           },
           {
@@ -108,6 +120,10 @@
             "station.stopped": "#/components/schemas/EventStationStopped",
             "playback.paused": "#/components/schemas/EventPlaybackPaused",
             "playback.resumed": "#/components/schemas/EventPlaybackResumed",
+            "playback.failed": "#/components/schemas/EventPlaybackFailed",
+            "playback.recovered": "#/components/schemas/EventPlaybackRecovered",
+            "emergency.started": "#/components/schemas/EventEmergencyStarted",
+            "emergency.ended": "#/components/schemas/EventEmergencyEnded",
             "live.started": "#/components/schemas/EventLiveStarted",
             "live.ended": "#/components/schemas/EventLiveEnded",
             "recording.ready": "#/components/schemas/EventRecordingReady",
@@ -149,7 +165,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Row of the queue; `null` for a DJ"
+            "description": "Row of the queue; `null` for a DJ, and for a song that is heard because the queue delivers nothing"
           },
           "song_id": {
             "type": [
@@ -441,6 +457,207 @@
             "type": "string",
             "enum": [
               "playback.resumed"
+            ]
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "EventPlaybackFailed": {
+        "type": "object",
+        "description": "Playback broke down or did not start. The station stays started and tries again by itself, after 1, 2, 5, 10 and 30 seconds and then every minute. Sent once, not for every attempt.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "playback.failed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "error",
+              "retry_in"
+            ],
+            "properties": {
+              "error": {
+                "type": "string",
+                "description": "In English, for developers"
+              },
+              "retry_in": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Seconds until the first attempt"
+              }
+            }
+          }
+        }
+      },
+      "EventPlaybackRecovered": {
+        "type": "object",
+        "description": "Playback works again after `playback.failed`.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "playback.recovered"
+            ]
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "EventEmergencyStarted": {
+        "type": "object",
+        "description": "The station had nothing to play for the time set in its emergency audio, and songs of that playlist are heard instead. Every one of them is also announced with `song.changed`.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "emergency.started"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "song_id",
+              "title",
+              "artist"
+            ],
+            "properties": {
+              "song_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The first song"
+              },
+              "title": {
+                "type": "string"
+              },
+              "artist": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "EventEmergencyEnded": {
+        "type": "object",
+        "description": "Emergency audio is over: the queue plays again, a DJ took over, or the station was paused or stopped.",
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "station_id",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same in the gateway and in webhooks"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Increases with every event until the server restarts. 0 in events that were made up as a test"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "emergency.ended"
             ]
           },
           "data": {
@@ -964,6 +1181,10 @@
           "station.stopped",
           "playback.paused",
           "playback.resumed",
+          "playback.failed",
+          "playback.recovered",
+          "emergency.started",
+          "emergency.ended",
           "live.started",
           "live.ended",
           "recording.ready",

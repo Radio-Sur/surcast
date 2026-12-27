@@ -1,15 +1,19 @@
 import type { Placement, PlaySettings, RuleTrigger } from "@/types/blocks";
 
+/** Limit of the offset and of both leads. */
 export const MAX_OFFSET_SECONDS = 60;
 export const MIN_DUCK_DB = -40;
 
-/** Dialog state of how a clip plays; the offset is the raw input, in seconds. */
+/** Dialog state of how a clip plays; the offset and the leads are the raw input, in seconds. */
 export interface PlaybackForm {
   mode: PlaySettings["mode"];
   placement: Placement;
   overlay_offset: string;
+  duck: boolean;
   duck_db: number;
   overlay_target: PlaySettings["overlay_target"];
+  lead_in: string;
+  lead_out: string;
 }
 
 /** What a clip belongs to: the song of a rule, a chosen queue row, or nothing but the moment. */
@@ -19,8 +23,11 @@ export const DEFAULT_PLAYBACK: PlaybackForm = {
   mode: "insert",
   placement: "before",
   overlay_offset: "1",
+  duck: true,
   duck_db: -12,
   overlay_target: "song",
+  lead_in: "5",
+  lead_out: "10",
 };
 
 /** `null` when the clip starts at a moment, not beside a song. */
@@ -34,16 +41,27 @@ export function isOffsetValid(input: string) {
 }
 
 export function isPlaybackValid(form: PlaybackForm, anchor: PlaybackAnchor) {
-  return form.mode === "insert" || songAnchor(anchor) === null || isOffsetValid(form.overlay_offset);
+  switch (form.mode) {
+    case "insert":
+      return true;
+    case "overlay":
+      return songAnchor(anchor) === null || isOffsetValid(form.overlay_offset);
+    case "bridge":
+      return isOffsetValid(form.lead_in) && isOffsetValid(form.lead_out);
+  }
 }
 
 /** Fields that are not shown may hold anything the user left behind. */
 export function formToPlayback(form: PlaybackForm): PlaySettings {
-  const offset = isOffsetValid(form.overlay_offset) ? form.overlay_offset : DEFAULT_PLAYBACK.overlay_offset;
+  const milliseconds = (field: "overlay_offset" | "lead_in" | "lead_out") =>
+    Math.round(Number(isOffsetValid(form[field]) ? form[field] : DEFAULT_PLAYBACK[field]) * 1000);
   return {
     mode: form.mode,
-    overlay_offset_ms: Math.round(Number(offset) * 1000),
+    overlay_offset_ms: milliseconds("overlay_offset"),
+    duck: form.duck,
     duck_db: form.duck_db,
     overlay_target: form.overlay_target,
+    lead_in_ms: milliseconds("lead_in"),
+    lead_out_ms: milliseconds("lead_out"),
   };
 }

@@ -92,3 +92,17 @@ export function useQueueJingle(stationId: string) {
     onSuccess: useInvalidateJingles(stationId),
   });
 }
+
+/** Plays a jingle at once over whatever is on air, without the queue. */
+export function usePlayJingle(stationId: string) {
+  return useMutation({
+    mutationFn: (jingleId: string) => jinglesService.play(stationId, jingleId),
+  });
+}
+
+/** Fades out the jingle started with `usePlayJingle`. */
+export function useStopJingle(stationId: string) {
+  return useMutation({
+    mutationFn: () => jinglesService.stop(stationId),
+  });
+}

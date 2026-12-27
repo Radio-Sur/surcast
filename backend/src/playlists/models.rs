@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::scheduling::validity::Validity;
 pub use crate::util::slugify;
 
 /// `Chart` ("Lista przebojów") forces playback in playlist order, whatever
@@ -26,6 +27,42 @@ pub struct Playlist {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// What plays a playlist, or waits for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum PlaylistUseKind {
+    Schedule,
+    ScheduleEvent,
+    AutoDj,
+    Clock,
+    Emergency,
+    Rotation,
+    TtsRule,
+    JingleRule,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PlaylistUse {
+    pub kind: PlaylistUseKind,
+    /// Empty for what has no name.
+    pub name: String,
+    /// Of a weekly schedule, 0 = Monday.
+    pub day_of_week: Option<i16>,
+    pub station_id: Uuid,
+    pub station_name: String,
+    /// Whether it is deleted together with the playlist. Everything else stays
+    /// without it.
+    pub deleted: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlaylistUsage {
+    pub uses: Vec<PlaylistUse>,
+    /// More stations that use it, which the account may not see.
+    pub hidden_stations: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,6 +107,8 @@ pub struct PlaylistSongResponse {
     pub has_cover: bool,
     pub mime_type: String,
     pub file_name: String,
+    #[serde(flatten)]
+    pub validity: Validity,
 }
 
 #[derive(Debug, Deserialize)]

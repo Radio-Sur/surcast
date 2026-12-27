@@ -1,6 +1,8 @@
+use chrono::NaiveDate;
 use sqlx::PgPool;
 use surcast_backend::auth::models::Role;
 use surcast_backend::auth::repository as auth_repo;
+use surcast_backend::scheduling::validity::Validity;
 use surcast_backend::songs::repository;
 use surcast_backend::songs::repository::InsertSongParams;
 use surcast_backend::stations::repository as stations_repo;
@@ -92,7 +94,11 @@ async fn test_update_song(db: PgPool) {
 
     repository::insert_song_record(&db, &song_params(id, user_id)).await.unwrap();
 
-    repository::update_song_fields(&db, id, "Updated Title", "Updated Artist", "Updated Album", 300)
+    let validity = Validity {
+        valid_from: NaiveDate::from_ymd_opt(2026, 1, 1),
+        valid_until: None,
+    };
+    repository::update_song_fields(&db, id, "Updated Title", "Updated Artist", "Updated Album", 300, validity)
         .await
         .expect("update failed");
 
@@ -100,6 +106,7 @@ async fn test_update_song(db: PgPool) {
     assert_eq!(song.title, "Updated Title");
     assert_eq!(song.artist, "Updated Artist");
     assert_eq!(song.duration, 300);
+    assert_eq!(song.validity, validity);
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -148,4 +155,47 @@ async fn test_delete_song_globally_clears_station_library(db: PgPool) {
 
     let station_ids = repository::find_station_ids_for_song(&db, song_id).await.unwrap();
     assert!(station_ids.is_empty());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn searches_take_percent_signs_and_underscores_literally(db: PgPool) {
+    let user_id = make_user(&db).await;
+    for name in ["100% Pure", "1000 Miles", "a_b", "axb", r"back\slash"] {
+        let song = InsertSongParams {
+            title: name.into(),
+            artist: name.into(),
+            album: name.into(),
+            ..song_params(Uuid::new_v4(), user_id)
+        };
+        repository::insert_song_record(&db, &song).await.unwrap();
+    }
+
+    for (text, name) in [("100%", "100% Pure"), ("A_B", "a_b"), (r"k\s", r"back\slash")] {
+        let found = repository::find_songs_search(&db, Some(text), None, None, 10, 0).await.unwrap();
+        let titles: Vec<&str> = found.iter().map(|song| song.title.as_str()).collect();
+        assert_eq!(titles, [name], "{text}");
+        assert_eq!(
+            repository::count_songs_search(&db, Some(text), None, None).await.unwrap(),
+            1,
+            "{text}"
+        );
+        let artists = repository::find_artists(&db, Some(text), 10, 0).await.unwrap();
+        let artists: Vec<&str> = artists.iter().map(|artist| artist.name.as_str()).collect();
+        assert_eq!(artists, [name], "{text}");
+        assert_eq!(repository::count_artists(&db, Some(text)).await.unwrap(), 1, "{text}");
+    }
+
+    // An artist and an album are whole names.
+    for (name, expected) in [("A_B", 1), ("a%", 0), ("100%", 0), ("100% pure", 1)] {
+        for (artist, album) in [(Some(name), None), (None, Some(name))] {
+            let found = repository::find_songs_search(&db, None, artist, album, 10, 0).await.unwrap();
+            assert_eq!(found.len(), expected, "{name}");
+            let count = repository::count_songs_search(&db, None, artist, album).await.unwrap();
+            assert_eq!(count, expected as i64, "{name}");
+            let selected = repository::find_song_ids_by_artist_album(&db, Uuid::new_v4(), artist, album)
+                .await
+                .unwrap();
+            assert_eq!(selected.len(), expected, "{name}");
+        }
+    }
 }

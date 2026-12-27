@@ -12,7 +12,7 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use super::models::*;
-use super::repository::{self, StreamerChanges};
+use super::repository::{self, RecordingFile, StreamerChanges};
 use super::{credentials, recordings, LiveStatus};
 use crate::api::StreamersMap;
 use crate::broadcast::format::AudioFormat;
@@ -21,7 +21,7 @@ use crate::errors::AppError;
 use crate::stations::handlers::resolve_station_id;
 use crate::streamer::StationStreamer;
 
-async fn find_station(db: &PgPool, id_or_slug: &str) -> Result<Uuid, AppError> {
+pub(crate) async fn find_station(db: &PgPool, id_or_slug: &str) -> Result<Uuid, AppError> {
     let id = resolve_station_id(db, id_or_slug).await?;
     if repository::station_exists(db, id).await? {
         Ok(id)
@@ -31,7 +31,7 @@ async fn find_station(db: &PgPool, id_or_slug: &str) -> Result<Uuid, AppError> {
 }
 
 /// `None` when the station is not started.
-fn running(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<StationStreamer>> {
+pub(crate) fn running(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<StationStreamer>> {
     streamers
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -64,12 +64,12 @@ pub async fn update_settings(
     State(config): State<Config>,
     State(streamers): State<StreamersMap>,
     Path(station): Path<String>,
-    Json(settings): Json<LiveSettings>,
+    Json(request): Json<SaveLiveSettings>,
 ) -> Result<Json<LiveSettingsResponse>, AppError> {
     let station_id = find_station(&db, &station).await?;
-    settings.validate()?;
-    repository::save_settings(&db, station_id, &settings).await?;
-    if !settings.enabled {
+    request.settings.validate()?;
+    repository::save_settings(&db, station_id, &request).await?;
+    if !request.settings.enabled {
         if let Some(streamer) = running(&streamers, station_id) {
             streamer.disconnect_live();
         }
@@ -194,7 +194,8 @@ pub async fn update_streamer(
     }
     let saved = find_streamer(&db, station_id, id).await?;
     let in_slot = || slot_end(&saved.schedule, Local::now().naive_local()).is_some();
-    if !saved.is_active || (saved.enforce_schedule && !in_slot()) {
+    // Whoever is on air with the old password may not be the DJ.
+    if password_hash.is_some() || !saved.is_active || (saved.enforce_schedule && !in_slot()) {
         kick(&streamers, station_id, id);
     }
     Ok(Json(saved))
@@ -238,25 +239,52 @@ pub async fn list_broadcasts(
     }))
 }
 
-struct FinishedRecording {
+pub(crate) struct FinishedRecording {
     /// Relative to the recordings directory.
-    path: String,
-    format: AudioFormat,
+    pub path: String,
+    pub format: AudioFormat,
+}
+
+impl FinishedRecording {
+    /// `None` stands for a broadcast that was not found.
+    pub(super) fn of(file: Option<RecordingFile>) -> Result<Self, AppError> {
+        let file = file.ok_or_else(|| AppError::not_found("Broadcast not found".into()))?;
+        if file.in_progress() {
+            return Err(AppError::conflict("The recording is still running".into()).with_code("RECORDING_IN_PROGRESS"));
+        }
+        match (file.recording_path, file.recording_format) {
+            (Some(path), Some(format)) => Ok(Self { path, format }),
+            _ => Err(recording_not_found()),
+        }
+    }
+
+    /// Answers `request` with the file, or the part of it that it asks for.
+    pub(crate) async fn send(self, config: Config, download: bool, request: Request) -> Result<Response, AppError> {
+        let path = recordings::locate(&PathBuf::from(config.recordings_dir), &self.path)
+            .await
+            .map_err(|error| AppError::internal(format!("Failed to open a recording: {error}")))?
+            .ok_or_else(recording_not_found)?;
+        let mime = file_type(self.format).parse().expect("a valid type");
+        // Takes care of ranges and of conditional requests.
+        let mut response = ServeFile::new_with_mime(path, &mime)
+            .try_call(request)
+            .await
+            .map_err(|error| AppError::internal(format!("Failed to read a recording: {error}")))?
+            .map(Body::new);
+        if download {
+            let name = self.path.rsplit('/').next().unwrap_or_default();
+            let disposition = format!("attachment; filename*=UTF-8''{}", crate::util::url_encode(name));
+            let disposition = HeaderValue::try_from(disposition).expect("an encoded name is ASCII");
+            response.headers_mut().insert(header::CONTENT_DISPOSITION, disposition);
+        }
+        Ok(response.into_response())
+    }
 }
 
 /// The finished recording of a broadcast of this station.
 async fn finished_recording(db: &PgPool, station: &str, broadcast_id: Uuid) -> Result<FinishedRecording, AppError> {
     let station_id = find_station(db, station).await?;
-    let file = repository::find_recording(db, station_id, broadcast_id)
-        .await?
-        .ok_or_else(|| AppError::not_found("Broadcast not found".into()))?;
-    if file.in_progress() {
-        return Err(AppError::conflict("The recording is still running".into()).with_code("RECORDING_IN_PROGRESS"));
-    }
-    match (file.recording_path, file.recording_format) {
-        (Some(path), Some(format)) => Ok(FinishedRecording { path, format }),
-        _ => Err(recording_not_found()),
-    }
+    FinishedRecording::of(repository::find_recording(db, station_id, broadcast_id).await?)
 }
 
 fn recording_not_found() -> AppError {
@@ -280,24 +308,7 @@ pub async fn serve_recording(
     request: Request,
 ) -> Result<Response, AppError> {
     let recording = finished_recording(&db, &station, broadcast_id).await?;
-    let path = recordings::locate(&PathBuf::from(config.recordings_dir), &recording.path)
-        .await
-        .map_err(|error| AppError::internal(format!("Failed to open a recording: {error}")))?
-        .ok_or_else(recording_not_found)?;
-    let mime = file_type(recording.format).parse().expect("a valid type");
-    // Takes care of ranges and of conditional requests.
-    let mut response = ServeFile::new_with_mime(path, &mime)
-        .try_call(request)
-        .await
-        .map_err(|error| AppError::internal(format!("Failed to read a recording: {error}")))?
-        .map(Body::new);
-    if query.download != 0 {
-        let name = recording.path.rsplit('/').next().unwrap_or_default();
-        let disposition = format!("attachment; filename*=UTF-8''{}", crate::util::url_encode(name));
-        let disposition = HeaderValue::try_from(disposition).expect("an encoded name is ASCII");
-        response.headers_mut().insert(header::CONTENT_DISPOSITION, disposition);
-    }
-    Ok(response.into_response())
+    recording.send(config, query.download != 0, request).await
 }
 
 pub async fn delete_recording(
@@ -308,4 +319,57 @@ pub async fn delete_recording(
     let recording = finished_recording(&db, &station, broadcast_id).await?;
     recordings::delete(&db, &PathBuf::from(config.recordings_dir), broadcast_id, &recording.path).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::broadcast::engine::LiveSession;
+    use crate::broadcast::mixer::LiveTransition;
+    use crate::events::testsupport::{station, user};
+    use crate::stations::handlers::stream::tests::recording_streamer;
+    use crate::streamer::testsupport::RecordingPipeline;
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_new_password_disconnects_the_dj_on_air(db: PgPool) {
+        let station_id = station(&db, "Radio", user(&db, "owner", "user").await).await;
+        let id: Uuid =
+            sqlx::query_scalar("INSERT INTO station_streamers (station_id, username, password_hash) VALUES ($1, 'nova', 'x') RETURNING id")
+                .bind(station_id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        let (streamer, _keepalive) = recording_streamer(&db, station_id, Arc::new(RecordingPipeline::new())).await;
+        let streamers = StreamersMap::default();
+        streamers.lock().unwrap().insert(station_id, streamer.clone());
+        let session = LiveSession {
+            broadcast_id: Uuid::new_v4(),
+            streamer_id: id,
+            streamer_name: "nova".into(),
+            transition: LiveTransition {
+                buffer: Duration::from_millis(20),
+                before: None,
+                after: None,
+            },
+        };
+        let input = streamer.connect_live(session).await.expect("nobody else is on air");
+        let save = async |body| {
+            let request = Json(serde_json::from_value(body).unwrap());
+            let path = Path((station_id.to_string(), id));
+            let _ = update_streamer(State(db.clone()), State(streamers.clone()), path, request)
+                .await
+                .unwrap();
+        };
+
+        save(json!({ "display_name": "Nova" })).await;
+        assert_eq!(streamer.connected_streamer(), Some(id), "other changes leave the show alone");
+        save(json!({ "password": "another-password" })).await;
+        assert_eq!(streamer.connected_streamer(), None);
+        drop(input);
+        streamer.shutdown().await;
+    }
 }

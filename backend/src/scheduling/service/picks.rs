@@ -64,23 +64,68 @@ pub(super) enum Undo {
 const UPCOMING_PICKS: &str = "sq.station_id = $1 AND sq.auto_pick IS NOT NULL AND sq.id IS DISTINCT FROM $2
      AND sq.id IS DISTINCT FROM st.current_queue_item_id AND sq.id <> ALL(st.consumed_queue_item_ids)";
 
-/// Removes the automatically chosen rows that have not started and takes the
-/// choices back. Expects `lock_station_queue`.
-pub(super) async fn drop_upcoming(connection: &mut PgConnection, station_id: Uuid, on_air: Option<Uuid>) -> Result<(), AppError> {
-    let rows: Vec<(Uuid, Json<AutoPick>)> = sqlx::query_as(&format!(
+type PickedRow = (Uuid, Json<AutoPick>);
+
+async fn upcoming(connection: &mut PgConnection, station_id: Uuid, on_air: Option<Uuid>) -> Result<Vec<PickedRow>, AppError> {
+    sqlx::query_as(&format!(
         "SELECT sq.id, sq.auto_pick FROM station_queue sq JOIN stations st ON st.id = sq.station_id
          WHERE {UPCOMING_PICKS} ORDER BY sq.position"
     ))
     .bind(station_id)
     .bind(on_air)
-    .fetch_all(&mut *connection)
+    .fetch_all(connection)
     .await
-    .db_error("failed to find automatically queued songs")?;
+    .db_error("failed to find automatically queued songs")
+}
+
+/// Removes the rows, which have to be the last ones, and takes the choices
+/// back.
+async fn take_back(connection: &mut PgConnection, station_id: Uuid, rows: &[PickedRow]) -> Result<(), AppError> {
     for change in rows.iter().rev().flat_map(|(_, pick)| pick.undo.iter().rev()) {
         undo(&mut *connection, station_id, change).await?;
     }
-    let item_ids: Vec<Uuid> = rows.into_iter().map(|(id, _)| id).collect();
+    let item_ids: Vec<Uuid> = rows.iter().map(|(id, _)| *id).collect();
     queue_repo::remove_queue_items(connection, station_id, &item_ids).await
+}
+
+/// Removes the automatically chosen rows that have not started and takes the
+/// choices back. Expects `lock_station_queue`.
+pub(super) async fn drop_upcoming(connection: &mut PgConnection, station_id: Uuid, on_air: Option<Uuid>) -> Result<(), AppError> {
+    let rows = upcoming(&mut *connection, station_id, on_air).await?;
+    take_back(connection, station_id, &rows).await
+}
+
+/// [`drop_upcoming`] from the first of `item_ids` on. Returns whether one of
+/// them was there.
+pub(super) async fn drop_from_first_of(
+    connection: &mut PgConnection,
+    station_id: Uuid,
+    on_air: Option<Uuid>,
+    item_ids: &[Uuid],
+) -> Result<bool, AppError> {
+    if item_ids.is_empty() {
+        return Ok(false);
+    }
+    let rows = upcoming(&mut *connection, station_id, on_air).await?;
+    let Some(first) = rows.iter().position(|(id, _)| item_ids.contains(id)) else {
+        return Ok(false);
+    };
+    take_back(connection, station_id, &rows[first..]).await?;
+    Ok(true)
+}
+
+/// Whether a song chosen automatically that has not started may play on some
+/// dates only.
+pub(crate) async fn has_dated(db: impl sqlx::PgExecutor<'_>, station_id: Uuid, on_air: Option<Uuid>) -> Result<bool, AppError> {
+    sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM station_queue sq JOIN stations st ON st.id = sq.station_id JOIN songs s ON s.id = sq.song_id
+                        WHERE {UPCOMING_PICKS} AND (s.valid_from IS NOT NULL OR s.valid_until IS NOT NULL))"
+    ))
+    .bind(station_id)
+    .bind(on_air)
+    .fetch_one(db)
+    .await
+    .db_error("failed to look for queued songs with dates")
 }
 
 /// The not started rows of a slot, in queue order, and whether each is a song.

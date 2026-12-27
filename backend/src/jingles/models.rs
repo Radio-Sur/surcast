@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::blocks::models::{text_enum, Placement, PlaySettings, RuleSettings};
+use crate::scheduling::validity::{Validity, ValidityChange};
 
 text_enum!(
     /// How a set chooses its next jingle. `Shuffle` plays every jingle once
@@ -48,6 +49,9 @@ pub struct Jingle {
     pub mime_type: String,
     pub duration_ms: i32,
     pub loudness: Option<f32>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub validity: Validity,
     pub last_queued_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -58,6 +62,8 @@ pub struct UpdateJingleRequest {
     pub enabled: Option<bool>,
     /// Moves the jingle to the end of another set of the station.
     pub set_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub validity: ValidityChange,
 }
 
 #[derive(Debug, Deserialize)]

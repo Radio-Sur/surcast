@@ -1,4 +1,6 @@
+import { isValidityReversed } from "@/lib/validity";
 import type { RuleSettings, RuleTrigger } from "@/types/blocks";
+import type { HolidayRule, Validity } from "@/types/calendar";
 import { DEFAULT_PLAYBACK, formToPlayback, isPlaybackValid, type PlaybackForm, songAnchor } from "./playback-form";
 
 export const MAX_EVERY_N = 1000;
@@ -6,7 +8,7 @@ export const MAX_EVERY_MINUTES = 1440;
 export const HOURLY = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`);
 
 /** Dialog state shared by TTS and jingle rules: raw input values, times without `:00` seconds, "" for "not set". */
-export interface RuleForm extends PlaybackForm {
+export interface RuleForm extends PlaybackForm, Validity {
   name: string;
   trigger: RuleTrigger;
   playlist_id: string;
@@ -19,6 +21,7 @@ export interface RuleForm extends PlaybackForm {
   times: string[];
   window_start: string;
   window_end: string;
+  holiday_rule: HolidayRule;
 }
 
 const EMPTY_FORM: RuleForm = {
@@ -35,10 +38,13 @@ const EMPTY_FORM: RuleForm = {
   times: [],
   window_start: "",
   window_end: "",
+  holiday_rule: "any",
+  valid_from: null,
+  valid_until: null,
 };
 
-const toInput = (time: string | null) => time?.replace(/^(\d\d:\d\d):00$/, "$1") ?? "";
-const toTime = (input: string) => (input.length === 5 ? `${input}:00` : input);
+export const toInput = (time: string | null) => time?.replace(/^(\d\d:\d\d):00$/, "$1") ?? "";
+export const toTime = (input: string) => (input.length === 5 ? `${input}:00` : input);
 
 export function settingsToForm(rule: RuleSettings | null): RuleForm {
   if (!rule) return EMPTY_FORM;
@@ -48,8 +54,11 @@ export function settingsToForm(rule: RuleSettings | null): RuleForm {
     placement: rule.placement,
     mode: rule.mode,
     overlay_offset: String(rule.overlay_offset_ms / 1000),
+    duck: rule.duck,
     duck_db: rule.duck_db,
     overlay_target: rule.overlay_target,
+    lead_in: String(rule.lead_in_ms / 1000),
+    lead_out: String(rule.lead_out_ms / 1000),
     playlist_id: rule.playlist_id ?? "",
     match_title: rule.match_title,
     match_artist: rule.match_artist,
@@ -60,6 +69,9 @@ export function settingsToForm(rule: RuleSettings | null): RuleForm {
     times: rule.times.map(toInput),
     window_start: toInput(rule.window_start),
     window_end: toInput(rule.window_end),
+    holiday_rule: rule.holiday_rule,
+    valid_from: rule.valid_from,
+    valid_until: rule.valid_until,
   };
 }
 
@@ -84,13 +96,15 @@ export function isBetween(input: string, min: number, max: number) {
   return input.trim() !== "" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-export function windowError(form: RuleForm): "window_incomplete" | "window_same" | null {
+export function windowError(
+  form: Pick<RuleForm, "window_start" | "window_end">,
+): "window_incomplete" | "window_same" | null {
   if (!form.window_start !== !form.window_end) return "window_incomplete";
   return form.window_start && form.window_start === form.window_end ? "window_same" : null;
 }
 
 export function areSettingsValid(form: RuleForm) {
-  if (!isPlaybackValid(form, form.trigger)) return false;
+  if (!isPlaybackValid(form, form.trigger) || isValidityReversed(form)) return false;
   if (form.trigger === "schedule") return form.times.length > 0;
   if (windowError(form)) return false;
   switch (form.trigger) {
@@ -123,6 +137,9 @@ export function formToSettings(form: RuleForm): Omit<RuleSettings, "enabled"> {
     times: schedule ? form.times.map(toTime) : [],
     window_start: hasWindow ? toTime(form.window_start) : null,
     window_end: hasWindow ? toTime(form.window_end) : null,
+    holiday_rule: form.holiday_rule,
+    valid_from: form.valid_from,
+    valid_until: form.valid_until,
   };
 }
 

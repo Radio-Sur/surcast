@@ -12,6 +12,7 @@ const initialSettings: LiveSettings = {
   record: false,
   record_format: "mp3",
   record_bitrate_kbps: 192,
+  dj_jingles: true,
   connection: { port: 8005, mount: "/test-station" },
 };
 

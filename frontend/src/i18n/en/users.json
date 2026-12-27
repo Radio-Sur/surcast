@@ -140,7 +140,7 @@
       },
       "programming": {
         "label": "Plan the programme",
-        "help": "The station's library, schedule, AutoDJ with clocks and rotations, jingles and TTS rules."
+        "help": "The station's library, schedule, AutoDJ with clocks and rotations, jingles, ads and TTS rules."
       },
       "settings": {
         "label": "Station settings",
@@ -156,11 +156,11 @@
       },
       "recordings": {
         "label": "Recordings",
-        "help": "Listen to, download and delete recorded shows."
+        "help": "Listen to, download and delete recordings, and record the whole program."
       },
       "reports": {
         "label": "Statistics",
-        "help": "Listeners, play history and reports."
+        "help": "Listeners, play history, and reports, also on ads."
       },
       "delete": {
         "label": "Delete the station",

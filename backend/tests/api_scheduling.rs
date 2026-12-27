@@ -630,3 +630,187 @@ async fn unknown_ids_and_absurd_numbers_are_refused_not_saved(pool: PgPool) {
     assert_eq!(code(&api.put("/auto-fill", json!({"enabled": false})).await), (404, "NOT_FOUND"));
     assert_eq!(code(&api.post("/auto-fill/trigger", json!(null)).await), (404, "NOT_FOUND"));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn holidays_are_kept_per_station(pool: PgPool) {
+    let (api, station_id) = Api::new(pool).await;
+    let (status, christmas) = api
+        .post("/holidays", json!({"name": " Christmas ", "date": "2026-12-25", "yearly": true}))
+        .await;
+    assert_eq!(status, 201, "{christmas}");
+    assert_eq!(christmas["name"], "Christmas");
+    assert_eq!(christmas["station_id"], json!(station_id));
+    let (status, easter) = api.post("/holidays", json!({"name": "Easter", "date": "2026-04-05"})).await;
+    assert_eq!((status, &easter["yearly"]), (201, &json!(false)));
+    assert_eq!(api.get("/holidays").await, json!([easter, christmas]), "by date");
+
+    let path = format!("/holidays/{}", easter["id"].as_str().unwrap());
+    let (status, moved) = api.put(&path, json!({"name": "Easter", "date": "2027-03-28"})).await;
+    assert_eq!((status, &moved["date"]), (200, &json!("2027-03-28")));
+    for name in [" ".to_owned(), "x".repeat(256)] {
+        let refused = json!({"name": name, "date": "2027-03-28"});
+        assert_eq!(code(&api.post("/holidays", refused.clone()).await), (400, "HOLIDAY_INVALID"));
+        assert_eq!(code(&api.put(&path, refused).await), (400, "HOLIDAY_INVALID"));
+    }
+    let no_date = json!({"name": "Leap day", "date": "2027-02-29"});
+    assert_eq!(api.post("/holidays", no_date).await.0, 422);
+
+    assert_eq!(api.delete(&path).await.0, 204);
+    assert_eq!(api.delete(&path).await.0, 404);
+    assert_eq!(api.get("/holidays").await, json!([christmas]));
+}
+
+fn weekly(day: i32, start: &str, end: &str) -> serde_json::Value {
+    json!({"day_of_week": day, "start_time": start, "end_time": end, "source_type": "station_library"})
+}
+
+fn event(date: &str, start: &str, end: &str) -> serde_json::Value {
+    json!({"start_date": date, "start_time": start, "end_time": end, "source_type": "station_library"})
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn slots_across_midnight_are_compared_as_real_intervals(pool: PgPool) {
+    let (api, _) = Api::new(pool).await;
+    assert_eq!(api.post("/schedules", weekly(0, "23:00", "02:00")).await.0, 201);
+    let refused = api.post("/schedules", weekly(1, "01:00", "03:00")).await;
+    assert_eq!(code(&refused), (409, "SCHEDULE_OVERLAP"));
+    // A day apart.
+    assert_eq!(api.post("/schedules", weekly(0, "00:00", "01:00")).await.0, 201);
+    // Sunday night runs into Monday.
+    let refused = api.post("/schedules", weekly(6, "22:00", "00:30")).await;
+    assert_eq!(code(&refused), (409, "SCHEDULE_OVERLAP"));
+    assert_eq!(api.post("/schedules", weekly(6, "22:00", "00:00")).await.0, 201);
+
+    // The last night of a year.
+    assert_eq!(api.post("/schedule-events", event("2026-12-31", "23:00", "02:00")).await.0, 201);
+    let refused = api.post("/schedule-events", event("2027-01-01", "01:00", "03:00")).await;
+    assert_eq!(code(&refused), (409, "SCHEDULE_OVERLAP"));
+    assert_eq!(api.post("/schedule-events", event("2026-12-31", "00:00", "01:00")).await.0, 201);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn slots_for_holidays_may_lie_over_the_others(pool: PgPool) {
+    let (api, _) = Api::new(pool).await;
+    for (path, slot) in [
+        ("/schedules", weekly(4, "10:00", "12:00")),
+        ("/schedule-events", event("2026-12-25", "10:00", "12:00")),
+    ] {
+        let slot = |rule: &str| {
+            let mut slot = slot.clone();
+            slot["holiday_rule"] = json!(rule);
+            slot
+        };
+        let (status, usual) = api.post(path, slot("skip")).await;
+        assert_eq!((status, &usual["holiday_rule"]), (201, &json!("skip")));
+        assert_eq!(code(&api.post(path, slot("any")).await), (409, "SCHEDULE_OVERLAP"));
+        let (status, special) = api.post(path, slot("only")).await;
+        assert_eq!(status, 201, "{special}");
+        assert_eq!(code(&api.post(path, slot("only")).await), (409, "SCHEDULE_OVERLAP"));
+        // It would no longer be out of the way.
+        let special = format!("{path}/{}", special["id"].as_str().unwrap());
+        let refused = api.put(&special, json!({"holiday_rule": "any"})).await;
+        assert_eq!(code(&refused), (409, "SCHEDULE_OVERLAP"));
+        assert_eq!(api.post(path, slot("sometimes")).await.0, 422);
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn single_dates_are_skipped_and_brought_back(pool: PgPool) {
+    let (api, _) = Api::new(pool).await;
+    let mut show = event("2026-01-05", "10:00", "12:00");
+    show["recurrence_type"] = json!("weekly");
+    let (_, show) = api.post("/schedule-events", show).await;
+    assert_eq!(show["excluded_dates"], json!([]));
+    let path = format!("/schedule-events/{}", show["id"].as_str().unwrap());
+    let special = event("2026-01-19", "11:00", "13:00");
+    assert_eq!(
+        code(&api.post("/schedule-events", special.clone()).await),
+        (409, "SCHEDULE_OVERLAP")
+    );
+
+    let skip = json!({"excluded_dates": ["2026-01-19", "2026-01-12", "2026-01-19"]});
+    let (status, skipped) = api.put(&path, skip).await;
+    assert_eq!(status, 200, "{skipped}");
+    assert_eq!(skipped["excluded_dates"], json!(["2026-01-12", "2026-01-19"]));
+    let mut series = skipped.clone();
+    series["excluded_dates"] = json!([]);
+    assert_eq!(series, show, "the series itself stays");
+
+    // Another event has the date now, so it cannot come back.
+    assert_eq!(api.post("/schedule-events", special).await.0, 201);
+    let back = json!({"excluded_dates": ["2026-01-12"]});
+    assert_eq!(code(&api.put(&path, back).await), (409, "SCHEDULE_OVERLAP"));
+    let (status, back) = api.put(&path, json!({"excluded_dates": ["2026-01-19"]})).await;
+    assert_eq!((status, &back["excluded_dates"]), (200, &json!(["2026-01-19"])));
+
+    let (_, weekly) = api.post("/schedules", weekly(0, "10:00", "12:00")).await;
+    let path = format!("/schedules/{}", weekly["id"].as_str().unwrap());
+    let (_, skipped) = api.put(&path, json!({"excluded_dates": ["2026-01-19"]})).await;
+    assert_eq!(skipped["excluded_dates"], json!(["2026-01-19"]));
+    let (_, later) = api.put(&path, json!({"end_time": "13:00"})).await;
+    assert_eq!(later["excluded_dates"], json!(["2026-01-19"]));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn an_event_that_overlaps_already_can_still_skip_a_date(pool: PgPool) {
+    let (api, station_id) = Api::new(pool.clone()).await;
+    // Saved before overlaps across midnight were found.
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO station_schedule_events (station_id, start_date, start_time, end_time, recurrence_type, source_type)
+         VALUES ($1, '2026-01-05', '23:00', '02:00', 'weekly', 'station_library'),
+                ($1, '2026-01-06', '01:00', '03:00', 'weekly', 'station_library') RETURNING id",
+    )
+    .bind(station_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let path = format!("/schedule-events/{}", ids[0]);
+    let change = json!({"title": "Night", "excluded_dates": ["2026-01-12"]});
+    assert_eq!(api.put(&path, change).await.0, 200);
+    let longer = api.put(&path, json!({"end_time": "02:30"})).await;
+    assert_eq!(code(&longer), (409, "SCHEDULE_OVERLAP"));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn songs_get_dates_without_a_new_analysis(pool: PgPool) {
+    let (mut api, station_id) = Api::new(pool.clone()).await;
+    let song: Uuid = sqlx::query_scalar(
+        "WITH song AS (INSERT INTO songs (title, file_path, duration, loudness, cue_in, analyzed_at)
+                       VALUES ('Song', 'song.mp3', 180, -9.5, 1.5, NOW()) RETURNING id)
+         INSERT INTO station_songs (station_id, song_id) SELECT $1, id FROM song RETURNING song_id",
+    )
+    .bind(station_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let station = std::mem::replace(&mut api.base, "/api".into());
+    let path = format!("/songs/{song}");
+    let before = api.get(&path).await;
+    assert_eq!((&before["valid_from"], &before["valid_until"]), (&json!(null), &json!(null)));
+
+    let (status, dated) = api
+        .put(&path, json!({"valid_from": "2026-12-01", "valid_until": "2026-12-31"}))
+        .await;
+    assert_eq!(status, 200, "{dated}");
+    assert_eq!(
+        (&dated["valid_from"], &dated["valid_until"]),
+        (&json!("2026-12-01"), &json!("2026-12-31"))
+    );
+    for field in ["title", "loudness", "cue_in", "analyzed_at"] {
+        assert_eq!(dated[field], before[field], "{field}");
+    }
+    // Absent dates stay, and the wrong order is refused as a whole.
+    let (_, renamed) = api.put(&path, json!({"title": "Carol"})).await;
+    assert_eq!(
+        (&renamed["title"], &renamed["valid_until"]),
+        (&json!("Carol"), &json!("2026-12-31"))
+    );
+    let refused = api.put(&path, json!({"title": "No", "valid_until": "2026-11-30"})).await;
+    assert_eq!(code(&refused), (400, "VALIDITY_INVALID"));
+    let (_, open) = api.put(&path, json!({"valid_from": null})).await;
+    assert_eq!((&open["title"], &open["valid_from"]), (&json!("Carol"), &json!(null)));
+
+    api.base = station;
+    let library = api.get("/songs").await;
+    assert_eq!(library["songs"][0]["valid_until"], "2026-12-31");
+}

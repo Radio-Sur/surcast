@@ -1,11 +1,12 @@
-//! Deletes statistics and logs that are older than the settings allow.
-//! Recordings are files and belong to `live`.
+//! Deletes statistics and logs that are older than the settings allow, and
+//! sessions that have expired. Recordings are files and belong to `live`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
 
+use crate::auth::sessions;
 use crate::errors::{AppError, DbResult};
 use crate::logs::LogStore;
 use crate::settings::{self, SystemSettings};
@@ -63,7 +64,8 @@ pub fn spawn(db: PgPool, logs: Arc<LogStore>) {
     });
 }
 
-/// Applies the current settings to every table and the log files.
+/// Applies the current settings to every table and the log files, and removes
+/// expired sessions.
 pub(crate) async fn prune(db: &PgPool, logs: &Arc<LogStore>) {
     for rule in &RULES {
         match prune_table(db, rule, BATCH).await {
@@ -71,6 +73,11 @@ pub(crate) async fn prune(db: &PgPool, logs: &Arc<LogStore>) {
             Ok(rows) => tracing::info!("Deleted {rows} expired rows from {}", rule.table),
             Err(error) => tracing::error!("Pruning {} failed: {error}", rule.table),
         }
+    }
+    match sessions::delete_expired(db).await {
+        Ok(0) => {}
+        Ok(rows) => tracing::info!("Deleted {rows} expired sessions"),
+        Err(error) => tracing::error!("Deleting expired sessions failed: {error}"),
     }
     if let Ok(settings) = settings::load(db).await {
         let logs = logs.clone();
@@ -174,6 +181,28 @@ mod tests {
             assert_eq!(counts(db).await, (8, 4, 5));
             let changes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log").fetch_one(db).await.unwrap();
             assert_eq!(changes, 1, "kept for a year unless told otherwise");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn expired_sessions_are_removed() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            sqlx::query(
+                "WITH u AS (INSERT INTO users (username, password_hash) VALUES ('keep', 'x') RETURNING id) \
+                 INSERT INTO user_sessions (id, user_id, expires_at, refresh_hash) \
+                 SELECT uuid_generate_v4(), u.id, NOW() + n * INTERVAL '1 minute', n::text FROM u, unnest(ARRAY[-1, 1]) n",
+            )
+            .execute(db)
+            .await
+            .unwrap();
+            prune(db, &LogStore::detached()).await;
+            let left: Vec<String> = sqlx::query_scalar("SELECT refresh_hash FROM user_sessions")
+                .fetch_all(db)
+                .await
+                .unwrap();
+            assert_eq!(left, ["1"]);
         })
         .await;
     }

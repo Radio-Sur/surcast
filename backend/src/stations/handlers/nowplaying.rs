@@ -29,7 +29,7 @@ use crate::stations::handlers::stream::StationEvent;
 use crate::stations::models::Station;
 use crate::stations::repository;
 use crate::stats::history;
-use crate::streamer::{Announced, SongInfo, StationStreamer, StatusEvent};
+use crate::streamer::{Announced, EmergencyStatus, SongInfo, StationStreamer, StatusEvent};
 use crate::util::url_encode;
 
 /// Listener counts change all the time; a stream repeats itself for them at
@@ -64,11 +64,15 @@ impl Program {
 
     /// Puts the item before a jingle that hides its title back in place.
     fn without_hidden_title(self, announced: impl FnOnce() -> Option<Announced>) -> Self {
-        let is_live = matches!(
+        let is_replaced = matches!(
             self.status,
-            Some(StatusEvent::State { live: Some(_), .. } | StatusEvent::SongChange { live: Some(_), .. })
+            Some(
+                StatusEvent::State { live: Some(_), .. }
+                    | StatusEvent::State { emergency: Some(_), .. }
+                    | StatusEvent::SongChange { live: Some(_), .. }
+            )
         );
-        if is_live || self.song.as_ref().is_none_or(|song| song.show_title) {
+        if is_replaced || self.song.as_ref().is_none_or(|song| song.show_title) {
             return self;
         }
         announced().map_or_else(Self::default, |Announced { item, since }| Self {
@@ -289,10 +293,16 @@ impl Context {
             Some(StatusEvent::State { live, .. } | StatusEvent::SongChange { live, .. }) => live.clone(),
             None => None,
         };
+        let emergency = match &status {
+            Some(StatusEvent::State { emergency, .. }) => emergency.as_ref(),
+            _ => None,
+        };
         let now_playing = if !station.is_started {
             None
         } else if let Some(live) = &live {
             Some(live_entry(live, status))
+        } else if let Some(emergency) = emergency {
+            Some(emergency_entry(emergency))
         } else {
             self.song_entry(status, song, began)
         };
@@ -458,6 +468,31 @@ fn live_entry(live: &LiveStatus, status: Option<StatusEvent>) -> Value {
     })
 }
 
+/// A song that is heard because the queue delivers nothing.
+fn emergency_entry(emergency: &EmergencyStatus) -> Value {
+    let track = &emergency.track;
+    let elapsed = (Utc::now() - emergency.started_at)
+        .num_seconds()
+        .clamp(0, track.duration.max(0).into());
+    json!({
+        "sh_id": track.song_id,
+        "played_at": emergency.started_at.timestamp(),
+        "duration": track.duration,
+        "playlist": "",
+        "playlist_chain": null,
+        "playlist_source": "emergency",
+        "streamer": "",
+        "is_request": false,
+        "song": song_fields(Some(track.song_id), track.has_cover, &track.artist, &track.title, &track.album),
+        "elapsed": elapsed,
+        "remaining": i64::from(track.duration.max(0)) - elapsed,
+        "raw_artist": track.artist,
+        "raw_title": track.title,
+        "raw_art": null,
+        "is_live": false
+    })
+}
+
 fn history_entry(played: &PlayedSong) -> Value {
     json!({
         "sh_id": played.id,
@@ -565,6 +600,7 @@ fn zone_name(value: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::broadcast::emergency::EmergencyTrack;
     use crate::listeners::{ListenerUpdate, ListenersState};
     use crate::stations::models::QueueItemKind;
 
@@ -646,6 +682,8 @@ mod tests {
             artist: artist.into(),
             duration,
             live,
+            recovering: false,
+            emergency: None,
         }
     }
 
@@ -663,6 +701,7 @@ mod tests {
             cross_start_next: 0.0,
             analyzed: true,
             kind: if is_tts { QueueItemKind::Tts } else { QueueItemKind::Song },
+            is_spoken: is_tts,
             show_title: true,
             loudness: None,
             true_peak_db: None,
@@ -840,6 +879,48 @@ mod tests {
                     (&json!(60), &json!(0), &json!(0))
                 );
             }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_song_that_stands_in_replaces_the_queue() {
+        crate::test_db::run_with_test_db(async |db| {
+            let Fixture { station, song, item } = fixture(&db.pool).await;
+            let state = app_state(&db.pool, "");
+            let stand_in = Uuid::new_v4();
+            let mut status = playing(item, "Track", "Artist", 17, 241, None);
+            if let StatusEvent::State { playing, emergency, .. } = &mut status {
+                *playing = false;
+                *emergency = Some(EmergencyStatus {
+                    track: EmergencyTrack {
+                        song_id: stand_in,
+                        title: "Calm".into(),
+                        artist: "Reserve".into(),
+                        album: "Loops".into(),
+                        duration: 200,
+                        has_cover: true,
+                    },
+                    started_at: Utc::now() - chrono::TimeDelta::seconds(50),
+                });
+            }
+            // The queue is stuck at a jingle whose title is hidden.
+            let jingle = SongInfo {
+                show_title: false,
+                ..queued(item, song, "Track", "Artist", 241, false)
+            };
+            let program = on_air(status, jingle).without_hidden_title(|| None);
+            let payload = snapshot(&state, station, program).await.unwrap().unwrap();
+            let now = &payload["now_playing"];
+            assert_eq!(now["song"]["id"], stand_in.to_string());
+            assert_eq!(now["song"]["art"], format!("/api/songs/{stand_in}/cover"));
+            assert_eq!(
+                (&now["song"]["text"], &now["song"]["album"]),
+                (&json!("Reserve - Calm"), &json!("Loops"))
+            );
+            assert!((50..=55).contains(&now["elapsed"].as_i64().unwrap()));
+            assert_eq!(now["elapsed"].as_i64().unwrap() + now["remaining"].as_i64().unwrap(), 200);
+            assert_eq!(payload["live"]["is_live"], false);
         })
         .await;
     }

@@ -579,7 +579,7 @@ pub(super) fn walk(
 }
 
 /// Space left for this process on the file system of `path`.
-pub(super) fn free_bytes(path: &Path) -> Result<u64, BackupError> {
+pub(crate) fn free_bytes(path: &Path) -> Result<u64, BackupError> {
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|error| BackupError::io(path, error.into()))?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();

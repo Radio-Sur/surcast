@@ -23,6 +23,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
+import Tab from "@mui/material/Tab";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -30,12 +31,15 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TableSortLabel from "@mui/material/TableSortLabel";
+import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { EditSongDialog } from "@/components/edit-song-dialog";
+import { useSearchParams } from "react-router-dom";
+import { DuplicatesView } from "@/components/duplicates/duplicates-view";
+import { type EditSongData, EditSongDialog } from "@/components/edit-song-dialog";
 import { ErrorDetails } from "@/components/error-details";
 import { MobileList } from "@/components/mobile-list";
 import { MobileSort } from "@/components/mobile-sort";
@@ -45,6 +49,7 @@ import { RowActionsMenu } from "@/components/row-actions-menu";
 import { SongCover } from "@/components/song-cover";
 import { SongDetailsDialog } from "@/components/song-details-dialog";
 import { UploadSongDialog } from "@/components/upload-song-dialog";
+import { ValidityChip } from "@/components/validity-chip";
 import { useFolders } from "@/hooks/use-files";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -59,6 +64,7 @@ import {
 import { useStations } from "@/hooks/use-stations";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
+import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Song } from "@/types";
 
@@ -69,7 +75,39 @@ function matchesFolder(song: Song, folder: string) {
   return dir === folder;
 }
 
+const VIEWS = ["songs", "duplicates"] as const;
+
 export function SongsPage() {
+  const { t } = useTranslation();
+  const { isDemo } = usePermissions();
+  const [params, setParams] = useSearchParams();
+  // Demo accounts have no access to the duplicates.
+  const view = !isDemo && params.get("view") === "duplicates" ? "duplicates" : "songs";
+
+  const tabs = isDemo ? null : (
+    <Tabs
+      value={view}
+      onChange={(_, value: (typeof VIEWS)[number]) =>
+        setParams(value === "songs" ? {} : { view: value }, { replace: true })
+      }
+      sx={{ borderBottom: 1, borderColor: "divider", minWidth: 0 }}
+    >
+      {VIEWS.map((name) => (
+        <Tab key={name} value={name} label={t(`duplicates:tab_${name}`)} />
+      ))}
+    </Tabs>
+  );
+  if (view === "songs") return <SongList tabs={tabs} />;
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <PageHeader title={t("songs:title")} subtitle={t("songs:subtitle")} />
+      {tabs}
+      <DuplicatesView />
+    </Box>
+  );
+}
+
+function SongList({ tabs }: { tabs: ReactNode }) {
   const { t } = useTranslation();
   const { showSnackbar, showError } = useSnackbar();
   const { can } = usePermissions();
@@ -87,18 +125,15 @@ export function SongsPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // As the dialog named them, whatever is loaded while it is open.
+  const [batchDeleteIds, setBatchDeleteIds] = useState<string[] | null>(null);
   const [detailsSongId, setDetailsSongId] = useState<string | null>(null);
   const [purgeOpen, setPurgeOpen] = useState(false);
   const [folderFilter, setFolderFilter] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
   const [sortKey, setSortKey] = useState<SongSortKey>("title");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-  const [editSong, setEditSong] = useState<{
-    id: string;
-    title: string;
-    artist: string;
-    album: string;
-  } | null>(null);
+  const [editSong, setEditSong] = useState<EditSongData | null>(null);
   const updateSong = useUpdateSong();
 
   const [uploadResult, setUploadResult] = useState<{
@@ -132,6 +167,9 @@ export function SongsPage() {
       return cmp * direction;
     });
   }, [songs, search, missingOnly, folderFilter, sortKey, sortOrder]);
+  // What a search or a filter hides must not be deleted.
+  const selected = useMemo(() => filtered.filter((song) => selectedIds.has(song.id)), [filtered, selectedIds]);
+  const allSelected = filtered.length > 0 && selected.length === filtered.length;
 
   const missingCount = useMemo(() => (songs ?? []).filter((song) => song.missing_since).length, [songs]);
 
@@ -167,12 +205,7 @@ export function SongsPage() {
   };
 
   const handleSelectAll = () => {
-    if (!filtered) return;
-    if (selectedIds.size === filtered.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filtered.map((s) => s.id)));
-    }
+    setSelectedIds(allSelected ? new Set() : new Set(filtered.map((s) => s.id)));
   };
 
   const handleSelectOne = (id: string) => {
@@ -183,13 +216,15 @@ export function SongsPage() {
   };
 
   const handleBatchDelete = async () => {
+    if (!batchDeleteIds) return;
     try {
-      await deleteSongsBatch.mutateAsync(Array.from(selectedIds));
+      await deleteSongsBatch.mutateAsync(batchDeleteIds);
       setSelectedIds(new Set());
-      showSnackbar(`Deleted ${selectedIds.size} song(s)`, "success");
+      showSnackbar(t("songs:deleted_selected", { count: batchDeleteIds.length }), "success");
     } catch (err) {
       reportHttpError(showError, err, "Failed to delete songs");
     }
+    setBatchDeleteIds(null);
   };
 
   const handlePurgeMissing = async () => {
@@ -251,19 +286,19 @@ export function SongsPage() {
             />
             {canDelete && isMobile && filtered && filtered.length > 0 && (
               <Button size="small" variant="text" onClick={handleSelectAll}>
-                {selectedIds.size === filtered.length ? t("common:clear") : t("common:select_all")}
+                {allSelected ? t("common:clear") : t("common:select_all")}
               </Button>
             )}
-            {selectedIds.size > 0 && (
+            {selected.length > 0 && (
               <>
                 <Button
                   variant="outlined"
                   color="error"
                   startIcon={<Delete />}
-                  onClick={handleBatchDelete}
+                  onClick={() => setBatchDeleteIds(selected.map((song) => song.id))}
                   disabled={deleteSongsBatch.isPending}
                 >
-                  {t("songs:delete_selected", { count: selectedIds.size })}
+                  {t("songs:delete_selected", { count: selected.length })}
                 </Button>
                 <Button variant="text" size="small" startIcon={<Close />} onClick={() => setSelectedIds(new Set())}>
                   {t("common:clear")}
@@ -283,6 +318,8 @@ export function SongsPage() {
           </>
         }
       />
+
+      {tabs}
 
       {uploadResult && (
         <Alert severity="success" onClose={() => setUploadResult(null)}>
@@ -385,6 +422,7 @@ export function SongsPage() {
                           sx={{ height: 20, flexShrink: 0 }}
                         />
                       )}
+                      <ValidityChip dates={song} />
                     </Box>
                     <Typography variant="caption" color="text.secondary" component="div" noWrap>
                       {song.artist || "\u2014"}
@@ -406,8 +444,7 @@ export function SongsPage() {
                             {
                               label: t("common:edit"),
                               icon: <Edit fontSize="small" />,
-                              onClick: () =>
-                                setEditSong({ id: song.id, title: song.title, artist: song.artist, album: song.album }),
+                              onClick: () => setEditSong(song),
                             },
                           ]
                         : []),
@@ -452,9 +489,10 @@ export function SongsPage() {
                   <TableCell sx={{ fontWeight: 600, width: 50 }}>
                     <Checkbox
                       size="small"
-                      indeterminate={selectedIds.size > 0 && selectedIds.size < (filtered?.length ?? 0)}
-                      checked={filtered ? selectedIds.size === filtered.length : false}
+                      indeterminate={selected.length > 0 && !allSelected}
+                      checked={allSelected}
                       onChange={handleSelectAll}
+                      slotProps={{ input: { "aria-label": t("common:select_all") } }}
                     />
                   </TableCell>
                 )}
@@ -509,6 +547,7 @@ export function SongsPage() {
                           size="small"
                           checked={selectedIds.has(song.id)}
                           onChange={() => handleSelectOne(song.id)}
+                          slotProps={{ input: { "aria-label": song.title } }}
                         />
                       </TableCell>
                     )}
@@ -534,6 +573,7 @@ export function SongsPage() {
                         {song.missing_since && (
                           <Chip label={t("songs:missing_file")} color="error" size="small" variant="outlined" />
                         )}
+                        <ValidityChip dates={song} />
                       </Box>
                     </TableCell>
                     <TableCell color="text.secondary">{song.artist || "\u2014"}</TableCell>
@@ -558,18 +598,7 @@ export function SongsPage() {
                           <InfoOutlined fontSize="small" />
                         </IconButton>
                         {canEdit && (
-                          <IconButton
-                            size="small"
-                            aria-label={t("common:edit")}
-                            onClick={() =>
-                              setEditSong({
-                                id: song.id,
-                                title: song.title,
-                                artist: song.artist,
-                                album: song.album,
-                              })
-                            }
-                          >
+                          <IconButton size="small" aria-label={t("common:edit")} onClick={() => setEditSong(song)}>
                             <Edit fontSize="small" />
                           </IconButton>
                         )}
@@ -627,16 +656,40 @@ export function SongsPage() {
         </DialogActions>
       </Dialog>
 
+      {batchDeleteIds && (
+        <ConfirmDialog
+          title={t("songs:delete_selected_title")}
+          message={t("songs:delete_selected_message", { count: batchDeleteIds.length })}
+          confirmLabel={deleteSongsBatch.isPending ? t("common:deleting") : t("common:delete")}
+          pending={deleteSongsBatch.isPending}
+          onConfirm={handleBatchDelete}
+          onClose={() => {
+            if (!deleteSongsBatch.isPending) setBatchDeleteIds(null);
+          }}
+        />
+      )}
+
       <EditSongDialog
         song={editSong}
+        hasCover={songs?.find((song) => song.id === editSong?.id)?.has_cover ?? false}
         isPending={updateSong.isPending}
-        onSave={(data) =>
+        onSave={(data, writeToFile) =>
           updateSong.mutate(
             {
               id: data.id,
-              data: { title: data.title, artist: data.artist, album: data.album },
+              data: {
+                title: data.title,
+                artist: data.artist,
+                album: data.album,
+                valid_from: data.valid_from,
+                valid_until: data.valid_until,
+              },
+              writeToFile,
             },
             {
+              onSuccess: () => {
+                if (writeToFile) showSnackbar(t("songs:written_to_file"), "success");
+              },
               onError: (err) => {
                 reportHttpError(showError, err, "Failed to update song");
               },

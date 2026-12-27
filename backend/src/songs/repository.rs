@@ -3,8 +3,10 @@ use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::service::auto_fill::lock_station_queue;
+use crate::scheduling::validity::Validity;
 use crate::songs::models::*;
 use crate::stations::queue_repo;
+use crate::util::{contains_pattern, escape_like};
 
 pub async fn find_all_songs(db: &PgPool) -> Result<Vec<Song>, AppError> {
     sqlx::query_as::<_, Song>("SELECT * FROM songs ORDER BY created_at DESC")
@@ -23,15 +25,15 @@ pub async fn find_songs_search(
 ) -> Result<Vec<Song>, AppError> {
     sqlx::query_as::<_, Song>(
         r#"SELECT * FROM songs
-           WHERE ($1::text IS NULL OR title ILIKE '%' || $1 || '%' OR artist ILIKE '%' || $1 || '%' OR album ILIKE '%' || $1 || '%')
+           WHERE ($1::text IS NULL OR title ILIKE $1 OR artist ILIKE $1 OR album ILIKE $1)
              AND ($2::text IS NULL OR artist ILIKE $2)
              AND ($3::text IS NULL OR album ILIKE $3)
            ORDER BY artist, album, title
            LIMIT $4 OFFSET $5"#,
     )
-    .bind(q)
-    .bind(artist)
-    .bind(album)
+    .bind(contains_pattern(q))
+    .bind(artist.map(escape_like))
+    .bind(album.map(escape_like))
     .bind(limit)
     .bind(offset)
     .fetch_all(db)
@@ -42,13 +44,13 @@ pub async fn find_songs_search(
 pub async fn count_songs_search(db: &PgPool, q: Option<&str>, artist: Option<&str>, album: Option<&str>) -> Result<i64, AppError> {
     let count: (i64,) = sqlx::query_as(
         r#"SELECT COUNT(*) FROM songs
-           WHERE ($1::text IS NULL OR title ILIKE '%' || $1 || '%' OR artist ILIKE '%' || $1 || '%' OR album ILIKE '%' || $1 || '%')
+           WHERE ($1::text IS NULL OR title ILIKE $1 OR artist ILIKE $1 OR album ILIKE $1)
              AND ($2::text IS NULL OR artist ILIKE $2)
              AND ($3::text IS NULL OR album ILIKE $3)"#,
     )
-    .bind(q)
-    .bind(artist)
-    .bind(album)
+    .bind(contains_pattern(q))
+    .bind(artist.map(escape_like))
+    .bind(album.map(escape_like))
     .fetch_one(db)
     .await
     .db_error("failed to count songs")?;
@@ -61,12 +63,12 @@ pub async fn find_artists(db: &PgPool, q: Option<&str>, limit: i64, offset: i64)
                   COUNT(DISTINCT album) as album_count,
                   COUNT(*) as song_count
            FROM songs
-           WHERE ($1::text IS NULL OR artist ILIKE '%' || $1 || '%')
+           WHERE ($1::text IS NULL OR artist ILIKE $1)
            GROUP BY artist
            ORDER BY artist
            LIMIT $2 OFFSET $3"#,
     )
-    .bind(q)
+    .bind(contains_pattern(q))
     .bind(limit)
     .bind(offset)
     .fetch_all(db)
@@ -86,9 +88,9 @@ pub async fn find_artists(db: &PgPool, q: Option<&str>, limit: i64, offset: i64)
 pub async fn count_artists(db: &PgPool, q: Option<&str>) -> Result<i64, AppError> {
     let count: (i64,) = sqlx::query_as(
         r#"SELECT COUNT(DISTINCT artist) FROM songs
-           WHERE ($1::text IS NULL OR artist ILIKE '%' || $1 || '%')"#,
+           WHERE ($1::text IS NULL OR artist ILIKE $1)"#,
     )
-    .bind(q)
+    .bind(contains_pattern(q))
     .fetch_one(db)
     .await
     .db_error("failed to count artists")?;
@@ -111,8 +113,8 @@ pub async fn find_song_ids_by_artist_album(
            ORDER BY s.artist, s.album, s.title"#,
     )
     .bind(playlist_id)
-    .bind(artist)
-    .bind(album)
+    .bind(artist.map(escape_like))
+    .bind(album.map(escape_like))
     .fetch_all(db)
     .await
     .db_error("failed to find song IDs by artist/album")?;
@@ -127,16 +129,29 @@ pub async fn find_song_by_id(db: &PgPool, id: Uuid) -> Result<Option<Song>, AppE
         .db_error("failed to find song")
 }
 
-pub async fn update_song_fields(db: &PgPool, id: Uuid, title: &str, artist: &str, album: &str, duration: i32) -> Result<(), AppError> {
-    sqlx::query("UPDATE songs SET title = $1, artist = $2, album = $3, duration = $4, updated_at = NOW() WHERE id = $5")
-        .bind(title)
-        .bind(artist)
-        .bind(album)
-        .bind(duration)
-        .bind(id)
-        .execute(db)
-        .await
-        .db_error("failed to update song")?;
+pub async fn update_song_fields(
+    db: &PgPool,
+    id: Uuid,
+    title: &str,
+    artist: &str,
+    album: &str,
+    duration: i32,
+    validity: Validity,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE songs SET title = $1, artist = $2, album = $3, duration = $4, valid_from = $6, valid_until = $7, updated_at = NOW()
+         WHERE id = $5",
+    )
+    .bind(title)
+    .bind(artist)
+    .bind(album)
+    .bind(duration)
+    .bind(id)
+    .bind(validity.valid_from)
+    .bind(validity.valid_until)
+    .execute(db)
+    .await
+    .db_error("failed to update song")?;
     Ok(())
 }
 
@@ -154,12 +169,7 @@ pub async fn delete_song_globally(db: &PgPool, song_id: Uuid) -> Result<Vec<Uuid
     delete_songs_globally(db, &[song_id]).await
 }
 
-/// Atomically deletes songs everywhere: queue rows, station-library rows and
-/// the `songs` rows themselves, and returns the DISTINCT station IDs that had
-/// one of them queued.
-///
-/// The affected stations are read inside the deleting transaction, after two
-/// kinds of locks:
+/// Takes everything that a transaction removing songs needs, in this order:
 /// - the queue lock of every station, because which ones hold the songs is
 ///   only certain once they are locked. It is taken BEFORE the song rows: an
 ///   enqueue holds its station's lock while its foreign-key check waits for
@@ -168,20 +178,31 @@ pub async fn delete_song_globally(db: &PgPool, song_id: Uuid) -> Result<Vec<Uuid
 /// - the parent `songs` rows (`FOR UPDATE`): a concurrent enqueue's
 ///   foreign-key check blocks on them, so no queue row can appear before the
 ///   final delete and vanish through `ON DELETE CASCADE` unnoticed.
-pub async fn delete_songs_globally(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
-    let mut tx = db.begin().await.db_error("failed to begin batch song delete transaction")?;
+pub(super) async fn lock_for_removal(conn: &mut sqlx::PgConnection, ids: &[Uuid]) -> Result<(), AppError> {
     let stations: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM stations ORDER BY id")
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *conn)
         .await
         .db_error("failed to list stations for song delete")?;
     for station_id in stations {
-        lock_station_queue(&mut tx, station_id).await?;
+        lock_station_queue(&mut *conn, station_id).await?;
     }
     sqlx::query("SELECT id FROM songs WHERE id = ANY($1) ORDER BY id FOR UPDATE")
         .bind(ids)
-        .execute(&mut *tx)
+        .execute(conn)
         .await
         .db_error("failed to lock song rows")?;
+    Ok(())
+}
+
+/// Atomically deletes songs everywhere: queue rows, station-library rows and
+/// the `songs` rows themselves, and returns the DISTINCT station IDs that had
+/// one of them queued.
+///
+/// The affected stations are read inside the deleting transaction, after
+/// [`lock_for_removal`].
+pub async fn delete_songs_globally(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
+    let mut tx = db.begin().await.db_error("failed to begin batch song delete transaction")?;
+    lock_for_removal(&mut tx, ids).await?;
     let queued: Vec<(Uuid, Vec<Uuid>)> =
         sqlx::query_as("SELECT station_id, array_agg(id) FROM station_queue WHERE song_id = ANY($1) GROUP BY station_id")
             .bind(ids)
@@ -335,6 +356,24 @@ pub async fn update_song_analysis(db: &PgPool, song_id: Uuid, analysis: &crate::
     Ok(())
 }
 
+/// Stores what [`crate::songs::analysis`] found in the version of the file it
+/// read; when the song changed meanwhile it is examined again.
+pub async fn save_content_hash(
+    db: &PgPool,
+    song_id: Uuid,
+    version: chrono::DateTime<chrono::Utc>,
+    content_hash: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE songs SET content_hash = $3 WHERE id = $1 AND updated_at = $2")
+        .bind(song_id)
+        .bind(version)
+        .bind(content_hash)
+        .execute(db)
+        .await
+        .db_error("failed to save the content hash of a song")?;
+    Ok(())
+}
+
 pub async fn assign_song_to_station(db: &PgPool, station_id: Uuid, song_id: Uuid) -> Result<(), AppError> {
     sqlx::query("INSERT INTO station_songs (station_id, song_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(station_id)
@@ -446,6 +485,12 @@ pub async fn refresh_song_file(
     .execute(db)
     .await
     .db_error("failed to refresh song file")?;
+    // Songs that were added twice on purpose share their file.
+    sqlx::query("UPDATE songs SET content_hash = NULL WHERE file_path = (SELECT file_path FROM songs WHERE id = $1)")
+        .bind(id)
+        .execute(db)
+        .await
+        .db_error("failed to forget the content hash of a changed file")?;
     Ok(())
 }
 
@@ -467,16 +512,13 @@ pub async fn clear_song_missing(db: &PgPool, id: Uuid) -> Result<(), AppError> {
     Ok(())
 }
 
-/// How many OTHER songs point at the same audio file (shared on forced
-/// duplicates). Unlink the file only when this returns 0.
-pub async fn count_songs_with_file_path(db: &PgPool, file_path: &str, except_id: Uuid) -> Result<i64, AppError> {
-    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM songs WHERE file_path = $1 AND id <> $2")
-        .bind(file_path)
-        .bind(except_id)
-        .fetch_one(db)
+/// The paths of all songs whose file has this name, in whatever folder.
+pub(super) async fn find_paths_with_file_name(db: &PgPool, file_name: &str) -> Result<Vec<String>, AppError> {
+    sqlx::query_scalar("SELECT DISTINCT file_path FROM songs WHERE file_path = $1 OR right(file_path, length($1) + 1) = '/' || $1")
+        .bind(file_name)
+        .fetch_all(db)
         .await
-        .db_error("failed to count songs by file path")?;
-    Ok(count)
+        .db_error("failed to find songs by file name")
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -517,6 +559,77 @@ pub async fn upsert_library_file(
     .await
     .db_error("failed to upsert library file")?;
     Ok(())
+}
+
+/// What the scanner knows the content of the file as.
+pub async fn find_library_file_hash(db: &PgPool, path: &str) -> Result<Option<String>, AppError> {
+    let hash: Option<Option<String>> = sqlx::query_scalar("SELECT file_hash FROM library_files WHERE path = $1")
+        .bind(path)
+        .fetch_optional(db)
+        .await
+        .db_error("failed to find the hash of a library file")?;
+    Ok(hash.flatten())
+}
+
+/// Tells the scanner which content a song's file is about to get, so that it
+/// finds nothing new should the server be killed before the rest is saved.
+/// False when the file was moved or the song deleted meanwhile.
+pub async fn announce_rewritten_file(db: &PgPool, path: &str, song_id: Uuid, hash: &str) -> Result<bool, AppError> {
+    let result = sqlx::query(
+        "INSERT INTO library_files (path, song_id, file_hash)
+         SELECT file_path, id, $3::text FROM songs WHERE id = $2 AND file_path = $1 FOR SHARE
+         ON CONFLICT (path) DO UPDATE SET file_hash = EXCLUDED.file_hash",
+    )
+    .bind(path)
+    .bind(song_id)
+    .bind(hash)
+    .execute(db)
+    .await
+    .db_error("failed to announce written tags")?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// A file after its tags were written.
+pub struct RewrittenFile {
+    pub hash: String,
+    pub size: i64,
+    pub mtime: i64,
+    pub has_cover: bool,
+}
+
+/// Follows a file whose tags were written: all songs that use it and the row
+/// of the scanner. What was measured in the audio stays. Returns the songs,
+/// which can be none when the file was moved or deleted meanwhile.
+pub async fn update_rewritten_file(conn: &mut sqlx::PgConnection, path: &str, file: &RewrittenFile) -> Result<Vec<Uuid>, AppError> {
+    let songs: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE songs SET audio_hash = $2, file_size = $3, has_cover = $4, missing_since = NULL, updated_at = NOW()
+         WHERE file_path = $1 RETURNING id",
+    )
+    .bind(path)
+    .bind(&file.hash)
+    .bind(file.size)
+    .bind(file.has_cover)
+    .fetch_all(&mut *conn)
+    .await
+    .db_error("failed to update songs after writing tags")?;
+    let Some(song) = songs.first() else {
+        return Ok(songs);
+    };
+    sqlx::query(
+        "INSERT INTO library_files (path, song_id, file_hash, file_size, mtime, scanned_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())
+         ON CONFLICT (path) DO UPDATE SET song_id = COALESCE(library_files.song_id, EXCLUDED.song_id),
+             file_hash = EXCLUDED.file_hash, file_size = EXCLUDED.file_size, mtime = EXCLUDED.mtime, scanned_at = NOW()",
+    )
+    .bind(path)
+    .bind(song)
+    .bind(&file.hash)
+    .bind(file.size)
+    .bind(file.mtime)
+    .execute(conn)
+    .await
+    .db_error("failed to update a library file after writing tags")?;
+    Ok(songs)
 }
 
 pub async fn delete_library_file(db: &PgPool, path: &str) -> Result<(), AppError> {

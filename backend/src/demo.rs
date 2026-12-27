@@ -245,7 +245,13 @@ pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, nex
     if !path.starts_with("/api/")
         || matches!(
             path.as_str(),
-            "/api/ws" | "/api/config" | "/api/health" | "/api/auth/login" | "/api/auth/login/two-factor" | "/api/auth/refresh"
+            "/api/ws"
+                | "/api/config"
+                | "/api/health"
+                | "/api/auth/login"
+                | "/api/auth/login/two-factor"
+                | "/api/auth/refresh"
+                | "/api/auth/sign-out"
         )
     {
         return next.run(req).await;
@@ -634,6 +640,80 @@ pub async fn reset(State(state): State<AppState>, Path(user): Path<Uuid>) -> Res
     status(State(state), Path(user)).await
 }
 
+/// Lets `keep` take the place of the songs in `remove` in every sandbox and its
+/// seed: a reset puts the playlists of the seed back, which name songs of the
+/// real library.
+pub(crate) async fn merge_songs(conn: &mut PgConnection, keep: Uuid, remove: &[Uuid]) -> Result<(), AppError> {
+    let sandboxes: Vec<(Uuid, Uuid, Value)> = sqlx::query_as(
+        "SELECT user_id, generation, seed FROM demo_sandboxes
+         WHERE EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS song(id) WHERE strpos(seed::text, song.id::text) > 0)
+         FOR UPDATE",
+    )
+    .bind(remove)
+    .fetch_all(&mut *conn)
+    .await
+    .db_error("find sandboxes with merged songs")?;
+    for (user, generation, mut seed) in sandboxes {
+        merge_in_seed(&mut seed, keep, remove);
+        sqlx::query("UPDATE demo_sandboxes SET seed = $2 WHERE user_id = $1")
+            .bind(user)
+            .bind(seed)
+            .execute(&mut *conn)
+            .await
+            .db_error("merge songs of a sandbox seed")?;
+        let songs = format!("{}.songs", schema(generation));
+        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+            .bind(&songs)
+            .fetch_one(&mut *conn)
+            .await
+            .db_error("find the songs of a sandbox")?;
+        if !exists {
+            continue;
+        }
+        // The sandbox goes on with the copy of the file it has.
+        sqlx::query(&format!(
+            "UPDATE {songs} SET id = $1 WHERE id = (SELECT id FROM {songs} WHERE id = ANY($2) ORDER BY id LIMIT 1)
+             AND NOT EXISTS (SELECT 1 FROM {songs} WHERE id = $1)"
+        ))
+        .bind(keep)
+        .bind(remove)
+        .execute(&mut *conn)
+        .await
+        .db_error("merge songs of a sandbox")?;
+        sqlx::query(&format!("DELETE FROM {songs} WHERE id = ANY($1)"))
+            .bind(remove)
+            .execute(&mut *conn)
+            .await
+            .db_error("remove merged songs of a sandbox")?;
+    }
+    Ok(())
+}
+
+fn merge_in_seed(seed: &mut Value, keep: Uuid, remove: &[Uuid]) {
+    let keep = json!(keep);
+    let remove: Vec<Value> = remove.iter().map(|id| json!(id)).collect();
+    if let Some(songs) = seed.get_mut("songs").and_then(Value::as_array_mut) {
+        let mut is_there = songs.iter().any(|song| song["id"] == keep);
+        songs.retain_mut(|song| {
+            if !remove.contains(&song["id"]) {
+                return true;
+            }
+            song["id"] = keep.clone();
+            !std::mem::replace(&mut is_there, true)
+        });
+    }
+    // They are in the order of their positions, so the first place wins.
+    if let Some(rows) = seed.get_mut("playlist_songs").and_then(Value::as_array_mut) {
+        let mut playlists = HashSet::new();
+        rows.retain_mut(|row| {
+            if remove.contains(&row["song_id"]) {
+                row["song_id"] = keep.clone();
+            }
+            row["song_id"] != keep || playlists.insert(row["playlist_id"].to_string())
+        });
+    }
+}
+
 /// Revoke demo sockets and files, without stopping the shared station.
 pub async fn retire(state: &AppState, user: Uuid) -> Result<(), AppError> {
     let slot = state.demos.slot(user).await;
@@ -829,6 +909,28 @@ fn install_locked<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_seed_follows_merged_songs() {
+        let id = |number: u128| Uuid::from_u128(number);
+        let song = |number: u128, path: &str| json!({"id": id(number), "file_path": path});
+        let row = |playlist: u128, number: u128| json!({"playlist_id": id(playlist), "song_id": id(number)});
+        let mut seed = json!({
+            "songs": [song(1, "a.mp3"), song(2, "b.mp3"), song(3, "c.mp3")],
+            "playlist_songs": [row(10, 2), row(10, 3), row(10, 1), row(11, 1), row(12, 3)],
+        });
+        merge_in_seed(&mut seed, id(9), &[id(1), id(2)]);
+        assert_eq!(seed["songs"], json!([song(9, "a.mp3"), song(3, "c.mp3")]));
+        assert_eq!(seed["playlist_songs"], json!([row(10, 9), row(10, 3), row(11, 9), row(12, 3)]));
+
+        merge_in_seed(&mut seed, id(3), &[id(9)]);
+        assert_eq!(seed["songs"], json!([song(3, "c.mp3")]));
+        assert_eq!(seed["playlist_songs"], json!([row(10, 3), row(11, 3), row(12, 3)]));
+
+        let mut empty = json!({"station_id": id(1)});
+        merge_in_seed(&mut empty, id(9), &[id(1)]);
+        assert_eq!(empty, json!({"station_id": id(1)}));
+    }
+
     #[test]
     fn demo_permissions_are_an_allowlist() {
         assert!(allowed("POST", "/api/stations/id/schedule-events"));

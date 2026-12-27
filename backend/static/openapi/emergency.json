@@ -1,0 +1,158 @@
+{
+  "paths": {
+    "/stations/{id}/emergency": {
+      "get": {
+        "summary": "Get the emergency audio of a station",
+        "description": "Songs of a playlist that listeners hear when the station is started but delivers nothing: playback has failed, the queue is empty, or nothing in it can be played. While the station is paused it stays silent.",
+        "tags": [
+          "Stations"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmergencyAudio"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "getEmergencyAudio",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
+      },
+      "put": {
+        "summary": "Change the emergency audio of a station",
+        "description": "Applies to a running station at once. The songs are read again every few minutes, so changes of the playlist may take a moment.",
+        "tags": [
+          "Stations"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyAudio"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmergencyAudio"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`EMERGENCY_DELAY_INVALID`: not between 3 and 300 seconds. `PLAYLIST_REQUIRED`: it cannot be turned on without a playlist"
+          },
+          "404": {
+            "description": "No such station or playlist"
+          }
+        },
+        "operationId": "updateEmergencyAudio",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EmergencyAudio": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "playlist_id",
+          "after_seconds"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": true
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its songs are played in random order, without those whose `valid_from` and `valid_until` leave out today. When none remains, it stays silent. `null` when none was chosen, or it was deleted"
+          },
+          "after_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 3,
+            "maximum": 300,
+            "example": 10,
+            "description": "How long nothing may be heard before the first song starts"
+          }
+        }
+      },
+      "EmergencyStatus": {
+        "type": "object",
+        "required": [
+          "song_id",
+          "title",
+          "artist",
+          "album",
+          "duration",
+          "has_cover",
+          "started_at"
+        ],
+        "properties": {
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string"
+          },
+          "album": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds"
+          },
+          "has_cover": {
+            "type": "boolean"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,20 +5,13 @@ use axum::Json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Unlinks a song's audio file only when no other song row still references
-/// it (files are shared on forced duplicates). Also drops the scanner
-/// tracking row.
-async fn unlink_song_files(db: &PgPool, config: &Config, song: &crate::songs::models::Song) -> Result<(), AppError> {
-    if repository::count_songs_with_file_path(db, &song.file_path, song.id).await? > 0 {
-        return Ok(());
+/// Unlinks the audio file of a deleted song unless another song still plays it
+/// (files are shared on forced duplicates). Also drops the scanner tracking
+/// row.
+pub(super) async fn unlink_song_files(db: &PgPool, config: &Config, song: &crate::songs::models::Song) -> Result<(), AppError> {
+    if crate::songs::import::delete_unused_file(db, &config.music_dir, &song.file_path).await? {
+        repository::delete_library_file(db, &song.file_path).await?;
     }
-    let song_path = crate::songs::import::resolve_music_path(&config.music_dir, &song.file_path)?;
-    match tokio::fs::remove_file(&song_path).await {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(AppError::internal(format!("Failed to delete audio file: {error}"))),
-    }
-    repository::delete_library_file(db, &song.file_path).await?;
     Ok(())
 }
 use crate::api::StreamersMap;
@@ -27,6 +20,7 @@ use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::errors::DbResult;
+use crate::scheduling::validity;
 use crate::songs::models::*;
 use crate::songs::repository;
 use crate::stations::handlers::{sync_station_queues, StationLifecycleLocks};
@@ -163,7 +157,10 @@ pub async fn update_song(
     let album = req.album.unwrap_or(song.album);
     let duration = req.duration.unwrap_or(song.duration);
 
-    repository::update_song_fields(&db, id, &title, &artist, &album, duration).await?;
+    let dates = req.validity.apply(song.validity);
+    dates.check().map_err(validity::invalid)?;
+
+    repository::update_song_fields(&db, id, &title, &artist, &album, duration, dates).await?;
 
     let updated = repository::find_song_by_id(&db, id).await?.ok_or_else(|| {
         tracing::error!("Update succeeded but fetch returned None");

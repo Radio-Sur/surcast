@@ -7,16 +7,16 @@ use axum::Extension;
 use axum::Json;
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Utc;
-use jsonwebtoken::{encode, EncodingKey, Header};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::AppState;
-use crate::auth::middleware::{current_account, decode_token, AuthUser};
+use crate::auth::middleware::{current_account, decode_token, AuthUser, CurrentSession};
 use crate::auth::models::*;
 use crate::auth::permissions::Access;
 use crate::auth::repository::{self, user_not_found, NewUser, UserChanges};
-use crate::auth::throttle::{ClientAddress, LoginThrottle, ThrottleKey};
+use crate::auth::sessions::{self, Client, Tokens};
+use crate::auth::throttle::{LoginThrottle, ThrottleKey};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 
@@ -32,10 +32,13 @@ pub async fn setup_status(State(db): State<PgPool>) -> Result<Json<SetupStatus>,
     Ok(Json(SetupStatus { setup_complete: count > 0 }))
 }
 
+/// Creates the first account and signs it in.
 pub async fn setup_init(
     State(db): State<PgPool>,
+    State(config): State<Config>,
+    client: Client,
     Json(req): Json<SetupRequest>,
-) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+) -> Result<(StatusCode, Json<AuthResponse>), AppError> {
     validate_credentials(&req.username, &req.password)?;
     if repository::count_users(&db).await? > 0 {
         return Err(AppError::bad_request("Setup already completed".into()).with_code("SETUP_ALREADY_COMPLETE"));
@@ -54,19 +57,17 @@ pub async fn setup_init(
     if count > 0 {
         return Err(AppError::bad_request("Setup already completed".into()).with_code("SETUP_ALREADY_COMPLETE"));
     }
-    sqlx::query("INSERT INTO users(id,username,password_hash,role) VALUES($1,$2,$3,'admin')")
-        .bind(user_id)
-        .bind(req.username.trim())
-        .bind(password_hash)
-        .execute(&mut *tx)
-        .await
-        .db_error("create initial admin")?;
+    let user: User =
+        sqlx::query_as("INSERT INTO users(id,username,password_hash,role,last_login_at) VALUES($1,$2,$3,'admin',NOW()) RETURNING *")
+            .bind(user_id)
+            .bind(req.username.trim())
+            .bind(password_hash)
+            .fetch_one(&mut *tx)
+            .await
+            .db_error("create initial admin")?;
+    let tokens = sessions::start(&mut tx, &config, &user, &client).await?;
     tx.commit().await.db_error("commit initial setup")?;
-
-    Ok((
-        StatusCode::CREATED,
-        Json(serde_json::json!({ "message": "Admin account created. Please sign in." })),
-    ))
+    Ok((StatusCode::CREATED, Json(signed_in(&db, &user, tokens).await?)))
 }
 
 fn invalid_credentials() -> AppError {
@@ -77,10 +78,10 @@ pub async fn login(
     State(db): State<PgPool>,
     State(config): State<Config>,
     Extension(throttle): Extension<Arc<LoginThrottle>>,
-    ClientAddress(address): ClientAddress,
+    client: Client,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, AppError> {
-    let attempt = ThrottleKey::new(&req.username, address);
+    let attempt = ThrottleKey::new(&req.username, client.address);
     throttle.attempt(attempt)?;
 
     let user = repository::find_user_by_username(&db, &req.username).await?;
@@ -105,16 +106,20 @@ pub async fn login(
     if needs_code {
         return Ok(Json(LoginResponse::Challenge {
             two_factor_required: true,
-            challenge: sign_token(&user, &config, TokenPurpose::TwoFactor, CHALLENGE_SECONDS)?,
+            challenge: challenge(&user, &config)?,
         }));
     }
-    let user = repository::record_login(&db, &user).await?.ok_or_else(invalid_credentials)?;
-    Ok(Json(LoginResponse::SignedIn(Box::new(start_session(&db, &config, &user).await?))))
+    let mut tx = db.begin().await.db_error("begin login")?;
+    let user = repository::record_login(&mut *tx, &user).await?.ok_or_else(invalid_credentials)?;
+    let tokens = sessions::start(&mut tx, &config, &user, &client).await?;
+    tx.commit().await.db_error("commit login")?;
+    Ok(Json(LoginResponse::SignedIn(Box::new(signed_in(&db, &user, tokens).await?))))
 }
 
 pub async fn refresh(
     State(db): State<PgPool>,
     State(config): State<Config>,
+    client: Client,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<AuthResponse>, AppError> {
     let refresh_token = body
@@ -122,11 +127,11 @@ pub async fn refresh(
         .and_then(|v| v.as_str())
         .ok_or_else(|| AppError::bad_request("refresh_token required".into()).with_code("AUTH_REFRESH_REQUIRED"))?;
 
-    let token = decode_token(refresh_token, &config.jwt_secret, TokenPurpose::Refresh)
-        .map_err(|_| AppError::unauthorized("Invalid refresh token".into()).with_code("AUTH_REFRESH_INVALID"))?;
-    let user = current_account(&db, token).await?;
+    let token = decode_token(refresh_token, &config.jwt_secret, TokenPurpose::Refresh).map_err(|_| sessions::refresh_invalid())?;
+    let (user, session) = current_account(&db, token).await?;
     require_demo_ready(&db, &user).await?;
-    Ok(Json(start_session(&db, &config, &user).await?))
+    let tokens = sessions::refresh(&db, &config, &user, session, refresh_token, &client).await?;
+    Ok(Json(signed_in(&db, &user, tokens).await?))
 }
 
 pub async fn me(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<Json<CurrentUserResponse>, AppError> {
@@ -146,22 +151,26 @@ pub async fn update_account(
 
 pub async fn change_password(
     Extension(auth_user): Extension<AuthUser>,
+    Extension(CurrentSession(session)): Extension<CurrentSession>,
     State(db): State<PgPool>,
     State(config): State<Config>,
     Extension(throttle): Extension<Arc<LoginThrottle>>,
-    ClientAddress(address): ClientAddress,
+    client: Client,
     Json(req): Json<ChangePasswordRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
     validate_password(&req.new_password)?;
     let user = repository::find_user_by_id(&db, auth_user.id).await?.ok_or_else(user_not_found)?;
 
-    confirm_password(&throttle, &user, req.current_password, address).await?;
+    confirm_password(&throttle, &user, req.current_password, client.address).await?;
 
     let password_hash = hash_password(req.new_password).await?;
-    let user = repository::change_password(&db, &user, &password_hash)
+    let mut tx = db.begin().await.db_error("begin password change")?;
+    let user = repository::change_password(&mut tx, &user, &password_hash)
         .await?
         .ok_or_else(changed_meanwhile)?;
-    Ok(Json(start_session(&db, &config, &user).await?))
+    let tokens = sessions::keep_only(&mut tx, &config, &user, session, &client).await?;
+    tx.commit().await.db_error("commit password change")?;
+    Ok(Json(signed_in(&db, &user, tokens).await?))
 }
 
 /// Asks for the password again before something that a stolen session must not do.
@@ -186,7 +195,9 @@ pub(super) fn changed_meanwhile() -> AppError {
 }
 
 pub async fn sign_out_everywhere(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<StatusCode, AppError> {
-    repository::sign_out_everywhere(&db, auth_user.id).await?;
+    let mut tx = db.begin().await.db_error("begin sign-out")?;
+    repository::sign_out_everywhere(&mut tx, auth_user.id).await?;
+    tx.commit().await.db_error("commit sign-out")?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -275,30 +286,33 @@ async fn require_demo_ready(db: &PgPool, user: &User) -> Result<(), AppError> {
     Ok(())
 }
 
-/// New tokens together with the account they belong to.
-pub(super) async fn start_session(db: &PgPool, config: &Config, user: &User) -> Result<AuthResponse, AppError> {
+/// The tokens of a session together with the account they belong to.
+pub(super) async fn signed_in(db: &PgPool, user: &User, tokens: Tokens) -> Result<AuthResponse, AppError> {
     let auth_user = AuthUser {
         id: user.id,
         role: user.role,
         token: None,
     };
     Ok(AuthResponse {
-        access_token: sign_token(user, config, TokenPurpose::Access, config.jwt_access_expiry as usize)?,
-        refresh_token: sign_token(user, config, TokenPurpose::Refresh, config.jwt_refresh_expiry as usize)?,
+        access_token: tokens.access,
+        refresh_token: tokens.refresh,
         user: current_user(db, &auth_user).await?,
     })
 }
 
-fn sign_token(user: &User, config: &Config, purpose: TokenPurpose, lifetime: usize) -> Result<String, AppError> {
+/// Proves to the second step that the password was right.
+fn challenge(user: &User, config: &Config) -> Result<String, AppError> {
     let now = Utc::now().timestamp() as usize;
     let claims = Claims {
         sub: user.id.to_string(),
-        exp: now + lifetime,
+        exp: now + CHALLENGE_SECONDS,
         iat: now,
-        purpose,
+        purpose: TokenPurpose::TwoFactor,
         token_version: user.token_version,
+        session: None,
+        replaces: None,
     };
-    encode(&Header::default(), &claims, &EncodingKey::from_secret(config.jwt_secret.as_bytes())).db_error("failed to sign token")
+    sessions::sign(config, &claims)
 }
 
 fn parse_role(role: &str) -> Result<Role, AppError> {

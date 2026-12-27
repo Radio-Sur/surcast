@@ -5,8 +5,9 @@ use surcast_backend::auth::models::Role;
 use surcast_backend::auth::repository as auth_repo;
 use surcast_backend::playlists::models::PlaylistMode;
 use surcast_backend::playlists::repository as playlists_repo;
+use surcast_backend::scheduling::holidays::HolidayRule;
 use surcast_backend::scheduling::models::{
-    AutoDjMode, EventInput, Recurrence, RecurrenceType, ScheduleInput, SlotProgram, SourceType, StationAutoFill,
+    AutoDjMode, DateLimits, EventInput, Recurrence, RecurrenceType, ScheduleInput, SlotProgram, SourceType, StationAutoFill,
 };
 use surcast_backend::scheduling::repository;
 use surcast_backend::scheduling::service;
@@ -60,6 +61,7 @@ async fn make_auto_dj_schedule(db: &PgPool, station_id: Uuid) {
                 auto_dj_songs_ahead: Some(2),
                 ..SlotProgram::default()
             },
+            limits: DateLimits::default(),
         },
     )
     .await
@@ -110,6 +112,7 @@ async fn test_schedule_crud(db: PgPool) {
                 source_type: SourceType::StationLibrary,
                 ..SlotProgram::default()
             },
+            limits: DateLimits::default(),
         },
     )
     .await
@@ -126,6 +129,10 @@ async fn test_schedule_crud(db: PgPool) {
     let schedules = repository::find_schedules_for_station(&db, station_id).await.expect("list failed");
     assert!(!schedules.is_empty());
 
+    let limits = DateLimits {
+        holiday_rule: HolidayRule::Skip,
+        excluded_dates: vec![NaiveDate::from_ymd_opt(2028, 2, 29).unwrap()],
+    };
     let updated = repository::update_schedule(
         &db,
         schedule.id,
@@ -140,12 +147,14 @@ async fn test_schedule_crud(db: PgPool) {
                 auto_dj_songs_ahead: Some(5),
                 ..SlotProgram::default()
             },
+            limits: limits.clone(),
         },
     )
     .await
     .expect("update failed");
 
     assert_eq!(updated.day_of_week, 2);
+    assert_eq!(updated.limits, limits);
     assert_eq!(updated.program.auto_dj_mode, Some(AutoDjMode::Sequential));
 
     let deleted = repository::delete_schedule(&db, schedule.id).await.expect("delete failed");
@@ -181,6 +190,7 @@ async fn test_event_crud_with_recurrence(db: PgPool) {
             end_time: NaiveTime::from_hms_opt(16, 0, 0).unwrap(),
             program: SlotProgram::default(),
             recurrence: recurring(RecurrenceType::Weekly),
+            limits: DateLimits::default(),
         },
     )
     .await
@@ -212,6 +222,7 @@ async fn test_event_crud_with_recurrence(db: PgPool) {
                 ..SlotProgram::default()
             },
             recurrence: recurring(RecurrenceType::Daily),
+            limits: DateLimits::default(),
         },
     )
     .await
@@ -574,6 +585,7 @@ async fn schedule_now(
                 auto_dj_songs_ahead: Some(songs_ahead),
                 ..SlotProgram::default()
             },
+            limits: DateLimits::default(),
         },
     )
     .await

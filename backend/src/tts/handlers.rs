@@ -461,10 +461,12 @@ pub async fn list_template_options(
 pub async fn insert_block(
     State(state): State<AppState>,
     Path(station_id): Path<String>,
-    Json(request): Json<InsertBlockRequest>,
+    Json(mut request): Json<InsertBlockRequest>,
 ) -> Result<(StatusCode, Json<InsertedBlock>), AppError> {
     let station_id = find_station(&state.db, &station_id).await?;
-    check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await?;
+    if let Some((item_id, placement)) = check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await? {
+        (request.queue_item_id, request.placement) = (Some(item_id), Some(placement));
+    }
     let id = queue::insert_manual_block(&state.db, station_id, &request).await?;
     sync_station(&state, station_id).await?;
     Ok((StatusCode::CREATED, Json(InsertedBlock { id })))

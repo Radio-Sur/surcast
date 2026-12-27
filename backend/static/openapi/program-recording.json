@@ -1,0 +1,435 @@
+{
+  "paths": {
+    "/stations/{id}/program-recording": {
+      "get": {
+        "summary": "Get how the program of a station is recorded",
+        "description": "The recording contains everything the station broadcasts, as listeners hear it. It is off until someone turns it on.",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings and current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramRecordingStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "getProgramRecording"
+      },
+      "put": {
+        "summary": "Change how the program is recorded",
+        "description": "Applies to a started station at once. Files beyond the new limits are deleted. Recording a broadcast may be subject to the rights of others.",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgramRecordingSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramRecordingStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`PROGRAM_RECORDING_INVALID` or `AUDIO_FORMAT_UNSUPPORTED`"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "updateProgramRecording"
+      }
+    },
+    "/stations/{id}/program-recordings": {
+      "get": {
+        "summary": "List recordings of the program, newest first",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PerPage"
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Only files of this day in the time zone of the server. A new file starts at midnight, so each belongs to one day",
+            "example": "2026-01-15"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramRecordingPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_DATE`, or a query that cannot be read"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "listProgramRecordings"
+      }
+    },
+    "/stations/{id}/program-recordings/{recording_id}": {
+      "delete": {
+        "summary": "Delete a recording of the program",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the file"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such station, or `RECORDING_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`RECORDING_IN_PROGRESS`: the file is still being written"
+          }
+        },
+        "operationId": "deleteProgramRecording"
+      }
+    },
+    "/stations/{id}/program-recordings/{recording_id}/file": {
+      "get": {
+        "summary": "Play or download a recording of the program",
+        "tags": [
+          "Live"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the file"
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "default": 0
+            },
+            "description": "1 makes browsers save the file"
+          },
+          {
+            "$ref": "#/components/parameters/Token"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for with a `Range` header"
+          },
+          "404": {
+            "description": "No such station, or `RECORDING_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`RECORDING_IN_PROGRESS`: the file is still being written"
+          },
+          "416": {
+            "description": "The range is outside the file"
+          }
+        },
+        "operationId": "downloadProgramRecording"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ProgramRecordingSettings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "format",
+          "bitrate_kbps",
+          "segment_minutes",
+          "keep_days",
+          "max_gb"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ],
+            "default": "mp3"
+          },
+          "bitrate_kbps": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512,
+            "default": 128,
+            "description": "One of the bitrates offered for the format, see the formats of mounts. Ignored by `flac`"
+          },
+          "segment_minutes": {
+            "type": "integer",
+            "enum": [
+              15,
+              30,
+              60,
+              120,
+              180
+            ],
+            "default": 60,
+            "description": "A new file starts whenever the clock of the server reaches a multiple of this, counted from midnight"
+          },
+          "keep_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "default": 7,
+            "description": "Older files are deleted. 0 = no limit"
+          },
+          "max_gb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "default": 10,
+            "description": "When the files of the station take more, the oldest finished ones are deleted. 0 = no limit"
+          }
+        }
+      },
+      "ProgramRecordingStatus": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProgramRecordingSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "state",
+              "error",
+              "used_bytes"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "stopped",
+                  "starting",
+                  "recording",
+                  "failed"
+                ],
+                "description": "`stopped`: turned on, but the station is not started. `failed`: nothing is recorded because of `error`; the server tries again by itself"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`<code>: <detail in English>` with the code `low_space` (less than 1 GB is free on the disk) or `failed`"
+              },
+              "used_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "What all files of the station take"
+              }
+            }
+          }
+        ]
+      },
+      "ProgramRecording": {
+        "type": "object",
+        "required": [
+          "id",
+          "format",
+          "started_at",
+          "ended_at",
+          "bytes",
+          "missing_ms",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null while the file is being written. Until then it can be neither downloaded nor deleted"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Audio that is missing because the disk was too slow"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the file ends early"
+          }
+        }
+      },
+      "ProgramRecordingPage": {
+        "type": "object",
+        "required": [
+          "recordings",
+          "total",
+          "page",
+          "per_page"
+        ],
+        "properties": {
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgramRecording"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

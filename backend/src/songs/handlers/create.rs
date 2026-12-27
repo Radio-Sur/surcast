@@ -13,7 +13,7 @@ use crate::auth::middleware::AuthUser;
 use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::AppError;
-use crate::songs::import::{store_upload_bytes, DuplicateInfo, ImportOrigin, ImportOutcome, ImportRequest};
+use crate::songs::import::{discard_upload, store_upload_bytes, DuplicateInfo, ImportOrigin, ImportOutcome, ImportRequest, StoredUpload};
 use crate::songs::models::*;
 use crate::songs::repository;
 
@@ -56,7 +56,7 @@ async fn import_stored_file(
     db: &PgPool,
     config: &Config,
     user_id: Uuid,
-    relative_path: String,
+    upload: StoredUpload,
     allow_duplicate: bool,
     title_override: Option<String>,
     artist_override: Option<String>,
@@ -67,7 +67,7 @@ async fn import_stored_file(
         db,
         &config.music_dir,
         &ImportRequest {
-            relative_path,
+            relative_path: upload.relative_path.clone(),
             origin: ImportOrigin::Api,
             uploaded_by: Some(user_id),
             allow_duplicate,
@@ -85,11 +85,14 @@ async fn import_stored_file(
             song: fetch_response(db, song_id, station_ids).await?,
             duplicate: None,
         }),
-        ImportOutcome::Duplicate { duplicate } => Ok(UploadSongResult {
-            created: false,
-            song: fetch_response(db, duplicate.song_id, station_ids).await?,
-            duplicate: Some(duplicate),
-        }),
+        ImportOutcome::Duplicate { duplicate } => {
+            discard_upload(db, &config.music_dir, &upload, &duplicate).await;
+            Ok(UploadSongResult {
+                created: false,
+                song: fetch_response(db, duplicate.song_id, station_ids).await?,
+                duplicate: Some(duplicate),
+            })
+        }
     }
 }
 
@@ -145,13 +148,13 @@ pub async fn upload_song(
 
     let station_ids = assignable_stations(&db, &access, station_ids, assign_to_all).await?;
 
-    let relative_path = store_upload_bytes(&config.music_dir, &original_name, &bytes).await?;
+    let upload = store_upload_bytes(&config.music_dir, &original_name, &bytes).await?;
     let (title_override, artist_override, album_override) = overrides(&title, &artist, &album);
     let result = import_stored_file(
         &db,
         &config,
         auth_user.id,
-        relative_path,
+        upload,
         flags.allow_duplicate,
         title_override,
         artist_override,
@@ -208,7 +211,7 @@ pub async fn upload_zip(
 
     let station_ids = assignable_stations(&db, &access, station_ids, assign_to_all).await?;
 
-    let entries = tokio::task::spawn_blocking(move || super::upload_helper::expand_files(vec![("upload.zip".into(), bytes)]))
+    let entries = tokio::task::spawn_blocking(move || super::upload_helper::expand_files(vec![("upload.zip".into(), bytes)], None))
         .await
         .map_err(|e| AppError::internal(format!("Archive task failed: {e}")))??;
 
@@ -218,18 +221,18 @@ pub async fn upload_zip(
 
     let mut results: Vec<UploadSongResult> = Vec::with_capacity(entries.len());
 
-    for (original_name, entry_bytes) in entries {
-        let relative_path = store_upload_bytes(&config.music_dir, &original_name, &entry_bytes).await?;
-        let name_without_ext = match original_name.rfind('.') {
-            Some(dot) => original_name[..dot].to_string(),
-            None => original_name.clone(),
+    for entry in entries {
+        let upload = store_upload_bytes(&config.music_dir, &entry.name, &entry.bytes).await?;
+        let name_without_ext = match entry.name.rfind('.') {
+            Some(dot) => entry.name[..dot].to_string(),
+            None => entry.name,
         };
         results.push(
             import_stored_file(
                 &db,
                 &config,
                 auth_user.id,
-                relative_path,
+                upload,
                 flags.allow_duplicate,
                 Some(name_without_ext),
                 None,

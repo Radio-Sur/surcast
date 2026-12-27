@@ -1,0 +1,1504 @@
+{
+  "paths": {
+    "/stations/{id}/campaigns": {
+      "get": {
+        "summary": "List the campaigns of a station",
+        "description": "A campaign is an order of an advertiser: so many plays a day of one or more spots, between two dates. Spots are heard in the breaks of the station, see `/stations/{id}/ad-breaks`.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "With their spots and the progress of today, the ones that end last first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Campaign"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "listCampaigns"
+      },
+      "post": {
+        "summary": "Create a campaign",
+        "description": "Then add its spots with `POST /stations/{id}/campaigns/{campaign_id}/spots`. Without an enabled spot nothing is heard.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCampaignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CAMPAIGN_INVALID`: a field is missing or outside its limits"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "createCampaign"
+      }
+    },
+    "/stations/{id}/campaigns/plays": {
+      "get": {
+        "summary": "Compare what was planned with what aired",
+        "description": "For every campaign and day of the period, also for deleted campaigns. Only plays count of which at least 90 % was heard. A day that is over keeps its plan when the campaign is changed later, and what was missed on it is not made up.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "First day, by the clock of the server. By default the period covers 30 days"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Last day, today by default. The period must not exceed 366 days"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "By name. Campaigns without anything planned or aired in the period are left out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CampaignReport"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid period"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "getCampaignReport"
+      }
+    },
+    "/stations/{id}/campaigns/{campaign_id}": {
+      "put": {
+        "summary": "Change a campaign",
+        "description": "Fields that are not sent get their default values. Applies from today on: the plan of earlier days stays. Spots leave the queue if the campaign may not be heard any more.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCampaignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CAMPAIGN_INVALID`: a field is missing or outside its limits"
+          },
+          "404": {
+            "description": "No such station or campaign"
+          }
+        },
+        "operationId": "updateCampaign"
+      },
+      "delete": {
+        "summary": "Delete a campaign",
+        "description": "Its spots and their files go with it. The record of its plays stays and can still be read under the same `id`.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such station or campaign"
+          }
+        },
+        "operationId": "deleteCampaign"
+      }
+    },
+    "/stations/{id}/campaigns/{campaign_id}/plays": {
+      "get": {
+        "summary": "List the plays of a campaign",
+        "description": "Proof of play: when each spot was heard, for how long and by how many. Names are those of the moment it aired. Also works for a deleted campaign.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "First day, by the clock of the server. By default the period covers 30 days"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Last day, today by default. The period must not exceed 366 days"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PerPage"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page, newest first, with plays that were cut off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdPlaysPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid period"
+          },
+          "404": {
+            "description": "No such station or campaign"
+          }
+        },
+        "operationId": "listAdPlays"
+      }
+    },
+    "/stations/{id}/campaigns/{campaign_id}/plays/export": {
+      "get": {
+        "summary": "Download the report of a campaign as CSV",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "First day, by the clock of the server. By default the period covers 30 days"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Last day, today by default. The period must not exceed 366 days"
+          },
+          {
+            "name": "rows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "days",
+                "plays"
+              ],
+              "default": "days"
+            },
+            "description": "`days`: planned, aired and missed for each day. `plays`: every single play"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV in UTF-8 with a byte order mark",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid period"
+          },
+          "404": {
+            "description": "No such station or campaign"
+          }
+        },
+        "operationId": "exportAdPlays"
+      }
+    },
+    "/stations/{id}/campaigns/{campaign_id}/spots": {
+      "post": {
+        "summary": "Upload spots to a campaign",
+        "description": "Takes any number of audio files, each at most 100 MB, as repeated `file` fields. A file that cannot be used is listed in `errors` and does not stop the others, so check `errors` even though the answer is 201.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Audio files of at most 100 MB each"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "What was stored and what was not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "There is no file in the request"
+          },
+          "404": {
+            "description": "No such station or campaign"
+          }
+        },
+        "operationId": "uploadSpots"
+      }
+    },
+    "/stations/{id}/campaigns/{campaign_id}/spots/{spot_id}": {
+      "put": {
+        "summary": "Rename, switch or weight a spot",
+        "description": "Fields that are not sent keep their values. A spot that is switched off leaves the queue.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          },
+          {
+            "name": "spot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the spot"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSpotRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Spot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`CAMPAIGN_INVALID`: a field is missing or outside its limits"
+          },
+          "404": {
+            "description": "No such station, campaign or spot"
+          }
+        },
+        "operationId": "updateSpot"
+      },
+      "delete": {
+        "summary": "Delete a spot and its file",
+        "description": "It also leaves the queue. If it is on air, it plays to its end.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          },
+          {
+            "name": "spot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the spot"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such station, campaign or spot"
+          }
+        },
+        "operationId": "deleteSpot"
+      }
+    },
+    "/stations/{id}/campaigns/{campaign_id}/spots/{spot_id}/file": {
+      "get": {
+        "summary": "Download the file of a spot",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "campaign_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the campaign"
+          },
+          {
+            "name": "spot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the spot"
+          },
+          {
+            "$ref": "#/components/parameters/Token"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, with its own type",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for with a `Range` header",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station, campaign or spot, or its file is gone"
+          },
+          "416": {
+            "description": "The range is outside the file"
+          }
+        },
+        "operationId": "downloadSpot"
+      }
+    },
+    "/stations/{id}/ad-breaks": {
+      "get": {
+        "summary": "List the ad breaks of a station",
+        "description": "A break follows the song that plays when it is due; it never interrupts a song or a DJ. It is filled with the campaigns that are furthest behind their plan for the day, and left out when none is due.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdBreak"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "listAdBreaks"
+      },
+      "post": {
+        "summary": "Add an ad break",
+        "description": "Times that already passed today stay silent until the next day.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAdBreakRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdBreak"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`AD_BREAK_INVALID`: not exactly one of `times` and `every_minutes`, a field outside its limits, or an unknown jingle set"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "createAdBreak"
+      }
+    },
+    "/stations/{id}/ad-breaks/{break_id}": {
+      "put": {
+        "summary": "Change an ad break",
+        "description": "Fields that are not sent get their default values. A break that waits in the queue leaves it, and an interval begins anew.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "break_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the break"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAdBreakRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdBreak"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`AD_BREAK_INVALID`: not exactly one of `times` and `every_minutes`, a field outside its limits, or an unknown jingle set"
+          },
+          "404": {
+            "description": "No such station or break"
+          }
+        },
+        "operationId": "updateAdBreak"
+      },
+      "delete": {
+        "summary": "Delete an ad break",
+        "description": "It also leaves the queue, unless it is on air. Its spots go into other breaks.",
+        "tags": [
+          "Advertising"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "break_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the break"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such station or break"
+          }
+        },
+        "operationId": "deleteAdBreak"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SaveCampaignRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "advertiser",
+          "starts_on",
+          "ends_on",
+          "plays_per_day"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "advertiser": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Two spots of the same advertiser never share a break"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "description": "First day"
+          },
+          "ends_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, included"
+          },
+          "plays_per_day": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Spread evenly over the hours of the day"
+          },
+          "days": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday; empty = every day"
+          },
+          "window_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM:SS`. Only between these hours; set both or none",
+            "example": "06:00:00"
+          },
+          "window_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM:SS`. An end before the start leaves out the time between them",
+            "example": "20:00:00"
+          },
+          "total_plays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "The campaign ends after this many plays; `null` for no limit"
+          }
+        },
+        "examples": [
+          {
+            "name": "Spring sale",
+            "advertiser": "Garden Centre",
+            "starts_on": "2027-03-01",
+            "ends_on": "2027-03-31",
+            "plays_per_day": 8,
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "window_start": "06:00:00",
+            "window_end": "20:00:00"
+          }
+        ]
+      },
+      "Campaign": {
+        "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "name",
+          "advertiser",
+          "enabled",
+          "starts_on",
+          "ends_on",
+          "plays_per_day",
+          "days",
+          "window_start",
+          "window_end",
+          "total_plays",
+          "state",
+          "today",
+          "aired_total",
+          "spots",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "advertiser": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Two spots of the same advertiser never share a break"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "description": "First day"
+          },
+          "ends_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, included"
+          },
+          "plays_per_day": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Spread evenly over the hours of the day"
+          },
+          "days": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday; empty = every day"
+          },
+          "window_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM:SS`. Only between these hours; set both or none",
+            "example": "06:00:00"
+          },
+          "window_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM:SS`. An end before the start leaves out the time between them",
+            "example": "20:00:00"
+          },
+          "total_plays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "The campaign ends after this many plays; `null` for no limit"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "running",
+              "paused",
+              "ended"
+            ],
+            "description": "`planned`: before the first day. `paused`: switched off. `ended`: after the last day or the last of `total_plays`"
+          },
+          "today": {
+            "type": "object",
+            "required": [
+              "planned",
+              "aired"
+            ],
+            "properties": {
+              "planned": {
+                "type": "integer"
+              },
+              "aired": {
+                "type": "integer"
+              }
+            },
+            "description": "Plays of today"
+          },
+          "aired_total": {
+            "type": "integer",
+            "description": "Plays of all days"
+          },
+          "spots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Spot"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Spot": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "weight",
+          "duration_ms",
+          "file_size",
+          "mime_type",
+          "loudness",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "A spot of twice the weight is chosen twice as often"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "file_size": {
+            "type": "integer",
+            "description": "Bytes"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "loudness": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "LUFS"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UpdateSpotRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "SpotUploadResponse": {
+        "type": "object",
+        "required": [
+          "spots",
+          "errors"
+        ],
+        "properties": {
+          "spots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Spot"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file_name",
+                "code"
+              ],
+              "properties": {
+                "file_name": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "JINGLE_FILE_INVALID",
+                    "JINGLE_FILE_TOO_LARGE"
+                  ]
+                }
+              }
+            },
+            "description": "Files that were not stored. `JINGLE_FILE_INVALID`: not a sound file that can be decoded. `JINGLE_FILE_TOO_LARGE`: more than 100 MB"
+          }
+        }
+      },
+      "SaveAdBreakRequest": {
+        "type": "object",
+        "required": [
+          "max_seconds"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Fixed times as `HH:MM:SS`. The break follows the song that plays then",
+            "example": [
+              "07:30:00",
+              "12:00:00"
+            ]
+          },
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Instead of `times`: at the end of the song this long after the last break"
+          },
+          "days": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday; empty = every day"
+          },
+          "max_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "Longest duration of the break, its opening and closing included"
+          },
+          "opening_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Jingle set that opens the break"
+          },
+          "closing_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Jingle set that closes the break"
+          }
+        },
+        "examples": [
+          {
+            "name": "Every half hour",
+            "every_minutes": 30,
+            "max_seconds": 120
+          }
+        ]
+      },
+      "AdBreak": {
+        "type": "object",
+        "required": [
+          "id",
+          "station_id",
+          "name",
+          "enabled",
+          "times",
+          "every_minutes",
+          "days",
+          "max_seconds",
+          "opening_set_id",
+          "closing_set_id",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "station_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Fixed times as `HH:MM:SS`. The break follows the song that plays then",
+            "example": [
+              "07:30:00",
+              "12:00:00"
+            ]
+          },
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Instead of `times`: at the end of the song this long after the last break"
+          },
+          "days": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "description": "0 = Monday ... 6 = Sunday; empty = every day"
+          },
+          "max_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "Longest duration of the break, its opening and closing included"
+          },
+          "opening_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Jingle set that opens the break"
+          },
+          "closing_set_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Jingle set that closes the break"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CampaignReport": {
+        "type": "object",
+        "required": [
+          "campaign_id",
+          "name",
+          "advertiser",
+          "deleted",
+          "planned",
+          "aired",
+          "missed",
+          "days"
+        ],
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stays the same after the campaign is deleted"
+          },
+          "name": {
+            "type": "string"
+          },
+          "advertiser": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "planned": {
+            "type": "integer"
+          },
+          "aired": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignReportDay"
+            },
+            "description": "Days on which something was planned or aired"
+          }
+        }
+      },
+      "CampaignReportDay": {
+        "type": "object",
+        "required": [
+          "day",
+          "planned",
+          "aired",
+          "missed"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "planned": {
+            "type": "integer"
+          },
+          "aired": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer",
+            "description": "Always 0 for today, because it can still be made up"
+          }
+        }
+      },
+      "AdPlay": {
+        "type": "object",
+        "required": [
+          "id",
+          "spot_id",
+          "campaign_name",
+          "advertiser",
+          "spot_name",
+          "started_at",
+          "duration_ms",
+          "seconds_heard",
+          "completed",
+          "listeners"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "spot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_name": {
+            "type": "string"
+          },
+          "advertiser": {
+            "type": "string"
+          },
+          "spot_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "description": "Length of the spot"
+          },
+          "seconds_heard": {
+            "type": "number"
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "Whether at least 90 % was heard. Only such plays count"
+          },
+          "listeners": {
+            "type": "integer",
+            "description": "Connections when it began"
+          }
+        }
+      },
+      "AdPlaysPage": {
+        "type": "object",
+        "required": [
+          "plays",
+          "total",
+          "page",
+          "per_page"
+        ],
+        "properties": {
+          "plays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdPlay"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

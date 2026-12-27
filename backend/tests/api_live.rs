@@ -137,6 +137,7 @@ async fn settings_have_defaults_and_are_validated(db: PgPool) {
     let defaults = json!({
         "enabled": false, "buffer_ms": 1000, "transition_before": true, "transition_before_ms": 3000,
         "transition_after": true, "transition_after_ms": 3000, "record": false, "record_format": "mp3", "record_bitrate_kbps": 192,
+        "dj_jingles": true,
     });
     let mut expected = defaults.clone();
     expected["connection"] = json!({"port": 8005, "mount": "/my-radio"});
@@ -167,6 +168,28 @@ async fn settings_have_defaults_and_are_validated(db: PgPool) {
         let mut wrong = defaults.clone();
         wrong[field] = json!(value);
         assert_refused(&api.station("PUT", "live/settings", Some(wrong)).await, 400, code);
+    }
+}
+
+/// Clients written before the setting existed do not send it.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_jingle_buttons_of_djs_stay_as_they_are_when_left_out(db: PgPool) {
+    let api = Api::new(db).await;
+    let old = json!({
+        "enabled": true, "buffer_ms": 1000, "transition_before": true, "transition_before_ms": 3000,
+        "transition_after": true, "transition_after_ms": 3000, "record": false, "record_format": "mp3", "record_bitrate_kbps": 192,
+    });
+    let save = async |body: &Value| -> Value {
+        let saved = api.station("PUT", "live/settings", Some(body.clone())).await;
+        assert_eq!(saved.status_code(), 200, "{}", saved.text());
+        saved.json::<Value>()["dj_jingles"].clone()
+    };
+    assert_eq!(save(&old).await, true, "nothing was saved before");
+    for value in [false, true] {
+        let mut new = old.clone();
+        new["dj_jingles"] = json!(value);
+        assert_eq!(save(&new).await, value);
+        assert_eq!(save(&old).await, value);
     }
 }
 

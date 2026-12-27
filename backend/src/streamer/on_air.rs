@@ -13,9 +13,11 @@ use uuid::Uuid;
 use super::pipeline::{PipelineError, TrackMetadata};
 use super::queue_manager::QueueManager;
 use super::runtime::StationRuntime;
-use super::{Announced, SharedAnnounced, SharedLive, SongInfo, StatusEvent};
+use super::{Announced, EmergencyStatus, SharedAnnounced, SharedEmergency, SharedLive, SongInfo, StatusEvent};
+use crate::broadcast::emergency::EmergencyTrack;
 use crate::broadcast::engine::{EngineEvent, ProgramEngine};
-use crate::events::Announcer;
+use crate::campaigns::plays::AdLog;
+use crate::events::{Announcer, EventData, StationEvents};
 use crate::live::LiveStatus;
 use crate::stats::history::PlayHistory;
 
@@ -26,6 +28,7 @@ pub(super) trait Playback: Clone + Send + Sync + 'static {
     async fn release(&self) -> Result<(), PipelineError>;
     async fn status(&self) -> Result<StatusEvent, PipelineError>;
     async fn overlay_taken(&self, queue_item_id: Uuid);
+    async fn overlay_missed(&self, queue_item_id: Uuid);
 }
 
 #[async_trait]
@@ -42,16 +45,28 @@ impl Playback for StationRuntime {
     async fn overlay_taken(&self, queue_item_id: Uuid) {
         StationRuntime::overlay_taken(self, queue_item_id).await;
     }
+    async fn overlay_missed(&self, queue_item_id: Uuid) {
+        StationRuntime::overlay_missed(self, queue_item_id).await;
+    }
 }
 
 #[derive(Debug)]
 pub(super) enum HistoryEntry {
-    Item(SongInfo),
+    /// Is heard, so many seconds after its beginning.
+    Item(SongInfo, u64),
     Live(LiveStatus),
+    /// Stands in for the queue. The id is new for every time a song does.
+    Emergency(Uuid, Arc<EmergencyTrack>),
     End,
     /// Was heard over the open entry, which goes on.
     Overlay {
         item: SongInfo,
+        started_at: DateTime<Utc>,
+        ended_at: DateTime<Utc>,
+    },
+    /// A jingle started by hand, also heard over the open entry.
+    Deck {
+        title: String,
         started_at: DateTime<Utc>,
         ended_at: DateTime<Utc>,
     },
@@ -62,19 +77,34 @@ pub(super) enum HistoryEntry {
 
 /// Stores and announces in the background, so a slow database never delays the
 /// program.
-pub(super) async fn write_history(history: PlayHistory, mut announcer: Announcer, mut entries: mpsc::UnboundedReceiver<HistoryEntry>) {
+pub(super) async fn write_history(
+    history: PlayHistory,
+    mut ads: AdLog,
+    mut announcer: Announcer,
+    mut entries: mpsc::UnboundedReceiver<HistoryEntry>,
+) {
     while let Some(entry) = entries.recv().await {
+        let now = Utc::now();
         match entry {
-            HistoryEntry::Item(song) => {
+            HistoryEntry::Item(song, elapsed) => {
                 history.begin_item(&song).await;
+                ads.begin(&song, elapsed, now).await;
                 announcer.item(&song).await;
             }
             HistoryEntry::Live(live) => {
                 history.begin_live(&live).await;
+                ads.end(now).await;
                 announcer.live(&live);
+            }
+            HistoryEntry::Emergency(id, track) => {
+                // Needs no database, which may be what is down.
+                announcer.emergency(id, &track);
+                history.begin_emergency(id, &track).await;
+                ads.end(now).await;
             }
             HistoryEntry::End => {
                 history.end().await;
+                ads.fall_silent(now).await;
                 announcer.silence();
             }
             HistoryEntry::Overlay {
@@ -82,7 +112,15 @@ pub(super) async fn write_history(history: PlayHistory, mut announcer: Announcer
                 started_at,
                 ended_at,
             } => history.add_overlay(&item, started_at, ended_at).await,
-            HistoryEntry::Paused => announcer.paused(),
+            HistoryEntry::Deck {
+                title,
+                started_at,
+                ended_at,
+            } => history.add_jingle(&title, started_at, ended_at).await,
+            HistoryEntry::Paused => {
+                ads.pause();
+                announcer.paused();
+            }
             HistoryEntry::Resumed => announcer.resumed(),
         }
     }
@@ -94,6 +132,7 @@ pub(super) enum Logged {
     Nothing,
     Item(Uuid),
     Live,
+    Emergency(Uuid),
 }
 
 pub(super) struct OnAir<P> {
@@ -102,6 +141,9 @@ pub(super) struct OnAir<P> {
     pub queue: Arc<QueueManager>,
     pub live: SharedLive,
     pub announced: SharedAnnounced,
+    pub emergency: SharedEmergency,
+    /// Where the beginning and the end of an emergency are announced.
+    pub published: StationEvents,
     pub events: mpsc::UnboundedReceiver<EngineEvent>,
     /// From the controller. Passed on to `status` unless a DJ is on air.
     pub playout_status: broadcast::Receiver<StatusEvent>,
@@ -119,6 +161,8 @@ pub(super) struct OnAir<P> {
     /// The overlays the engine took, and since when each is heard. Their rows
     /// may leave the queue before they are.
     pub overlays: Vec<(SongInfo, Option<DateTime<Utc>>)>,
+    /// The jingle started by hand that is heard, and since when.
+    pub deck: Option<(String, DateTime<Utc>)>,
     pub release: Option<JoinHandle<()>>,
 }
 
@@ -144,10 +188,23 @@ impl<P: Playback> OnAir<P> {
                         }
                     }
                     Some(EngineEvent::OverlayOver(id)) => {
-                        if let Some(index) = self.overlay(id) {
-                            let (item, started_at) = self.overlays.remove(index);
+                        let index = self.overlay(id);
+                        let taken = index.map(|index| self.overlays.remove(index));
+                        let is_heard = matches!(taken, Some((_, Some(_))));
+                        if let Some((item, started_at)) = taken {
                             self.log_overlay(item, started_at);
                         }
+                        if !is_heard {
+                            self.playback.overlay_missed(id).await;
+                        }
+                    }
+                    Some(EngineEvent::DeckBegun(title)) => self.deck = Some((title, Utc::now())),
+                    Some(EngineEvent::DeckOver) => self.log_deck(),
+                    Some(EngineEvent::EmergencyBegun(track)) => self.stand_in(track).await,
+                    Some(EngineEvent::EmergencyOver) => {
+                        self.end_emergency();
+                        self.show_playout_title();
+                        self.publish().await;
                     }
                     Some(EngineEvent::Stopped) | None => break,
                 },
@@ -158,12 +215,12 @@ impl<P: Playback> OnAir<P> {
                     Err(broadcast::error::RecvError::Closed) => {
                         playout_alive = false;
                         if !self.is_live() {
-                            self.log_playout(false, None);
+                            self.log_playout(false, None, 0);
                         }
                     }
                 },
                 Ok(()) = self.playout_title.changed() => {
-                    if !self.is_live() {
+                    if !self.is_live() && !self.is_emergency() {
                         self.show_playout_title();
                     }
                 }
@@ -171,9 +228,11 @@ impl<P: Playback> OnAir<P> {
             }
         }
         self.set_live(None);
+        self.end_emergency();
         for (item, started_at) in std::mem::take(&mut self.overlays) {
             self.log_overlay(item, started_at);
         }
+        self.log_deck();
         self.log(Logged::Nothing, HistoryEntry::End);
     }
 
@@ -191,6 +250,38 @@ impl<P: Playback> OnAir<P> {
         self.engine.playout_held();
         self.publish().await;
         self.log(Logged::Live, HistoryEntry::Live(live));
+    }
+
+    /// A song is heard because the playout delivers nothing. What the playout
+    /// reports goes on to the panel, but listeners and the history follow the
+    /// song.
+    async fn stand_in(&mut self, track: Arc<EmergencyTrack>) {
+        if !self.is_emergency() {
+            self.published.publish(EventData::EmergencyStarted {
+                song_id: track.song_id,
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+            });
+        }
+        self.set_announced(None);
+        self.set_emergency(Some(EmergencyStatus {
+            track: (*track).clone(),
+            started_at: Utc::now(),
+        }));
+        self.title.send_replace(Some(TrackMetadata {
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+        }));
+        let id = Uuid::new_v4();
+        self.log(Logged::Emergency(id), HistoryEntry::Emergency(id, track));
+        self.publish().await;
+    }
+
+    fn end_emergency(&self) {
+        if self.is_emergency() {
+            self.set_emergency(None);
+            self.published.publish(EventData::EmergencyEnded {});
+        }
     }
 
     /// Does not wait: it takes until the next song plays, and the rest of the
@@ -240,22 +331,36 @@ impl<P: Playback> OnAir<P> {
     async fn on_playout_status(&mut self, event: StatusEvent) {
         let state = match &event {
             StatusEvent::State {
-                playing, queue_item_id, ..
-            } => Some((*playing, *queue_item_id)),
+                playing,
+                queue_item_id,
+                elapsed,
+                ..
+            } => Some((*playing, *queue_item_id, *elapsed)),
             StatusEvent::SongChange { .. } => None,
         };
         if !self.forward(event) {
             return;
         }
+        if self.is_emergency() {
+            // Whatever starts now is not heard yet, and the new song in the
+            // event says nothing about the one that is.
+            if state.is_none() {
+                self.publish().await;
+            }
+            return;
+        }
         // A song also changes while the station is paused.
         match state {
-            Some((playing, item)) => self.log_playout(playing, item),
+            Some((playing, item, elapsed)) => self.log_playout(playing, item, elapsed),
             None => {
                 if let Ok(StatusEvent::State {
-                    playing, queue_item_id, ..
+                    playing,
+                    queue_item_id,
+                    elapsed,
+                    ..
                 }) = self.playback.status().await
                 {
-                    self.log_playout(playing, queue_item_id);
+                    self.log_playout(playing, queue_item_id, elapsed);
                 }
             }
         }
@@ -267,7 +372,7 @@ impl<P: Playback> OnAir<P> {
         let (StatusEvent::State { live, .. } | StatusEvent::SongChange { live, .. }) = &event;
         let current = live.is_none() && !self.is_live();
         if current {
-            let _ = self.status.send(event);
+            let _ = self.status.send(event.with_emergency(&self.emergency));
         }
         current
     }
@@ -297,25 +402,31 @@ impl<P: Playback> OnAir<P> {
         match status {
             Ok(status) => {
                 if let StatusEvent::State {
-                    playing, queue_item_id, ..
+                    playing,
+                    queue_item_id,
+                    elapsed,
+                    ..
                 } = &status
                 {
                     if !is_live {
-                        self.log_playout(*playing, *queue_item_id);
+                        self.log_playout(*playing, *queue_item_id, *elapsed);
                     }
                 }
-                let _ = self.status.send(status);
+                let _ = self.status.send(status.with_emergency(&self.emergency));
             }
             Err(error) => {
                 tracing::warn!(station_id = %self.queue.station_id(), %error, "station status unavailable");
                 if !is_live {
-                    self.log_playout(false, None);
+                    self.log_playout(false, None, 0);
                 }
             }
         }
     }
 
-    fn log_playout(&mut self, playing: bool, queue_item_id: Option<Uuid>) {
+    fn log_playout(&mut self, playing: bool, queue_item_id: Option<Uuid>, elapsed: u64) {
+        if self.is_emergency() {
+            return;
+        }
         let Some(item) = queue_item_id else {
             self.set_announced(None);
             return self.log(Logged::Nothing, HistoryEntry::End);
@@ -327,7 +438,7 @@ impl<P: Playback> OnAir<P> {
         }
         match song {
             _ if !playing => self.log(Logged::Nothing, HistoryEntry::End),
-            Some(song) => self.log(Logged::Item(item), HistoryEntry::Item(song)),
+            Some(song) => self.log(Logged::Item(item), HistoryEntry::Item(song, elapsed)),
             None => {}
         }
     }
@@ -389,12 +500,30 @@ impl<P: Playback> OnAir<P> {
         }
     }
 
+    fn log_deck(&mut self) {
+        if let Some((title, started_at)) = self.deck.take() {
+            let _ = self.history.send(HistoryEntry::Deck {
+                title,
+                started_at,
+                ended_at: Utc::now(),
+            });
+        }
+    }
+
     fn is_live(&self) -> bool {
         self.read_live(|live| live.is_some())
     }
 
     fn read_live<T>(&self, read: impl FnOnce(Option<&LiveStatus>) -> T) -> T {
         read(self.live.read().unwrap_or_else(|error| error.into_inner()).as_ref())
+    }
+
+    fn is_emergency(&self) -> bool {
+        self.emergency.read().unwrap_or_else(|error| error.into_inner()).is_some()
+    }
+
+    fn set_emergency(&self, emergency: Option<EmergencyStatus>) {
+        *self.emergency.write().unwrap_or_else(|error| error.into_inner()) = emergency;
     }
 
     fn set_live(&self, live: Option<LiveStatus>) {
@@ -426,6 +555,7 @@ mod tests {
 
     use super::*;
     use crate::broadcast::mixer::Silence;
+    use crate::events::{Event, EventBus};
     use crate::stations::models::QueueItemKind;
     use crate::streamer::testsupport::{queued_songs, unavailable_db};
 
@@ -461,6 +591,9 @@ mod tests {
         async fn overlay_taken(&self, _: Uuid) {
             self.calls.lock().unwrap().push("overlay taken");
         }
+        async fn overlay_missed(&self, _: Uuid) {
+            self.calls.lock().unwrap().push("overlay missed");
+        }
     }
 
     fn state(playing: bool, queue_item_id: Option<Uuid>, live: Option<LiveStatus>) -> StatusEvent {
@@ -474,6 +607,8 @@ mod tests {
             artist: String::new(),
             duration: 0,
             live,
+            recovering: false,
+            emergency: None,
         }
     }
 
@@ -518,6 +653,7 @@ mod tests {
         title: watch::Receiver<Option<TrackMetadata>>,
         history: mpsc::UnboundedReceiver<HistoryEntry>,
         announced: SharedAnnounced,
+        published: broadcast::Receiver<Arc<Event>>,
         queue: Arc<QueueManager>,
         songs: Vec<SongInfo>,
     }
@@ -531,6 +667,8 @@ mod tests {
             let queue = Arc::new(QueueManager::new(unavailable_db(), Uuid::new_v4(), String::new(), songs.clone(), 0));
             let live = SharedLive::default();
             let announced = SharedAnnounced::default();
+            let bus = EventBus::new();
+            let (_, published) = bus.subscribe();
             let playback = FakePlayback {
                 calls: Arc::default(),
                 holds: Arc::new(Semaphore::new(0)),
@@ -555,6 +693,8 @@ mod tests {
                     queue: queue.clone(),
                     live,
                     announced: announced.clone(),
+                    emergency: SharedEmergency::default(),
+                    published: StationEvents::new(bus, queue.station_id(), false),
                     events,
                     playout_status: playout_status_rx,
                     playout_title: playout_title_rx,
@@ -566,6 +706,7 @@ mod tests {
                     history: history_tx,
                     logged: Logged::Nothing,
                     overlays: Vec::new(),
+                    deck: None,
                     release: None,
                 }
                 .run(),
@@ -581,6 +722,7 @@ mod tests {
                 title,
                 history,
                 announced,
+                published,
                 queue,
                 songs,
             }
@@ -650,7 +792,7 @@ mod tests {
         let [song, overlay] = [0, 1].map(|index| station.songs[index].queue_item_id);
         station.play(true, Some(song));
         station.settle().await;
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(item) if item.queue_item_id == song));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(item, _) if item.queue_item_id == song));
 
         station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();
         station.called(&["overlay taken"]).await;
@@ -675,7 +817,11 @@ mod tests {
         station.engine.send(EngineEvent::OverlayBegun(overlay)).unwrap();
         station.engine.send(EngineEvent::OverlayOver(overlay)).unwrap();
         assert!(matches!(station.next_entry().await, HistoryEntry::Overlay { item, .. } if item.queue_item_id == overlay));
-        assert_eq!(station.calls().len(), 3, "taken once");
+        assert_eq!(
+            station.calls()[3..],
+            ["overlay missed"],
+            "taken once, and nobody waits for the other"
+        );
         station.queue.reload_songs(station.songs.clone(), false);
 
         // The station stops in the middle of one.
@@ -683,6 +829,138 @@ mod tests {
         station.engine.send(EngineEvent::Stopped).unwrap();
         assert!(matches!(station.next_entry().await, HistoryEntry::Overlay { .. }));
         assert!(matches!(station.next_entry().await, HistoryEntry::End));
+    }
+
+    #[tokio::test]
+    async fn a_jingle_of_the_deck_is_logged_beside_a_song_and_a_dj() {
+        let mut station = Station::start();
+        let song = station.songs[0].queue_item_id;
+        station.play(true, Some(song));
+        station.settle().await;
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(..)));
+
+        station.engine.send(EngineEvent::DeckBegun("Applause".into())).unwrap();
+        station.settle().await;
+        assert!(station.history.is_empty(), "stored once it is over");
+        assert_eq!(*station.title.borrow(), metadata("Song", "Band"), "listeners keep the title");
+        // It goes on when a DJ takes over.
+        station.playback.holds.add_permits(1);
+        station.engine.send(EngineEvent::OnAir(dj("Ana"))).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Live(_)));
+        station.engine.send(EngineEvent::DeckOver).unwrap();
+        let entry = station.next_entry().await;
+        assert!(
+            matches!(&entry, HistoryEntry::Deck { title, started_at, ended_at } if title == "Applause" && started_at <= ended_at),
+            "{entry:?}"
+        );
+        assert_eq!(*station.title.borrow(), metadata("Ana", ""));
+
+        // The station stops in the middle of one.
+        station.engine.send(EngineEvent::DeckBegun("Bell".into())).unwrap();
+        station.engine.send(EngineEvent::Stopped).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Deck { title, .. } if title == "Bell"));
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
+    }
+
+    fn stand_in(title: &str) -> Arc<EmergencyTrack> {
+        Arc::new(EmergencyTrack {
+            song_id: Uuid::new_v4(),
+            title: title.into(),
+            artist: "Reserve".into(),
+            album: String::new(),
+            duration: 200,
+            has_cover: false,
+        })
+    }
+
+    fn emergency_of(event: &StatusEvent) -> Option<&str> {
+        match event {
+            StatusEvent::State { emergency, .. } => emergency.as_ref().map(|song| song.track.title.as_str()),
+            StatusEvent::SongChange { .. } => panic!("no state: {event:?}"),
+        }
+    }
+
+    impl Station {
+        fn published(&mut self) -> Vec<&'static str> {
+            std::iter::from_fn(|| self.published.try_recv().ok())
+                .map(|event| event.data.event_type())
+                .collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_song_that_stands_in_is_what_listeners_and_the_history_see() {
+        let mut station = Station::start();
+        let [failed, next] = [0, 1].map(|index| station.songs[index].queue_item_id);
+        station.play(true, Some(failed));
+        station.settle().await;
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(..)));
+        // The pipeline breaks down, which also takes its title away.
+        station.play(false, Some(failed));
+        station.playout_status.send(state(false, Some(failed), None)).unwrap();
+        station.next_status().await;
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
+
+        for title in ["Calm", "Quiet"] {
+            station.engine.send(EngineEvent::EmergencyBegun(stand_in(title))).unwrap();
+            assert_eq!(emergency_of(&station.next_status().await), Some(title));
+            assert_eq!(*station.title.borrow_and_update(), metadata(title, "Reserve"));
+            let entry = station.next_entry().await;
+            assert!(
+                matches!(&entry, HistoryEntry::Emergency(_, track) if track.title == title),
+                "{entry:?}"
+            );
+            // The next attempt fails as well.
+            station.playout_title.send_replace(None);
+            station.playout_status.send(state(false, Some(failed), None)).unwrap();
+            assert_eq!(emergency_of(&station.next_status().await), Some(title));
+            station.settle().await;
+            assert!(station.history.is_empty(), "the entry of the song stays open");
+            assert_eq!(*station.title.borrow_and_update(), metadata(title, "Reserve"));
+        }
+        assert_eq!(station.published(), ["emergency.started"], "once, not for every song");
+
+        // Playback has started, but is not heard yet.
+        station.queue.finish_current().await;
+        station.queue.reselect_current();
+        station.play(true, Some(next));
+        station.playout_title.send_replace(metadata("Second", "Band"));
+        station.playout_status.send(song_change(next)).unwrap();
+        assert!(matches!(station.next_status().await, StatusEvent::SongChange { .. }));
+        assert_eq!(emergency_of(&station.next_status().await), Some("Quiet"));
+        assert!(station.history.is_empty());
+
+        station.engine.send(EngineEvent::EmergencyOver).unwrap();
+        assert_eq!(emergency_of(&station.next_status().await), None);
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, _) if song.queue_item_id == next));
+        assert_eq!(*station.title.borrow_and_update(), metadata("Second", "Band"));
+        assert_eq!(station.published(), ["emergency.ended"]);
+    }
+
+    #[tokio::test]
+    async fn a_dj_or_the_end_of_the_station_ends_an_emergency() {
+        let mut station = Station::start();
+        station.playback.holds.add_permits(1);
+        station.engine.send(EngineEvent::EmergencyBegun(stand_in("Calm"))).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Emergency(..)));
+        let ana = dj("Ana");
+        station.engine.send(EngineEvent::EmergencyOver).unwrap();
+        station.engine.send(EngineEvent::OnAir(ana.clone())).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Live(live) if live == ana));
+        assert_eq!(*station.title.borrow_and_update(), metadata("Ana", ""));
+
+        station.engine.send(EngineEvent::Over(ana.broadcast_id)).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
+        station.engine.send(EngineEvent::EmergencyBegun(stand_in("Quiet"))).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Emergency(..)));
+        station.engine.send(EngineEvent::Stopped).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::End));
+        assert!(in_time(station.history.recv()).await.is_none());
+        assert_eq!(
+            station.published(),
+            ["emergency.started", "emergency.ended", "emergency.started", "emergency.ended"]
+        );
     }
 
     #[tokio::test]
@@ -710,7 +988,7 @@ mod tests {
         station.engine.send(EngineEvent::Over(ana.broadcast_id)).unwrap();
         let status = station.next_status().await;
         assert!(matches!(&status, StatusEvent::State { queue_item_id: Some(item), live: None, .. } if *item == next));
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == next));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, _) if song.queue_item_id == next));
         assert_eq!(*station.title.borrow_and_update(), metadata("Next", "Band"));
     }
 
@@ -772,16 +1050,21 @@ mod tests {
         station.settle().await;
         station.playout_status.send(song_change(first)).unwrap();
         station.next_status().await;
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == first));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, 0) if song.queue_item_id == first));
 
         // The queue ran empty while the pipeline still reports the old state.
         station.playout_status.send(state(false, None, None)).unwrap();
         station.next_status().await;
         assert!(matches!(station.next_entry().await, HistoryEntry::End));
 
+        // It goes on later in the song.
+        let mut resumed = state(true, Some(first), None);
+        if let StatusEvent::State { elapsed, .. } = &mut resumed {
+            *elapsed = 17;
+        }
         station.play(true, Some(first));
-        station.settle().await;
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(_)));
+        station.playout_status.send(resumed).unwrap();
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, 17) if song.queue_item_id == first));
         station.engine.send(EngineEvent::Stopped).unwrap();
         assert!(matches!(station.next_entry().await, HistoryEntry::End));
         assert!(
@@ -806,7 +1089,7 @@ mod tests {
         station.settle().await;
         let since = announced(&station).expect("the song is announced");
         assert_eq!(since.0, first.queue_item_id);
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == first.queue_item_id));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, _) if song.queue_item_id == first.queue_item_id));
 
         station.queue.finish_current().await;
         station.queue.reselect_current();
@@ -814,7 +1097,7 @@ mod tests {
         station.settle().await;
         assert_eq!(announced(&station), Some(since));
         // The history of the panel shows what was really played.
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == jingle.queue_item_id));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, _) if song.queue_item_id == jingle.queue_item_id));
 
         station.playback.holds.add_permits(1);
         let ana = dj("Ana");
@@ -832,7 +1115,7 @@ mod tests {
         let (first, second) = (station.songs[0].queue_item_id, station.songs[1].queue_item_id);
         station.play(true, Some(first));
         station.settle().await;
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(_)));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(..)));
 
         station.play(false, Some(first));
         station.pauses.send(true).unwrap();
@@ -847,7 +1130,7 @@ mod tests {
         station.pauses.send(false).unwrap();
         station.playout_status.send(song_change(second)).unwrap();
         assert!(matches!(station.next_entry().await, HistoryEntry::Resumed));
-        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song) if song.queue_item_id == second));
+        assert!(matches!(station.next_entry().await, HistoryEntry::Item(song, _) if song.queue_item_id == second));
         station.pauses.send(false).unwrap();
         station.settle().await;
         assert!(station.history.is_empty());

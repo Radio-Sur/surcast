@@ -1323,6 +1323,12 @@
           "position": {
             "type": "integer"
           },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "title": {
             "type": "string"
           },
@@ -1358,7 +1364,9 @@
           "duration",
           "has_cover",
           "mime_type",
-          "file_name"
+          "file_name",
+          "valid_from",
+          "valid_until"
         ]
       },
       "SortPlaylistSongsRequest": {
@@ -1513,7 +1521,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Queue item an automatic block or an overlay is attached to; `null` for an overlay over whatever is on air when it is due"
+            "description": "Queue item an automatic block, an overlay or a bridge is attached to; `null` for an overlay over whatever is on air when it is due"
           },
           "placement": {
             "type": "string",
@@ -1560,9 +1568,10 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -1570,11 +1579,15 @@
             "maximum": 60000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -1583,6 +1596,18 @@
               "block"
             ],
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
           }
         },
         "required": [
@@ -2166,6 +2191,10 @@
             "minimum": 8,
             "maximum": 512,
             "description": "Ignored for flac"
+          },
+          "dj_jingles": {
+            "type": "boolean",
+            "description": "DJs may play jingles from the DJ page while they are on air. Keeps its value when it is not sent; true for a station whose settings were never saved"
           }
         }
       },
@@ -2181,6 +2210,7 @@
           "record",
           "record_format",
           "record_bitrate_kbps",
+          "dj_jingles",
           "connection"
         ],
         "properties": {
@@ -2229,6 +2259,10 @@
             "minimum": 8,
             "maximum": 512,
             "description": "Ignored for flac"
+          },
+          "dj_jingles": {
+            "type": "boolean",
+            "description": "DJs may play jingles from the DJ page while they are on air"
           },
           "connection": {
             "type": "object",
@@ -2677,6 +2711,9 @@
           "times",
           "window_start",
           "window_end",
+          "holiday_rule",
+          "valid_from",
+          "valid_until",
           "pregenerate",
           "pregenerate_songs",
           "created_at",
@@ -2788,6 +2825,15 @@
             ],
             "example": "08:30:00"
           },
+          "holiday_rule": {
+            "$ref": "#/components/schemas/HolidayRule"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "window_end": {
             "type": [
               "string",
@@ -2825,9 +2871,10 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -2835,11 +2882,15 @@
             "maximum": 60000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -2848,6 +2899,18 @@
               "block"
             ],
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
           }
         }
       },
@@ -2965,6 +3028,20 @@
             ],
             "example": "08:30:00"
           },
+          "holiday_rule": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HolidayRule"
+              }
+            ],
+            "default": "any"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "window_end": {
             "type": [
               "string",
@@ -2996,10 +3073,11 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
             "default": "insert",
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -3008,12 +3086,17 @@
             "default": 1000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "default": true,
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
             "default": -12,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -3023,6 +3106,20 @@
             ],
             "default": "song",
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 5000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 10000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
           }
         }
       },
@@ -3042,7 +3139,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Neighbouring queue item, or the one an overlay lies over. Without it the block goes to the end of the queue, and an overlay airs over the program as soon as it is ready"
+            "description": "Neighbouring queue item, or the one an overlay lies over. Without it the block goes to the end of the queue, an overlay airs over the program as soon as it is ready, and a bridge lies over the end of the item on air"
           },
           "placement": {
             "type": [
@@ -3059,10 +3156,11 @@
             "type": "string",
             "enum": [
               "insert",
-              "overlay"
+              "overlay",
+              "bridge"
             ],
             "default": "insert",
-            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program"
+            "description": "`insert` takes a turn in the queue, `overlay` is mixed over the program, `bridge` lies over the end of one item and the beginning of the next: at the boundary behind (`after`) or in front of (`before`) its anchor. Rules with the triggers `schedule` and `interval` use the next boundary after they are due"
           },
           "overlay_offset_ms": {
             "type": "integer",
@@ -3071,12 +3169,17 @@
             "default": 1000,
             "description": "Overlay: how long after the beginning (`before`) it starts, or before the end or the transition (`after`) it ends"
           },
+          "duck": {
+            "type": "boolean",
+            "default": true,
+            "description": "Overlay and bridge: whether the program underneath is turned down"
+          },
           "duck_db": {
             "type": "number",
             "minimum": -40,
             "maximum": 0,
             "default": -12,
-            "description": "Overlay: volume of the program underneath"
+            "description": "Overlay and bridge: volume of the program underneath, in dB. Kept while `duck` is `false`"
           },
           "overlay_target": {
             "type": "string",
@@ -3086,6 +3189,20 @@
             ],
             "default": "song",
             "description": "Overlay: `block` lies over the inserted block next to the song, or over the song when there is none"
+          },
+          "lead_in_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 5000,
+            "description": "Bridge: how long before the end of the first item it starts. At once behind speech or an ad, which it never lies over"
+          },
+          "lead_out_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 10000,
+            "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
           }
         }
       },
@@ -3239,6 +3356,7 @@
               "song",
               "tts",
               "jingle",
+              "ad",
               "live"
             ]
           },
@@ -3262,7 +3380,7 @@
           },
           "artist": {
             "type": "string",
-            "description": "For `live` the name of the DJ"
+            "description": "For `live` the name of the DJ, for `ad` the advertiser"
           },
           "album": {
             "type": "string"
@@ -4096,7 +4214,9 @@
           "album",
           "duration",
           "has_cover",
-          "mime_type"
+          "mime_type",
+          "valid_from",
+          "valid_until"
         ],
         "properties": {
           "id": {
@@ -4123,6 +4243,12 @@
           },
           "has_cover": {
             "type": "boolean"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
           },
           "mime_type": {
             "type": "string"
@@ -4181,6 +4307,8 @@
           "sustained_ending",
           "longtail",
           "analyzed_at",
+          "valid_from",
+          "valid_until",
           "created_at",
           "updated_at",
           "station_ids"
@@ -4295,6 +4423,12 @@
             "type": "boolean",
             "description": "Fades out for a long time"
           },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
+          },
           "analyzed_at": {
             "type": [
               "string",
@@ -4332,6 +4466,12 @@
           },
           "album": {
             "type": "string"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
           },
           "duration": {
             "type": "integer",
@@ -4433,6 +4573,70 @@
           },
           "per_page": {
             "type": "integer"
+          }
+        }
+      },
+      "PlaylistUsage": {
+        "type": "object",
+        "required": [
+          "uses",
+          "hidden_stations"
+        ],
+        "properties": {
+          "uses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "name",
+                "day_of_week",
+                "station_id",
+                "station_name",
+                "deleted"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "schedule",
+                    "schedule_event",
+                    "auto_dj",
+                    "clock",
+                    "emergency",
+                    "rotation",
+                    "tts_rule",
+                    "jingle_rule"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The hours of a schedule. Empty for what has no name"
+                },
+                "day_of_week": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Of a schedule, 0 is Monday"
+                },
+                "station_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "station_name": {
+                  "type": "string"
+                },
+                "deleted": {
+                  "type": "boolean",
+                  "description": "Whether it is deleted together with the playlist. Everything else stays without it"
+                }
+              }
+            }
+          },
+          "hidden_stations": {
+            "type": "integer",
+            "description": "More stations that use it, which you may not see"
           }
         }
       },
@@ -4542,6 +4746,45 @@
           }
         }
       },
+      "RefusedUpload": {
+        "type": "object",
+        "description": "A file that was not imported, and the song in the library with the same audio",
+        "required": [
+          "song_id",
+          "title",
+          "artist",
+          "file_path",
+          "file_index",
+          "zip_entry"
+        ],
+        "properties": {
+          "song_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Of the song in the library"
+          },
+          "file_index": {
+            "type": "integer",
+            "description": "Which `file` of the request it is or was in, counted from 0"
+          },
+          "zip_entry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its path in the ZIP archive. To add it anyway, send the archive again with `allow_duplicate` and this path in `zip_entries`"
+          }
+        }
+      },
       "UploadResult": {
         "type": "object",
         "required": [
@@ -4647,7 +4890,7 @@
           "duplicates": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/DuplicateSong"
+              "$ref": "#/components/schemas/RefusedUpload"
             }
           }
         }
@@ -4679,6 +4922,8 @@
           "sustained_ending",
           "longtail",
           "analyzed_at",
+          "valid_from",
+          "valid_until",
           "created_at",
           "updated_at",
           "station_ids",
@@ -4794,6 +5039,12 @@
           "longtail": {
             "type": "boolean",
             "description": "Fades out for a long time"
+          },
+          "valid_from": {
+            "$ref": "#/components/schemas/ValidFrom"
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/ValidUntil"
           },
           "analyzed_at": {
             "type": [
@@ -4919,7 +5170,7 @@
         "properties": {
           "throttled": {
             "type": "boolean",
-            "description": "The last scan was a moment ago, so nothing was done"
+            "description": "The last scan was a moment ago or another one is running, so nothing was done"
           },
           "scanned_files": {
             "type": "integer"
@@ -5137,7 +5388,9 @@
           "title",
           "artist",
           "duration",
-          "live"
+          "live",
+          "recovering",
+          "emergency"
         ],
         "properties": {
           "playing": {
@@ -5183,6 +5436,21 @@
               }
             ],
             "description": "Set while a DJ is on air instead of the queue"
+          },
+          "recovering": {
+            "type": "boolean",
+            "description": "Playback has failed and is being started again. Nobody has to do anything"
+          },
+          "emergency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmergencyStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The song that listeners hear because the queue delivers nothing"
           },
           "source_connected": {
             "type": "boolean",
@@ -5741,7 +6009,7 @@
           "Accounts"
         ],
         "operationId": "initSetup",
-        "summary": "Create initial admin account",
+        "summary": "Create the initial admin account and sign in",
         "x-internal": true,
         "security": [],
         "requestBody": {
@@ -5756,7 +6024,14 @@
         },
         "responses": {
           "201": {
-            "description": "Admin account created"
+            "description": "Admin account created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
           },
           "400": {
             "description": "Setup already completed or invalid input"
@@ -5823,6 +6098,7 @@
         ],
         "operationId": "refreshSession",
         "summary": "Refresh access token",
+        "description": "Also extends the session and replaces the refresh token, at most once a minute. The old one works for another 60 seconds and gives the same new one. Used after that, it ends the session, because it must have been copied.",
         "x-internal": true,
         "security": [],
         "requestBody": {
@@ -5858,7 +6134,7 @@
             "description": "Invalid body"
           },
           "401": {
-            "description": "Invalid refresh token, or the account was signed out or disabled"
+            "description": "`AUTH_REFRESH_INVALID`, or `AUTH_EXPIRED` when the session has ended or the account was disabled"
           }
         }
       }
@@ -7172,7 +7448,37 @@
         ],
         "responses": {
           "204": {
-            "description": "Deleted; its songs are kept"
+            "description": "Deleted; its songs are kept. See `/playlists/{id}/usage` for what goes with it"
+          },
+          "404": {
+            "description": "No such playlist"
+          }
+        }
+      }
+    },
+    "/playlists/{id}/usage": {
+      "get": {
+        "tags": [
+          "Playlists"
+        ],
+        "operationId": "getPlaylistUsage",
+        "summary": "List what uses a playlist",
+        "description": "Tells what is lost when the playlist is deleted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Playlist"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What uses it, by station",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistUsage"
+                }
+              }
+            }
           },
           "404": {
             "description": "No such playlist"
@@ -7571,7 +7877,7 @@
         ],
         "operationId": "updateDj",
         "summary": "Change a DJ account",
-        "description": "Fields left out keep their value. Deactivating the account, or enforcing a schedule that does not cover the current time, disconnects the DJ.",
+        "description": "Fields left out keep their value. A new password, deactivating the account, or enforcing a schedule that does not cover the current time disconnects the DJ.",
         "security": [
           {
             "BearerAuth": []
@@ -8075,13 +8381,13 @@
             }
           },
           "400": {
-            "description": "Invalid body, or an overlay field is out of range"
+            "description": "Invalid body, or a field of an overlay or a bridge is out of range"
           },
           "404": {
             "description": "No such station, template or queue item"
           },
           "409": {
-            "description": "For an overlay without `queue_item_id`: `STREAM_NOT_PLAYING` when nothing is on air, `LIVE_ON_AIR` during a live show"
+            "description": "For an overlay or a bridge without `queue_item_id`: `STREAM_NOT_PLAYING` when nothing is on air, `LIVE_ON_AIR` during a live show"
           }
         },
         "description": "The text comes from a template, see `GET /stations/{id}/tts/templates`. It is spoken before its turn; if that fails, playback passes over it."
@@ -8887,6 +9193,7 @@
                 "song",
                 "tts",
                 "jingle",
+                "ad",
                 "live"
               ]
             },
@@ -9389,6 +9696,13 @@
                       "false"
                     ]
                   },
+                  "zip_entries": {
+                    "type": "string",
+                    "examples": [
+                      "[\"Album/01 Intro.mp3\"]"
+                    ],
+                    "description": "JSON list of paths in the ZIP archives. Other files in them are left out"
+                  },
                   "station_ids": {
                     "type": "string",
                     "examples": [
@@ -9729,7 +10043,8 @@
           "Songs"
         ],
         "operationId": "updateSong",
-        "summary": "Change title, artist or album",
+        "summary": "Change title, artist, album or dates",
+        "description": "Outside its dates `valid_from` and `valid_until`, AutoDJ, clocks, rotations, charts and schedules pass over a song, and take it out of the queue again if they put it there. Songs queued by hand always play.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Song"
@@ -9761,7 +10076,7 @@
             }
           },
           "400": {
-            "description": "Invalid body"
+            "description": "Invalid body. `VALIDITY_INVALID`: `valid_until` is before `valid_from`"
           },
           "404": {
             "description": "No such song"
@@ -9990,6 +10305,130 @@
           },
           "404": {
             "description": "No such song, or it has no cover"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Songs"
+        ],
+        "operationId": "setSongCover",
+        "summary": "Replace the cover",
+        "description": "Writes the image into the audio file, for all songs that use it. Other pictures and tags in the file are kept. A station that plays the song goes on playing it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Song"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream",
+                    "description": "A JPEG, PNG or WebP image of at most 10 MB"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The song",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Song"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`COVER_INVALID`: not such an image. `COVER_TOO_LARGE`. `SONG_TAGS_UNSUPPORTED`: the format of the audio file has no place for it. `SONG_FILE_UNREADABLE`: the audio file is damaged"
+          },
+          "404": {
+            "description": "No such song. `SONG_FILE_MISSING`: its file is gone"
+          },
+          "409": {
+            "description": "The file was left as it is. `SONG_FILE_READ_ONLY`, `SONG_DISK_FULL`, `SONG_FILE_CHANGED`: somebody else changed the file, scan the library first. `SONG_ON_AIR`: the disk does not let a file be replaced while it is played"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Songs"
+        ],
+        "operationId": "removeSongCover",
+        "summary": "Remove the cover",
+        "description": "Removes the front cover from the audio file, or the picture that is shown for lack of one. Another picture in the file is shown afterwards; `has_cover` tells whether there is one.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Song"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The song",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Song"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`SONG_TAGS_UNSUPPORTED`: the format of the audio file has no covers. `SONG_FILE_UNREADABLE`: the audio file is damaged"
+          },
+          "404": {
+            "description": "No such song. `SONG_FILE_MISSING`: its file is gone"
+          },
+          "409": {
+            "description": "The file was left as it is. `SONG_FILE_READ_ONLY`, `SONG_DISK_FULL`, `SONG_FILE_CHANGED`: somebody else changed the file, scan the library first. `SONG_ON_AIR`: the disk does not let a file be replaced while it is played"
+          }
+        }
+      }
+    },
+    "/songs/{id}/tags": {
+      "post": {
+        "tags": [
+          "Songs"
+        ],
+        "operationId": "writeSongTags",
+        "summary": "Write title, artist and album into the audio file",
+        "description": "Takes them from the library. An empty one is removed from the file. All other tags and pictures are kept.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Song"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The song",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Song"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`SONG_TAGS_UNSUPPORTED`: the format of the audio file has no tags. `SONG_FILE_UNREADABLE`: the audio file is damaged"
+          },
+          "404": {
+            "description": "No such song. `SONG_FILE_MISSING`: its file is gone"
+          },
+          "409": {
+            "description": "The file was left as it is. `SONG_FILE_READ_ONLY`, `SONG_DISK_FULL`, `SONG_FILE_CHANGED`: somebody else changed the file, scan the library first. `SONG_ON_AIR`: the disk does not let a file be replaced while it is played"
           }
         }
       }
@@ -11456,6 +11895,10 @@
     {
       "name": "Jingles",
       "description": "Short recordings between songs, in sets, and the rules that play them"
+    },
+    {
+      "name": "Advertising",
+      "description": "Campaigns with their spots, the breaks they are heard in, and proof of play"
     },
     {
       "name": "TTS",

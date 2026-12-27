@@ -63,7 +63,7 @@ enum Outbound {
     },
     Status {
         station_id: Uuid,
-        data: StatusEvent,
+        data: Box<StatusEvent>,
     },
     QueueUpdate {
         station_id: Uuid,
@@ -829,7 +829,7 @@ async fn no_runtime_snapshot(
         } else if out_tx
             .send(Outbound::Status {
                 station_id,
-                data: StatusEvent::State {
+                data: Box::new(StatusEvent::State {
                     playing: false,
                     queue_item_id: None,
                     song_index: 0,
@@ -839,7 +839,9 @@ async fn no_runtime_snapshot(
                     artist: String::new(),
                     duration: 0,
                     live: None,
-                },
+                    recovering: false,
+                    emergency: None,
+                }),
             })
             .is_err()
         {
@@ -895,7 +897,8 @@ async fn attach_snapshot_and_forward(
 
     match streamer.status().await {
         Ok(status) => {
-            if out_tx.send(Outbound::Status { station_id, data: status }).is_err() {
+            let data = Box::new(status);
+            if out_tx.send(Outbound::Status { station_id, data }).is_err() {
                 return ForwardOutcome::ConnectionGone;
             }
         }
@@ -969,7 +972,8 @@ where
         tokio::select! {
             event = status_rx.recv() => match event {
                 Ok(event) => {
-                    if out_tx.send(Outbound::Status { station_id, data: event }).is_err() {
+                    let data = Box::new(event);
+                    if out_tx.send(Outbound::Status { station_id, data }).is_err() {
                         return ForwardOutcome::ConnectionGone;
                     }
                 }
@@ -1104,6 +1108,8 @@ mod tests {
             artist: String::new(),
             duration: 0,
             live: None,
+            recovering: false,
+            emergency: None,
         });
         let _ = queue_tx.send("[]".into());
     }

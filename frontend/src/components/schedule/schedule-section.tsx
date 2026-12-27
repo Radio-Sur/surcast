@@ -11,7 +11,9 @@ import {
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorDetails } from "@/components/error-details";
+import { useHolidays } from "@/hooks/use-holidays";
 import { useDeleteScheduleEvent, useScheduleEvents } from "@/hooks/use-schedule-events";
+import { formatDate } from "@/lib/format-date-time";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
@@ -19,7 +21,7 @@ import type { Playlist, ScheduleEvent } from "@/types";
 import { ScheduleCalendar } from "./schedule-calendar";
 import { ScheduleEventDialog } from "./schedule-event-dialog";
 import { ScheduleEventList } from "./schedule-event-list";
-import { eventLabel, formatDate, getWeekStart, isDateInRecurrence, timeToMinutes } from "./schedule-utils";
+import { eventLabel, getWeekStart, timeToMinutes } from "./schedule-utils";
 import { WeekNavigation } from "./week-navigation";
 
 export function ScheduleSection({
@@ -38,9 +40,12 @@ export function ScheduleSection({
   const weekEndStr = formatDate(weekEndDate);
 
   const { data: events, isLoading, isError, error } = useScheduleEvents(stationId, weekStartStr, weekEndStr);
+  const { data: holidays = [] } = useHolidays(stationId);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null);
+  /** The date of the event that was opened in the calendar. */
+  const [occurrenceDate, setOccurrenceDate] = useState<string>();
   const [deleteConfirm, setDeleteConfirm] = useState<ScheduleEvent | null>(null);
   const [defaultDate, setDefaultDate] = useState<string>("");
   const [defaultStartTime, setDefaultStartTime] = useState<string>("09:00");
@@ -79,8 +84,9 @@ export function ScheduleSection({
     [weekStart],
   );
 
-  const openEditDialog = useCallback((event: ScheduleEvent) => {
+  const openEditDialog = useCallback((event: ScheduleEvent, date?: Date) => {
     setEditingEvent(event);
+    setOccurrenceDate(date && formatDate(date));
     setDefaultDate(event.start_date);
     setDefaultStartTime(event.start_time);
     setDialogKey((k) => k + 1);
@@ -143,13 +149,13 @@ export function ScheduleSection({
         queueEndMinutes={queueEndMinutes}
         onCreateEvent={openCreateDialog}
         onEditEvent={openEditDialog}
-        isEventOnDate={isDateInRecurrence}
+        holidays={holidays}
       />
 
       <ScheduleEventList
         events={events}
         isLoading={isLoading}
-        onEditEvent={openEditDialog}
+        onEditEvent={(ev) => openEditDialog(ev)}
         onDeleteEvent={(ev) => setDeleteConfirm(ev)}
       />
 
@@ -157,6 +163,7 @@ export function ScheduleSection({
         key={dialogKey}
         open={dialogOpen}
         editingEvent={editingEvent}
+        occurrenceDate={occurrenceDate}
         stationId={stationId}
         playlists={playlists}
         events={events}

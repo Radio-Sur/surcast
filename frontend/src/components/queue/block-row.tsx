@@ -27,7 +27,7 @@ import type { QueueTts, TtsBlockStatus, TtsProvider } from "@/types/tts";
 import { fmt, GripDots } from "./";
 import { type InsertHandler, insertActions } from "./insert-items";
 import { QueueCover } from "./queue-cover";
-import { blockOf, isOverlay } from "./queue-utils";
+import { blockOf, describeJingle, isOverlay } from "./queue-utils";
 
 const PROVIDER_NAMES: Record<TtsProvider, string> = { elevenlabs: "ElevenLabs", edge: "Edge TTS", gtts: "gTTS" };
 
@@ -64,6 +64,7 @@ export function useOverlayPlace() {
   const number = new Intl.NumberFormat(i18n.language);
   return (overlay: QueueItem) => {
     const block = blockOf(overlay);
+    if (block?.mode === "bridge") return t(block.anchor_item_id ? `row_bridge_${block.placement}` : "row_bridge_next");
     if (!block?.anchor_item_id) return t("row_over_air");
     return t(`row_over_${block.placement}`, { seconds: number.format(block.overlay_offset_ms / 1000) });
   };
@@ -155,7 +156,7 @@ export function BlockRow({
 
   const { tts, jingle } = block;
   const overlay = isOverlay(block);
-  const color = jingle ? "secondary" : "info";
+  const color = jingle?.ad_break ? "warning" : jingle ? "secondary" : "info";
   const automatic = blockOf(block)?.rule_id && blockOf(block)?.anchor_item_id;
 
   return (
@@ -240,6 +241,18 @@ export function BlockRow({
                 />
               </Tooltip>
             )}
+            {jingle?.ad_break && (
+              <Tooltip title={t("campaigns:queue_ad_hint")}>
+                <Chip
+                  label={t("campaigns:queue_ad")}
+                  size="small"
+                  variant="outlined"
+                  color={color}
+                  tabIndex={0}
+                  sx={{ height: 18, fontSize: 11, flexShrink: 0 }}
+                />
+              </Tooltip>
+            )}
           </Box>
           {overlay && (
             <Typography variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
@@ -250,7 +263,7 @@ export function BlockRow({
           {tts && <SpeechDetails tts={tts} />}
           {jingle && (
             <Typography variant="caption" component="div" noWrap color="text.secondary">
-              {t("jingles:queue_details", { set: jingle.set_name })}
+              {describeJingle(t, jingle)}
             </Typography>
           )}
         </Box>
@@ -264,7 +277,10 @@ export function BlockRow({
         <RowActionsMenu
           actions={[
             // Nothing can be put beside an overlay, which has no turn.
-            ...(onInsert && !overlay ? insertActions(t, (kind, placement) => onInsert(block, kind, placement)) : []),
+            // Nor inside of an ad break.
+            ...(onInsert && !overlay && !jingle?.ad_break
+              ? insertActions(t, (kind, placement) => onInsert(block, kind, placement))
+              : []),
             // Demo accounts may not generate speech.
             ...(!tts || user?.role === "demo"
               ? []

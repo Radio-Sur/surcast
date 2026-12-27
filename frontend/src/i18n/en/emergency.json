@@ -1,0 +1,17 @@
+{
+  "title": "Emergency audio",
+  "hint": "If the station is started but nothing is playing, for example because the queue is empty or playback has failed, listeners hear songs of a playlist instead of silence. As soon as the queue plays again, the emergency audio fades out.",
+  "enable": "Play emergency audio instead of silence",
+  "enable_hint": "While the station is paused it stays silent.",
+  "playlist": "Playlist",
+  "playlist_required": "Choose a playlist.",
+  "playlist_hint": "Its songs play in random order. Choose songs that fit at any time.",
+  "playlist_unknown": "Unknown playlist",
+  "after": "Start after (seconds of silence)",
+  "after_invalid": "Enter a whole number from {{min}} to {{max}}.",
+  "saved": "Emergency audio settings saved",
+  "status_recovering": "RESTORING PLAYBACK",
+  "status_on": "EMERGENCY AUDIO",
+  "recovering_hint": "Playback has failed. The station keeps trying to start it again.",
+  "on_hint": "The queue is not playing. Listeners hear: {{song}}"
+}

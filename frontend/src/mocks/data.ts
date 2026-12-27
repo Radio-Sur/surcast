@@ -16,16 +16,21 @@ import type {
 import type { ApiKey } from "@/types/api-keys";
 import type { Clock, ClockItem, Rotation } from "@/types/auto-dj";
 import type { PlaySettings } from "@/types/blocks";
+import type { EmergencyStatus } from "@/types/emergency";
 import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
 import type { Mount } from "@/types/mounts";
+import type { ProgramRecording } from "@/types/program-recording";
 import type { Webhook, WebhookDelivery } from "@/types/webhooks";
 
 /** How a block plays unless something else is chosen. */
 export const INSERTED: PlaySettings = {
   mode: "insert",
   overlay_offset_ms: 1000,
+  duck: true,
   duck_db: -12,
   overlay_target: "song",
+  lead_in_ms: 5000,
+  lead_out_ms: 10_000,
 };
 
 let nextId = 1;
@@ -50,6 +55,7 @@ export function fakeStation(overrides?: Partial<Station>): Station {
     default_fade_ms: 2000,
     transition_mode: "crossfade",
     autocue_fade_max_ms: 5000,
+    is_started: true,
     loudness_enabled: true,
     loudness_target: -16,
     created_by: "1",
@@ -73,6 +79,8 @@ export function fakeSong(overrides?: Partial<Song>): Song {
     origin: "api",
     file_path: "test-song.mp3",
     missing_since: null,
+    valid_from: null,
+    valid_until: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     station_ids: [],
@@ -90,6 +98,8 @@ export function fakeStationSong(overrides?: Partial<StationSong>): StationSong {
     duration: 180,
     has_cover: false,
     mime_type: "audio/mpeg",
+    valid_from: null,
+    valid_until: null,
     ...overrides,
   };
 }
@@ -165,6 +175,8 @@ export function fakeScheduleEvent(overrides?: Partial<ScheduleEvent>): ScheduleE
     auto_dj_avoid_repeat: null,
     auto_dj_min_gap: null,
     auto_dj_songs_ahead: null,
+    holiday_rule: "any",
+    excluded_dates: [],
     recurrence_type: "none",
     recurrence_interval: null,
     recurrence_days: null,
@@ -255,6 +267,21 @@ export function fakeStreamStatus(overrides?: Partial<StreamStatus>): StreamStatu
     artist: "Test Artist",
     duration: 180,
     live: null,
+    recovering: false,
+    emergency: null,
+    ...overrides,
+  };
+}
+
+export function fakeEmergencyStatus(overrides?: Partial<EmergencyStatus>): EmergencyStatus {
+  return {
+    song_id: "song-1",
+    title: "Test Song",
+    artist: "Test Artist",
+    album: "",
+    duration: 180,
+    has_cover: false,
+    started_at: "2026-01-01T20:00:00Z",
     ...overrides,
   };
 }
@@ -325,6 +352,19 @@ export function fakeBroadcast(overrides?: Partial<Broadcast>): Broadcast {
     started_at: "2026-01-01T20:00:00Z",
     ended_at: "2026-01-01T21:30:00Z",
     recording: { format: "mp3", bytes: 5 * 1024 * 1024, error: null, available: true },
+    ...overrides,
+  };
+}
+
+export function fakeProgramRecording(overrides?: Partial<ProgramRecording>): ProgramRecording {
+  return {
+    id: genId(),
+    format: "mp3",
+    started_at: "2026-01-15T10:00:00Z",
+    ended_at: "2026-01-15T11:00:00Z",
+    bytes: 55 * 1024 * 1024,
+    missing_ms: 0,
+    error: null,
     ...overrides,
   };
 }

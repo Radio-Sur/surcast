@@ -6,7 +6,7 @@ import type { HistoryPeriod, HistoryQuery, ListenersReport, PaginatedHistory, To
 const TOP_LIMIT = 25;
 
 /** Leaves out filters that are not set. */
-function queryString(params: Record<string, string | number | undefined>) {
+export function queryString(params: Record<string, string | number | undefined>) {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") query.set(name, String(value));

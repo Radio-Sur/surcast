@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { renewCovers } from "@/lib/cover-versions";
 import { songsService } from "@/lib/services/songs";
-import type { AlbumSelector, PaginatedArtists, PaginatedSongs, ScanReport, Song, SongDetails } from "@/types";
+import type {
+  AlbumSelector,
+  PaginatedArtists,
+  PaginatedSongs,
+  ScanReport,
+  Song,
+  SongDetails,
+  UpdateSong,
+} from "@/types";
 
 function useInvalidateLibrary() {
   const queryClient = useQueryClient();
@@ -127,13 +136,32 @@ export function useScanLibrary() {
 export function useUpdateSong() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-    }: {
-      id: string;
-      data: { title?: string; artist?: string; album?: string; duration?: number };
-    }) => songsService.update(id, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["songs"] }),
+    mutationFn: async ({ id, data, writeToFile = false }: { id: string; data: UpdateSong; writeToFile?: boolean }) => {
+      const song = await songsService.update(id, data);
+      return writeToFile ? songsService.writeTags(id) : song;
+    },
+    // The library has changed even when the file could not be written.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["songs"] }),
+  });
+}
+
+/** Replaces the cover in the file of a song, or removes it without a `file`. */
+export function useChangeSongCover() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, file }: { id: string; file: File | null }) => {
+      if (file) await songsService.setCover(id, file);
+      else await songsService.removeCover(id);
+    },
+    onSuccess: (_, { id }) => {
+      const songs = queryClient.getQueryData<Song[]>(["songs"]) ?? [];
+      const path = songs.find((song) => song.id === id)?.file_path;
+      // Songs that share the file share the cover.
+      const sharing = songs.filter((song) => song.id !== id && path && song.file_path === path);
+      renewCovers([id, ...sharing.map((song) => song.id)]);
+      for (const key of ["songs", "files", "playlists", "station-songs", "station-queue"]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
   });
 }

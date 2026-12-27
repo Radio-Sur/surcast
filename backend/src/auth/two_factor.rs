@@ -18,10 +18,11 @@ use subtle::{ConditionallySelectable, ConstantTimeEq};
 use uuid::Uuid;
 
 use crate::api::AppState;
-use crate::auth::handlers::{changed_meanwhile, confirm_password, start_session};
-use crate::auth::middleware::{decode_token, AuthUser};
+use crate::auth::handlers::{changed_meanwhile, confirm_password, signed_in};
+use crate::auth::middleware::{decode_token, AuthUser, CurrentSession};
 use crate::auth::models::*;
 use crate::auth::repository::{self, user_not_found, TwoFactor};
+use crate::auth::sessions::{self, Client};
 use crate::auth::throttle::{ClientAddress, LoginThrottle, ThrottleKey};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
@@ -55,7 +56,7 @@ async fn login(
     State(db): State<PgPool>,
     State(config): State<Config>,
     Extension(throttle): Extension<Arc<LoginThrottle>>,
-    ClientAddress(address): ClientAddress,
+    client: Client,
     Json(req): Json<TwoFactorLoginRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
     let expired = || AppError::unauthorized("The sign-in took too long, enter the password again".into()).with_code("TWO_FACTOR_EXPIRED");
@@ -64,7 +65,7 @@ async fn login(
         .await?
         .filter(|user| user.is_active && user.token_version == challenge.token_version)
         .ok_or_else(expired)?;
-    let attempt = ThrottleKey::new(&user.username, address);
+    let attempt = ThrottleKey::new(&user.username, client.address);
     throttle.attempt_code(attempt, user.id)?;
 
     let mut tx = db.begin().await.db_error("begin second step")?;
@@ -76,9 +77,10 @@ async fn login(
     if !accept(&mut tx, user.id, &two_factor, &req.code).await? {
         return Err(AppError::unauthorized(WRONG_CODE.into()).with_code("TWO_FACTOR_INVALID"));
     }
+    let tokens = sessions::start(&mut tx, &config, &user, &client).await?;
     tx.commit().await.db_error("commit second step")?;
     throttle.code_accepted(attempt, user.id);
-    Ok(Json(start_session(&db, &config, &user).await?))
+    Ok(Json(signed_in(&db, &user, tokens).await?))
 }
 
 async fn status(Extension(auth_user): Extension<AuthUser>, State(db): State<PgPool>) -> Result<Json<TwoFactorStatus>, AppError> {
@@ -106,18 +108,19 @@ async fn setup(
 
 async fn enable(
     Extension(auth_user): Extension<AuthUser>,
+    Extension(CurrentSession(session)): Extension<CurrentSession>,
     State(db): State<PgPool>,
     State(config): State<Config>,
     Extension(throttle): Extension<Arc<LoginThrottle>>,
-    ClientAddress(address): ClientAddress,
+    client: Client,
     Json(req): Json<TwoFactorCodeRequest>,
 ) -> Result<Json<TwoFactorEnabledResponse>, AppError> {
     let user = account(&db, &auth_user).await?;
-    let attempt = ThrottleKey::new(&user.username, address);
+    let attempt = ThrottleKey::new(&user.username, client.address);
     throttle.attempt_code(attempt, user.id)?;
 
     let mut tx = db.begin().await.db_error("begin enabling two-factor sign-in")?;
-    let user = repository::end_sessions(&mut tx, &user).await?.ok_or_else(changed_meanwhile)?;
+    let user = repository::invalidate_tokens(&mut tx, &user).await?.ok_or_else(changed_meanwhile)?;
     let two_factor = repository::lock_two_factor(&mut tx, user.id)
         .await?
         .ok_or_else(|| AppError::conflict("Two-factor sign-in has to be set up first".into()).with_code("TWO_FACTOR_NOT_STARTED"))?;
@@ -129,11 +132,12 @@ async fn enable(
         return Err(wrong_code());
     }
     let recovery_codes = new_recovery_codes(&mut tx, user.id).await?;
+    let tokens = sessions::keep_only(&mut tx, &config, &user, session, &client).await?;
     tx.commit().await.db_error("commit enabling two-factor sign-in")?;
     throttle.code_accepted(attempt, user.id);
     Ok(Json(TwoFactorEnabledResponse {
         recovery_codes,
-        session: start_session(&db, &config, &user).await?,
+        session: signed_in(&db, &user, tokens).await?,
     }))
 }
 

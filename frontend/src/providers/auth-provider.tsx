@@ -4,7 +4,7 @@ import { httpClient } from "@/lib/api";
 import { STORAGE_KEYS } from "@/lib/constants";
 import { isHttpError } from "@/lib/is-http-error";
 import { twoFactorService } from "@/lib/services/two-factor";
-import { announceSignOut, CURRENT_USER_KEY, storeSession } from "@/lib/session";
+import { announceSignOut, CURRENT_USER_KEY, isSameAccount, storeSession } from "@/lib/session";
 import { localTokenStorage, subscribeToken } from "@/lib/token-storage";
 import type { AuthResponse } from "@/types";
 import type { CurrentUser } from "@/types/accounts";
@@ -14,12 +14,17 @@ interface AuthContextType {
   user: CurrentUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** Why the signed-in account could not be loaded, while the session may still be fine. */
+  accountError: unknown;
+  retryAccount: () => void;
   setupComplete: boolean | null;
   token: string | null;
   /** Resolves to a challenge when a code from the authenticator app is still needed, see `loginWithCode`. */
   login: (username: string, password: string) => Promise<string | null>;
   loginWithCode: (challenge: string, code: string) => Promise<void>;
   logout: () => void;
+  /** Creates the first account and signs it in. */
+  setUp: (username: string, password: string) => Promise<void>;
   refreshSetupStatus: () => Promise<void>;
 }
 
@@ -31,9 +36,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const changedInAnotherTab = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEYS.ACCESS_TOKEN || event.key === null) {
-        void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
-      }
+      const accessToken = event.key === STORAGE_KEYS.ACCESS_TOKEN;
+      if (!accessToken && event.key !== null) return;
+      // A renewed token changes nothing on the page, and a reset would unmount it with everything typed into it.
+      if (accessToken && isSameAccount(event.oldValue, event.newValue)) return;
+      void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
     };
     window.addEventListener("storage", changedInAnotherTab);
     return () => window.removeEventListener("storage", changedInAnotherTab);
@@ -62,8 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const user = token ? (meQuery.data ?? null) : null;
 
-  // A failed refresh of a known account ends the session only when the server rejects it, not on a lost connection.
-  const sessionLost = meQuery.isLoadingError || (meQuery.isRefetchError && isHttpError(meQuery.error).status === 401);
+  // Only a rejection that a renewed token did not help against ends the session, not a server that is out of reach.
+  const sessionLost = meQuery.isError && isHttpError(meQuery.error).status === 401;
   useEffect(() => {
     if (sessionLost) {
       console.warn("Failed to fetch current user, clearing session");
@@ -82,12 +89,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     storeSession(queryClient, session);
   };
 
+  const refreshSetupStatus = () => queryClient.invalidateQueries({ queryKey: ["setup", "status"] });
+
   return (
     <AuthContext.Provider
       value={{
         user,
         isLoading: isInitializing,
         isAuthenticated: !!user,
+        accountError: token && meQuery.isLoadingError && !sessionLost ? meQuery.error : null,
+        retryAccount: () => void meQuery.refetch(),
         setupComplete,
         token,
         login: async (username: string, password: string) => {
@@ -104,7 +115,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           localTokenStorage.clear();
           queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "setup" });
         },
-        refreshSetupStatus: () => queryClient.invalidateQueries({ queryKey: ["setup", "status"] }),
+        setUp: async (username: string, password: string) => {
+          startSession(await httpClient.post<AuthResponse>("/setup/init", { username, password }));
+          await refreshSetupStatus();
+        },
+        refreshSetupStatus,
       }}
     >
       {children}

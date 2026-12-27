@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkTimeOverlap,
+  computeConflictInfo,
   fmtDuration,
-  formatDate,
-  getEventsForDate,
   getWeekStart,
   HOURS,
   isDateInRecurrence,
   isPastEvent,
   minutesToTime,
+  occurrenceOn,
   timeToMinutes,
 } from "@/components/schedule/schedule-utils";
+import { formatDate } from "@/lib/format-date-time";
 import { fakeScheduleEvent } from "@/mocks/data";
+import { fakeHoliday } from "@/mocks/handlers/holidays";
+import type { ScheduleEvent } from "@/types";
 
 describe("timeToMinutes", () => {
   it("converts HH:MM to minutes", () => {
@@ -59,16 +61,52 @@ describe("formatDate", () => {
   });
 });
 
-describe("checkTimeOverlap", () => {
-  it("detects overlapping times", () => {
-    expect(checkTimeOverlap("09:00", "10:00", "09:30", "10:30")).toBe(true);
-    expect(checkTimeOverlap("09:00", "10:00", "10:00", "11:00")).toBe(false);
-    expect(checkTimeOverlap("09:00", "10:00", "08:00", "09:00")).toBe(false);
+describe("computeConflictInfo", () => {
+  const event = (start_date: string, start_time: string, end_time: string, more?: Partial<ScheduleEvent>) =>
+    fakeScheduleEvent({ start_date, start_time, end_time, ...more });
+  // From Monday into Tuesday.
+  const night = event("2026-01-05", "23:00", "02:00", { id: "night" });
+  const adjusted = (events: ScheduleEvent[], slot: ScheduleEvent, editing: ScheduleEvent | null = null) => {
+    const info = computeConflictInfo(events, slot, editing);
+    return info && [info.adjStart, info.adjEnd];
+  };
+
+  it("offers the time after the event that is in the way", () => {
+    const morning = event("2026-01-05", "09:00", "10:00");
+    expect(adjusted([morning], event("2026-01-05", "09:30", "10:30"))).toEqual(["10:00", "11:00"]);
+    expect(adjusted([morning], event("2026-01-05", "10:00", "11:00"))).toBeNull();
+    const next = event("2026-01-05", "10:30", "11:30");
+    expect(adjusted([morning, next], event("2026-01-05", "09:30", "10:15"))).toEqual([null, null]);
   });
 
-  it("handles overnight events", () => {
-    expect(checkTimeOverlap("22:00", "02:00", "23:00", "01:00")).toBe(true);
-    expect(checkTimeOverlap("22:00", "02:00", "03:00", "04:00")).toBe(false);
+  it("sees what reaches over midnight, also into a new year", () => {
+    expect(adjusted([night], event("2026-01-06", "01:00", "03:00"))).toEqual(["02:00", "04:00"]);
+    expect(adjusted([night], event("2026-01-06", "02:00", "03:00"))).toBeNull();
+    const newYear = event("2026-12-31", "23:00", "02:00");
+    expect(adjusted([newYear], event("2027-01-01", "00:00", "01:00"))).toEqual(["02:00", "03:00"]);
+    const tuesday = event("2026-01-06", "00:30", "01:30");
+    expect(adjusted([tuesday], event("2026-01-05", "23:30", "01:00"))).toEqual([null, null]);
+  });
+
+  it("does not take the morning of a day for the night after it", () => {
+    expect(adjusted([night], event("2026-01-05", "00:00", "01:00"))).toBeNull();
+  });
+
+  it("never moves an event to the next day", () => {
+    expect(adjusted([night], event("2026-01-05", "22:00", "23:30"))).toEqual([null, null]);
+  });
+
+  it("lets events for holidays lie over others and passes over skipped dates", () => {
+    const slot = event("2026-01-05", "23:30", "23:45", { holiday_rule: "only" });
+    expect(adjusted([night], slot)).toBeNull();
+    expect(adjusted([{ ...night, holiday_rule: "only" }], slot)).toEqual([null, null]);
+    expect(adjusted([{ ...night, excluded_dates: ["2026-01-05"] }], event("2026-01-06", "01:00", "03:00"))).toBeNull();
+  });
+
+  it("leaves an event alone whose hours do not change", () => {
+    const slot = event("2026-01-06", "01:00", "03:00", { id: "old" });
+    expect(adjusted([night, slot], slot, slot)).toBeNull();
+    expect(adjusted([night, slot], { ...slot, end_time: "04:00" }, slot)).toEqual(["02:00", "05:00"]);
   });
 });
 
@@ -128,18 +166,41 @@ describe("isDateInRecurrence", () => {
     expect(isDateInRecurrence(event, new Date(2026, 0, 7))).toBe(true);
     expect(isDateInRecurrence(event, new Date(2026, 0, 12))).toBe(false);
   });
+
+  it.each([
+    ["2026-01-31", 3, ["2026-01-31", "2026-03-31", "2026-05-31"]],
+    ["2026-12-31", 2, ["2026-12-31", "2027-01-31"]],
+    ["2027-12-30", 3, ["2027-12-30", "2028-01-30", "2028-03-30"]],
+    ["2028-01-29", 2, ["2028-01-29", "2028-02-29"]],
+  ])("counts only months that have the day, from %s", (start_date, recurrence_count, expected) => {
+    const event = { ...baseEvent, start_date, recurrence_type: "monthly" as const, recurrence_count };
+    const [year, month, day] = start_date.split("-").map(Number);
+    const dates = Array.from({ length: 400 }, (_, i) => new Date(year, month - 1, day + i))
+      .filter((date) => isDateInRecurrence(event, date))
+      .map(formatDate);
+    expect(dates).toEqual(expected);
+  });
 });
 
-describe("getEventsForDate", () => {
-  it("filters events for a given date", () => {
-    const events = [
-      fakeScheduleEvent({ id: "1", start_date: "2026-01-01" }),
-      fakeScheduleEvent({ id: "2", start_date: "2026-01-02" }),
-    ];
+describe("occurrenceOn", () => {
+  const daily = fakeScheduleEvent({ start_date: "2026-12-01", recurrence_type: "daily" });
+  const christmas = [fakeHoliday({ date: "2020-12-25", yearly: true })];
+  const states = (event: ScheduleEvent) =>
+    [24, 25].map((day) => occurrenceOn(event, new Date(2026, 11, day), christmas));
 
-    const result = getEventsForDate(events, new Date("2026-01-01"));
-    expect(result).toHaveLength(1);
-    expect(result[0].id).toBe("1");
+  it("follows the holiday rule and the skipped dates", () => {
+    expect(states(daily)).toEqual(["on", "on"]);
+    expect(states({ ...daily, holiday_rule: "skip" })).toEqual(["on", null]);
+    expect(states({ ...daily, holiday_rule: "only" })).toEqual([null, "on"]);
+    expect(states({ ...daily, excluded_dates: ["2026-12-24"] })).toEqual(["skipped", "on"]);
+  });
+
+  it("has 29 February as a holiday in leap years only", () => {
+    const leap = [fakeHoliday({ date: "2024-02-29", yearly: true })];
+    const event = { ...daily, start_date: "2026-01-01", holiday_rule: "only" as const };
+    expect(occurrenceOn(event, new Date(2027, 1, 28), leap)).toBeNull();
+    expect(occurrenceOn(event, new Date(2027, 2, 1), leap)).toBeNull();
+    expect(occurrenceOn(event, new Date(2028, 1, 29), leap)).toBe("on");
   });
 });
 

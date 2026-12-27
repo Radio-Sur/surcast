@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
 
 use super::controller::StationController;
 use super::overlays::{OverlayDeck, Overlays};
@@ -49,6 +50,8 @@ pub(crate) enum StationCommand {
     TrimPlayedItems(oneshot::Sender<()>),
     /// The engine took this overlay to play it.
     OverlayTaken(uuid::Uuid),
+    /// Nothing will be heard of this overlay.
+    OverlayMissed(uuid::Uuid),
     Status(oneshot::Sender<Result<StatusEvent, PipelineError>>),
     Outlook(oneshot::Sender<Result<Option<Outlook>, PipelineError>>),
     #[cfg(test)]
@@ -269,10 +272,11 @@ impl StationRuntime {
             let mut resume_play_waiters = Vec::new();
             let mut overlays = Overlays::new(deck);
             loop {
+                let retry_at = controller.retry_at();
                 tokio::select! {
                     command = receiver.recv() => {
                         let Some(command) = command else { break };
-                        if let StationCommand::OverlayTaken(id) = command {
+                        if let StationCommand::OverlayTaken(id) | StationCommand::OverlayMissed(id) = command {
                             overlays.taken(id);
                         }
                         #[cfg(not(test))]
@@ -302,6 +306,16 @@ impl StationRuntime {
                     },
                     _ = idle_poll.tick(), if controller.idle() => {
                         if let Some((operation, attempt_id)) = controller.resume_from_idle().await {
+                            submit_resume_operation(operation, attempt_id, &operations_regular, &completions);
+                        }
+                    },
+                    // Playback broke down. Whatever calls the attempt off is
+                    // handled by this loop, too, so it cannot come too late.
+                    () = tokio::time::sleep_until(retry_at.unwrap_or_else(Instant::now)), if retry_at.is_some() => {
+                        if let Some((operation, attempt_id)) = controller.retry().await {
+                            // A failed start may have left something behind.
+                            let stop = PendingPipelineAction::operation(super::driver::PipelineOperation::Stop, None);
+                            ExecutorTask::Operation(stop).submit(&operations_regular);
                             submit_resume_operation(operation, attempt_id, &operations_regular, &completions);
                         }
                     },
@@ -505,6 +519,11 @@ impl StationRuntime {
         let _ = self.commands.send(StationCommand::OverlayTaken(queue_item_id)).await;
     }
 
+    /// The engine gave this overlay up before it was heard.
+    pub(crate) async fn overlay_missed(&self, queue_item_id: uuid::Uuid) {
+        let _ = self.commands.send(StationCommand::OverlayMissed(queue_item_id)).await;
+    }
+
     pub(crate) async fn outlook(&self) -> Result<Option<Outlook>, PipelineError> {
         let (response, receiver) = oneshot::channel();
         self.commands
@@ -654,6 +673,11 @@ impl StationCommand {
                 let _ = response.send(());
             }
             Self::OverlayTaken(id) => controller.overlay_taken(id).await,
+            Self::OverlayMissed(id) => {
+                if let Some(prepared) = controller.overlay_missed(id).await {
+                    submit_prepared(prepared, operations, &completions);
+                }
+            }
             Self::Status(response) => {
                 let _ = response.send(controller.status().await);
             }
@@ -847,9 +871,18 @@ fn submit_requested_skip(
                 controller.attach_skip_response(attempt_id, response);
                 submit_skip_operation(prepared.operation, attempt_id, operations, completions);
             }
-            None => {
-                ExecutorTask::Operation(PendingPipelineAction::operation(prepared.operation, Some(response))).submit(operations);
-            }
+            None => match prepared.play_attempt_id {
+                // Playback was down, so the skip starts the next item.
+                Some(attempt_id) => {
+                    #[cfg(test)]
+                    submit_play_operation(prepared.operation, attempt_id, Some(response), operations, completions, None);
+                    #[cfg(not(test))]
+                    submit_play_operation(prepared.operation, attempt_id, Some(response), operations, completions);
+                }
+                None => {
+                    ExecutorTask::Operation(PendingPipelineAction::operation(prepared.operation, Some(response))).submit(operations);
+                }
+            },
         },
         Err(error) => send(response, Err(error)),
     }

@@ -2,12 +2,15 @@
 //!
 //! The playout pipeline (`streamer/`) and a live DJ (`live/`) both deliver
 //! PCM. [`engine`] mixes them into one program at real-time pace, lays clips
-//! over it ([`overlay`]), and [`output`] encodes that program once per mount
-//! and sends it to Icecast.
+//! over it ([`overlay`], [`deck`]), and [`output`] encodes that program once
+//! per mount and sends it to Icecast.
 //! In between, [`processing`] can pass it through an external program.
-//! A broken mount, a stalled song or a lost DJ never stops the others.
+//! A broken mount, a stalled song or a lost DJ never stops the others, and
+//! when no song comes at all, [`emergency`] fills the gap.
 
 pub(crate) mod clip;
+pub(crate) mod deck;
+pub(crate) mod emergency;
 pub mod encoder;
 pub(crate) mod engine;
 pub mod format;

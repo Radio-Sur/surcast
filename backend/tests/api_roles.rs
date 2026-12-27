@@ -397,6 +397,12 @@ async fn entries_of_a_foreign_station_cannot_be_reached_through_an_own_one(pool:
             .fetch_one(&pool)
             .await
             .unwrap();
+    let holiday: Uuid =
+        sqlx::query_scalar("INSERT INTO station_holidays(station_id,name,date) VALUES($1,'Theirs','2030-01-01') RETURNING id")
+            .bind(other)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let clock_change = json!({"name": "Mine", "items": [{"source_type": "station_library"}]});
     let rotation_change = json!({"playlist_id": playlist, "pace": "songs", "every": 3});
     let foreign = json!({"source_type": "clock", "clock_id": clock});
@@ -408,6 +414,7 @@ async fn entries_of_a_foreign_station_cannot_be_reached_through_an_own_one(pool:
     for (area, id, change) in [
         ("clocks", clock, clock_change),
         ("rotations", rotation, rotation_change),
+        ("holidays", holiday, json!({"name": "Mine", "date": "2030-01-02"})),
         ("schedules", schedule, json!({"end_time": "10:00"})),
         ("schedule-events", event, json!({"end_time": "10:00"})),
         ("auto-fill/playlists", weighted, json!({"weight": 9})),
@@ -430,7 +437,7 @@ async fn seeing_a_station_does_not_allow_changing_its_program(pool: PgPool) {
     let station = panel.station(&panel.admin, "Mine").await;
     let role = panel.role("Listener", &[], &[], &[(station, &["station.view"])]).await;
     let (_, token) = panel.user("listener", &[role]).await;
-    for area in ["clocks", "rotations"] {
+    for area in ["clocks", "rotations", "holidays"] {
         let path = format!("/stations/{station}/{area}");
         assert_eq!(panel.get(&token, &path).await.status_code(), 200);
         for (method, path) in [
@@ -703,4 +710,96 @@ async fn sockets_close_when_the_account_is_signed_out_or_changed(pool: PgPool) {
     let mut socket = panel.server.get_websocket("/api/ws").await.into_websocket().await;
     socket.send_json(&json!({"type": "auth", "token": token})).await;
     assert_eq!(next_message(&mut socket).await["code"], "UNAUTHORIZED");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn uses_of_a_playlist_name_only_stations_the_account_may_see(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let seen = panel.station(&panel.admin, "Seen").await;
+    let hidden = panel.station(&panel.admin, "Hidden").await;
+    let secret = panel.station(&panel.admin, "Secret").await;
+    let role = panel.role("Guests", &["library.view"], &[], &[(seen, &["station.view"])]).await;
+    let (_, token) = panel.user("guest", &[role]).await;
+    let created = panel
+        .call(&panel.admin, Method::POST, "/playlists", Some(json!({"name": "Hits"})))
+        .await;
+    let playlist = id_of(&created.json());
+    let path = format!("/playlists/{playlist}/usage");
+
+    let unused = panel.get(&token, &path).await;
+    assert_eq!(unused.json::<Value>(), json!({"uses": [], "hidden_stations": 0}));
+
+    sqlx::query("INSERT INTO tts_templates (name, kind, content) VALUES ('Weather', 'handlebars', 'Sunny')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let rotation =
+        "INSERT INTO station_rotations (station_id, playlist_id, name, pace) VALUES ($1::uuid, $2::uuid, 'New releases', 'songs')";
+    let schedule = "INSERT INTO station_schedules (station_id, playlist_id, day_of_week, start_time, end_time)
+         VALUES ($1::uuid, $2::uuid, 2, '06:00', '09:00')";
+    let everything = [
+        rotation,
+        schedule,
+        "INSERT INTO station_schedule_events (station_id, playlist_id, start_date, start_time, end_time)
+         VALUES ($1::uuid, $2::uuid, '2030-05-01', '18:00', '19:00')",
+        "INSERT INTO station_auto_fill_playlists (station_id, playlist_id) VALUES ($1::uuid, $2::uuid)",
+        "INSERT INTO station_emergency (station_id, playlist_id) VALUES ($1::uuid, $2::uuid)
+         ON CONFLICT (station_id) DO UPDATE SET playlist_id = EXCLUDED.playlist_id",
+        "WITH clock AS (INSERT INTO station_clocks (station_id, name) VALUES ($1::uuid, 'Morning') RETURNING id)
+         INSERT INTO station_clock_items (clock_id, position, source_type, playlist_id) SELECT id, 0, 'playlist', $2::uuid FROM clock",
+        "INSERT INTO station_tts_rules (station_id, template_id, trigger, placement, playlist_id)
+         SELECT $1::uuid, id, 'playlist_start', 'before', $2::uuid FROM tts_templates WHERE name = 'Weather'",
+        "WITH jingles AS (INSERT INTO station_jingle_sets (station_id, name) VALUES ($1::uuid, 'Idents') RETURNING id)
+         INSERT INTO station_jingle_rules (station_id, set_id, name, trigger, placement, playlist_id)
+         SELECT $1::uuid, id, 'After hits', 'song', 'after', $2::uuid FROM jingles",
+    ];
+    let uses = everything.map(|statement| (seen, statement)).into_iter();
+    for (station, statement) in uses.chain([(hidden, rotation), (hidden, schedule), (secret, schedule)]) {
+        sqlx::query(statement).bind(station).bind(playlist).execute(&pool).await.unwrap();
+    }
+
+    let usage = panel.get(&token, &path).await;
+    assert_eq!(usage.status_code(), 200, "{}", usage.text());
+    assert!(!usage.text().contains("Hidden") && !usage.text().contains(&hidden.to_string()));
+    let usage: Value = usage.json();
+    assert_eq!(usage["hidden_stations"], 2, "stations are counted, not uses");
+    let used = |kind: &str, name: &str, day_of_week: Option<i16>, deleted: bool| json!({"kind": kind, "name": name, "day_of_week": day_of_week, "station_id": seen, "station_name": "Seen", "deleted": deleted});
+    let expected = [
+        used("jingle_rule", "After hits", None, true),
+        used("rotation", "New releases", None, true),
+        used("tts_rule", "Weather", None, true),
+        used("auto_dj", "", None, false),
+        used("clock", "Morning", None, false),
+        used("emergency", "", None, false),
+        used("schedule", "06:00-09:00", Some(2), false),
+        used("schedule_event", "2030-05-01 18:00", None, false),
+    ];
+    assert_eq!(usage["uses"], json!(expected));
+
+    let all: Value = panel.get(&panel.admin, &path).await.json();
+    assert_eq!((all["uses"].as_array().unwrap().len(), &all["hidden_stations"]), (11, &json!(0)));
+
+    // It is a warning, not an obstacle.
+    let deleted = panel
+        .call(&panel.admin, Method::DELETE, &format!("/playlists/{playlist}"), None)
+        .await;
+    assert!(deleted.status_code().is_success(), "{}", deleted.text());
+    assert_refused(&panel.get(&token, &path).await, 404, "NOT_FOUND");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn covers_and_tags_need_the_right_to_edit_the_library(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let song = Uuid::new_v4();
+    let (cover, tags) = (format!("/songs/{song}/cover"), format!("/songs/{song}/tags"));
+    for (name, permissions, status, code) in [
+        ("viewer", &["library.view"][..], 403, "PERMISSION_DENIED"),
+        // Removing a cover does not delete a song.
+        ("editor", &["library.view", "library.edit"][..], 404, "NOT_FOUND"),
+    ] {
+        let role = panel.role(name, permissions, &[], &[]).await;
+        let (_, token) = panel.user(name, &[role]).await;
+        assert_refused(&panel.call(&token, Method::DELETE, &cover, None).await, status, code);
+        assert_refused(&panel.call(&token, Method::POST, &tags, None).await, status, code);
+    }
 }

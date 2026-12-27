@@ -24,7 +24,13 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { useClocks } from "@/hooks/use-auto-dj";
-import { useDeleteJingle, useDeleteJingleSet, useJingleRules, useOrderJingles } from "@/hooks/use-jingles";
+import {
+  useDeleteJingle,
+  useDeleteJingleSet,
+  useJingleRules,
+  useOrderJingles,
+  useUploadJingle,
+} from "@/hooks/use-jingles";
 import { reportHttpError } from "@/lib/report-error";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
@@ -32,7 +38,7 @@ import type { Jingle, JingleSet } from "@/types/jingles";
 import { JingleDialog } from "./jingle-dialog";
 import { JingleRow } from "./jingle-row";
 import { JingleSetDialog } from "./jingle-set-dialog";
-import { JingleUpload, useJingleUpload } from "./jingle-upload";
+import { UploadArea, useAudioUpload } from "./jingle-upload";
 
 type Dialog = { kind: "edit-set" | "delete-set" } | { kind: "edit" | "delete"; jingle: Jingle };
 
@@ -61,7 +67,8 @@ export function JingleSetCard({
   const deleteSet = useDeleteJingleSet(stationId);
   const deleteJingle = useDeleteJingle(stationId);
   const orderJingles = useOrderJingles(stationId, set.id);
-  const upload = useJingleUpload(stationId, set.id);
+  const { mutateAsync: uploadJingle } = useUploadJingle(stationId);
+  const upload = useAudioUpload((request) => uploadJingle({ setId: set.id, ...request }));
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = () => setDialog(null);
   const sensors = useSensors(
@@ -181,7 +188,7 @@ export function JingleSetCard({
               </SortableContext>
             </DndContext>
           )}
-          <JingleUpload upload={upload} />
+          <UploadArea upload={upload} />
         </Box>
       )}
 

@@ -25,6 +25,7 @@ export type StationTab =
   | "schedule"
   | "tts"
   | "jingles"
+  | "ads"
   | "live"
   | "recordings"
   | "listeners"
@@ -112,6 +113,8 @@ export function useStationDetail(id: string | undefined) {
   }, [queueSections, live]);
 
   const playing = streamStatus?.playing ?? false;
+  const recovering = streamStatus?.recovering ?? false;
+  const emergency = streamStatus?.emergency ?? null;
   const streamOperation: "starting" | "stopping" | "restarting" | null = streamPlay.isPending
     ? "starting"
     : streamStop.isPending
@@ -203,6 +206,8 @@ export function useStationDetail(id: string | undefined) {
     streamStatus,
     live,
     playing,
+    recovering,
+    emergency,
     streamOperation,
     handleStreamPlaySuccess,
     handleStreamStopSuccess,

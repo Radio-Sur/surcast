@@ -1,24 +1,41 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::assign::{assign_song_to_stations, assignable_stations};
-use super::upload_helper::expand_files;
+use super::upload_helper::{expand_files, UploadEntry};
 use crate::auth::middleware::AuthUser;
 use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
-use crate::songs::import::{import_song_file, store_upload_bytes, DuplicateInfo, ImportOrigin, ImportOutcome, ImportRequest};
+use crate::songs::import::{
+    discard_upload, import_song_file, store_upload_bytes, DuplicateInfo, ImportOrigin, ImportOutcome, ImportRequest,
+};
 
 #[derive(Serialize)]
 pub struct UploadJobCreated {
     pub job_id: Uuid,
+}
+
+/// A file that was not imported because its audio is known. Names the file, so
+/// that it can be sent again alone.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RefusedUpload {
+    #[serde(flatten)]
+    pub duplicate: DuplicateInfo,
+    /// Which `file` of the request it is or was in, counted from 0.
+    #[serde(default)]
+    pub file_index: usize,
+    /// Its path in the archive, for `zip_entries`.
+    #[serde(default)]
+    pub zip_entry: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -33,7 +50,7 @@ pub struct UploadJobStatus {
     pub error: Option<String>,
     pub error_code: Option<&'static str>,
     pub song_ids: Vec<Uuid>,
-    pub duplicates: Vec<DuplicateInfo>,
+    pub duplicates: Vec<RefusedUpload>,
 }
 
 pub async fn start_upload(
@@ -47,6 +64,7 @@ pub async fn start_upload(
     let mut assign_to_all = false;
     let mut allow_duplicate = false;
     let mut station_ids: Vec<Uuid> = Vec::new();
+    let mut zip_entries: Option<HashSet<String>> = None;
     let mut title_override: Option<String> = None;
     let mut artist_override: Option<String> = None;
     let mut album_override: Option<String> = None;
@@ -78,6 +96,11 @@ pub async fn start_upload(
                         serde_json::from_str(&text).map_err(|e| AppError::bad_request(format!("Invalid station_ids JSON: {e}")))?;
                 }
             }
+            "zip_entries" => {
+                let text = field.text().await.unwrap_or_default();
+                zip_entries =
+                    Some(serde_json::from_str(&text).map_err(|e| AppError::bad_request(format!("Invalid zip_entries JSON: {e}")))?);
+            }
             _ => {}
         }
     }
@@ -86,7 +109,7 @@ pub async fn start_upload(
         return Err(AppError::bad_request("No files provided".into()));
     }
 
-    let entries = tokio::task::spawn_blocking(move || expand_files(files))
+    let entries = tokio::task::spawn_blocking(move || expand_files(files, zip_entries.as_ref()))
         .await
         .map_err(|e| AppError::internal(format!("Archive task failed: {e}")))??;
 
@@ -162,7 +185,7 @@ pub async fn get_upload_job(
     }
 
     let song_ids: Vec<Uuid> = song_ids.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
-    let duplicates: Vec<DuplicateInfo> = duplicates.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let duplicates: Vec<RefusedUpload> = duplicates.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
 
     Ok(Json(UploadJobStatus {
         id,
@@ -212,7 +235,7 @@ async fn finish_job(
     status: &str,
     error: Option<&str>,
     song_ids: &[Uuid],
-    duplicates: &[DuplicateInfo],
+    duplicates: &[RefusedUpload],
     processed: i32,
     failed: i32,
     skipped: i32,
@@ -239,7 +262,7 @@ async fn run_job(
     config: Config,
     job_id: Uuid,
     user_id: Uuid,
-    entries: Vec<(String, Vec<u8>)>,
+    entries: Vec<UploadEntry>,
     station_ids: Vec<Uuid>,
     single_meta: Option<(Option<String>, Option<String>, Option<String>)>,
     allow_duplicate: bool,
@@ -248,17 +271,18 @@ async fn run_job(
     let mut failed = 0i32;
     let mut skipped = 0i32;
     let mut song_ids: Vec<Uuid> = Vec::new();
-    let mut duplicates: Vec<DuplicateInfo> = Vec::new();
+    let mut duplicates: Vec<RefusedUpload> = Vec::new();
     let mut last_error: Option<String> = None;
 
     let (title_override, artist_override, album_override) = single_meta.unwrap_or((None, None, None));
 
-    for (original_name, bytes) in entries {
+    for entry in entries {
+        let original_name = entry.name;
         set_current_file(&db, job_id, &original_name).await;
 
-        let stored = store_upload_bytes(&config.music_dir, &original_name, &bytes).await;
-        let relative_path = match stored {
-            Ok(path) => path,
+        let stored = store_upload_bytes(&config.music_dir, &original_name, &entry.bytes).await;
+        let upload = match stored {
+            Ok(upload) => upload,
             Err(e) => {
                 tracing::warn!(file = %original_name, "Song upload failed: {e}");
                 failed += 1;
@@ -274,7 +298,7 @@ async fn run_job(
             &db,
             &config.music_dir,
             &ImportRequest {
-                relative_path,
+                relative_path: upload.relative_path.clone(),
                 origin: ImportOrigin::Api,
                 uploaded_by: Some(user_id),
                 allow_duplicate,
@@ -294,11 +318,16 @@ async fn run_job(
                 processed += 1;
             }
             Ok(ImportOutcome::Duplicate { duplicate }) => {
+                discard_upload(&db, &config.music_dir, &upload, &duplicate).await;
                 if let Err(e) = assign_song_to_stations(&db, duplicate.song_id, &station_ids).await {
                     tracing::warn!(song = %duplicate.song_id, "failed to assign duplicate song after upload: {e}");
                 }
                 song_ids.push(duplicate.song_id);
-                duplicates.push(duplicate);
+                duplicates.push(RefusedUpload {
+                    duplicate,
+                    file_index: entry.file_index,
+                    zip_entry: entry.is_archived.then_some(original_name),
+                });
                 skipped += 1;
             }
             Err(e) => {
@@ -329,9 +358,12 @@ async fn run_job(
 
 #[cfg(test)]
 mod tests {
-    use super::expand_files;
-    use super::single_override;
+    use super::*;
     use std::io::Write;
+
+    fn names(entries: &[UploadEntry]) -> Vec<&str> {
+        entries.iter().map(|entry| entry.name.as_str()).collect()
+    }
 
     fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let cursor = std::io::Cursor::new(Vec::<u8>::new());
@@ -352,9 +384,8 @@ mod tests {
             ("c.flac".to_string(), b"c".to_vec()),
             ("d.opus".to_string(), b"d".to_vec()),
         ];
-        let entries = expand_files(files).unwrap();
-        let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["a.mp3", "b.wav", "c.flac", "d.opus"]);
+        let entries = expand_files(files, None).unwrap();
+        assert_eq!(names(&entries), ["a.mp3", "b.wav", "c.flac", "d.opus"]);
     }
 
     #[test]
@@ -365,31 +396,36 @@ mod tests {
             ("cover.jpg".to_string(), b"j".to_vec()),
             ("noext".to_string(), b"x".to_vec()),
         ];
-        let entries = expand_files(files).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].0, "a.mp3");
+        let entries = expand_files(files, None).unwrap();
+        assert_eq!(names(&entries), ["a.mp3"]);
     }
 
     #[test]
     fn expand_files_mixes_zip_with_single_tracks() {
         let zip_bytes = make_zip(&[("inside/one.mp3", b"1"), ("two.flac", b"2"), ("doc.txt", b"d")]);
         let files = vec![("batch.zip".to_string(), zip_bytes), ("standalone.wav".to_string(), b"w".to_vec())];
-        let entries = expand_files(files).unwrap();
-        let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["inside/one.mp3", "two.flac", "standalone.wav"]);
+        let entries = expand_files(files.clone(), None).unwrap();
+        assert_eq!(names(&entries), ["inside/one.mp3", "two.flac", "standalone.wav"]);
+        let places: Vec<_> = entries.iter().map(|entry| (entry.file_index, entry.is_archived)).collect();
+        assert_eq!(places, [(0, true), (0, true), (1, false)]);
+
+        // Only the named entries of archives; other files were chosen one by one.
+        let wanted = HashSet::from(["two.flac".to_string()]);
+        let entries = expand_files(files, Some(&wanted)).unwrap();
+        assert_eq!(names(&entries), ["two.flac", "standalone.wav"]);
     }
 
     #[test]
     fn expand_files_empty_zip_yields_empty() {
         let zip_bytes = make_zip(&[("doc.txt", b"d")]);
         let files = vec![("empty.zip".to_string(), zip_bytes)];
-        assert!(expand_files(files).unwrap().is_empty());
+        assert!(expand_files(files, None).unwrap().is_empty());
     }
 
     #[test]
     fn expand_files_rejects_broken_zip() {
         let files = vec![("broken.zip".to_string(), b"PK\x03\x04garbage".to_vec())];
-        assert!(expand_files(files).is_err());
+        assert!(expand_files(files, None).is_err());
     }
 
     #[test]

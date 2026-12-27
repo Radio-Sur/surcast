@@ -3,7 +3,10 @@ import { apiKeysHandlers } from "./handlers/api-keys";
 import { authHandlers } from "./handlers/auth";
 import { autoDjHandlers } from "./handlers/auto-dj";
 import { backupsHandlers } from "./handlers/backups";
+import { campaignsHandlers } from "./handlers/campaigns";
+import { emergencyHandlers } from "./handlers/emergency";
 import { filesHandlers } from "./handlers/files";
+import { holidaysHandlers } from "./handlers/holidays";
 import { icecastHandlers } from "./handlers/icecast";
 import { jinglesHandlers } from "./handlers/jingles";
 import { listenersHandlers } from "./handlers/listeners";
@@ -11,6 +14,7 @@ import { liveHandlers } from "./handlers/live";
 import { logsHandlers } from "./handlers/logs";
 import { mountsHandlers } from "./handlers/mounts";
 import { playlistsHandlers } from "./handlers/playlists";
+import { programRecordingHandlers } from "./handlers/program-recording";
 import { rolesHandlers } from "./handlers/roles";
 import { scheduleHandlers } from "./handlers/schedule";
 import { songsHandlers } from "./handlers/songs";
@@ -41,12 +45,16 @@ export const server = setupServer(
   ...ttsHandlers,
   ...mountsHandlers,
   ...liveHandlers,
+  ...emergencyHandlers,
+  ...holidaysHandlers,
+  ...programRecordingHandlers,
   ...webhooksHandlers,
   ...webHandlers,
   ...twoFactorHandlers,
   ...stereoToolHandlers,
   ...logsHandlers,
   ...jinglesHandlers,
+  ...campaignsHandlers,
   ...backupsHandlers,
   ...autoDjHandlers,
 );

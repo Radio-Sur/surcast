@@ -6,7 +6,7 @@ mod publish;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod testsupport;
+pub(crate) mod testsupport;
 
 pub use publish::spawn as spawn_publishers;
 pub(crate) use publish::{watch_queue, Announcer, SharedOnAir, StationEvents};
@@ -61,7 +61,8 @@ events! {
     /// Something else became audible.
     SongChanged = "song.changed" {
         kind: OnAirKind,
-        /// Row of the queue; `None` for a DJ.
+        /// Row of the queue; `None` for a DJ and for a song that stands in for
+        /// the queue.
         queue_item_id: Option<Uuid>,
         song_id: Option<Uuid>,
         title: String,
@@ -78,6 +79,18 @@ events! {
     StationStopped = "station.stopped" {}
     PlaybackPaused = "playback.paused" {}
     PlaybackResumed = "playback.resumed" {}
+    /// Playback broke down. The station tries to start it again by itself.
+    PlaybackFailed = "playback.failed" {
+        error: String,
+        /// Seconds until the first attempt.
+        retry_in: u64,
+    }
+    /// Playback works again after `playback.failed`.
+    PlaybackRecovered = "playback.recovered" {}
+    /// The queue delivers nothing, and songs of the emergency playlist are
+    /// heard instead, beginning with this one.
+    EmergencyStarted = "emergency.started" { song_id: Uuid, title: String, artist: String }
+    EmergencyEnded = "emergency.ended" {}
     LiveStarted = "live.started" {
         broadcast_id: Uuid,
         streamer_id: Uuid,
@@ -123,7 +136,7 @@ impl EventData {
     /// What an API token needs to receive events of this type.
     pub fn scope(event_type: &str) -> Scope {
         match event_type.split_once('.').map_or(event_type, |(area, _)| area) {
-            "song" | "station" | "playback" | "live" => Scope::MetadataRead,
+            "song" | "station" | "playback" | "emergency" | "live" => Scope::MetadataRead,
             "queue" => Scope::QueueRead,
             "listeners" => Scope::ReportsRead,
             "mount" => Scope::MountsRead,

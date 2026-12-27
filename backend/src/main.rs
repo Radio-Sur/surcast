@@ -10,6 +10,7 @@ use surcast_backend::api::router::StreamersMap;
 use surcast_backend::api::Services;
 use surcast_backend::backups;
 use surcast_backend::blocks::worker::{self, Worker, WorkerContext};
+use surcast_backend::campaigns;
 use surcast_backend::config::Config;
 use surcast_backend::db;
 use surcast_backend::events;
@@ -17,6 +18,7 @@ use surcast_backend::icecast;
 use surcast_backend::listeners;
 use surcast_backend::live;
 use surcast_backend::logs;
+use surcast_backend::program_recording;
 use surcast_backend::scheduling;
 use surcast_backend::songs;
 use surcast_backend::stations::handlers::stream as stream_handlers;
@@ -55,6 +57,9 @@ async fn main() {
     if let Err(error) = stats::history::close_abandoned(&pool).await {
         tracing::error!("History entries of the previous run stay open: {error}");
     }
+    if let Err(error) = campaigns::plays::close_abandoned(&pool).await {
+        tracing::error!("Ad plays of the previous run stay open: {error}");
+    }
     stats::retention::spawn(pool.clone(), logs.clone());
     let listeners_state = listeners::ListenersState::new();
     listeners::spawn_poller(pool.clone(), listeners_state.clone(), config.jwt_secret.clone());
@@ -87,6 +92,8 @@ async fn main() {
     webhooks::spawn(pool.clone(), services.events.clone());
     events::spawn_publishers(listeners_state.clone(), services.events.clone());
 
+    program_recording::start(pool.clone(), &config).await;
+
     // Startup restore: every station persisted as started is started again,
     // after the managed Icecast had its chance to come up. A single failing
     // station is logged and skipped — it must not block the boot.
@@ -106,6 +113,7 @@ async fn main() {
     )
     .await;
 
+    tokio::spawn(songs::tagging::remove_leftovers(config.music_dir.clone()));
     songs::analysis::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
 

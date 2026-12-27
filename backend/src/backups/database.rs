@@ -8,8 +8,19 @@ use super::error::BackupError;
 /// the bookkeeping of sqlx, which a restore writes itself;
 /// progress of uploads, which end with the process;
 /// deliveries of webhooks, because a restore would send old ones again;
-/// synthesized speech, whose files are not saved and are made again.
-const WITHOUT_ROWS: [&str; 4] = ["_sqlx_migrations", "upload_jobs", "webhook_deliveries", "tts_clips"];
+/// synthesized speech, whose files are not saved and are made again;
+/// sessions, because a restore would bring back those that ended since;
+/// recordings of the program, whose files are not saved: the next start lists
+/// those that are there.
+const WITHOUT_ROWS: [&str; 7] = [
+    "_sqlx_migrations",
+    "upload_jobs",
+    "webhook_deliveries",
+    "tts_clips",
+    "user_sessions",
+    "station_streamer_sessions",
+    "station_program_recordings",
+];
 
 #[derive(sqlx::FromRow)]
 pub(super) struct TableInfo {

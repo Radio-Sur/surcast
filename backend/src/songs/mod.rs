@@ -1,10 +1,13 @@
 pub mod analysis;
 pub mod cover;
 pub mod details;
+pub mod duplicates;
 pub mod files;
 pub mod handlers;
 pub mod import;
+mod merge;
 pub mod models;
 pub mod repository;
 pub mod scan;
+pub mod tagging;
 pub mod upload;

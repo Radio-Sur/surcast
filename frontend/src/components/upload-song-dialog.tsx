@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { reportHttpError } from "@/lib/report-error";
 import { uploadsService } from "@/lib/services/uploads";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import type { DuplicateSong, Station, UploadJobStatus } from "@/types";
+import type { RefusedUpload, Station, UploadJobStatus } from "@/types";
 
 export interface UploadFinished {
   created: number;
@@ -65,9 +65,11 @@ export function UploadSongDialog({
   const [starting, setStarting] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<UploadJobStatus | null>(null);
-  const [duplicates, setDuplicates] = useState<DuplicateSong[] | null>(null);
-  const [pendingResult, setPendingResult] = useState<UploadFinished | null>(null);
-  const forcedRef = useRef(false);
+  const [duplicates, setDuplicates] = useState<RefusedUpload[] | null>(null);
+  /** The files of the last job in the order it knows them by. */
+  const sentRef = useRef<File[]>([]);
+  /** What the first job did, once some of its files were refused. */
+  const firstResultRef = useRef<UploadFinished | null>(null);
   const { t } = useTranslation();
   const { showSnackbar, showError } = useSnackbar();
 
@@ -80,8 +82,7 @@ export function UploadSongDialog({
     setJobId(null);
     setJobStatus(null);
     setDuplicates(null);
-    setPendingResult(null);
-    forcedRef.current = false;
+    firstResultRef.current = null;
   }, [open]);
 
   const resetFormRef = useRef<() => void>(() => {});
@@ -101,17 +102,21 @@ export function UploadSongDialog({
         if (cancelled) return;
         setJobStatus(status);
         if (status.status === "done") {
-          const result = { created: status.processed, failed: status.failed, skipped: status.skipped };
-          if (status.duplicates.length > 0 && !forcedRef.current) {
-            // Duplicates await confirmation: keep the selected files so the
-            // user can resubmit with allow_duplicate.
-            setStarting(false);
-            setJobId(null);
-            setPendingResult(result);
+          // The answer to a second question about this job may be on its way.
+          cancelled = true;
+          const first = firstResultRef.current;
+          const result = {
+            created: status.processed + (first?.created ?? 0),
+            failed: status.failed + (first?.failed ?? 0),
+            skipped: status.skipped,
+          };
+          setStarting(false);
+          setJobId(null);
+          if (status.duplicates.length > 0 && !first) {
+            firstResultRef.current = result;
             setDuplicates(status.duplicates);
           } else {
-            setStarting(false);
-            setJobId(null);
+            firstResultRef.current = null;
             resetFormRef.current();
             onFinishedRef.current(result);
             onCloseRef.current();
@@ -219,19 +224,12 @@ export function UploadSongDialog({
   tRef.current = t;
 
   const handleClose = () => {
+    // What the first job created stays, also when its duplicates are dropped.
+    if (firstResultRef.current) onFinished(firstResultRef.current);
+    firstResultRef.current = null;
     resetForm();
     setDuplicates(null);
-    setPendingResult(null);
-    forcedRef.current = false;
     onClose();
-  };
-
-  const handleDuplicatesCancel = () => {
-    // Keep what the first job created, drop the duplicates.
-    if (pendingResult) {
-      onFinishedRef.current(pendingResult);
-    }
-    handleClose();
   };
 
   const working = starting || jobId !== null;
@@ -242,21 +240,13 @@ export function UploadSongDialog({
   const trackCount = audioCount + (zipFile ? 1 : 0);
   const singleEntry = audioCount === 1 && !zipFile;
 
-  const handleUpload = async (allowDuplicate = false) => {
-    if (trackCount === 0) return;
-
-    forcedRef.current = allowDuplicate;
-    setDuplicates(null);
-    setPendingResult(null);
+  const startJob = async (sent: File[], refused: RefusedUpload[] | null) => {
     const formData = new FormData();
-    for (const f of files) {
-      formData.append("file", f);
-    }
-    if (zipFile) {
-      formData.append("file", zipFile);
-    }
-    if (allowDuplicate) {
+    for (const file of sent) formData.append("file", file);
+    if (refused) {
       formData.append("allow_duplicate", "true");
+      const entries = refused.flatMap(({ zip_entry }) => (zip_entry === null ? [] : [zip_entry]));
+      if (entries.length > 0) formData.append("zip_entries", JSON.stringify(entries));
     }
     if (singleEntry) {
       if (singleTitle) formData.append("title", singleTitle);
@@ -272,11 +262,30 @@ export function UploadSongDialog({
     setStarting(true);
     try {
       const created = await uploadsService.createJob(formData);
+      sentRef.current = sent;
+      setJobStatus(null);
+      setDuplicates(null);
       setJobId(created.job_id);
     } catch (err) {
       setStarting(false);
       reportHttpError(showError, err, t("songs:upload_failed"));
     }
+  };
+
+  const handleUpload = () => {
+    if (trackCount === 0) return;
+    firstResultRef.current = null;
+    void startJob(zipFile ? [...files, zipFile] : files, null);
+  };
+
+  /** The other files are in the library already and would be added twice. */
+  const handleUploadRefused = () => {
+    if (!duplicates) return;
+    const refused = new Set(duplicates.map((duplicate) => duplicate.file_index));
+    void startJob(
+      sentRef.current.filter((_, index) => refused.has(index)),
+      duplicates,
+    );
   };
 
   const uploadLabel = () => {
@@ -497,7 +506,7 @@ export function UploadSongDialog({
 
       <Dialog
         open={duplicates !== null}
-        onClose={handleDuplicatesCancel}
+        onClose={working ? undefined : handleClose}
         maxWidth="sm"
         fullWidth
         slotProps={{ paper: { sx: { borderRadius: 3 } } }}
@@ -507,13 +516,13 @@ export function UploadSongDialog({
           <DialogContentText sx={{ mb: 2 }}>{t("songs:duplicates_message")}</DialogContentText>
           <List dense disablePadding sx={{ maxHeight: 220, overflowY: "auto" }}>
             {(duplicates ?? []).map((d) => (
-              <ListItem key={d.song_id} sx={{ px: 1 }}>
+              <ListItem key={`${d.file_index}/${d.zip_entry ?? ""}`} sx={{ px: 1 }}>
                 <ListItemIcon sx={{ minWidth: 32 }}>
                   <MusicNote fontSize="small" color="primary" />
                 </ListItemIcon>
                 <ListItemText
-                  primary={d.title || d.file_path}
-                  secondary={d.file_path}
+                  primary={d.zip_entry ?? sentRef.current[d.file_index]?.name ?? d.title}
+                  secondary={t("songs:duplicate_of", { path: d.file_path })}
                   slotProps={{
                     primary: { variant: "body2", noWrap: true },
                     secondary: { variant: "caption", noWrap: true },
@@ -524,8 +533,10 @@ export function UploadSongDialog({
           </List>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 3 }}>
-          <Button onClick={handleDuplicatesCancel}>{t("common:cancel")}</Button>
-          <Button onClick={() => handleUpload(true)} variant="contained" disabled={working}>
+          <Button onClick={handleClose} disabled={working}>
+            {t("common:cancel")}
+          </Button>
+          <Button onClick={handleUploadRefused} variant="contained" disabled={working}>
             {t("songs:upload_anyway")}
           </Button>
         </DialogActions>

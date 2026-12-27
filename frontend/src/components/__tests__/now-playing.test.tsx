@@ -46,6 +46,8 @@ const mockStatus: StreamStatus = {
   artist: "Queen",
   duration: 354,
   live: null,
+  recovering: false,
+  emergency: null,
 };
 
 const defaultProps = {

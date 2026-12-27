@@ -1,3 +1,5 @@
+import type { HolidayRule, Validity } from "./calendar";
+
 /** Queue rows without a song: speech and jingles. */
 export type BlockKind = "tts" | "jingle";
 
@@ -5,18 +7,27 @@ export type RuleTrigger = "song" | "playlist_start" | "playlist_end" | "schedule
 export type Placement = "before" | "after";
 
 export interface PlaySettings {
-  /** `overlay` plays over what is on air instead of taking a turn. */
-  mode: "insert" | "overlay";
+  /**
+   * `overlay` plays over what is on air instead of taking a turn, `bridge` over
+   * the end of one item and the beginning of the next.
+   */
+  mode: "insert" | "overlay" | "bridge";
   /** After the beginning (`before`) or before the end (`after`) of what it lies over. */
   overlay_offset_ms: number;
-  /** -40 to 0: how far the program is turned down underneath. */
+  /** Whether the program is turned down underneath. */
+  duck: boolean;
+  /** -40 to 0: how far. Kept while `duck` is off. */
   duck_db: number;
   /** `block`: the speech or jingle beside the song, or the song when there is none. */
   overlay_target: "song" | "block";
+  /** Of a `bridge`: how long before the end of the first item it starts. */
+  lead_in_ms: number;
+  /** Of a `bridge`: how long before its end the second item starts, when it is long enough. */
+  lead_out_ms: number;
 }
 
 /** What the rules of both kinds have in common. */
-export interface RuleSettings extends PlaySettings {
+export interface RuleSettings extends PlaySettings, Validity {
   name: string;
   enabled: boolean;
   trigger: RuleTrigger;
@@ -34,6 +45,7 @@ export interface RuleSettings extends PlaySettings {
   times: string[];
   window_start: string | null;
   window_end: string | null;
+  holiday_rule: HolidayRule;
 }
 
 /** What the queue knows about blocks of both kinds. */

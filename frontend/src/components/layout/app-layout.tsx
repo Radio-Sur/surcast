@@ -4,17 +4,26 @@ import { useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { useAuth } from "@/hooks/use-auth";
+import { LoadError } from "@/pages/users/load-error";
 import { Header } from "./header";
 import { Sidebar } from "./sidebar";
 
 export function AppLayout() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, accountError, retryAccount } = useAuth();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   if (isLoading) {
     return (
       <Box sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (accountError) {
+    return (
+      <Box sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", p: 2 }}>
+        <LoadError error={accountError} onRetry={retryAccount} />
       </Box>
     );
   }

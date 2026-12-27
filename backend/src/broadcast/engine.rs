@@ -10,6 +10,8 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use super::clip::{self, ClipSource};
+use super::deck::DeckClip;
+use super::emergency::{Demand, EmergencyTrack};
 use super::mixer::{LiveTransition, MixerEvent, PcmSource, ProgramMixer};
 use super::overlay::{Cue, Overlay};
 use super::{PcmBlock, BLOCK_FRAMES, BLOCK_SAMPLES, SAMPLE_RATE};
@@ -85,12 +87,21 @@ pub(crate) enum EngineEvent {
     Title { broadcast_id: Uuid, title: String },
     /// Nothing is left of this DJ. Sent for DJs who were never heard, too.
     Over(Uuid),
-    /// This clip will be heard after the one that is heard now.
+    /// This clip will be heard, very soon or after the one that is heard now.
     OverlayTaken(Uuid),
     /// This clip is heard over the program.
     OverlayBegun(Uuid),
     /// This clip is over, was cut off, or did not get its turn in time.
     OverlayOver(Uuid),
+    /// The jingle with this title, started by hand, is heard over everything.
+    DeckBegun(String),
+    /// It is over. Always follows `DeckBegun`.
+    DeckOver,
+    /// This song is heard because the playout delivers nothing.
+    EmergencyBegun(Arc<EmergencyTrack>),
+    /// The playout is heard again, or a DJ, or nothing because of a pause.
+    /// Follows the last `EmergencyBegun`.
+    EmergencyOver,
     /// The last event.
     Stopped,
 }
@@ -109,6 +120,10 @@ struct Control {
     mixer: ProgramMixer,
     /// In the order they are heard. Only the last one can be connected.
     djs: Vec<Dj>,
+    /// Of the jingle started last, until it is heard.
+    deck_title: String,
+    /// Goes to whoever picks the songs for an emergency.
+    demands: Option<mpsc::UnboundedSender<Demand>>,
     stopped: bool,
     events: mpsc::UnboundedSender<EngineEvent>,
 }
@@ -129,6 +144,12 @@ impl Control {
 
     fn send(&self, event: EngineEvent) {
         let _ = self.events.send(event);
+    }
+
+    fn demand(&self, demand: Demand) {
+        if let Some(demands) = &self.demands {
+            let _ = demands.send(demand);
+        }
     }
 
     fn report(&mut self, event: MixerEvent) {
@@ -153,6 +174,19 @@ impl Control {
             MixerEvent::OverlayTaken(id) => self.send(EngineEvent::OverlayTaken(id)),
             MixerEvent::OverlayBegun(id) => self.send(EngineEvent::OverlayBegun(id)),
             MixerEvent::OverlayOver(id) => self.send(EngineEvent::OverlayOver(id)),
+            MixerEvent::DeckBegun => {
+                let title = std::mem::take(&mut self.deck_title);
+                self.send(EngineEvent::DeckBegun(title));
+            }
+            MixerEvent::DeckOver => self.send(EngineEvent::DeckOver),
+            MixerEvent::EmergencyNeeded => self.demand(Demand::Song),
+            MixerEvent::EmergencyUnplayable => self.demand(Demand::Replacement),
+            MixerEvent::EmergencyBegun => {
+                if let Some(track) = self.mixer.emergency.track() {
+                    self.send(EngineEvent::EmergencyBegun(track));
+                }
+            }
+            MixerEvent::EmergencyOver => self.send(EngineEvent::EmergencyOver),
         }
     }
 }
@@ -183,6 +217,8 @@ impl ProgramEngine {
         let shared = Arc::new(Shared(Mutex::new(Control {
             mixer: ProgramMixer::new(),
             djs: Vec::new(),
+            deck_title: String::new(),
+            demands: None,
             stopped: false,
             events,
         })));
@@ -262,16 +298,71 @@ impl ProgramEngine {
                     control.mixer.add_overlay(Overlay { id, cue, duck, clip });
                 }
             }
-            Err(error) => tracing::error!(%id, %error, "cannot start to decode a clip"),
+            Err(error) => {
+                tracing::error!(%id, %error, "cannot start to decode a clip");
+                self.shared.lock().send(EngineEvent::OverlayOver(id));
+            }
         }
     }
 
     /// Takes back a clip. One that is heard goes on, and so does one that will
-    /// follow it.
+    /// be for certain.
     pub fn remove_overlay(&self, id: Uuid) {
         let removed = self.shared.lock().mixer.remove_overlay(id);
         // Not under the lock.
         drop(removed);
+    }
+
+    /// Plays a clip at once over whatever is on air, a DJ included, with
+    /// everything else turned down to `duck` (linear). Replaces the one
+    /// started before.
+    pub fn play_on_deck(&self, title: String, source: ClipSource, duck: f32) -> std::io::Result<()> {
+        let clip = clip::decode(source)?;
+        let mut control = self.shared.lock();
+        if control.stopped {
+            return Ok(());
+        }
+        control.deck_title = title;
+        let replaced = control.mixer.deck.play(DeckClip { duck, clip });
+        // Not under the lock.
+        drop(control);
+        drop(replaced);
+        Ok(())
+    }
+
+    /// Fades out what was started with [`Self::play_on_deck`], if anything.
+    pub fn stop_deck(&self) {
+        let stopped = self.shared.lock().mixer.deck.stop();
+        // Not under the lock.
+        drop(stopped);
+    }
+
+    /// Where to ask for songs that stand in for the playout. Answer every
+    /// demand with [`Self::supply_emergency`].
+    pub fn attach_emergency(&self, demands: mpsc::UnboundedSender<Demand>) {
+        let mut control = self.shared.lock();
+        if !control.stopped {
+            control.demands = Some(demands);
+        }
+    }
+
+    /// After how much silence songs stand in for the playout. `None`: never.
+    pub fn configure_emergency(&self, after: Option<Duration>) {
+        self.shared.lock().mixer.emergency.configure(after);
+    }
+
+    /// Whether the silence of the playout is wanted.
+    pub fn set_paused(&self, is_paused: bool) {
+        self.shared.lock().mixer.emergency.set_paused(is_paused);
+    }
+
+    /// Decodes the song that was asked for from now on.
+    pub fn supply_emergency(&self, track: Arc<EmergencyTrack>, source: ClipSource) -> std::io::Result<()> {
+        let clip = clip::decode(source)?;
+        let unwanted = self.shared.lock().mixer.emergency.supply(track, clip);
+        // Not under the lock.
+        drop(unwanted);
+        Ok(())
     }
 
     /// Ends the program at once and disconnects the DJ.
@@ -280,6 +371,7 @@ impl ProgramEngine {
         if !control.stopped {
             control.stopped = true;
             control.djs.clear();
+            control.demands = None;
             control.mixer = ProgramMixer::new();
             control.send(EngineEvent::Stopped);
         }
@@ -343,10 +435,13 @@ impl Schedule {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::sync::mpsc as blocks;
 
     use super::*;
+    use crate::broadcast::mixer::Silence;
     use crate::broadcast::CHANNELS;
+    use crate::streamer::testsupport::write_wav;
 
     const SONG: i16 = 1_000;
 
@@ -482,6 +577,104 @@ mod tests {
             3 * BLOCK_SAMPLES + 100 * CHANNELS
         );
         assert_eq!(program.last(), Some(&SONG), "the playout must return");
+    }
+
+    #[tokio::test]
+    async fn a_jingle_of_the_deck_is_heard_over_a_dj_and_ends_when_stopped() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        write_wav(file.path(), Duration::from_secs(10), 2_000);
+        let source = |path: &Path| ClipSource {
+            path: path.into(),
+            start: Duration::ZERO,
+            length: Duration::from_secs(10),
+            gain: 1.0,
+        };
+        let (engine, mut events, output) = start();
+        let input = engine.connect(session("Ana")).unwrap();
+        input.push(&[-500; 200 * BLOCK_SAMPLES]);
+        assert!(matches!(next(&mut events).await, EngineEvent::OnAir(_)));
+
+        // One that cannot be decoded is never heard, nor is its title kept.
+        engine
+            .play_on_deck("Gone".into(), source(Path::new("/gone/jingle.wav")), 0.5)
+            .unwrap();
+        tokio::time::sleep(BLOCK_DURATION * 5).await;
+        engine.play_on_deck("Applause".into(), source(file.path()), 1.0).unwrap();
+        assert_eq!(next(&mut events).await, EngineEvent::DeckBegun("Applause".into()));
+        tokio::time::sleep(BLOCK_DURATION * 5).await;
+        engine.stop_deck();
+        assert_eq!(next(&mut events).await, EngineEvent::DeckOver);
+        engine.stop();
+        engine.play_on_deck("Late".into(), source(file.path()), 1.0).unwrap();
+        assert_eq!(next(&mut events).await, EngineEvent::Stopped);
+
+        let program: Vec<i16> = output.into_iter().flat_map(|block| samples(&block)).collect();
+        // The decoder may round.
+        let together = program.iter().filter(|sample| (1_499..=1_501).contains(*sample)).count();
+        assert!(together >= 3 * BLOCK_SAMPLES, "only {together} samples of the jingle over the DJ");
+    }
+
+    #[tokio::test]
+    async fn a_song_stands_in_for_a_silent_playout_unless_it_is_paused() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        write_wav(file.path(), Duration::from_secs(5), 2_000);
+        let track = |title: &str| {
+            Arc::new(EmergencyTrack {
+                song_id: Uuid::new_v4(),
+                title: title.into(),
+                artist: String::new(),
+                album: String::new(),
+                duration: 5,
+                has_cover: false,
+            })
+        };
+        let source = |path: &Path| ClipSource {
+            path: path.into(),
+            start: Duration::ZERO,
+            length: Duration::from_secs(5),
+            gain: 1.0,
+        };
+        let (sender, output) = blocks::channel();
+        let (engine, mut events) = ProgramEngine::start(
+            Box::new(Silence),
+            |_| {},
+            move |block| {
+                let _ = sender.send(block.clone());
+            },
+        )
+        .unwrap();
+        let (demands, mut demanded) = mpsc::unbounded_channel();
+        engine.attach_emergency(demands);
+        let mut demand = async || {
+            tokio::time::timeout(Duration::from_secs(10), demanded.recv())
+                .await
+                .expect("a demand in time")
+        };
+
+        engine.set_paused(true);
+        engine.configure_emergency(Some(Duration::from_millis(200)));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(events.try_recv().is_err());
+        engine.set_paused(false);
+        assert_eq!(demand().await, Some(Demand::Song));
+        engine.supply_emergency(track("Gone"), source(Path::new("/gone/song.wav"))).unwrap();
+        assert_eq!(demand().await, Some(Demand::Replacement));
+        engine.supply_emergency(track("Calm"), source(file.path())).unwrap();
+        let EngineEvent::EmergencyBegun(heard) = next(&mut events).await else {
+            panic!("the song must be heard")
+        };
+        assert_eq!(heard.title, "Calm");
+        assert_eq!(demand().await, Some(Demand::Song), "the one after it");
+        tokio::time::sleep(BLOCK_DURATION * 5).await;
+        engine.set_paused(true);
+        assert_eq!(next(&mut events).await, EngineEvent::EmergencyOver);
+        engine.stop();
+        assert_eq!(demand().await, None, "nobody asks after the end");
+
+        let program: Vec<i16> = output.into_iter().flat_map(|block| samples(&block)).collect();
+        // The decoder may round.
+        let heard = program.iter().filter(|sample| (1_999..=2_001).contains(*sample)).count();
+        assert!(heard >= 3 * BLOCK_SAMPLES, "only {heard} samples of the song");
     }
 
     #[tokio::test]

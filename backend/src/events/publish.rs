@@ -1,7 +1,8 @@
 //! Turns state changes from all over the backend into events. What is not
 //! here is published by the code that makes the change: `live/session.rs`
-//! (shows, recordings), `broadcast/output.rs` (mounts) and
-//! `stations/handlers/stream.rs` (start and stop).
+//! (shows, recordings), `broadcast/output.rs` (mounts),
+//! `stations/handlers/stream.rs` (start and stop), `streamer/controller.rs`
+//! (failures of playback) and `streamer/on_air.rs` (emergency songs).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -12,6 +13,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use uuid::Uuid;
 
 use super::{EventBus, EventData, OnAirKind};
+use crate::broadcast::emergency::EmergencyTrack;
 use crate::errors::{AppError, DbResult};
 use crate::listeners::ListenersState;
 use crate::live::LiveStatus;
@@ -145,6 +147,22 @@ impl Announcer {
             started_at: if retitled { Utc::now() } else { live.started_at },
         };
         self.announce(live.broadcast_id, live.title.clone(), event);
+    }
+
+    /// A song stands in for the queue. `id` is new for every time one does.
+    pub fn emergency(&mut self, id: Uuid, track: &EmergencyTrack) {
+        let event = EventData::SongChanged {
+            kind: OnAirKind::Song,
+            queue_item_id: None,
+            song_id: Some(track.song_id),
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            playlist_name: String::new(),
+            duration: track.duration,
+            started_at: Utc::now(),
+        };
+        self.announce(id, String::new(), event);
     }
 
     /// Nothing is audible any more.

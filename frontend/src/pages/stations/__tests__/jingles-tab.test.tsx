@@ -176,6 +176,28 @@ describe("jingle sets", () => {
   }, 20_000);
 });
 
+describe("dates of a jingle", () => {
+  it("shows and changes when it may be on air", async () => {
+    seedJingleSet({
+      id: "a",
+      station_id: "s1",
+      name: "Idents",
+      jingles: [fakeJingle({ name: "Carol", valid_until: "2020-12-26" }), fakeJingle({ name: "Usual" })],
+    });
+    const user = open();
+    const row = (name: string) => screen.findByRole("listitem", { name });
+    expect(within(await row("Carol")).getByText("Expired")).toBeInTheDocument();
+    expect(within(await row("Carol")).getByText(/until Dec 26, 2020/)).toBeInTheDocument();
+    expect(within(await row("Usual")).queryByText("Expired")).not.toBeInTheDocument();
+
+    await openMenu(user, await row("Carol"), "Edit");
+    fireEvent.change(screen.getByLabelText("Valid until"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Valid from"), { target: { value: "2099-12-01" } });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await within(await row("Carol")).findByText("Not valid yet")).toBeInTheDocument();
+  });
+});
+
 describe("jingle rules", () => {
   let saved: SaveJingleRule | undefined;
 
@@ -268,6 +290,43 @@ describe("jingle rules", () => {
     expect(saved).toMatchObject({ mode: "overlay", overlay_offset_ms: 1000, duck_db: 0, trigger: "interval" });
   });
 
+  it("lays a jingle between two songs, with its own times and without ducking", async () => {
+    const user = open();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add rule" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: "Between two songs" }));
+    await choose(user, /Where/, "Between this song and the next one");
+    expect(screen.getByText(/^Longer than 15 s: it starts 5 s before the song ends/)).toBeInTheDocument();
+    expect(screen.getByText(/^Shorter than 15 s/)).toBeInTheDocument();
+
+    const leadIn = screen.getByRole("spinbutton", { name: /^Starts how many seconds/ });
+    const leadOut = screen.getByRole("spinbutton", { name: /^Ends how many seconds/ });
+    await user.clear(leadOut);
+    await user.type(leadOut, "61");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    for (const lead of [leadIn, leadOut]) {
+      await user.clear(lead);
+      await user.type(lead, "0");
+    }
+    // Every clip is longer than nothing.
+    expect(screen.queryByText(/^Shorter than/)).not.toBeInTheDocument();
+    await user.type(leadIn, "{Backspace}2.5");
+
+    await user.click(screen.getByRole("switch", { name: "Turn the music down" }));
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Going out of every song")).toBeInTheDocument();
+    expect(screen.getByText(/music as loud as before$/)).toBeInTheDocument();
+    expect(saved).toMatchObject({
+      mode: "bridge",
+      placement: "after",
+      lead_in_ms: 2500,
+      lead_out_ms: 0,
+      duck: false,
+      duck_db: -12,
+    });
+  });
+
   it("keeps what the panel does not know when a rule is edited", async () => {
     const rule = seedJingleRule({
       station_id: "s1",
@@ -288,6 +347,30 @@ describe("jingle rules", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     const { id: _id, station_id: _station, created_at: _created, updated_at: _updated, ...data } = rule;
     await waitFor(() => expect(saved).toEqual({ ...data, match_artist: "Queen" }));
+  });
+
+  it("saves the holiday rule and the dates of a rule, and names them in the list", async () => {
+    seedJingleRule({ station_id: "s1", set_id: "a", name: "Carols" });
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: "Edit rule: Carols" }));
+    await choose(user, /On holidays/, "Left out");
+    fireEvent.change(screen.getByLabelText("Valid from"), { target: { value: "2020-12-24" } });
+    fireEvent.change(screen.getByLabelText("Valid until"), { target: { value: "2020-12-23" } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Valid until"), { target: { value: "2020-12-26" } });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(saved).toMatchObject({ holiday_rule: "skip", valid_from: "2020-12-24", valid_until: "2020-12-26" }),
+    );
+    expect(await screen.findByText(/not on holidays, Dec 24, 2020 – Dec 26, 2020/)).toBeInTheDocument();
+    expect(screen.getByText("Expired")).toBeInTheDocument();
+  });
+
+  it("warns about a rule whose jingles are all out of date", async () => {
+    seedJingleSet({ id: "b", station_id: "s1", name: "Carols", jingles: [fakeJingle({ valid_until: "2020-12-26" })] });
+    seedJingleRule({ station_id: "s1", set_id: "b" });
+    open();
+    expect(await screen.findByText(/jingles of this set are expired or not valid yet/)).toBeInTheDocument();
   });
 
   it("warns about a rule whose set has nothing to play, and deletes it", async () => {

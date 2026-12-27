@@ -319,13 +319,17 @@ impl Harbor {
         }
         // Clients may try without a password first, to learn how to log in.
         let (username, password) = head.credentials().ok_or(Refusal::Unauthorized)?;
-        let streamer_id = {
+        let login = {
             let _permit = self.password_checks.acquire().await.expect("never closed");
             credentials::verify(&self.db, &station_of(mount), &username, &password).await?
         };
-        match streamer_id {
-            // Deleted in the meantime, if there is no such DJ any more.
-            Some(id) => repository::find_dj(&self.db, id).await?.ok_or(Refusal::Unauthorized),
+        match login {
+            // Deleted or given a new password in the meantime, if there is no
+            // such DJ any more.
+            Some(login) => repository::find_dj(&self.db, login.streamer_id)
+                .await?
+                .filter(|dj| dj.password_hash == login.password_hash)
+                .ok_or(Refusal::Unauthorized),
             None => {
                 self.gate.record_failure(address, Instant::now());
                 Err(Refusal::Unauthorized)
@@ -353,9 +357,12 @@ impl Harbor {
             let on_air = self.stations.connect(dj.station_id, session).await?;
             // The panel disconnects whoever is on air after a change. A change
             // made before that point is noticed here.
-            let dj = repository::find_dj(&self.db, dj.id).await?.ok_or(Refusal::Unauthorized)?;
-            admit(&dj)?;
-            Ok((dj, on_air))
+            let saved = repository::find_dj(&self.db, dj.id).await?.ok_or(Refusal::Unauthorized)?;
+            if saved.password_hash != dj.password_hash {
+                return Err(Refusal::Unauthorized);
+            }
+            admit(&saved)?;
+            Ok((saved, on_air))
         };
         match connected.await {
             Ok((dj, on_air)) => {

@@ -1,8 +1,9 @@
 import type { BlockPosition, QueueBlock, RuleSettings } from "./blocks";
+import type { Validity } from "./calendar";
 
 export type JinglePlaybackOrder = "shuffle" | "random" | "sequential";
 
-export interface Jingle {
+export interface Jingle extends Validity {
   id: string;
   set_id: string;
   name: string;
@@ -32,7 +33,7 @@ export interface JingleSet {
 
 export type SaveJingleSet = Pick<JingleSet, "name" | "playback_order" | "show_title">;
 
-export type UpdateJingle = Partial<Pick<Jingle, "name" | "enabled" | "set_id">>;
+export type UpdateJingle = Partial<Pick<Jingle, "name" | "enabled" | "set_id" | keyof Validity>>;
 
 export interface JingleUploadResult {
   jingles: Jingle[];
@@ -49,6 +50,15 @@ export interface JingleRule extends RuleSettings {
 
 export type SaveJingleRule = Omit<JingleRule, "id" | "station_id" | "created_at" | "updated_at">;
 
+/** A button of the jingle deck. */
+export type DeckJingle = Pick<Jingle, "id" | "name" | "duration_ms">;
+
+export interface DeckSet {
+  id: string;
+  name: string;
+  jingles: DeckJingle[];
+}
+
 /** A set gives its next jingle. */
 export type QueueJingleRequest = BlockPosition & ({ jingle_id: string } | { set_id: string });
 
@@ -56,5 +66,10 @@ export type QueueJingleRequest = BlockPosition & ({ jingle_id: string } | { set_
 export interface QueueJingle extends QueueBlock {
   jingle_id: string;
   set_id: string;
+  /** The name of the campaign for a spot. */
   set_name: string;
+  /** Part of an ad break: a spot, or the opening or closing. */
+  ad_break: boolean;
+  /** Set for spots. */
+  campaign: { id: string; advertiser: string } | null;
 }

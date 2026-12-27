@@ -13,13 +13,14 @@ export interface LiveSettingsForm
 }
 
 export function toForm(settings: LiveSettings): LiveSettingsForm {
-  const { transition_before, transition_after, record, record_format, record_bitrate_kbps } = settings;
+  const { transition_before, transition_after, record, record_format, record_bitrate_kbps, dj_jingles } = settings;
   return {
     transition_before,
     transition_after,
     record,
     record_format,
     record_bitrate_kbps,
+    dj_jingles,
     buffer: String(settings.buffer_ms / 1000),
     before: String(settings.transition_before_ms / 1000),
     after: String(settings.transition_after_ms / 1000),

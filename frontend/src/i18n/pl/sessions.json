@@ -1,0 +1,18 @@
+{
+  "title": "Zalogowane urządzenia",
+  "help": "Wylogowanie urządzenia kończy jego sesję w ciągu kilku sekund. Jeśli któregoś nie rozpoznajesz, zmień też hasło.",
+  "list": "Lista zalogowanych urządzeń",
+  "device": "{{browser}}, {{system}}",
+  "unknown_device": "Nieznane urządzenie",
+  "current": "To urządzenie",
+  "last_used": "Ostatnia aktywność: {{age}}",
+  "signed_in": "Logowanie: {{date}}",
+  "sign_out": "Wyloguj",
+  "sign_out_named": "Wyloguj: {{device}}",
+  "signed_out": "Wylogowano: {{device}}",
+  "sign_out_failed": "Nie udało się wylogować urządzenia",
+  "everywhere": "Wyloguj wszędzie",
+  "everywhere_confirm_title": "Wylogować wszędzie?",
+  "everywhere_confirm": "Na każdym urządzeniu, także na tym, trzeba będzie zalogować się ponownie.",
+  "everywhere_failed": "Nie udało się wylogować wszędzie"
+}

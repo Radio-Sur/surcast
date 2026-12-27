@@ -63,7 +63,7 @@ function Option({
   hint: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <Box>
@@ -71,7 +71,7 @@ function Option({
         control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />}
         label={label}
       />
-      <FormHelperText sx={{ mt: 0, mb: checked ? 1.5 : 0 }}>{hint}</FormHelperText>
+      <FormHelperText sx={{ mt: 0, mb: checked && children ? 1.5 : 0 }}>{hint}</FormHelperText>
       {checked && children}
     </Box>
   );
@@ -156,6 +156,12 @@ export function LiveSettingsCard({ stationId, settings }: { stationId: string; s
             </Box>
           )}
         </Option>
+        <Option
+          label={t("live:dj_jingles")}
+          hint={t("live:dj_jingles_hint")}
+          checked={form.dj_jingles}
+          onChange={(dj_jingles) => change({ dj_jingles })}
+        />
         <Button
           variant="contained"
           sx={{ alignSelf: "flex-start" }}

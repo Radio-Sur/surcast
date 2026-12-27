@@ -11,7 +11,7 @@ use super::recorder::publish;
 use super::repository::{self, StoredRecording, PARTIAL_SUFFIX};
 use crate::errors::AppError;
 
-const INTERRUPTED: &str = "The server stopped during this recording";
+pub(crate) const INTERRUPTED: &str = "The server stopped during this recording";
 
 /// The absolute path of a recording, never outside `root`. `None` when the
 /// file does not exist.
@@ -29,6 +29,12 @@ pub(super) async fn locate(root: &Path, relative: &str) -> std::io::Result<Optio
 
 /// Deletes the file and forgets its path.
 pub(super) async fn delete(db: &PgPool, root: &Path, broadcast_id: Uuid, relative: &str) -> Result<(), AppError> {
+    delete_file(root, relative).await?;
+    repository::clear_recording(db, broadcast_id).await
+}
+
+/// One that is gone already counts as deleted.
+pub(crate) async fn delete_file(root: &Path, relative: &str) -> Result<(), AppError> {
     let deleted = match locate(root, relative).await {
         Ok(Some(path)) => tokio::fs::remove_file(path).await,
         Ok(None) => Ok(()),
@@ -37,8 +43,7 @@ pub(super) async fn delete(db: &PgPool, root: &Path, broadcast_id: Uuid, relativ
     deleted.map_err(|error| {
         tracing::error!(recording = relative, %error, "failed to delete a recording");
         AppError::internal("Failed to delete a recording".into())
-    })?;
-    repository::clear_recording(db, broadcast_id).await
+    })
 }
 
 /// Deletes recordings of broadcasts that ended more than `days` ago. 0 keeps
@@ -92,13 +97,15 @@ pub(super) async fn recover(db: &PgPool, recordings_dir: &Path) -> Result<(), Ap
     Ok(())
 }
 
-struct Recovered {
-    path: Option<String>,
-    bytes: i64,
-    modified: DateTime<Utc>,
+pub(crate) struct Recovered {
+    pub path: Option<String>,
+    pub bytes: i64,
+    /// The last write.
+    pub modified: DateTime<Utc>,
 }
 
-async fn recover_file(root: &Path, partial: &str) -> std::io::Result<Option<Recovered>> {
+/// Completes what a crash left of a recording. `None` when there is no file.
+pub(crate) async fn recover_file(root: &Path, partial: &str) -> std::io::Result<Option<Recovered>> {
     let name = partial.strip_suffix(PARTIAL_SUFFIX).unwrap_or(partial);
     // The crash may also have come between renaming and saving.
     for candidate in [partial, name] {

@@ -7,8 +7,12 @@ import pl from "@/i18n/pl/logs.json";
 import { actionName } from "../action-name";
 
 const DOCS = path.resolve(process.cwd(), "../backend/static");
-/** The backend does not record them, see `NOT_CHANGES` in logs/audit.rs, and renewing a session is no sign-in. */
-const NOT_RECORDED = /\/(count|preview|conflicts|assist)$|^POST (admin\/icecast\/test|auth\/refresh)$/;
+/**
+ * The backend does not record them, see `NOT_CHANGES` in logs/audit.rs. Renewing a session is no sign-in, and what
+ * DJs do on their page after signing in changes nothing in the panel.
+ */
+const NOT_RECORDED =
+  /\/(count|preview|conflicts|assist)$|^POST (admin\/icecast\/test|auth\/refresh|dj\/(logout|jingles\/(play|stop)))$/;
 
 it("has a name for every documented change in both languages", () => {
   const areas = readdirSync(`${DOCS}/openapi`).filter((name) => name.endsWith(".json"));

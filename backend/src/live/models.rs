@@ -1,9 +1,10 @@
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, Days, NaiveDateTime, NaiveTime, TimeDelta, Utc};
+use chrono::{DateTime, Datelike, Days, LocalResult, NaiveDateTime, NaiveTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize, Serializer};
 use uuid::Uuid;
 
+use super::LiveStatus;
 use crate::broadcast::format::{AudioFormat, Container, EncoderSpec};
 use crate::broadcast::mixer::LiveTransition;
 use crate::errors::AppError;
@@ -20,6 +21,18 @@ pub struct LiveSettings {
     pub record: bool,
     pub record_format: AudioFormat,
     pub record_bitrate_kbps: i32,
+    /// Whether DJs may play jingles from their page while on air. Written
+    /// through [`SaveLiveSettings`].
+    #[serde(skip_deserializing)]
+    pub dj_jingles: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveLiveSettings {
+    #[serde(flatten)]
+    pub settings: LiveSettings,
+    /// Clients written before it existed leave it out, which changes nothing.
+    pub dj_jingles: Option<bool>,
 }
 
 impl Default for LiveSettings {
@@ -35,6 +48,7 @@ impl Default for LiveSettings {
             record: false,
             record_format: AudioFormat::Mp3,
             record_bitrate_kbps: 192,
+            dj_jingles: true,
         }
     }
 }
@@ -124,6 +138,15 @@ impl ScheduleEntry {
             (start <= at && at < end).then_some(end)
         })
     }
+
+    /// The first beginning of this slot after `from`.
+    fn start_after(&self, from: NaiveDateTime) -> Option<NaiveDateTime> {
+        (0..=7).find_map(|days| {
+            let day = from.date().checked_add_days(Days::new(days))?;
+            let start = day.and_time(self.start_time);
+            (day.weekday().num_days_from_monday() as i16 == self.day_of_week && start > from).then_some(start)
+        })
+    }
 }
 
 /// Until when a DJ who may be on air at `now` may stay, or `None` outside the
@@ -139,6 +162,54 @@ pub fn slot_end(schedule: &[ScheduleEntry], now: NaiveDateTime) -> Option<NaiveD
             None => return end,
         }
     }
+}
+
+/// The slot a DJ is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct CurrentSlot<T> {
+    /// `None` when the schedule has no gaps.
+    pub ends_at: Option<T>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct NextSlot<T> {
+    pub starts_at: T,
+    pub ends_at: T,
+}
+
+/// The slot that covers `now` and the one after the following gap. Slots that
+/// touch or overlap count as one, as in [`slot_end`].
+pub fn slots_at(schedule: &[ScheduleEntry], now: NaiveDateTime) -> (Option<CurrentSlot<NaiveDateTime>>, Option<NextSlot<NaiveDateTime>>) {
+    let end = slot_end(schedule, now);
+    // What covers a whole week covers every week.
+    if end.is_some_and(|end| end - now >= TimeDelta::days(7)) {
+        return (Some(CurrentSlot { ends_at: None }), None);
+    }
+    let next = schedule
+        .iter()
+        .filter_map(|entry| entry.start_after(end.unwrap_or(now)))
+        .min()
+        .and_then(|starts_at| {
+            Some(NextSlot {
+                starts_at,
+                ends_at: slot_end(schedule, starts_at)?,
+            })
+        });
+    (end.map(|end| CurrentSlot { ends_at: Some(end) }), next)
+}
+
+/// The moment after `now` at which the clock shows `time`. `local` looks a
+/// time up in the time zone.
+pub fn moment(time: NaiveDateTime, now: DateTime<Utc>, local: impl Fn(&NaiveDateTime) -> LocalResult<DateTime<Utc>>) -> DateTime<Utc> {
+    // An hour skipped in spring is over the moment it would begin.
+    (0..=180)
+        .find_map(|minutes| match local(&(time + TimeDelta::minutes(minutes))) {
+            LocalResult::None => None,
+            LocalResult::Single(at) => Some(at),
+            // An hour that is repeated in autumn.
+            LocalResult::Ambiguous(first, second) => Some(if first > now { first } else { second }),
+        })
+        .unwrap_or_else(|| time.and_utc())
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -230,6 +301,63 @@ pub struct BroadcastPage {
 pub struct RecordingQuery {
     #[serde(default)]
     pub download: u8,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DjLoginRequest {
+    /// Slug or id.
+    pub station: String,
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DjSession {
+    pub token: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DjStation {
+    pub id: Uuid,
+    pub name: String,
+    /// Nobody can connect to a station that is not started.
+    pub is_started: bool,
+}
+
+/// Everything to type into the DJ software except the password.
+#[derive(Debug, Serialize)]
+pub struct DjConnection {
+    /// From the public address of the panel, `None` when it is not set.
+    pub host: Option<String>,
+    pub port: u16,
+    pub mount: String,
+    pub username: String,
+    pub formats: [AudioFormat; 5],
+}
+
+/// The content of the DJ page.
+#[derive(Debug, Serialize)]
+pub struct DjStatus {
+    /// The clock of the server, by which the other times are meant.
+    pub now: DateTime<Utc>,
+    pub id: Uuid,
+    pub name: String,
+    pub station: DjStation,
+    pub live_enabled: bool,
+    pub connection: DjConnection,
+    /// The server disconnects DJs at the end of their slot.
+    pub enforce_schedule: bool,
+    pub current_slot: Option<CurrentSlot<DateTime<Utc>>>,
+    pub next_slot: Option<NextSlot<DateTime<Utc>>>,
+    pub on_air: Option<LiveStatus>,
+    pub jingles_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DjRecordingsQuery {
+    pub page: Option<i64>,
+    pub per_page: Option<i64>,
 }
 
 #[cfg(test)]
@@ -325,5 +453,86 @@ mod tests {
         }
         .validate()
         .unwrap();
+    }
+
+    #[test]
+    fn between_shows_the_next_slot_is_the_closest_one() {
+        let schedule = [slot(0, "20:00", "22:00"), slot(3, "08:00", "09:00")];
+        let thursday = NextSlot {
+            starts_at: at("04 08:00"),
+            ends_at: at("04 09:00"),
+        };
+        let monday = NextSlot {
+            starts_at: at("08 20:00"),
+            ends_at: at("08 22:00"),
+        };
+        assert_eq!(slots_at(&schedule, at("01 22:00")), (None, Some(thursday)));
+        assert_eq!(slots_at(&schedule, at("04 09:00")), (None, Some(monday)));
+        assert_eq!(slots_at(&[], at("01 12:00")), (None, None));
+    }
+
+    #[test]
+    fn a_weekly_slot_is_its_own_successor() {
+        let schedule = [slot(0, "20:00", "22:00")];
+        let current = CurrentSlot {
+            ends_at: Some(at("01 22:00")),
+        };
+        let next = NextSlot {
+            starts_at: at("08 20:00"),
+            ends_at: at("08 22:00"),
+        };
+        assert_eq!(slots_at(&schedule, at("01 20:00")), (Some(current), Some(next)));
+    }
+
+    #[test]
+    fn time_left_runs_past_midnight_and_through_adjacent_slots() {
+        // Sunday night into Monday, then straight on until 4:00.
+        let schedule = [slot(6, "22:00", "02:00"), slot(0, "02:00", "04:00"), slot(0, "05:00", "06:00")];
+        let (current, next) = slots_at(&schedule, at("07 23:55"));
+        assert_eq!(current.unwrap().ends_at, Some(at("08 04:00")));
+        let expected = NextSlot {
+            starts_at: at("08 05:00"),
+            ends_at: at("08 06:00"),
+        };
+        assert_eq!(next, Some(expected), "the adjacent slot is not the next one");
+        assert_eq!(slots_at(&schedule, at("08 01:00")).0, current, "the same show after midnight");
+
+        let (current, next) = slots_at(&schedule, at("08 06:00"));
+        assert_eq!(current, None);
+        let expected = NextSlot {
+            starts_at: at("14 22:00"),
+            ends_at: at("15 04:00"),
+        };
+        assert_eq!(next, Some(expected));
+    }
+
+    #[test]
+    fn a_schedule_without_gaps_has_no_end_and_nothing_after_it() {
+        let schedule: Vec<_> = (0..7).map(|day| slot(day, "00:00", "00:00")).collect();
+        assert_eq!(slots_at(&schedule, at("01 21:00")), (Some(CurrentSlot { ends_at: None }), None));
+    }
+
+    #[test]
+    fn clock_changes_move_the_moment_of_a_slot() {
+        let utc = |text: &str| at(text).and_utc();
+        // From UTC+1 to UTC+2: 2:00 to 3:00 does not exist.
+        let spring = |time: &NaiveDateTime| {
+            if *time < at("10 02:00") {
+                LocalResult::Single((*time - TimeDelta::hours(1)).and_utc())
+            } else if *time < at("10 03:00") {
+                LocalResult::None
+            } else {
+                LocalResult::Single((*time - TimeDelta::hours(2)).and_utc())
+            }
+        };
+        assert_eq!(moment(at("10 01:30"), utc("10 00:00"), spring), utc("10 00:30"));
+        assert_eq!(moment(at("10 02:30"), utc("10 00:00"), spring), utc("10 01:00"));
+        assert_eq!(moment(at("10 04:00"), utc("10 00:00"), spring), utc("10 02:00"));
+
+        // Back again: 2:00 to 3:00 comes twice.
+        let autumn =
+            |time: &NaiveDateTime| LocalResult::Ambiguous((*time - TimeDelta::hours(2)).and_utc(), (*time - TimeDelta::hours(1)).and_utc());
+        assert_eq!(moment(at("10 02:30"), utc("10 00:10"), autumn), utc("10 00:30"));
+        assert_eq!(moment(at("10 02:30"), utc("10 00:40"), autumn), utc("10 01:30"));
     }
 }

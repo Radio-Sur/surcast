@@ -111,6 +111,8 @@ describe("QueueSection", () => {
           artist: "Test Artist",
           duration: 200,
           live: null,
+          recovering: false,
+          emergency: null,
         }}
         connected={true}
         playing={true}
@@ -284,8 +286,11 @@ describe("QueueSection", () => {
         placement: "after",
         mode: "overlay",
         overlay_offset_ms: 2500,
+        duck: true,
         duck_db: -20,
         overlay_target: "song",
+        lead_in_ms: 5000,
+        lead_out_ms: 10_000,
       }),
     );
   });
@@ -352,6 +357,36 @@ describe("QueueSection", () => {
     await user.click(within(jingle).getByRole("button", { name: "Actions" }));
     expect(await screen.findByRole("menuitem", { name: "Insert TTS before" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Generate again" })).not.toBeInTheDocument();
+  });
+
+  it("marks the rows of an ad break and keeps them together", async () => {
+    const user = renderQueue({
+      played: [],
+      nowPlaying: null,
+      upcoming: [
+        // The song before the break is on air.
+        fakeJingleBlock({ id: "o", title: "Ad ident" }, { ad_break: true, anchor_item_id: "gone", placement: "after" }),
+        fakeJingleBlock(
+          { id: "s", title: "Sale" },
+          {
+            ad_break: true,
+            anchor_item_id: "gone",
+            placement: "after",
+            set_name: "Spring",
+            campaign: { id: "c", advertiser: "Acme" },
+          },
+        ),
+        fakeQueueItem({ id: "a", title: "Song A" }),
+      ],
+    });
+    expect(screen.getAllByText("ad")).toHaveLength(2);
+    expect(screen.getByText("Acme · Spring")).toBeInTheDocument();
+    expect(screen.getByText("Jingle · Idents")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move (Sale|Ad ident)/ })).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Actions" })[1]);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /^Insert/ })).not.toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
   });
 
   it("carries overlays along when their song moves", async () => {

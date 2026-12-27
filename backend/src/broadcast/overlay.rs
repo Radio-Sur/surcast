@@ -3,6 +3,10 @@
 //! it. Pure sample arithmetic like [`super::mixer`], which it is a part of;
 //! the clips are decoded elsewhere ([`super::clip`]).
 //!
+//! A bridge is a clip over the end of one item and the beginning of the next.
+//! The playout may wait for it, so unlike other clips it stops and goes on with
+//! the program in a pause, and is heard out when the queue ends.
+//!
 //! Lengths and times are in frames.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,6 +28,9 @@ const PREROLL: usize = 5;
 /// How long a clip that fell due during another one may wait for its turn, 2
 /// minutes. As much as `schedule` rules allow.
 const FOLLOW_LIMIT: u64 = 120 * super::SAMPLE_RATE as u64;
+/// How long before its start a bridge cannot be taken back any more, 4 s. By
+/// then the playout may have mixed the time in which it waits for the clip.
+const COMMITMENT: i64 = 4 * super::SAMPLE_RATE as i64;
 /// Decoded blocks that wait for the mixer, 10 s. Bounds the memory of a clip,
 /// however long it is.
 pub(super) const DECODED_BLOCKS: usize = 500;
@@ -35,6 +42,9 @@ pub(crate) struct Place {
     pub start: i64,
     /// Where the next item starts, or this one ends. `None` while unknown.
     pub end: Option<i64>,
+    /// Where this one has ended. The next one may start before that, or wait
+    /// after it. `None` while unknown.
+    pub over: Option<i64>,
 }
 
 /// When a clip starts.
@@ -47,6 +57,9 @@ pub(crate) enum Cue {
     /// So that it ends `offset` before the end of an item. At once when there
     /// is not enough time left.
     End { item: Uuid, offset: u32 },
+    /// A bridge: this long after an item has ended, or before when negative.
+    /// Later when it is not ready, but not once the next item has begun.
+    Bridge { item: Uuid, start: i64 },
 }
 
 /// Decoded audio that arrives while it is played.
@@ -59,7 +72,7 @@ pub(crate) struct Clip {
     heard: usize,
 }
 
-enum Supply {
+pub(super) enum Supply {
     /// So many frames are there in one piece.
     Ready(usize),
     /// The decoder is behind.
@@ -78,16 +91,22 @@ impl Clip {
         }
     }
 
-    fn can_start(&self) -> bool {
+    pub(super) fn can_start(&self) -> bool {
         let decoded = self.blocks.len();
         decoded >= PREROLL || (decoded > 0 && self.blocks.is_closed())
+    }
+
+    /// Whether nothing was decoded and nothing will be.
+    pub(super) fn has_failed(&self) -> bool {
+        // In this order: the last block arrives before the end.
+        self.blocks.is_closed() && self.blocks.is_empty()
     }
 
     fn length(&self) -> i64 {
         self.length.load(Ordering::Relaxed) as i64
     }
 
-    fn supply(&mut self) -> Supply {
+    pub(super) fn supply(&mut self) -> Supply {
         if self.heard == BLOCK_FRAMES {
             match self.blocks.try_recv() {
                 Ok(block) => {
@@ -99,6 +118,13 @@ impl Clip {
             }
         }
         Supply::Ready(BLOCK_FRAMES - self.heard)
+    }
+
+    /// The next frames, not more than [`Self::supply`] has ready.
+    pub(super) fn take(&mut self, frames: usize) -> &[i16] {
+        let from = self.heard;
+        self.heard += frames;
+        &self.block[from * CHANNELS..self.heard * CHANNELS]
     }
 }
 
@@ -115,10 +141,17 @@ struct Waiting {
     /// Set once it fell due during another clip: it follows that one, even if
     /// what it was meant for is over by then. In frames.
     expires_in: Option<u64>,
+    /// The item before the boundary of a bridge. Its cue does not tell any more
+    /// once it follows another clip.
+    bridge: Option<Uuid>,
+    /// It will be heard, and cannot be taken back.
+    is_taken: bool,
 }
 
 struct Playing {
     overlay: Overlay,
+    /// See [`Waiting::bridge`].
+    bridge: Option<Uuid>,
     /// What is left of the fade before the clip.
     lead: usize,
     /// What is left of the clip once it was cut off.
@@ -133,6 +166,8 @@ pub(super) struct Overlays {
     /// Those that follow the one that is heard come first, in their order.
     waiting: Vec<Waiting>,
     playing: Option<Playing>,
+    /// The bridge that is heard stands still, like the program.
+    is_held: bool,
     /// The last one that began, which must not begin again.
     begun: Option<Uuid>,
     program: Volume,
@@ -144,22 +179,41 @@ impl Overlays {
         Self {
             waiting: Vec::new(),
             playing: None,
+            is_held: false,
             begun: None,
             program: Volume::FULL,
-            limiter: Limiter { gain: 1.0 },
+            limiter: Limiter::OPEN,
         }
     }
 
     pub fn add(&mut self, overlay: Overlay) {
         let is_known = self.begun == Some(overlay.id) || self.waiting.iter().any(|waiting| waiting.overlay.id == overlay.id);
-        if !is_known {
-            self.waiting.push(Waiting { overlay, expires_in: None });
+        if is_known {
+            return;
         }
+        // The bridges over one boundary stay in the order they are heard in.
+        let mut index = self.waiting.len();
+        let mut bridge = None;
+        if let Cue::Bridge { item, start } = overlay.cue {
+            let is_later = |waiting: &Waiting| match waiting.overlay.cue {
+                Cue::Bridge { item: other, start: later } => other == item && later > start,
+                _ => false,
+            };
+            index = self.waiting.iter().position(is_later).unwrap_or(index);
+            bridge = Some(item);
+        }
+        let waiting = Waiting {
+            overlay,
+            expires_in: None,
+            bridge,
+            is_taken: false,
+        };
+        self.waiting.insert(index, waiting);
     }
 
-    /// Takes back a clip, unless it is heard or will follow the one that is.
+    /// Takes back a clip, unless it is heard or will be for certain.
     pub fn remove(&mut self, id: Uuid) -> Option<Overlay> {
-        let is_free = |waiting: &Waiting| waiting.overlay.id == id && waiting.expires_in.is_none();
+        let is_free = |waiting: &Waiting| waiting.overlay.id == id && !waiting.is_taken;
         let index = self.waiting.iter().position(is_free)?;
         Some(self.waiting.remove(index).overlay)
     }
@@ -168,18 +222,20 @@ impl Overlays {
     pub fn yield_to_dj(&mut self, events: &mut Vec<MixerEvent>) {
         self.cut_off();
         self.waiting.retain(|waiting| {
-            if waiting.expires_in.is_some() {
+            if waiting.is_taken {
                 events.push(MixerEvent::OverlayOver(waiting.overlay.id));
             }
-            waiting.expires_in.is_none()
+            !waiting.is_taken
         });
     }
 
     /// Fades out the clip that is heard, and stops turning the program down at
     /// once: what comes next is not what the clip was laid over.
     pub fn cut_off(&mut self) {
+        // One that stands still is silent already.
+        let release = if self.is_held { 0 } else { RELEASE };
         if let Some(playing) = &mut self.playing {
-            playing.release.get_or_insert(RELEASE);
+            playing.release.get_or_insert(release);
         }
         self.program = Volume::FULL;
     }
@@ -190,12 +246,22 @@ impl Overlays {
         if self.playing.is_none() && self.waiting.is_empty() {
             return usize::MAX;
         }
-        while let Some(index) = self.waiting.iter().position(|waiting| waiting.expires_in == Some(0)) {
-            events.push(MixerEvent::OverlayOver(self.waiting.remove(index).overlay.id));
-        }
+        self.give_up(playout, events);
         let is_open = playout.is_open();
-        if !is_open && self.playing.as_ref().is_some_and(|playing| playing.release.is_none()) {
+        let is_paused = playout.is_paused();
+        let is_heard = self.playing.as_ref().is_some_and(|playing| playing.release.is_none());
+        let is_bridge = self.playing.as_ref().is_some_and(|playing| playing.bridge.is_some());
+        if is_heard && is_bridge && is_paused {
+            self.is_held = true;
+            return usize::MAX;
+        }
+        // Without a pause the queue has ended, and a bridge may finish.
+        if is_heard && !is_open && (!is_bridge || self.is_held) {
             self.cut_off();
+        }
+        self.is_held = false;
+        if is_open {
+            self.commit(playout, events);
         }
         if let Some(playing) = &mut self.playing {
             match playing.unchanged_frames() {
@@ -209,15 +275,20 @@ impl Overlays {
                 }
             }
         }
-        let next = if is_open && may_begin { self.next(playout) } else { None };
+        let next = if may_begin && !is_paused {
+            self.next(playout, |waiting| is_open || waiting.is_following_bridge())
+        } else {
+            None
+        };
         match next {
             Some((0, index, lead)) => {
-                let Waiting { overlay, .. } = self.waiting.remove(index);
+                let Waiting { overlay, bridge, .. } = self.waiting.remove(index);
                 events.push(MixerEvent::OverlayBegun(overlay.id));
                 self.begun = Some(overlay.id);
                 self.program.fade_to(overlay.duck);
                 let playing = self.playing.insert(Playing {
                     overlay,
+                    bridge,
                     lead,
                     release: None,
                     sounds: false,
@@ -236,40 +307,80 @@ impl Overlays {
         }
     }
 
-    /// Clips that would have to begin while another one is heard follow it.
-    fn line_up(&mut self, playout: &dyn PcmSource, events: &mut Vec<MixerEvent>) {
-        if self.playing.as_ref().is_none_or(|playing| playing.release.is_some()) {
-            return;
+    /// Reports the clips that will not be heard: those that waited for too
+    /// long, and bridges that cannot be decoded or whose item was skipped.
+    fn give_up(&mut self, playout: &dyn PcmSource, events: &mut Vec<MixerEvent>) {
+        self.waiting.retain(|waiting| {
+            let is_lost = match (waiting.expires_in, waiting.bridge) {
+                (Some(left), _) => left == 0,
+                (None, Some(item)) => waiting.overlay.clip.has_failed() || waiting.is_taken && playout.place(item).is_none(),
+                (None, None) => false,
+            };
+            if is_lost {
+                events.push(MixerEvent::OverlayOver(waiting.overlay.id));
+            }
+            !is_lost
+        });
+    }
+
+    /// Keeps the bridges that are about to be heard.
+    fn commit(&mut self, playout: &dyn PcmSource, events: &mut Vec<MixerEvent>) {
+        for index in 0..self.waiting.len() {
+            let waiting = &self.waiting[index];
+            if waiting.bridge.is_none() || waiting.is_taken || !waiting.overlay.clip.can_start() {
+                continue;
+            }
+            if self.frames_until(index, playout).is_some_and(|until| until <= COMMITMENT) {
+                self.waiting[index].take(events);
+            }
         }
+    }
+
+    /// Clips that would have to begin while another one is heard follow it. So
+    /// do the other bridges over the same boundary, whenever they are ready.
+    fn line_up(&mut self, playout: &dyn PcmSource, events: &mut Vec<MixerEvent>) {
+        let Some(playing) = self.playing.as_ref().filter(|playing| playing.release.is_none()) else {
+            return;
+        };
+        let boundary = playing.bridge;
         let mut following = self.waiting.iter().take_while(|waiting| waiting.expires_in.is_some()).count();
         let others = following..self.waiting.len();
         for index in others {
-            let until = self.frames_until(index, playout).map(|until| u64::try_from(until).unwrap_or(0));
-            let Some(until) = until.filter(|until| *until <= FADE as u64) else {
-                continue;
+            let waiting = &self.waiting[index];
+            let is_same_boundary = boundary.is_some() && waiting.bridge == boundary;
+            let until = if is_same_boundary {
+                waiting.overlay.clip.can_start().then_some(0)
+            } else {
+                let until = self.frames_until(index, playout);
+                until
+                    .map(|until| u64::try_from(until).unwrap_or(0))
+                    .filter(|until| *until <= FADE as u64)
             };
+            let Some(until) = until else { continue };
             let mut next = self.waiting.remove(index);
             next.overlay.cue = Cue::After(until);
-            next.expires_in = Some(FOLLOW_LIMIT);
-            events.push(MixerEvent::OverlayTaken(next.overlay.id));
+            // The next item waits for all of them.
+            next.expires_in = Some(if is_same_boundary { u64::MAX } else { FOLLOW_LIMIT });
+            next.take(events);
             self.waiting.insert(following, next);
             following += 1;
         }
     }
 
-    /// The clip that begins first: in how many frames, its index, and how much
-    /// of it is the fade before it sounds.
-    fn next(&self, playout: &dyn PcmSource) -> Option<(usize, usize, usize)> {
+    /// The clip that begins first among those that may: in how many frames, its
+    /// index, and how much of it is the fade before it sounds.
+    fn next(&self, playout: &dyn PcmSource, may_begin: impl Fn(&Waiting) -> bool) -> Option<(usize, usize, usize)> {
         let ready = self
             .waiting
             .iter()
             .enumerate()
-            .filter(|(_, waiting)| waiting.overlay.clip.can_start());
+            .filter(|(_, waiting)| waiting.overlay.clip.can_start() && may_begin(waiting));
         ready
             .filter_map(|(index, waiting)| {
                 let until = usize::try_from(self.frames_until(index, playout)?).unwrap_or(0);
-                // A program that is down already stays there until then.
-                let lead = if self.program.is_at(waiting.overlay.duck) {
+                // A program that is down already stays there until then, and no
+                // fade makes a pause between two bridges.
+                let lead = if self.program.is_at(waiting.overlay.duck) || waiting.is_following_bridge() {
                     until.min(FADE)
                 } else {
                     FADE
@@ -306,6 +417,12 @@ impl Overlays {
                     .sum();
                 Some((place.end? - i64::from(offset) - lengths).max(place.start))
             }
+            Cue::Bridge { item, start } => {
+                let place = playout.place(item)?;
+                let over = place.over?;
+                let next_begins = place.end.unwrap_or(over);
+                (over.max(next_begins) > 0).then(|| (over + start).max(place.start))
+            }
         }
     }
 
@@ -314,6 +431,9 @@ impl Overlays {
     pub fn mix(&mut self, out: &mut [i16]) {
         let frames = out.len() / CHANNELS;
         for waiting in &mut self.waiting {
+            if self.is_held && waiting.bridge.is_some() {
+                continue;
+            }
             if let Cue::After(left) = &mut waiting.overlay.cue {
                 *left = left.saturating_sub(frames as u64);
             }
@@ -321,24 +441,47 @@ impl Overlays {
                 *left = left.saturating_sub(frames as u64);
             }
         }
-        if self.playing.is_none() && self.program.is_full() && self.limiter.gain == 1.0 {
+        if self.is_held {
             return;
         }
-        // Counts down to silence once the clip was cut off.
         let mut release = self.playing.as_ref().and_then(|playing| playing.release);
         let voice = self.playing.as_mut().map_or(&[][..], |playing| playing.take(frames));
-        let mut voice = voice.chunks_exact(CHANNELS);
-        for frame in out.chunks_exact_mut(CHANNELS) {
-            let volume = self.program.next();
-            let voice = voice.next().unwrap_or(&[0; CHANNELS]);
-            let fade = release.map_or(1.0, |left| left as f32 / RELEASE as f32);
-            release = release.map(|left| left.saturating_sub(1));
-            let sum = [0, 1].map(|channel| f32::from(frame[channel]) * volume + f32::from(voice[channel]) * fade);
-            frame.copy_from_slice(&self.limiter.limit(sum));
-        }
+        lay_over(out, voice, &mut release, &mut self.program, &mut self.limiter);
         if let Some(playing) = &mut self.playing {
             playing.release = release;
         }
+    }
+}
+
+impl Waiting {
+    /// Whether it is a bridge whose turn comes with the end of another clip.
+    fn is_following_bridge(&self) -> bool {
+        self.bridge.is_some() && self.expires_in.is_some()
+    }
+
+    fn take(&mut self, events: &mut Vec<MixerEvent>) {
+        if !self.is_taken {
+            self.is_taken = true;
+            events.push(MixerEvent::OverlayTaken(self.overlay.id));
+        }
+    }
+}
+
+/// Mixes a clip into `out`, whose volume follows `program`. `voice` may be
+/// shorter, or empty while the clip is not heard. `release` counts down to
+/// silence once the clip was cut off.
+pub(super) fn lay_over(out: &mut [i16], voice: &[i16], release: &mut Option<usize>, program: &mut Volume, limiter: &mut Limiter) {
+    if voice.is_empty() && release.is_none() && program.is_full() && limiter.gain == 1.0 {
+        return;
+    }
+    let mut voice = voice.chunks_exact(CHANNELS);
+    for frame in out.chunks_exact_mut(CHANNELS) {
+        let volume = program.next();
+        let voice = voice.next().unwrap_or(&[0; CHANNELS]);
+        let fade = release.map_or(1.0, |left| left as f32 / RELEASE as f32);
+        *release = release.map(|left| left.saturating_sub(1));
+        let sum = [0, 1].map(|channel| f32::from(frame[channel]) * volume + f32::from(voice[channel]) * fade);
+        frame.copy_from_slice(&limiter.limit(sum));
     }
 }
 
@@ -371,23 +514,20 @@ impl Playing {
         if !self.sounds {
             return &[];
         }
-        let clip = &mut self.overlay.clip;
-        let from = clip.heard;
-        clip.heard += frames;
-        &clip.block[from * CHANNELS..clip.heard * CHANNELS]
+        self.overlay.clip.take(frames)
     }
 }
 
 /// Volume of the program, changed in a straight line.
-struct Volume {
-    target: f32,
+pub(super) struct Volume {
+    pub target: f32,
     /// Frames until the target is reached.
     left: usize,
     step: f32,
 }
 
 impl Volume {
-    const FULL: Self = Self {
+    pub const FULL: Self = Self {
         target: 1.0,
         left: 0,
         step: 0.0,
@@ -401,7 +541,7 @@ impl Volume {
         self.left == 0 && self.target == volume
     }
 
-    fn fade_to(&mut self, target: f32) {
+    pub fn fade_to(&mut self, target: f32) {
         let now = self.now();
         self.left = if self.is_at(target) { 0 } else { FADE };
         self.step = (target - now) / FADE as f32;
@@ -421,11 +561,13 @@ impl Volume {
 
 /// Keeps the sum of program and clip within what a sample can hold. Turns
 /// everything down at once when it would not fit, and slowly up again.
-struct Limiter {
+pub(super) struct Limiter {
     gain: f32,
 }
 
 impl Limiter {
+    /// Leaves everything as it is.
+    pub const OPEN: Self = Self { gain: 1.0 };
     const MAX: f32 = i16::MAX as f32;
     /// Per frame; from silence to full volume in a second.
     const RECOVERY: f32 = 1.0 / super::SAMPLE_RATE as f32;
@@ -453,8 +595,12 @@ mod tests {
     struct Playout {
         level: i16,
         open: bool,
+        paused: bool,
         position: i64,
-        places: Vec<(Uuid, i64, Option<i64>)>,
+        /// Counted from the first frame.
+        places: Vec<(Uuid, Place)>,
+        /// The next item waits in these frames.
+        gap: std::ops::Range<i64>,
     }
 
     impl PcmSource for Playout {
@@ -462,8 +608,10 @@ mod tests {
             if !self.open {
                 return 0;
             }
-            out.fill(self.level);
-            self.position += (out.len() / CHANNELS) as i64;
+            for frame in out.chunks_exact_mut(CHANNELS) {
+                frame.fill(if self.gap.contains(&self.position) { 0 } else { self.level });
+                self.position += 1;
+            }
             out.len()
         }
 
@@ -471,11 +619,16 @@ mod tests {
             self.open
         }
 
+        fn is_paused(&self) -> bool {
+            self.paused
+        }
+
         fn place(&self, item: Uuid) -> Option<Place> {
-            let (_, start, end) = self.places.iter().find(|(id, ..)| *id == item)?;
+            let (_, place) = self.places.iter().find(|(id, _)| *id == item)?;
             Some(Place {
-                start: start - self.position,
-                end: end.map(|end| end - self.position),
+                start: place.start - self.position,
+                end: place.end.map(|end| end - self.position),
+                over: place.over.map(|over| over - self.position),
             })
         }
     }
@@ -493,8 +646,10 @@ mod tests {
                 playout: Playout {
                     level: SONG,
                     open: true,
+                    paused: false,
                     position: 0,
                     places: Vec::new(),
+                    gap: 0..0,
                 },
                 events: Vec::new(),
             }
@@ -502,8 +657,23 @@ mod tests {
 
         fn item(&mut self, start: i64, end: Option<i64>) -> Uuid {
             let id = Uuid::new_v4();
-            self.playout.places.push((id, start, end));
+            self.playout.places.push((id, Place { start, end, over: end }));
             id
+        }
+
+        /// An item that begins now and lasts so long. The next one waits.
+        fn item_before_a_wait(&mut self, length: usize, wait: usize) -> Uuid {
+            let (over, end) = (length as i64, (length + wait) as i64);
+            let id = self.item(0, Some(end));
+            self.playout.places[0].1.over = Some(over);
+            self.playout.gap = over..end;
+            id
+        }
+
+        /// A bridge that starts `lead_in` before the end of `item`.
+        fn bridge(&mut self, item: Uuid, lead_in: usize, level: i16, blocks: usize) -> Uuid {
+            let start = -(lead_in as i64);
+            self.overlay(Cue::Bridge { item, start }, 0.5, level, blocks)
         }
 
         /// Adds a clip at a constant level, and returns its id.
@@ -867,6 +1037,191 @@ mod tests {
             10,
         );
         assert_eq!(sounding(&studio.render(2 * SECOND), SONG / 2, 300).start, SECOND - 1);
+    }
+
+    #[test]
+    fn a_bridge_lies_over_the_end_of_one_item_and_the_beginning_of_the_next() {
+        // Leads of 1 s and 0.5 s, and a clip that is longer, equal and shorter.
+        for (blocks, wait) in [(100, SECOND / 2), (75, 0), (25, 0)] {
+            let mut studio = Studio::new();
+            let item = studio.item_before_a_wait(4 * SECOND, wait);
+            let id = studio.bridge(item, SECOND, 300, blocks);
+            let program = studio.render(8 * SECOND);
+
+            let (start, over) = (3 * SECOND, 4 * SECOND);
+            let end = start + blocks * BLOCK_FRAMES;
+            assert!(program[..start - FADE].iter().all(|sample| *sample == SONG), "{blocks} blocks");
+            assert_eq!(program[start - 1], SONG / 2, "{blocks} blocks");
+            for (frame, sample) in program.iter().enumerate().take(end).skip(start) {
+                let is_alone = (over..over + wait).contains(&frame);
+                assert_eq!(
+                    *sample,
+                    if is_alone { 300 } else { SONG / 2 + 300 },
+                    "{blocks} blocks, frame {frame}"
+                );
+            }
+            assert!(program[end + FADE - 1..].iter().all(|sample| *sample == SONG), "{blocks} blocks");
+            assert_eq!(
+                studio.events(),
+                [
+                    MixerEvent::OverlayTaken(id),
+                    MixerEvent::OverlayBegun(id),
+                    MixerEvent::OverlayOver(id)
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_bridge_without_leads_is_heard_alone_between_the_items() {
+        let mut studio = Studio::new();
+        let item = studio.item_before_a_wait(2 * SECOND, SECOND);
+        studio.bridge(item, 0, 300, 50);
+        let program = studio.render(5 * SECOND);
+        assert!(program[2 * SECOND..3 * SECOND].iter().all(|sample| *sample == 300));
+        assert_eq!(program[2 * SECOND - 1], SONG / 2);
+        assert_eq!(program[3 * SECOND], SONG / 2);
+    }
+
+    #[test]
+    fn a_bridge_without_ducking_leaves_the_volume_of_the_music() {
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(2 * SECOND as i64));
+        let start = -(SECOND as i64);
+        studio.overlay(Cue::Bridge { item, start }, 1.0, 300, 100);
+        let program = studio.render(5 * SECOND);
+        assert_eq!(sounding(&program, SONG, 300), SECOND..3 * SECOND);
+        assert!(program[..SECOND].iter().chain(&program[3 * SECOND..]).all(|sample| *sample == SONG));
+    }
+
+    #[test]
+    fn bridges_over_one_boundary_follow_each_other_without_a_gap() {
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(4 * SECOND as i64));
+        // The engine may get to know them in any order.
+        let second = studio.bridge(item, 0, 400, 50);
+        let first = studio.bridge(item, SECOND, 300, 50);
+        let program = studio.render(8 * SECOND);
+        assert_eq!(sounding(&program, SONG / 2, 300), 3 * SECOND..4 * SECOND);
+        assert_eq!(sounding(&program, SONG / 2, 400), 4 * SECOND..5 * SECOND);
+        assert_eq!(
+            studio.events(),
+            [
+                MixerEvent::OverlayTaken(first),
+                MixerEvent::OverlayTaken(second),
+                MixerEvent::OverlayBegun(first),
+                MixerEvent::OverlayOver(first),
+                MixerEvent::OverlayBegun(second),
+                MixerEvent::OverlayOver(second)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bridge_that_is_not_decoded_in_time_stays_silent() {
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(2 * SECOND as i64));
+        let start = -(SECOND as i64);
+        let (late, sender) = studio.unfinished_overlay(Cue::Bridge { item, start }, 0.5, 300, 0);
+        assert_eq!(studio.render(3 * SECOND), vec![SONG; 3 * SECOND]);
+        for _ in 0..PREROLL {
+            sender.try_send([300; BLOCK_SAMPLES]).unwrap();
+        }
+        assert_eq!(studio.render(SECOND), vec![SONG; SECOND], "the next item has begun");
+        assert_eq!(studio.events(), []);
+        assert!(studio.mixer.remove_overlay(late).is_some());
+
+        // Nobody has to wait for a file that cannot be decoded at all.
+        let broken = studio.bridge(item, SECOND, 300, 0);
+        studio.render(BLOCK_FRAMES);
+        assert_eq!(studio.events(), [MixerEvent::OverlayOver(broken)]);
+    }
+
+    #[test]
+    fn a_skip_before_a_bridge_drops_it_and_one_during_it_lets_it_finish() {
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(6 * SECOND as i64));
+        let id = studio.bridge(item, SECOND, 300, 50);
+        studio.render(SECOND / 2);
+        assert_eq!(studio.events(), [], "it can still be taken back");
+        studio.render(SECOND);
+        assert_eq!(studio.events(), [MixerEvent::OverlayTaken(id)]);
+        assert!(studio.mixer.remove_overlay(id).is_none());
+        studio.playout.places.clear();
+        assert_eq!(studio.render(6 * SECOND), vec![SONG; 6 * SECOND]);
+        assert_eq!(studio.events(), [MixerEvent::OverlayOver(id)]);
+
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(2 * SECOND as i64));
+        studio.bridge(item, SECOND, 300, 50);
+        studio.render(3 * SECOND / 2);
+        studio.playout.places.clear();
+        let program = studio.render(SECOND);
+        assert!(program[..SECOND / 2].iter().all(|sample| *sample == SONG / 2 + 300));
+        assert_eq!(program[SECOND - 1], SONG);
+    }
+
+    #[test]
+    fn a_bridge_goes_on_after_a_pause_and_is_heard_out_at_the_end_of_the_queue() {
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(2 * SECOND as i64));
+        let id = studio.bridge(item, SECOND, 300, 100);
+        let last = studio.bridge(item, 0, 400, 10);
+        studio.render(3 * SECOND / 2);
+        studio.playout.open = false;
+        studio.playout.paused = true;
+        assert_eq!(studio.render(SECOND), vec![0; SECOND]);
+        studio.playout.open = true;
+        studio.playout.paused = false;
+        assert_eq!(studio.render(SECOND / 2), vec![SONG / 2 + 300; SECOND / 2]);
+
+        // Nothing is queued behind the item.
+        studio.playout.open = false;
+        studio.playout.places.clear();
+        let program = studio.render(2 * SECOND);
+        let end = SECOND + 10 * BLOCK_FRAMES;
+        assert!(program[..SECOND].iter().all(|sample| *sample == 300));
+        assert!(program[SECOND..end].iter().all(|sample| *sample == 400));
+        assert!(program[end..].iter().all(|sample| *sample == 0));
+        assert_eq!(
+            studio.events(),
+            [
+                MixerEvent::OverlayTaken(id),
+                MixerEvent::OverlayTaken(last),
+                MixerEvent::OverlayBegun(id),
+                MixerEvent::OverlayOver(id),
+                MixerEvent::OverlayBegun(last),
+                MixerEvent::OverlayOver(last)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dj_ends_a_bridge_and_those_that_follow_it() {
+        let mut studio = Studio::new();
+        let item = studio.item(0, Some(2 * SECOND as i64));
+        let first = studio.bridge(item, SECOND, 300, 100);
+        let second = studio.bridge(item, 0, 400, 100);
+        studio.render(3 * SECOND / 2);
+        studio.events();
+        let dj = Uuid::new_v4();
+        let transition = LiveTransition {
+            buffer: std::time::Duration::ZERO,
+            before: None,
+            after: None,
+        };
+        studio.mixer.connect(dj, transition);
+        studio.mixer.push(&vec![1_000; SECOND * CHANNELS]);
+        let program = studio.render(SECOND / 2);
+        assert!(program[RELEASE..].iter().all(|sample| *sample == 1_000));
+        assert_eq!(
+            studio.events(),
+            [
+                MixerEvent::OnAir(dj),
+                MixerEvent::OverlayOver(second),
+                MixerEvent::OverlayOver(first)
+            ]
+        );
     }
 
     #[test]

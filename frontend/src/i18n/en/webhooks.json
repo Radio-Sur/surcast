@@ -78,6 +78,24 @@
       "resumed": {
         "label": "Playback resumed",
         "help": "The music continues after a pause."
+      },
+      "failed": {
+        "label": "Playback failed",
+        "help": "The station has a fault and is trying to start playback again."
+      },
+      "recovered": {
+        "label": "Playback restored",
+        "help": "The fault is over and the queue plays again."
+      }
+    },
+    "emergency": {
+      "started": {
+        "label": "Emergency audio on",
+        "help": "The queue plays nothing, so listeners hear the emergency playlist."
+      },
+      "ended": {
+        "label": "Emergency audio off",
+        "help": "Listeners no longer hear the emergency playlist."
       }
     },
     "live": {

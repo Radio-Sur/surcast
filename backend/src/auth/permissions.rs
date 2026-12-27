@@ -316,9 +316,11 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
 
         ["uploads", ..] => Global(G::LibraryEdit),
         ["songs", "scan" | "zip"] => Global(G::LibraryEdit),
-        ["songs", "batch" | "missing"] => Global(G::LibraryDelete),
+        ["songs", "batch" | "missing"] | ["songs", "duplicates", "merge"] => Global(G::LibraryDelete),
         // Answers a selection made while reading the library.
         ["songs", "count"] => Global(G::LibraryView),
+        // The song stays; its cover is one of the things to edit.
+        ["songs", _, "cover"] if *method == Method::DELETE => Global(G::LibraryEdit),
         ["songs", _, "stations"] => SignedIn,
         ["songs", _, "stations", "{station_id}"] => Station(S::Programming),
         ["songs", ..] | ["files", ..] if read => Global(G::LibraryView),
@@ -339,12 +341,16 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
         ["stations", _, area, rest @ ..] => match (*area, rest) {
             ("songs" | "schedules" | "schedule-events" | "auto-fill", _) if read => Station(S::View),
             ("songs" | "schedules" | "schedule-events" | "auto-fill", _) => Station(S::Programming),
-            ("tts", ["blocks", ..]) | ("jingles", ["queue"]) => Station(S::Queue),
-            ("jingles" | "clocks" | "rotations", _) if read => Station(S::View),
-            ("jingles" | "clocks" | "rotations", _) => Station(S::Programming),
+            ("tts", ["blocks", ..]) | ("jingles", ["queue" | "play" | "stop"]) => Station(S::Queue),
+            ("jingles" | "clocks" | "rotations" | "holidays", _) if read => Station(S::View),
+            ("jingles" | "clocks" | "rotations" | "holidays", _) => Station(S::Programming),
+            // What advertisers get to see is a report.
+            ("campaigns", ["plays", ..] | [_, "plays", ..]) => Station(S::Reports),
+            ("campaigns" | "ad-breaks", _) if read => Station(S::View),
+            ("campaigns" | "ad-breaks", _) => Station(S::Programming),
             // Their addresses and keys are secrets.
             ("webhooks", _) => Station(S::Webhooks),
-            ("stereo-tool", _) => Station(S::Settings),
+            ("stereo-tool" | "emergency", _) => Station(S::Settings),
             ("tts", _) if read => Station(S::View),
             ("tts", _) => Station(S::Programming),
             ("queue" | "playlist" | "mounts", _) if read => Station(S::View),
@@ -356,7 +362,7 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
             // Who is on air; the settings and the accounts are not public.
             ("live", ["status"]) => Station(S::View),
             ("live" | "streamers", _) => Station(S::Streamers),
-            ("broadcasts", _) => Station(S::Recordings),
+            ("broadcasts" | "program-recording" | "program-recordings", _) => Station(S::Recordings),
             ("listeners", ["live"]) => Station(S::View),
             ("listeners" | "history" | "reports", _) => Station(S::Reports),
             _ => Admin,
