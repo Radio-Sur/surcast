@@ -47,7 +47,7 @@ export function useLiveLogs(query: LogQuery | null, enabled: boolean, onMissed: 
   const [connected, setConnected] = useState(false);
   const key = JSON.stringify(query);
 
-  // `key` stands for the query, which is a new object on every render.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the query, which is a new object on every render, like the callback
   useEffect(() => {
     if (!enabled || !query) return;
     const controller = new AbortController();

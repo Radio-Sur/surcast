@@ -61,6 +61,7 @@ export function LogList({
     setFrozenAt((frozen) => (reading ? (frozen ?? latest.current.newest) : null));
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of these two may start the list over
   useEffect(() => {
     if (!outdated || frozenAt !== null || !query) return;
     setGap(false);

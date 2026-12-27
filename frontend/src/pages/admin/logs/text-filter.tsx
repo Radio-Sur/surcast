@@ -28,7 +28,7 @@ export function TextFilter({
     }
   }
 
-  // Only a pause in typing counts, not a new callback.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a pause in typing counts, not a new callback
   useEffect(() => {
     if (settled === reported) return;
     setReported(settled);
