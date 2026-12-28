@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::models::{
@@ -31,8 +31,11 @@ pub struct PregeneratingRule {
     pub playlist_ordered: bool,
 }
 
+// Templates for one block alone are left out wherever somebody chooses or
+// edits one. Only rendering loads them (`context.rs`).
+
 pub async fn find_template(db: &PgPool, id: Uuid) -> Result<Option<TtsTemplate>, AppError> {
-    sqlx::query_as("SELECT * FROM tts_templates WHERE id = $1")
+    sqlx::query_as("SELECT * FROM tts_templates WHERE id = $1 AND NOT one_off")
         .bind(id)
         .fetch_optional(db)
         .await
@@ -44,7 +47,7 @@ pub async fn find_template(db: &PgPool, id: Uuid) -> Result<Option<TtsTemplate>,
 /// purpose: block inserts (foreign key share locks) must not wait for it
 /// while they hold the queue lock.
 pub async fn lock_template(conn: &mut PgConnection, id: Uuid) -> Result<Option<TtsTemplate>, AppError> {
-    sqlx::query_as("SELECT * FROM tts_templates WHERE id = $1 FOR NO KEY UPDATE")
+    sqlx::query_as("SELECT * FROM tts_templates WHERE id = $1 AND NOT one_off FOR NO KEY UPDATE")
         .bind(id)
         .fetch_optional(conn)
         .await
@@ -52,26 +55,28 @@ pub async fn lock_template(conn: &mut PgConnection, id: Uuid) -> Result<Option<T
 }
 
 pub async fn list_templates(db: &PgPool) -> Result<Vec<TtsTemplate>, AppError> {
-    sqlx::query_as("SELECT * FROM tts_templates ORDER BY LOWER(name), id")
+    sqlx::query_as("SELECT * FROM tts_templates WHERE NOT one_off ORDER BY LOWER(name), id")
         .fetch_all(db)
         .await
         .db_error("failed to list TTS templates")
 }
 
 pub async fn list_template_options(db: &PgPool) -> Result<Vec<TemplateOption>, AppError> {
-    sqlx::query_as("SELECT id, name, kind FROM tts_templates ORDER BY LOWER(name), id")
+    sqlx::query_as("SELECT id, name, kind FROM tts_templates WHERE NOT one_off ORDER BY LOWER(name), id")
         .fetch_all(db)
         .await
         .db_error("failed to list TTS template options")
 }
 
-pub async fn insert_template(db: &PgPool, request: &SaveTemplateRequest) -> Result<TtsTemplate, AppError> {
-    sqlx::query_as("INSERT INTO tts_templates (name, kind, content, language, voices) VALUES ($1, $2, $3, $4, $5) RETURNING *")
+/// With `one_off` it needs a block in the same transaction.
+pub async fn insert_template(db: impl PgExecutor<'_>, request: &SaveTemplateRequest, one_off: bool) -> Result<TtsTemplate, AppError> {
+    sqlx::query_as("INSERT INTO tts_templates (name, kind, content, language, voices, one_off) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *")
         .bind(&request.name)
         .bind(request.kind)
         .bind(&request.content)
         .bind(&request.language)
         .bind(Json(&request.voices))
+        .bind(one_off)
         .fetch_one(db)
         .await
         .db_error("failed to create TTS template")

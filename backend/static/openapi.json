@@ -1616,7 +1616,8 @@
         "properties": {
           "template_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "One-off speech has a template of its own, which cannot be used anywhere else"
           },
           "rule_id": {
             "type": [
@@ -3311,15 +3312,76 @@
           }
         }
       },
+      "OneOffTtsTemplate": {
+        "type": "object",
+        "description": "A text for this block alone. It appears in no list of templates and is deleted once the block has left the queue",
+        "required": [
+          "content",
+          "language"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Title while it is read. Without one it is the beginning of the text, or `TTS` for a script"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "handlebars",
+              "python"
+            ],
+            "default": "handlebars",
+            "description": "`python` is for administrators who are signed in, not for API tokens"
+          },
+          "content": {
+            "type": "string",
+            "description": "What is read. Plain text, with the tags of a template where wanted, or a Python script"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "BCP-47 language tag",
+            "examples": [
+              "pl-PL"
+            ]
+          },
+          "voices": {
+            "type": "object",
+            "description": "Per-provider voice overrides, keyed by provider",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "examples": [
+              {
+                "edge": "pl-PL-ZofiaNeural"
+              }
+            ]
+          }
+        }
+      },
       "InsertTtsBlockRequest": {
         "type": "object",
-        "required": [
-          "template_id"
+        "oneOf": [
+          {
+            "required": [
+              "template_id"
+            ]
+          },
+          {
+            "required": [
+              "one_off"
+            ]
+          }
         ],
         "properties": {
           "template_id": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Reads a saved template"
+          },
+          "one_off": {
+            "$ref": "#/components/schemas/OneOffTtsTemplate"
           },
           "queue_item_id": {
             "type": [
@@ -8732,7 +8794,10 @@
             }
           },
           "400": {
-            "description": "Invalid body, or a field of an overlay or a bridge is out of range"
+            "description": "Invalid body, a field of an overlay or a bridge is out of range, or `TTS_TEMPLATE_INVALID`: the one-off text has an error, or not exactly one of `template_id` and `one_off` is given"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`, also for a one-off script by anybody but an administrator with a session"
           },
           "404": {
             "description": "No such station, template or queue item"
@@ -8741,7 +8806,7 @@
             "description": "For an overlay or a bridge without `queue_item_id`: `STREAM_NOT_PLAYING` when nothing is on air, `LIVE_ON_AIR` during a live show"
           }
         },
-        "description": "The text comes from a template, see `GET /stations/{id}/tts/templates`. It is spoken before its turn; if that fails, playback passes over it."
+        "description": "The text comes from a template, see `GET /stations/{id}/tts/templates`, or is given with `one_off` for this block alone. It is spoken before its turn; if that fails, playback passes over it."
       }
     },
     "/stations/{id}/tts/blocks/{item_id}/regenerate": {

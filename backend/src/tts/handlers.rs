@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::Json;
+use axum::{Extension, Json};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Deserialize;
 use sqlx::{PgConnection, PgPool};
@@ -17,6 +17,9 @@ use super::repository::{self, TemplateOption};
 use super::template::{self, PregenerateScope, TemplateError};
 use super::{queue, TtsService};
 use crate::api::router::AppState;
+use crate::auth::middleware::AuthUser;
+use crate::auth::models::Role;
+use crate::auth::permissions::forbidden;
 use crate::blocks::models::{trim, BlockKind, MAX_NAME_CHARS};
 use crate::blocks::queue::reset_rule;
 use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
@@ -152,7 +155,7 @@ pub async fn create_template(
     Json(mut request): Json<SaveTemplateRequest>,
 ) -> Result<(StatusCode, Json<TtsTemplate>), AppError> {
     validate_template(&mut request)?;
-    let created = repository::insert_template(&db, &request).await?;
+    let created = repository::insert_template(&db, &request, false).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -458,16 +461,35 @@ pub async fn list_template_options(
     Ok(Json(repository::list_template_options(&db).await?))
 }
 
+fn block_text(user: &AuthUser, template_id: Option<Uuid>, one_off: Option<OneOffTemplate>) -> Result<BlockText, AppError> {
+    match (template_id, one_off) {
+        (Some(id), None) => Ok(BlockText::Template(id)),
+        (None, Some(one_off)) => {
+            // Scripts run on the server. As for templates, that takes an
+            // administrator with a session.
+            if one_off.kind == TemplateKind::Python && (user.role != Role::Admin || user.token.is_some()) {
+                return Err(forbidden());
+            }
+            let mut template = one_off.into();
+            validate_template(&mut template)?;
+            Ok(BlockText::OneOff(template))
+        }
+        _ => Err(template_invalid("give either template_id or one_off")),
+    }
+}
+
 pub async fn insert_block(
+    Extension(user): Extension<AuthUser>,
     State(state): State<AppState>,
     Path(station_id): Path<String>,
     Json(mut request): Json<InsertBlockRequest>,
 ) -> Result<(StatusCode, Json<InsertedBlock>), AppError> {
     let station_id = find_station(&state.db, &station_id).await?;
+    let text = block_text(&user, request.template_id, request.one_off.take())?;
     if let Some((item_id, placement)) = check_insert(&state.streamers, station_id, &request.play, request.queue_item_id).await? {
         (request.queue_item_id, request.placement) = (Some(item_id), Some(placement));
     }
-    let id = queue::insert_manual_block(&state.db, station_id, &request).await?;
+    let id = queue::insert_manual_block(&state.db, station_id, &text, request.queue_item_id, request.placement, request.play).await?;
     sync_station(&state, station_id).await?;
     Ok((StatusCode::CREATED, Json(InsertedBlock { id })))
 }

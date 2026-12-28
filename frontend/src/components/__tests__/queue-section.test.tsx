@@ -202,6 +202,93 @@ describe("QueueSection", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  describe("one-off text", () => {
+    const openDialog = async (templates: { id: string; name: string; kind: string }[]) => {
+      const bodies: unknown[] = [];
+      server.use(
+        http.get("/api/stations/s1/tts/templates", () => HttpResponse.json(templates)),
+        http.post("/api/stations/s1/tts/blocks", async ({ request }) => {
+          bodies.push(await request.json());
+          return HttpResponse.json({ id: "new" }, { status: 201 });
+        }),
+      );
+      const user = renderQueue({ played: [], nowPlaying: null, upcoming: [baseQueueItem] });
+      await user.click(screen.getByRole("button", { name: "Add TTS" }));
+      return { user, bodies, dialog: within(await screen.findByRole("dialog")) };
+    };
+
+    it("is read without a template, with tags put in at the cursor", async () => {
+      const { user, bodies, dialog } = await openDialog([{ id: "t1", name: "Weather", kind: "handlebars" }]);
+      await user.click(dialog.getByRole("button", { name: "One-off text" }));
+      const add = dialog.getByRole("button", { name: "Add" });
+      expect(add).toBeDisabled();
+      const text = dialog.getByRole<HTMLTextAreaElement>("textbox", { name: /What to read/ });
+      await user.type(text, "Now  and more");
+      text.setSelectionRange(4, 4);
+      await user.click(dialog.getByRole("button", { name: "Insert a tag" }));
+      await user.click(await dialog.findByRole("button", { name: /^\{\{next\.title\}\}/ }));
+      expect(text).toHaveValue("Now {{next.title}} and more");
+
+      // Looking at the templates loses nothing.
+      await user.click(dialog.getByRole("button", { name: "Saved template" }));
+      expect(add).toBeDisabled();
+      await user.click(dialog.getByRole("button", { name: "One-off text" }));
+      await user.type(dialog.getByRole("textbox", { name: "Title (optional)" }), "Concert");
+      await user.click(add);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      const one_off = {
+        name: "Concert",
+        kind: "handlebars",
+        content: "Now {{next.title}} and more",
+        language: "en-US",
+        voices: {},
+      };
+      expect(bodies).toEqual([{ one_off }]);
+    });
+
+    it("comes first without any template, and stays when one clicks beside the dialog", async () => {
+      const { user, dialog } = await openDialog([]);
+      const text = await dialog.findByRole("textbox", { name: /What to read/ });
+      await user.type(text, "Hello");
+      const backdrop = document.querySelector(".MuiDialog-container") as HTMLElement;
+      await user.click(backdrop);
+      expect(text).toHaveValue("Hello");
+      expect(text).toBeInTheDocument();
+      await user.clear(text);
+      await user.click(backdrop);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+
+    it("lets administrators hear it first, and nobody else write scripts", async () => {
+      const previews: unknown[] = [];
+      server.events.on("request:start", async ({ request }) => {
+        if (request.url.endsWith("/admin/tts/preview")) previews.push(await request.clone().json());
+      });
+      const { user, dialog } = await openDialog([]);
+      await user.type(await dialog.findByRole("textbox", { name: /What to read/ }), "Hello");
+      await user.click(await dialog.findByRole("button", { name: "Listen" }));
+      expect(await dialog.findByText("Sample announcement")).toBeInTheDocument();
+      expect(previews).toEqual([
+        { kind: "handlebars", content: "Hello", language: "en-US", voices: {}, synthesize: true },
+      ]);
+      expect(dialog.getByRole("button", { name: "Python" })).toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "Voice" })).toBeInTheDocument();
+      server.events.removeAllListeners();
+    });
+
+    it("is there for everybody who may change the queue", async () => {
+      setupAuth({
+        role: "user",
+        permissions: { all: false, global: [], every_station: ["station.view", "station.queue"], stations: {} },
+      });
+      const { dialog } = await openDialog([]);
+      expect(await dialog.findByRole("textbox", { name: /What to read/ })).toBeInTheDocument();
+      for (const name of ["Python", "Voice", "Listen"]) {
+        expect(dialog.queryByRole("button", { name })).not.toBeInTheDocument();
+      }
+    });
+  });
+
   it("counts songs only and shows why a TTS block failed", async () => {
     renderQueue({
       played: [fakeTtsBlock({ title: "Played block" })],

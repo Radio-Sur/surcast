@@ -590,6 +590,44 @@ async fn roles_are_validated_and_listed(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn only_administrators_have_scripts_read_once(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let station = panel.station(&panel.admin, "Mine").await;
+    let role = panel.role("Queue", &[], &[], &[(station, &["station.queue"])]).await;
+    let (_, editor) = panel.user("editor", &[role]).await;
+    let key = panel
+        .call(&panel.admin, Method::POST, "/api-keys", Some(json!({"name": "All"})))
+        .await;
+    let key = key.json::<Value>()["key"].as_str().unwrap().to_owned();
+    // The owner of a station has every permission on it, but not on the server.
+    let (owner_id, owner) = panel.user("owner", &[]).await;
+    sqlx::query("UPDATE stations SET created_by = $1")
+        .bind(owner_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let path = format!("/stations/{station}/tts/blocks");
+    for (who, token, scripts) in [
+        ("editor", &editor, 403),
+        ("owner", &owner, 403),
+        ("token of an administrator", &key, 403),
+        ("administrator", &panel.admin, 201),
+    ] {
+        for (kind, content, expected) in [("handlebars", "Hello", 201), ("python", "print(1)", scripts)] {
+            let body = json!({"one_off": {"kind": kind, "content": content, "language": "en"}});
+            let answer = panel.call(token, Method::POST, &path, Some(body)).await;
+            assert_eq!(answer.status_code(), expected, "{who}, {kind}: {}", answer.text());
+        }
+    }
+    let scripts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tts_templates WHERE kind = 'python'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(scripts, 1);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn sockets_show_and_control_only_permitted_stations(pool: PgPool) {
     let panel = Panel::new(pool.clone()).await;
     let mine = panel.station(&panel.admin, "Mine").await;

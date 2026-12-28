@@ -37,6 +37,8 @@ INSERT INTO demo_sandboxes (user_id, generation, seed, ready) VALUES
 INSERT INTO tts_python_packages (name, requirement) VALUES ('jedi', 'jedi>=0.19');
 INSERT INTO tts_templates (id, name, kind, content, voices) VALUES
     ('00000000-0000-0000-0000-0000000000e1', 'Time', 'handlebars', E'It is {{time}}\n', '{"edge": "pl-PL-ZofiaNeural", "x": [1, 2.50, null]}');
+INSERT INTO tts_templates (id, name, kind, content, one_off) VALUES
+    ('00000000-0000-0000-0000-0000000000e2', 'Once', 'handlebars', 'Only today', true);
 INSERT INTO station_tts_rules (station_id, template_id, trigger, placement, days, times, window_start) VALUES
     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000e1', 'schedule', 'before', '{0,6}', '{08:00,23:59:59.5}', '06:00');
 INSERT INTO tts_clips (id, cache_key, provider, text, file_path, duration_ms) VALUES

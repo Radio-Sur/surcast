@@ -3,7 +3,9 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::models::InsertBlockRequest;
+use super::models::BlockText;
+use super::repository;
+use crate::blocks::models::{Placement, PlaySettings};
 use crate::blocks::plan::{Content, Speech};
 use crate::blocks::queue::{insert_manual, NOT_STARTED};
 use crate::errors::{AppError, DbResult};
@@ -12,17 +14,31 @@ use crate::stations::queue_repo;
 
 /// Inserts a manual block and returns its queue item id. The caller syncs the
 /// streamer afterwards.
-pub async fn insert_manual_block(db: &PgPool, station_id: Uuid, request: &InsertBlockRequest) -> Result<Uuid, AppError> {
+pub async fn insert_manual_block(
+    db: &PgPool,
+    station_id: Uuid,
+    text: &BlockText,
+    beside: Option<Uuid>,
+    placement: Option<Placement>,
+    play: PlaySettings,
+) -> Result<Uuid, AppError> {
     let mut tx = queue_repo::begin_queue_change(db, station_id).await?;
-    // The share lock keeps the template from being deleted meanwhile.
-    sqlx::query("SELECT 1 FROM tts_templates WHERE id = $1 FOR KEY SHARE")
-        .bind(request.template_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .db_error("failed to find TTS template")?
-        .ok_or_else(|| AppError::not_found("TTS template not found".into()))?;
-    let content = Content::Speech(Speech::new(request.template_id));
-    let id = insert_manual(&mut tx, station_id, request.queue_item_id, request.placement, request.play, content).await?;
+    let template_id = match text {
+        BlockText::Template(id) => {
+            // The share lock keeps the template from being deleted meanwhile.
+            sqlx::query("SELECT 1 FROM tts_templates WHERE id = $1 AND NOT one_off FOR KEY SHARE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .db_error("failed to find TTS template")?
+                .ok_or_else(|| AppError::not_found("TTS template not found".into()))?;
+            *id
+        }
+        // Nobody sees it before the block is there, not even the cleanup.
+        BlockText::OneOff(template) => repository::insert_template(&mut *tx, template, true).await?.id,
+    };
+    let content = Content::Speech(Speech::new(template_id));
+    let id = insert_manual(&mut tx, station_id, beside, placement, play, content).await?;
     tx.commit().await.db_error("failed to commit TTS block")?;
     Ok(id)
 }

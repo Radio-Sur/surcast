@@ -5,17 +5,21 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueueJingle } from "@/hooks/use-jingles";
-import { useInsertTtsBlock } from "@/hooks/use-tts";
+import { useInsertTtsBlock, useTtsTemplateOptions } from "@/hooks/use-tts";
 import { ErrorCode } from "@/lib/error-codes";
 import { isHttpError } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
+import { createDraft, isReadable, toRequest } from "@/pages/admin/tts/template-draft";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { QueueItem } from "@/types";
 import type { BlockKind, BlockPosition, Placement } from "@/types/blocks";
 import { type JingleChoice, JingleSelect } from "./jingle-select";
+import { OneOffFields } from "./one-off-fields";
 import { PlaybackFields } from "./playback-fields";
 import { DEFAULT_PLAYBACK, formToPlayback, isPlaybackValid } from "./playback-form";
 import { TtsTemplateSelect } from "./tts-template-select";
@@ -26,6 +30,8 @@ export interface InsertTarget {
   item: QueueItem | null;
   placement: Placement;
 }
+
+type TextSource = "template" | "one_off";
 
 /** Why an overlay cannot air at once, and what to do instead. */
 function refusalOf(error: unknown) {
@@ -44,12 +50,15 @@ export function InsertDialog({
   target: InsertTarget;
   onClose: () => void;
 }) {
-  const { t } = useTranslation(["tts-rules", "jingles", "common"]);
+  const { t, i18n } = useTranslation(["tts-rules", "jingles", "common"]);
   const { showError } = useSnackbar();
   const titleId = useId();
   const insertTts = useInsertTtsBlock(stationId);
   const queueJingle = useQueueJingle(stationId);
+  const { data: templates } = useTtsTemplateOptions(kind === "tts" ? stationId : "");
+  const [chosenSource, setChosenSource] = useState<TextSource | null>(null);
   const [templateId, setTemplateId] = useState("");
+  const [draft, setDraft] = useState(() => createDraft(null, i18n.language));
   const [jingle, setJingle] = useState<JingleChoice | null>(null);
   const [playback, setPlayback] = useState({ ...DEFAULT_PLAYBACK, placement });
 
@@ -57,7 +66,10 @@ export function InsertDialog({
   const { mode } = playback;
   const { isPending, error, reset } = kind === "tts" ? insertTts : queueJingle;
   const refusal = refusalOf(error);
-  const chosen = kind === "tts" ? templateId !== "" : jingle !== null;
+  const source = chosenSource ?? (templates?.length === 0 ? "one_off" : "template");
+  const isOneOff = kind === "tts" && source === "one_off";
+  const hasText = isOneOff ? isReadable(draft) : templateId !== "";
+  const chosen = kind === "tts" ? hasText : jingle !== null;
 
   const handleInsert = () => {
     const position: BlockPosition = {
@@ -70,7 +82,8 @@ export function InsertDialog({
         if (!refusalOf(err)) reportHttpError(showError, err, "Failed to add to the queue");
       },
     };
-    if (kind === "tts") insertTts.mutate({ template_id: templateId, ...position }, callbacks);
+    if (isOneOff) insertTts.mutate({ one_off: toRequest(draft), ...position }, callbacks);
+    else if (kind === "tts") insertTts.mutate({ template_id: templateId, ...position }, callbacks);
     else if (jingle) queueJingle.mutate({ ...jingle, ...position }, callbacks);
   };
 
@@ -85,12 +98,40 @@ export function InsertDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
+    <Dialog
+      open
+      // A click beside the dialog must not throw a text away.
+      onClose={(_, reason) => (reason === "backdropClick" && isOneOff && hasText ? undefined : onClose())}
+      maxWidth="sm"
+      fullWidth
+      aria-labelledby={titleId}
+    >
       <DialogTitle id={titleId}>{t(kind === "tts" ? "tts-rules:insert" : "jingles:insert")}</DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <DialogContentText sx={{ overflowWrap: "anywhere" }}>{describePlace()}</DialogContentText>
         {kind === "tts" ? (
-          <TtsTemplateSelect stationId={stationId} value={templateId} onChange={setTemplateId} />
+          <>
+            <ToggleButtonGroup
+              exclusive
+              fullWidth
+              size="small"
+              aria-label={t("source")}
+              sx={{ "& .MuiToggleButton-root": { textTransform: "none" } }}
+              value={source}
+              onChange={(_, value: TextSource | null) => value && setChosenSource(value)}
+            >
+              <ToggleButton value="template">{t("source_template")}</ToggleButton>
+              <ToggleButton value="one_off">{t("source_one_off")}</ToggleButton>
+            </ToggleButtonGroup>
+            {isOneOff ? (
+              <OneOffFields
+                draft={draft}
+                onChange={(changes) => setDraft((previous) => ({ ...previous, ...changes }))}
+              />
+            ) : (
+              <TtsTemplateSelect stationId={stationId} value={templateId} onChange={setTemplateId} />
+            )}
+          </>
         ) : (
           <JingleSelect stationId={stationId} onChange={setJingle} />
         )}

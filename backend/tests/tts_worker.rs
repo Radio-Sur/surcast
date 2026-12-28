@@ -14,7 +14,7 @@ use surcast_backend::blocks::queue::{before_items_removed, normalize, reset_rule
 use surcast_backend::blocks::worker::{Worker, WorkerContext};
 use surcast_backend::listeners::ListenersState;
 use surcast_backend::stations::{queue_repo, repository};
-use surcast_backend::tts::models::InsertBlockRequest;
+use surcast_backend::tts::models::{BlockText, SaveTemplateRequest, TemplateKind, Voices};
 use surcast_backend::tts::{cleanup, queue, TtsService};
 use uuid::Uuid;
 
@@ -236,13 +236,13 @@ impl Fixture {
     }
 
     async fn insert_block(&self, template_id: Uuid, item: Option<Uuid>, placement: Placement) -> Uuid {
-        let request = InsertBlockRequest {
-            template_id,
-            queue_item_id: item,
-            placement: Some(placement),
-            play: PlaySettings::default(),
-        };
-        queue::insert_manual_block(&self.db, self.station, &request).await.unwrap()
+        self.insert_text(&BlockText::Template(template_id), item, placement).await
+    }
+
+    async fn insert_text(&self, text: &BlockText, item: Option<Uuid>, placement: Placement) -> Uuid {
+        queue::insert_manual_block(&self.db, self.station, text, item, Some(placement), PlaySettings::default())
+            .await
+            .unwrap()
     }
 }
 
@@ -378,21 +378,9 @@ async fn manual_blocks_never_land_behind_the_playing_song(db: PgPool) {
     fixture.insert_block(template, None, Placement::Before).await;
     assert_eq!(fixture.layout().await, "ab*c*");
 
-    for request in [
-        InsertBlockRequest {
-            template_id: Uuid::new_v4(),
-            queue_item_id: None,
-            placement: None,
-            play: PlaySettings::default(),
-        },
-        InsertBlockRequest {
-            template_id: template,
-            queue_item_id: Some(Uuid::new_v4()),
-            placement: None,
-            play: PlaySettings::default(),
-        },
-    ] {
-        let error = queue::insert_manual_block(&fixture.db, fixture.station, &request)
+    for (template, beside) in [(Uuid::new_v4(), None), (template, Some(Uuid::new_v4()))] {
+        let text = BlockText::Template(template);
+        let error = queue::insert_manual_block(&fixture.db, fixture.station, &text, beside, None, PlaySettings::default())
             .await
             .unwrap_err();
         assert_eq!(error.code(), "NOT_FOUND");
@@ -586,6 +574,62 @@ async fn chart_announcements_are_rendered_before_their_songs_are_queued(db: PgPo
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(texts, ["Number 3: a after", "Number 2: b after a", "Number 1: c after b"]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn one_off_speech_is_forgotten_with_its_block(db: PgPool) {
+    let fixture = Fixture::new(db, true).await;
+    let items = fixture.queue_songs("ab").await;
+    fixture.play(items[0], &[]).await;
+    let lasting = fixture.template("hello").await;
+    let templates = async || -> Vec<Uuid> {
+        cleanup::cleanup_one_off_templates(&fixture.db).await.unwrap();
+        sqlx::query_scalar("SELECT id FROM tts_templates ORDER BY one_off")
+            .fetch_all(&fixture.db)
+            .await
+            .unwrap()
+    };
+    let text = |content: &str| {
+        BlockText::OneOff(SaveTemplateRequest {
+            name: "Once".into(),
+            kind: TemplateKind::Handlebars,
+            content: content.into(),
+            language: "en-US".into(),
+            voices: Voices::new(),
+        })
+    };
+
+    let block = fixture
+        .insert_text(&text("Now {{next.title}}"), Some(items[1]), Placement::Before)
+        .await;
+    fixture.tick().await;
+    assert_eq!(fixture.wait_for(block, "ready").await.as_deref(), Some("Now b"));
+    let [kept, one_off] = templates().await[..] else {
+        panic!("the text goes away before it is heard")
+    };
+    assert_eq!(kept, lasting);
+
+    // Nobody else can use it.
+    let error = queue::insert_manual_block(
+        &fixture.db,
+        fixture.station,
+        &BlockText::Template(one_off),
+        None,
+        None,
+        PlaySettings::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code(), "NOT_FOUND");
+    // Without a block there is no text either.
+    let beside = Some(Uuid::new_v4());
+    queue::insert_manual_block(&fixture.db, fixture.station, &text("lost"), beside, None, PlaySettings::default())
+        .await
+        .unwrap_err();
+    assert_eq!(templates().await, [lasting, one_off]);
+
+    fixture.remove(&[block]).await;
+    assert_eq!(templates().await, [lasting]);
 }
 
 #[sqlx::test(migrations = "./migrations")]

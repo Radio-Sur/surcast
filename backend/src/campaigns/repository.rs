@@ -409,7 +409,7 @@ pub(super) async fn are_jingle_sets(db: &PgPool, station_id: Uuid, set_ids: &[Uu
 pub(super) async fn are_templates(db: &PgPool, template_ids: &[Uuid]) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS wanted(id)
-                            WHERE NOT EXISTS (SELECT 1 FROM tts_templates t WHERE t.id = wanted.id))",
+                            WHERE NOT EXISTS (SELECT 1 FROM tts_templates t WHERE t.id = wanted.id AND NOT t.one_off))",
     )
     .bind(template_ids)
     .fetch_one(db)

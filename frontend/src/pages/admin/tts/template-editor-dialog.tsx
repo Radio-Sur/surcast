@@ -1,6 +1,5 @@
 import Close from "@mui/icons-material/Close";
 import Alert from "@mui/material/Alert";
-import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -22,65 +21,15 @@ import { ErrorCode } from "@/lib/error-codes";
 import { isHttpError } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import type { SaveTtsTemplate, TtsTemplate, TtsTemplateKind, TtsVoices } from "@/types/tts";
+import type { TtsTemplate, TtsTemplateKind } from "@/types/tts";
 import { ConfirmDialog } from "./confirm-dialog";
-import { PROVIDER_NAMES, PROVIDERS } from "./providers";
+import { LanguageField } from "./language-field";
 import { TagPanel } from "./tag-panel";
+import { createDraft, isReadable, type TemplateDraft, toRequest } from "./template-draft";
 import { TemplatePreview } from "./template-preview";
-import { VoiceField } from "./voice-field";
-
-const LANGUAGES = [
-  "pl-PL",
-  "en-US",
-  "en-GB",
-  "cs-CZ",
-  "de-DE",
-  "es-ES",
-  "fr-FR",
-  "it-IT",
-  "nl-NL",
-  "pt-BR",
-  "pt-PT",
-  "sk-SK",
-  "sv-SE",
-  "uk-UA",
-];
+import { VoiceFields } from "./voice-fields";
 
 const CHECK_DELAY_MS = 500;
-
-interface Draft {
-  name: string;
-  kind: TtsTemplateKind;
-  /** One text per kind, so switching back and forth loses nothing. */
-  contents: Record<TtsTemplateKind, string>;
-  language: string;
-  voices: TtsVoices;
-}
-
-function createDraft(template: TtsTemplate | null, uiLanguage: string): Draft {
-  const contents = { handlebars: "", python: "" };
-  if (!template) {
-    const language = uiLanguage.startsWith("pl") ? "pl-PL" : "en-US";
-    return { name: "", kind: "handlebars", contents, language, voices: {} };
-  }
-  const { name, kind, content, language, voices } = template;
-  return { name, kind, contents: { ...contents, [kind]: content }, language, voices };
-}
-
-function toRequest(draft: Draft): SaveTtsTemplate {
-  const voices: TtsVoices = {};
-  for (const provider of PROVIDERS) {
-    const voice = draft.voices[provider]?.trim();
-    if (voice) voices[provider] = voice;
-  }
-  return {
-    name: draft.name.trim(),
-    kind: draft.kind,
-    content: draft.contents[draft.kind],
-    language: draft.language.trim(),
-    voices,
-  };
-}
 
 /** Creates a template, or edits the given one. Mount it to open it. */
 export function TemplateEditorDialog({
@@ -102,11 +51,10 @@ export function TemplateEditorDialog({
   const [draft, setDraft] = useState(initial);
   /** Where to go once the user agrees to lose the changes. */
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
-  const languageNames = useMemo(() => new Intl.DisplayNames([i18n.language], { type: "language" }), [i18n.language]);
 
   const isPython = draft.kind === "python";
   const content = draft.contents[draft.kind];
-  const canPreview = content.trim() !== "" && draft.language.trim() !== "";
+  const canPreview = isReadable(draft);
 
   const contentLabel = t(isPython ? "template_script" : "template_content");
 
@@ -132,7 +80,7 @@ export function TemplateEditorDialog({
     return templateError ? [templateProblem(templateError, checkedContent)] : [];
   }, [isPython, scriptProblems, templateError, checkedContent]);
 
-  const update = (changes: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...changes }));
+  const update = (changes: Partial<TemplateDraft>) => setDraft((previous) => ({ ...previous, ...changes }));
   const setContent = (value: string) =>
     setDraft((previous) => ({ ...previous, contents: { ...previous.contents, [previous.kind]: value } }));
 
@@ -197,33 +145,7 @@ export function TemplateEditorDialog({
                 onChange={(e) => update({ name: e.target.value })}
                 slotProps={{ htmlInput: { maxLength: 255 } }}
               />
-              <Autocomplete
-                freeSolo
-                forcePopupIcon
-                openText={t("common:open")}
-                closeText={t("common:close")}
-                size="small"
-                options={LANGUAGES}
-                value={draft.language || null}
-                inputValue={draft.language}
-                onInputChange={(_, language) => update({ language })}
-                renderOption={({ key, ...props }, language) => (
-                  <Box component="li" key={key} {...props} sx={{ gap: 1 }}>
-                    {languageNames.of(language)}
-                    <Typography variant="caption" color="text.secondary">
-                      {language}
-                    </Typography>
-                  </Box>
-                )}
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    required
-                    label={t("template_language")}
-                    helperText={t("template_language_help")}
-                  />
-                )}
-              />
+              <LanguageField value={draft.language} onChange={(language) => update({ language })} />
             </Box>
             <ToggleButtonGroup
               exclusive
@@ -305,22 +227,7 @@ export function TemplateEditorDialog({
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 {t("voices_help")}
               </Typography>
-              <Box
-                sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(3, 1fr)" } }}
-              >
-                {PROVIDERS.map((provider) => (
-                  <VoiceField
-                    key={provider}
-                    provider={provider}
-                    language={draft.language}
-                    label={t("voice_of", { provider: PROVIDER_NAMES[provider] })}
-                    value={draft.voices[provider] ?? ""}
-                    onChange={(voice) =>
-                      setDraft((previous) => ({ ...previous, voices: { ...previous.voices, [provider]: voice } }))
-                    }
-                  />
-                ))}
-              </Box>
+              <VoiceFields language={draft.language} voices={draft.voices} onChange={(voices) => update({ voices })} />
             </Box>
           </Box>
         </Box>

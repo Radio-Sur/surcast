@@ -418,9 +418,12 @@ the stream.
   that reads the `context` dictionary and prints the text. A song has its artists
   as one text and as a list, so a template can greet them one by one or, with
   `{{join next.artists ", " " and "}}`, as "A, B and C".
+- **One-off text:** *Add TTS* in the queue reads a saved template, or a text
+  written there for this one time. It is not saved as a template and is gone
+  after it was read. Everybody who may change the queue can write one.
 - **Scripts run on the server with the privileges of the backend.** Only
-  administrators can create templates and scripts. Do not paste code you do not
-  trust.
+  administrators can create templates and scripts, one-off scripts included. Do
+  not paste code you do not trust.
 - **Python libraries:** the first use creates a virtual environment in
   `TTS_DIR`, which needs internet access. `requests`, `beautifulsoup4`, `lxml`
   and `feedparser` are included; more can be installed in the panel. When Edge

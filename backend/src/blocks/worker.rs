@@ -52,7 +52,8 @@ pub fn spawn(worker: Arc<Worker>) {
             if cleaned_at.is_none_or(|at| at.elapsed() >= CLEANUP_INTERVAL) {
                 cleaned_at = Some(Instant::now());
                 let worker = worker.clone();
-                tokio::spawn(guard("TTS clip cleanup", None, async move {
+                tokio::spawn(guard("TTS cleanup", None, async move {
+                    cleanup::cleanup_one_off_templates(&worker.context.db).await?;
                     cleanup::cleanup_clips(&worker.context.db, &worker.context.tts).await
                 }));
             }

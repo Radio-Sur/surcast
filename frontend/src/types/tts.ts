@@ -34,7 +34,8 @@ export interface TtsRule extends RuleSettings {
 
 export type SaveTtsRule = Omit<TtsRule, "id" | "station_id" | "created_at" | "updated_at">;
 
-export type InsertTtsRequest = BlockPosition & { template_id: string };
+/** Reads a saved template, or a text for this block alone. An empty name is made of the text. */
+export type InsertTtsRequest = BlockPosition & ({ template_id: string } | { one_off: SaveTtsTemplate });
 
 export interface TtsProviderSettings {
   provider: TtsProvider;

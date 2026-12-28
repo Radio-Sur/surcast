@@ -509,6 +509,53 @@ async fn speech_can_lie_over_the_program(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn speech_can_be_written_for_one_block(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let lasting = api.template("handlebars", "Hello").await;
+    let blocks = format!("/api/stations/{}/tts/blocks", api.station_id);
+    let once = |changes: Value| json!({"one_off": with(json!({"content": "Coming up: {{next.title}}.", "language": "en-US"}), changes)});
+
+    api.create(&blocks, once(json!({}))).await;
+    let voices = json!({"edge": "en-US-AriaNeural"});
+    api.create(&blocks, once(json!({"name": " Concert ", "voices": voices}))).await;
+    api.create(&blocks, once(json!({"kind": "python", "content": "print(1)"}))).await;
+    let (_, queue) = api.get(&format!("/api/stations/{}/queue", api.station_id)).await;
+    let titles = [0, 1, 2].map(|index: usize| queue[index]["title"].as_str().unwrap());
+    assert_eq!(titles, ["Coming up: ….", "Concert", "TTS"]);
+
+    // It is there for its block only: not to choose, to edit or to delete.
+    let one_off = queue[0]["tts"]["template_id"].as_str().unwrap();
+    for path in [
+        "/api/admin/tts/templates".to_owned(),
+        format!("/api/stations/{}/tts/templates", api.station_id),
+    ] {
+        let (_, listed) = api.get(&path).await;
+        assert_eq!((listed.as_array().unwrap().len(), &listed[0]["id"]), (1, &json!(lasting)), "{path}");
+    }
+    let path = format!("/api/admin/tts/templates/{one_off}");
+    assert_eq!(api.put(&path, template("handlebars", "Changed")).await.0, 404);
+    assert_eq!(api.delete(&path).await.0, 404);
+    assert_eq!(api.post(&api.rules_path(), rule(one_off, json!({}))).await.0, 400);
+
+    for body in [
+        json!({}),
+        with(once(json!({})), json!({"template_id": lasting})),
+        once(json!({"content": " "})),
+        once(json!({"content": "{{nobody.knows}}"})),
+        once(json!({"language": "no language"})),
+        once(json!({"name": "x".repeat(256)})),
+    ] {
+        let (status, answer) = api.post(&blocks, body.clone()).await;
+        assert_eq!((status, &answer["code"]), (400, &json!("TTS_TEMPLATE_INVALID")), "{body}");
+    }
+    let templates: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tts_templates")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(templates, 4, "what was refused leaves nothing behind");
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn speech_can_be_marked_to_stay_in_recordings(pool: PgPool) {
     let api = Api::new(pool.clone()).await;
     let template_id = api.template("handlebars", "Hello").await;

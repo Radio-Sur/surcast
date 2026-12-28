@@ -415,6 +415,8 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
     let block = caller
         .call("POST", &on("tts/blocks"), Some(json!({"template_id": template})), 201)
         .await;
+    let one_off = json!({"one_off": {"content": "Hello {{next.title}}", "language": "en"}});
+    caller.call("POST", &on("tts/blocks"), Some(one_off), 201).await;
     caller
         .call("POST", &on(&format!("tts/blocks/{}/regenerate", id(&block))), None, 202)
         .await;

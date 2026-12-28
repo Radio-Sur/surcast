@@ -89,13 +89,86 @@ pub struct SaveRuleRequest {
     pub pregenerate_songs: i32,
 }
 
+/// A template for one block alone.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OneOffTemplate {
+    /// Shown while it is read. Without one it is the beginning of the text.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "handlebars")]
+    pub kind: TemplateKind,
+    pub content: String,
+    pub language: String,
+    #[serde(default)]
+    pub voices: Voices,
+}
+
+fn handlebars() -> TemplateKind {
+    TemplateKind::Handlebars
+}
+
+impl From<OneOffTemplate> for SaveTemplateRequest {
+    fn from(template: OneOffTemplate) -> Self {
+        let name = match template.kind {
+            _ if !template.name.trim().is_empty() => template.name,
+            TemplateKind::Handlebars => title_of(&template.content),
+            TemplateKind::Python => UNTITLED.to_owned(),
+        };
+        Self {
+            name,
+            kind: template.kind,
+            content: template.content,
+            language: template.language,
+            voices: template.voices,
+        }
+    }
+}
+
+const UNTITLED: &str = "TTS";
+const MAX_TITLE_CHARS: usize = 60;
+
+/// The beginning of a text, with `…` in the place of its tags.
+fn title_of(content: &str) -> String {
+    let mut text = String::new();
+    let mut rest = content;
+    while let Some((before, tag)) = rest.split_once("{{") {
+        text.push_str(before);
+        text.push('…');
+        rest = tag.split_once("}}").map_or("", |(_, after)| after.trim_start_matches('}'));
+    }
+    text.push_str(rest);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = match text.char_indices().nth(MAX_TITLE_CHARS) {
+        None => text,
+        Some((end, _)) => {
+            let beginning = &text[..end];
+            let words = beginning.rsplit_once(' ').map_or(beginning, |(words, _)| words);
+            format!("{}…", words.trim_end_matches('…'))
+        }
+    };
+    if title.contains(char::is_alphanumeric) {
+        title
+    } else {
+        UNTITLED.to_owned()
+    }
+}
+
+/// What a block inserted by hand reads.
+#[derive(Debug, Clone)]
+pub enum BlockText {
+    Template(Uuid),
+    OneOff(SaveTemplateRequest),
+}
+
 /// Inserts a block by hand. Without `queue_item_id` it goes to the end of
 /// the queue. Manual blocks are not glued: the user moves them freely. An
 /// overlay lies over that item instead, or without one over the program as
 /// soon as it is ready.
 #[derive(Debug, Clone, Deserialize)]
 pub struct InsertBlockRequest {
-    pub template_id: Uuid,
+    /// Exactly one of this and `one_off` says what is read.
+    pub template_id: Option<Uuid>,
+    pub one_off: Option<OneOffTemplate>,
     pub queue_item_id: Option<Uuid>,
     pub placement: Option<Placement>,
     #[serde(flatten)]
@@ -222,4 +295,33 @@ pub struct ConflictResponse {
     /// `schedule` (also for `interval`), `playlist`. Empty when pregeneration
     /// is possible.
     pub conflicts: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_without_a_name_is_called_by_its_beginning() {
+        let long = "word ".repeat(30);
+        for (content, expected) in [
+            ("  The concert\n starts at eight. ", "The concert starts at eight."),
+            ("Coming up: {{next.title}} by {{{next.artist}}}!", "Coming up: … by …!"),
+            ("{{time}}", "TTS"),
+            ("Broken {{tag", "Broken …"),
+            (&long, "word word word word word word word word word word word word…"),
+            (&"ż".repeat(61), &format!("{}…", "ż".repeat(60))),
+        ] {
+            assert_eq!(title_of(content), expected, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_script_is_not_called_by_its_code() {
+        let name = |name: &str| {
+            let template = serde_json::json!({"kind": "python", "content": "print(1)", "language": "en", "name": name});
+            SaveTemplateRequest::from(serde_json::from_value::<OneOffTemplate>(template).unwrap()).name
+        };
+        assert_eq!((name(" "), name("News")), ("TTS".to_owned(), "News".to_owned()));
+    }
 }

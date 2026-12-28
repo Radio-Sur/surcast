@@ -1,4 +1,5 @@
-//! Deletes synthesized audio nobody needs any more.
+//! Deletes speech nobody needs any more: synthesized audio, and templates that
+//! were written for one block.
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::ErrorKind;
@@ -52,6 +53,15 @@ pub async fn cleanup_clips(db: &PgPool, service: &TtsService) -> Result<(), AppE
     for name in old_files.iter().filter(|name| !known.contains(name.as_os_str())) {
         remove_file(&clips_dir.join(name)).await;
     }
+    Ok(())
+}
+
+/// Removes the templates of one-off blocks that have left their queue.
+pub async fn cleanup_one_off_templates(db: &PgPool) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM tts_templates t WHERE t.one_off AND NOT EXISTS (SELECT 1 FROM tts_blocks b WHERE b.template_id = t.id)")
+        .execute(db)
+        .await
+        .db_error("failed to delete one-off TTS templates")?;
     Ok(())
 }
 
