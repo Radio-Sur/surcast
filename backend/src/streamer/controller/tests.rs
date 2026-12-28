@@ -224,10 +224,12 @@ impl ControllerScenario {
                         )
                     });
                     let anchor = harness.controller.queue.anchor_after_current();
+                    harness.controller.staged_link = harness.controller.link_to(Some(&song));
                     harness.controller.planned_next = Some((song, anchor));
                 }
                 None => {
                     harness.controller.planned_next = None;
+                    harness.controller.staged_link = None;
                 }
             }
         }
@@ -268,7 +270,7 @@ impl ControllerHarness {
             generation: 0,
             pipeline_epoch: 0,
             planned_next: None,
-            staged_wait: Duration::ZERO,
+            staged_link: None,
             idle: false,
             held: None,
             recovery: Recovery::default(),
@@ -2404,6 +2406,206 @@ async fn a_new_loudness_target_reaches_the_staged_song_without_a_new_plan() {
         assert_eq!(pipeline.calls(), [Call::SetGains, Call::SetGains]);
         (runtime, events)
     };
+    runtime.shutdown().await.unwrap();
+}
+
+const CROSSFADE: TransitionPlan = TransitionPlan::NaiveCrossfade {
+    requested_fade: Duration::from_secs(3),
+};
+
+/// Between two songs of [`analyzed`].
+const AUTOCUE: TransitionPlan = TransitionPlan::AutoCueCrossfade {
+    current_start: Duration::from_secs(1),
+    fade_start: Duration::from_secs(176),
+    current_end: Duration::from_secs(180),
+    next_start: Duration::from_secs(1),
+    duration: Duration::from_secs(4),
+    fallback_fade: Duration::ZERO,
+};
+
+fn crossfade() -> StationPlaybackConfig {
+    StationPlaybackConfig::from_persisted("crossfade", 3_000, 5_000, 0, LoudnessConfig::OFF).unwrap()
+}
+
+/// Cuts between songs that are not analyzed.
+fn autocue() -> StationPlaybackConfig {
+    StationPlaybackConfig::from_persisted("autocue", 0, 5_000, 0, LoudnessConfig::OFF).unwrap()
+}
+
+fn analyzed(songs: &[SongInfo]) -> Vec<SongInfo> {
+    let analyzed = songs.iter().map(|song| SongInfo {
+        cue_in: 1.0,
+        cue_out: 180.0,
+        cross_start_next: 176.0,
+        analyzed: true,
+        ..song.clone()
+    });
+    analyzed.collect()
+}
+
+/// The item a roll replaces, the one it stages, and how that follows.
+fn restaged(roll: RollingPlan) -> (TrackKey, TrackKey, TransitionPlan) {
+    match roll.change {
+        RollingChange::ReplaceNext {
+            expected_next,
+            replacement: Some(next),
+        } => (expected_next, next.track.key, next.transition),
+        other => panic!("expected another plan for the staged song, got {other:?}"),
+    }
+}
+
+fn expect_roll(prepared: PreparedOperation) -> (u64, RollingPlan) {
+    let PipelineOperation::Roll(roll) = prepared.operation else {
+        panic!("expected a roll, got {:?}", prepared.operation);
+    };
+    (prepared.realign_id.expect("a realign is correlated"), *roll)
+}
+
+/// All rolls so far, once none is in flight any more.
+async fn finished_rolls(runtime: &StationRuntime, pipeline: &RecordingPipeline) -> Vec<(TrackKey, TrackKey, TransitionPlan)> {
+    testsupport::wait_for_async_timeout(Duration::from_secs(2), "the realigns to finish", || async move {
+        runtime.test_snapshot().await.unwrap().pending_realign.is_none()
+    })
+    .await;
+    pipeline.rolls().into_iter().map(restaged).collect()
+}
+
+#[tokio::test]
+async fn a_new_transition_reaches_the_staged_song_once() {
+    let harness = Harness::playing(analyzed(&queued_songs(&["A", "B", "C"]))).await;
+    let staged = harness.track_key(1);
+    let pipeline = harness.pipeline.clone();
+    let (runtime, _events) = harness.into_runtime();
+    let louder = StationPlaybackConfig {
+        loudness: LoudnessConfig {
+            enabled: true,
+            target: -16.0,
+        },
+        ..crossfade()
+    };
+    let mut expected = Vec::new();
+    for (playback, transition, case) in [
+        (crossfade(), Some(CROSSFADE), "another mode"),
+        (crossfade(), None, "the same settings"),
+        (louder, None, "only the loudness"),
+        (autocue(), Some(AUTOCUE), "autocue"),
+        (autocue(), None, "autocue again"),
+    ] {
+        runtime.update_config(playback).await.unwrap();
+        expected.extend(transition.map(|transition| (staged.clone(), staged.clone(), transition)));
+        assert_eq!(finished_rolls(&runtime, &pipeline).await, expected, "{case}");
+    }
+    runtime.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_late_analysis_gives_the_staged_song_its_transition_once() {
+    let songs = queued_songs(&["A", "B", "C"]);
+    let mut harness = Harness::stopped(songs.clone());
+    harness.controller.update_config(autocue());
+    harness.play().await.unwrap();
+    harness.commit_play(1, &Ok(()));
+    let staged = harness.track_key(1);
+    let pipeline = harness.pipeline.clone();
+    let mut status = harness.controller.status_tx.subscribe();
+    let (runtime, _events) = harness.into_runtime();
+
+    // Both songs have to be analyzed.
+    let analyzed = analyzed(&songs);
+    let only_next = vec![songs[0].clone(), analyzed[1].clone(), songs[2].clone()];
+    runtime.reload(only_next, true).await.unwrap();
+    assert!(finished_rolls(&runtime, &pipeline).await.is_empty());
+    for _ in 0..2 {
+        runtime.reload(analyzed.clone(), true).await.unwrap();
+        assert_eq!(
+            finished_rolls(&runtime, &pipeline).await,
+            [(staged.clone(), staged.clone(), AUTOCUE)]
+        );
+    }
+    assert!(matches!(status.try_recv(), Err(TryRecvError::Empty)), "nothing changed for clients");
+    runtime.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn settings_changed_during_a_realign_are_applied_after_it() {
+    for result in [Ok(()), failure()] {
+        let mut harness = Harness::playing(analyzed(&queued_songs(&["A", "B", "C"]))).await;
+        let staged = harness.track_key(1);
+        harness.controller.update_config(crossfade());
+        let (id, roll) = expect_roll(harness.controller.align_next().expect("a new transition"));
+        assert_eq!(restaged(roll), (staged.clone(), staged.clone(), CROSSFADE));
+
+        harness.controller.update_config(autocue());
+        assert!(harness.controller.align_next().is_none(), "one realign at a time");
+        let (next_id, followup) = harness.commit_realign(id, &result).expect("the newest settings");
+        let physical = if result.is_ok() { CROSSFADE } else { TransitionPlan::Cut };
+        assert_eq!(harness.controller.staged_link.unwrap().transition, physical);
+        assert_eq!(restaged(expect_roll(followup).1), (staged.clone(), staged, AUTOCUE));
+
+        assert!(harness.commit_realign(next_id, &Ok(())).is_none());
+        assert_eq!(harness.controller.staged_link.unwrap().transition, AUTOCUE);
+        assert!(harness.controller.align_next().is_none());
+    }
+}
+
+#[tokio::test]
+async fn settings_changed_during_a_skip_are_applied_by_its_commit() {
+    for result in [Ok(()), failure()] {
+        let mut harness = Harness::playing(analyzed(&queued_songs(&["A", "B", "C"]))).await;
+        let skip = harness.prepare_skip_attempt().await;
+        harness.controller.update_config(autocue());
+        assert!(harness.controller.align_next().is_none(), "the skip decides what is staged");
+
+        let (applied, followup) = harness.commit_skip(skip, &result).await;
+        assert!(applied);
+        // C behind B, or still B behind A.
+        let (staged, (id, roll)) = match followup {
+            SkipFollowup::Operation(prepared) if result.is_err() => (harness.track_key(1), expect_roll(prepared)),
+            followup => (harness.track_key(2), expect_realign_followup(followup)),
+        };
+        assert_eq!(restaged(roll), (staged.clone(), staged, AUTOCUE));
+        assert_eq!(harness.controller.staged_link.unwrap().transition, TransitionPlan::Cut);
+
+        assert!(harness.commit_realign(id, &Ok(())).is_none());
+        assert_eq!(harness.controller.staged_link.unwrap().transition, AUTOCUE);
+        assert!(harness.controller.align_next().is_none());
+    }
+}
+
+/// The song that failed the skip must not be staged behind the one on air.
+#[tokio::test]
+async fn a_failed_skip_stages_nothing_where_nothing_was_staged() {
+    let songs = queued_songs(&["A", "B"]);
+    for mut harness in [
+        Harness::playing(vec![songs[0].clone()]).await,
+        Harness::paused(vec![songs[0].clone()]).await,
+    ] {
+        assert!(harness.reload(songs.clone(), false).await.unwrap().is_none());
+        harness.assert_no_staged_next();
+        let skip = harness.prepare_skip_attempt().await;
+        let (applied, followup) = harness.commit_skip(skip, &failure()).await;
+        assert!(applied);
+        assert!(matches!(followup, SkipFollowup::None), "{followup:?}");
+        harness.assert_no_staged_next();
+        harness.assert_pending_realign(false);
+    }
+}
+
+#[tokio::test]
+async fn settings_changed_during_a_start_are_applied_after_it() {
+    let pipeline = Arc::new(RecordingPipeline::with_gates());
+    let harness = Harness::with_pipeline(pipeline.clone(), analyzed(&queued_songs(&["A", "B", "C"])));
+    let staged = harness.track_key(1);
+    let (runtime, _events) = harness.into_runtime();
+    let gate = pipeline.replace_gate().unwrap();
+    let play = runtime.begin_command(StationCommand::Play).await.unwrap();
+    gate.wait_started().await;
+    runtime.update_config(autocue()).await.unwrap();
+    assert!(pipeline.rolls().is_empty());
+
+    gate.release();
+    play.await.unwrap().unwrap();
+    assert_eq!(finished_rolls(&runtime, &pipeline).await, [(staged.clone(), staged, AUTOCUE)]);
     runtime.shutdown().await.unwrap();
 }
 
@@ -7955,6 +8157,87 @@ async fn the_engine_learns_which_overlays_stay_in_recordings() {
         fixture.runtime.shutdown().await.unwrap();
     })
     .await;
+}
+
+/// The songs with all but the first turned into jingles with this mark.
+fn jingles_marked(songs: &[SongInfo], keep: bool) -> Vec<SongInfo> {
+    let mut songs = songs.to_vec();
+    for jingle in &mut songs[1..] {
+        jingle.kind = QueueItemKind::Jingle;
+        jingle.keep_in_recordings = keep;
+    }
+    songs
+}
+
+/// The item a roll replaces, the one it stages, and the mark of that.
+fn restaged_mark(roll: RollingPlan) -> (TrackKey, TrackKey, bool) {
+    match roll.change {
+        RollingChange::ReplaceNext {
+            expected_next,
+            replacement: Some(next),
+        } => (expected_next, next.track.key, next.track.keep),
+        other => panic!("expected the staged jingle again, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_changed_mark_reaches_the_staged_jingle_once() {
+    let songs = queued_songs(&["A", "B", "C"]);
+    for keep in [true, false] {
+        let mut harness = Harness::playing(jingles_marked(&songs, !keep)).await;
+        let staged = harness.track_key(1);
+        assert!(harness.reload(jingles_marked(&songs, !keep), true).await.unwrap().is_none());
+
+        let changed = harness.reload(jingles_marked(&songs, keep), true).await.unwrap();
+        let (id, roll) = expect_roll(changed.expect("another mark"));
+        assert_eq!(restaged_mark(roll), (staged.clone(), staged, keep));
+        assert!(harness.commit_realign(id, &Ok(())).is_none());
+        assert!(harness.reload(jingles_marked(&songs, keep), true).await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_mark_taken_back_during_a_realign_is_applied_after_it() {
+    let songs = queued_songs(&["A", "B", "C"]);
+    for result in [Ok(()), failure()] {
+        let mut harness = Harness::playing(jingles_marked(&songs, false)).await;
+        let staged = harness.track_key(1);
+        let marked = harness.reload(jingles_marked(&songs, true), true).await.unwrap();
+        let (id, _) = expect_roll(marked.expect("another mark"));
+        assert!(harness.reload(jingles_marked(&songs, false), true).await.unwrap().is_none());
+
+        let followup = harness.commit_realign(id, &result);
+        if result.is_err() {
+            assert!(followup.is_none(), "the jingle is still staged without the mark");
+            continue;
+        }
+        let (next_id, followup) = followup.expect("the mark is gone again");
+        assert_eq!(restaged_mark(expect_roll(followup).1), (staged.clone(), staged, false));
+        assert!(harness.commit_realign(next_id, &Ok(())).is_none());
+        assert!(harness.controller.align_next().is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_mark_changed_during_a_skip_is_applied_by_its_commit() {
+    let songs = queued_songs(&["A", "B", "C"]);
+    for result in [Ok(()), failure()] {
+        let mut harness = Harness::playing(jingles_marked(&songs, false)).await;
+        let skip = harness.prepare_skip_attempt().await;
+        let marked = harness.reload(jingles_marked(&songs, true), true).await.unwrap();
+        assert!(marked.is_none(), "the skip decides what is staged");
+
+        let (applied, followup) = harness.commit_skip(skip, &result).await;
+        assert!(applied);
+        // C behind B, or still B behind A.
+        let (staged, (id, roll)) = match followup {
+            SkipFollowup::Operation(prepared) if result.is_err() => (harness.track_key(1), expect_roll(prepared)),
+            followup => (harness.track_key(2), expect_realign_followup(followup)),
+        };
+        assert_eq!(restaged_mark(roll), (staged.clone(), staged, true));
+        assert!(harness.commit_realign(id, &Ok(())).is_none());
+        assert!(harness.controller.align_next().is_none());
+    }
 }
 
 #[tokio::test]

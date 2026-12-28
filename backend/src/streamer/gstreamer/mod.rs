@@ -389,7 +389,7 @@ impl GStreamerPipeline {
         };
         let timeline_base = mixed + fade_out;
 
-        let current_duration = branch::duration(&candidates[0]);
+        let current_duration = branch::known_duration(&candidates[0]);
         if current_duration.is_none() && candidates.len() > 1 {
             let excess = candidates.split_off(1);
             let (guard, excess) = self.retire_unattached_candidates(excess);
@@ -413,7 +413,7 @@ impl GStreamerPipeline {
             .as_ref()
             .filter(|_| candidates.len() > 1)
             .map_or(TransitionPlan::Cut, |next| next.transition);
-        let next_duration = candidates.get(1).and_then(branch::duration);
+        let next_duration = candidates.get(1).and_then(branch::known_duration);
         let transition = resolve_transition(
             transition_plan,
             current_duration,
@@ -641,7 +641,7 @@ impl GStreamerPipeline {
         }
 
         let next_duration = if scheduled_next.is_some() {
-            branch::wait_branch_duration(&candidates[1]).await
+            branch::wait_next_duration(&candidates[1]).await
         } else {
             None
         };
@@ -907,7 +907,7 @@ impl PlaybackPipeline for GStreamerPipeline {
         };
 
         let current_duration = branch::wait_duration(&self.registry, current_index).await;
-        let next_duration = branch::wait_branch_duration(&candidate).await;
+        let next_duration = branch::wait_next_duration(&candidate).await;
 
         let timeline_origin = {
             let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
@@ -941,6 +941,8 @@ impl PlaybackPipeline for GStreamerPipeline {
                 rollback(candidate);
                 return Err(PipelineError::StalePlan);
             }
+            // An earlier transition may have cut the end of the file off.
+            let current_duration = [current_duration, branch::media_end(current)].into_iter().flatten().min();
             let transition = resolve_transition(
                 next.transition,
                 current_duration,
@@ -1163,7 +1165,9 @@ mod tests {
     use crate::broadcast::overlay::Cue;
     use crate::broadcast::{samples_in_ms, PcmBlock, BLOCK_SAMPLES, CHANNELS, SAMPLE_RATE};
     use crate::streamer::controller::StationController;
-    use crate::streamer::pipeline::{LoudnessConfig, PipelineTrack, PlannedNext, TransitionPlan};
+    use crate::streamer::pipeline::{
+        LoudnessConfig, PipelineTrack, PlannedNext, TransitionConfig, TransitionMode, TransitionPlan, TransitionPlanner,
+    };
     use crate::streamer::runtime::StationRuntime;
     use crate::streamer::testsupport::{self, track, write_wav, RecordingDeck};
     use std::path::PathBuf;
@@ -3623,11 +3627,12 @@ mod tests {
             (current, next)
         }
 
-        /// Stages `next` again, as the controller does when its wait changed.
-        async fn restage(&self, current: &TrackKey, next: &PipelineTrack, wait: Duration) {
+        /// Stages `next` again, as the controller does when its wait or the
+        /// transition to it changed.
+        async fn restage(&self, current: &TrackKey, next: &PipelineTrack, transition: TransitionPlan, wait: Duration) {
             let replacement = PlannedNext {
                 track: PipelineTrack { wait, ..next.clone() },
-                transition: TransitionPlan::Cut,
+                transition,
             };
             let roll = self.inner.pipeline.roll(RollingPlan {
                 generation: 1,
@@ -3707,7 +3712,9 @@ mod tests {
             let plan = initial_plan(1, current, Some(next.clone()), TransitionPlan::Cut);
             pipeline.replace(plan).await.unwrap();
             let mut audio = harness.read(samples_in_ms(500)).await;
-            harness.restage(&current_key, &next, Duration::from_millis(wait_ms)).await;
+            harness
+                .restage(&current_key, &next, TransitionPlan::Cut, Duration::from_millis(wait_ms))
+                .await;
             let (rest, handovers) = harness.read_to_end().await;
             audio.extend(rest);
             assert_near(gap_between(&audio), wait_ms as i64);
@@ -3727,7 +3734,9 @@ mod tests {
             let plan = initial_plan(1, current, Some(next.clone()), TransitionPlan::Cut);
             pipeline.replace(plan).await.unwrap();
             let mut audio = harness.read(samples_in_ms(2_200)).await;
-            harness.restage(&current_key, &next, Duration::from_millis(wait_ms)).await;
+            harness
+                .restage(&current_key, &next, TransitionPlan::Cut, Duration::from_millis(wait_ms))
+                .await;
             let (rest, handovers) = harness.read_to_end().await;
             audio.extend(rest);
             let gap_ms = gap_between(&audio);
@@ -3972,6 +3981,16 @@ mod tests {
         }
     }
 
+    /// For a first song of five seconds.
+    const CUED: TransitionPlan = TransitionPlan::AutoCueCrossfade {
+        current_start: Duration::from_millis(500),
+        fade_start: Duration::from_millis(4_600),
+        current_end: Duration::from_millis(4_900),
+        next_start: Duration::ZERO,
+        duration: Duration::from_millis(300),
+        fallback_fade: Duration::ZERO,
+    };
+
     /// Speech and jingles around ads can be shorter than what is mixed ahead of
     /// the listeners: such an item is over in the mixer before it is heard.
     #[tokio::test(flavor = "multi_thread")]
@@ -4044,15 +4063,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn a_skip_keeps_the_start_of_the_new_song() {
-        let cued = TransitionPlan::AutoCueCrossfade {
-            current_start: Duration::from_millis(500),
-            fade_start: Duration::from_millis(4_600),
-            current_end: Duration::from_millis(4_900),
-            next_start: Duration::ZERO,
-            duration: Duration::from_millis(300),
-            fallback_fade: Duration::ZERO,
-        };
-        for (case, transition, first_step) in [("alone", None, 0), ("cut", Some(TransitionPlan::Cut), 0), ("cued", Some(cued), 50)] {
+        for (case, transition, first_step) in [("alone", None, 0), ("cut", Some(TransitionPlan::Cut), 0), ("cued", Some(CUED), 50)] {
             let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
             let old = harness.inner.track(Duration::from_secs(20), -8_000, 0);
             let new = staircase(&mut harness.inner, 500, 1);
@@ -4473,6 +4484,201 @@ mod tests {
         assert!(old.iter().all(|sample| (-8_010..=-7_990).contains(sample)));
         assert_staircase(new, 0, "replaced");
         pipeline.stop().await.unwrap();
+    }
+
+    /// As after a change of the settings, or when a song was analyzed late.
+    #[tokio::test]
+    #[ignore]
+    async fn a_new_transition_leaves_nothing_of_the_one_before() {
+        let crossfade = TransitionPlan::NaiveCrossfade {
+            requested_fade: Duration::from_millis(300),
+        };
+        // The last three count from the first second on: the step heard then,
+        // and the ms until the next song starts and the first one is over.
+        for (case, before, after, first_step, next_start, first_end) in [
+            ("autocue to cut", CUED, TransitionPlan::Cut, 150, 3_400, 3_400),
+            ("autocue to crossfade", CUED, crossfade, 150, 3_100, 3_400),
+            ("cut to autocue", TransitionPlan::Cut, CUED, 100, 3_600, 3_900),
+        ] {
+            let mut harness = ReadHarness::new().await;
+            let first = staircase(&mut harness.inner, 500, 0);
+            let first_key = first.key.clone();
+            let next = harness.inner.track(Duration::from_secs(5), -8_000, 1);
+            let pipeline = harness.inner.pipeline.clone();
+            let plan = initial_plan(1, first, Some(next.clone()), before);
+            pipeline.replace(plan).await.unwrap();
+            harness.read(samples_in_ms(1_000)).await;
+            harness.restage(&first_key, &next, after, Duration::ZERO).await;
+            let audio = harness.read(samples_in_ms(4_500)).await;
+
+            // Within a millisecond of both places.
+            assert_staircase(&audio[..samples_in_ms(next_start - 1)], first_step, case);
+            let alone = &audio[samples_in_ms(first_end + 1)..];
+            let wrong = alone.iter().position(|sample| !(-8_010..=-7_990).contains(sample));
+            assert_eq!(wrong, None, "{case}: the next song is not alone at its full level");
+            if next_start < first_end {
+                // Half of 10500 and half of -8000.
+                let middle = audio[samples_in_ms((next_start + first_end) / 2)];
+                assert!((1_050..=1_450).contains(&middle), "{case}: {middle} in the middle of the fade");
+            }
+            let event = harness.inner.next_event().await;
+            assert!(
+                matches!(event, PipelineEvent::Handover { generation: 1, ref current } if *current == next.key),
+                "{case}: {event:?}"
+            );
+            assert!(harness.inner.try_recv_event().is_none(), "{case}: one handover");
+            pipeline.stop().await.unwrap();
+        }
+    }
+
+    /// Eight seconds of a 1 kHz tone at 8192, as a constant bitrate MP3
+    /// without a Xing header.
+    fn headerless_mp3(harness: &mut GstHarness, position: i32) -> PipelineTrack {
+        let file = tempfile::Builder::new().suffix(".mp3").tempfile().unwrap();
+        let encoder = gst::parse::launch(
+            "audiotestsrc num-buffers=800 samplesperbuffer=441 freq=1000 volume=0.25 ! audio/x-raw,rate=44100,channels=2 \
+             ! audioconvert ! lamemp3enc target=bitrate cbr=true bitrate=320 ! mpegaudioparse ! filesink name=output",
+        )
+        .unwrap()
+        .downcast::<gst::Pipeline>()
+        .unwrap();
+        let output = encoder.by_name("output").unwrap();
+        output.set_property("location", file.path().to_str().unwrap());
+        encoder.set_state(gst::State::Playing).unwrap();
+        let message = encoder
+            .bus()
+            .unwrap()
+            .timed_pop_filtered(gst::ClockTime::from_seconds(10), &[gst::MessageType::Eos, gst::MessageType::Error])
+            .expect("the encoder hangs");
+        encoder.set_state(gst::State::Null).unwrap();
+        assert_eq!(message.type_(), gst::MessageType::Eos, "{message:?}");
+        let track = track(file.path(), position);
+        harness.files.push(file);
+        track
+    }
+
+    /// The song as if it was analyzed: 4.4 s, of which the last 0.3 s fade.
+    fn cued(track: PipelineTrack) -> PipelineTrack {
+        PipelineTrack {
+            cue_in: Duration::from_millis(500),
+            cross_start_next: Duration::from_millis(4_600),
+            cue_out: Duration::from_millis(4_900),
+            analyzed: true,
+            ..track
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn an_mp3_without_a_header_has_no_duration_behind_its_gate() {
+        let mut harness = GstHarness::new().await;
+        let song = cued(headerless_mp3(&mut harness, 0));
+        let pipeline = harness.pipeline.clone();
+        let events = pipeline.events.clone();
+        let branch = branch::attach_paused(&pipeline.pipeline, &pipeline.mixer, None, events, &song, 1, 0.0).unwrap();
+        branch.source.state(gst::ClockTime::from_seconds(5)).0.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!branch.source.src_pads().is_empty(), "the file is not open");
+        assert_eq!(branch::duration(&branch), None);
+
+        let asked = std::time::Instant::now();
+        assert_eq!(branch::wait_next_duration(&branch).await, Some(song.cue_out));
+        assert!(asked.elapsed() < Duration::from_millis(500), "{:?}", asked.elapsed());
+        assert_eq!(branch::duration(&branch), None, "the analyzed end is not the duration");
+        branch::discard(&pipeline.pipeline, &pipeline.mixer, branch);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn a_song_of_unknown_duration_gets_its_analyzed_fade() {
+        #[derive(Clone, Copy, Debug)]
+        enum Staged {
+            AtStart,
+            AtSkip,
+            WhilePlaying,
+        }
+        let config = TransitionConfig {
+            mode: TransitionMode::AutoCue,
+            requested_fade: Duration::ZERO,
+            autocue_cap: Duration::from_secs(5),
+        };
+        // When the fade begins, counted from the start of the first song. One
+        // that plays already began at the start of its file.
+        for (staged, fade_ms) in [(Staged::AtStart, 4_100), (Staged::AtSkip, 4_100), (Staged::WhilePlaying, 4_600)] {
+            for first_is_mp3 in [false, true] {
+                let case = format!("{staged:?}, MP3 first: {first_is_mp3}");
+                let mut harness = ReadHarness::new().await;
+                let pipeline = harness.inner.pipeline.clone();
+                let mp3 = cued(headerless_mp3(&mut harness.inner, 0));
+                let wav = cued(harness.inner.track(Duration::from_secs(8), 8_000, 1));
+                let (first, next) = if first_is_mp3 { (mp3, wav) } else { (wav, mp3) };
+                let next_key = next.key.clone();
+                let planned = PlannedNext {
+                    transition: TransitionPlanner::plan(config, &first, Some(&next)),
+                    track: next,
+                };
+                let mut audio = Vec::new();
+                match staged {
+                    Staged::AtStart => {
+                        let plan = initial_plan(1, first, Some(planned.track), planned.transition);
+                        pipeline.replace(plan).await.unwrap();
+                    }
+                    Staged::AtSkip => {
+                        let old = harness.inner.track(Duration::from_secs(20), -8_000, 2);
+                        let plan = initial_plan(1, old.clone(), None, TransitionPlan::Cut);
+                        pipeline.replace(plan).await.unwrap();
+                        audio.extend(harness.read(samples_in_ms(1_000)).await);
+                        pipeline.replace(skip_plan(&old, first, Some(planned))).await.unwrap();
+                    }
+                    Staged::WhilePlaying => {
+                        let current = first.key.clone();
+                        let plan = initial_plan(1, first, None, TransitionPlan::Cut);
+                        pipeline.replace(plan).await.unwrap();
+                        audio.extend(harness.read(samples_in_ms(1_000)).await);
+                        let change = RollingChange::Attach(planned);
+                        let plan = RollingPlan {
+                            generation: 1,
+                            current,
+                            change,
+                        };
+                        pipeline.roll(plan).await.unwrap();
+                    }
+                }
+                let rest = samples_in_ms(7_000) - audio.len();
+                audio.extend(harness.read(rest).await);
+
+                // The levels of the WAV and of the MP3 in every 10 ms: one is
+                // constant, and the other swings around zero.
+                let heard: Vec<[i32; 2]> = audio
+                    .chunks_exact(samples_in_ms(10))
+                    .map(|step| {
+                        let left: Vec<i32> = step.iter().step_by(CHANNELS).map(|sample| i32::from(*sample)).collect();
+                        let swing = left.iter().max().unwrap() - left.iter().min().unwrap();
+                        [left.iter().sum::<i32>() / left.len() as i32, swing / 2]
+                    })
+                    .collect();
+                let (first, next) = if first_is_mp3 { (1, 0) } else { (0, 1) };
+                // The skipped song is negative.
+                let start = heard.iter().position(|levels| levels[0] > -4_000).unwrap() + 1;
+                let next_from = heard[start..].iter().position(|levels| levels[next] > 400);
+                let first_until = heard.iter().rposition(|levels| levels[first] > 400).unwrap() - start;
+                let next_from = next_from.unwrap_or_else(|| panic!("{case}: the next song is not heard"));
+                for (place, steps, expected_ms) in [("next from", next_from, fade_ms), ("first until", first_until, fade_ms + 300)] {
+                    let ms = steps as i64 * 10;
+                    assert!((ms - expected_ms).abs() <= 60, "{case}: {place} {ms} ms, not {expected_ms}");
+                }
+                assert!(
+                    heard.last().unwrap()[next] > 7_500,
+                    "{case}: the next song is not at its full level"
+                );
+                let event = harness.inner.next_event().await;
+                assert!(
+                    matches!(event, PipelineEvent::Handover { ref current, .. } if *current == next_key),
+                    "{case}: {event:?}"
+                );
+                pipeline.stop().await.unwrap();
+            }
+        }
     }
 
     /// Six seconds of a 1 kHz tone, measured like a song of the library.

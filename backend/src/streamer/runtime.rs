@@ -664,6 +664,9 @@ impl StationCommand {
                     Some(change) => ExecutorTask::Operation(PendingPipelineAction::operation(change, Some(response))).submit(operations),
                     None => send(response, Ok(())),
                 }
+                if let Some(prepared) = controller.align_next() {
+                    submit_prepared(prepared, operations, &completions);
+                }
             }
             Self::PushQueueUpdate(response) => {
                 send(response, controller.push_queue_update().await);
@@ -714,9 +717,15 @@ impl StationCommand {
                         resume_play_waiters.push((id, response));
                     }
                 }
+                if let Some(prepared) = controller.align_staged() {
+                    submit_prepared(prepared, operations, &completions);
+                }
             }
             Self::PlayResult { attempt_id, result } => {
                 controller.commit_play(attempt_id, &result);
+                if let Some(prepared) = controller.align_staged() {
+                    submit_prepared(prepared, operations, &completions);
+                }
             }
             Self::SkipResult { attempt_id, result } => {
                 // The manual caller's response is taken only when this

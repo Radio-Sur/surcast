@@ -31,7 +31,11 @@ pub(super) struct Branch {
     /// Where it is over for the listeners, as the transition to the next item
     /// has it.
     over: Mutex<Option<Duration>>,
+    /// Where the fade over its end begins, while a transition has one planned.
+    fade_start: Mutex<Option<Duration>>,
     duration: Mutex<Option<Duration>>,
+    /// Where the analysis found the end of the song.
+    analyzed_end: Option<Duration>,
     pub(super) mixer_pad: Option<gst::Pad>,
 }
 
@@ -59,7 +63,9 @@ impl Branch {
             media_start: Mutex::new(Duration::ZERO),
             media_end: Mutex::new(None),
             over: Mutex::new(None),
+            fade_start: Mutex::new(None),
             duration: Mutex::new(None),
+            analyzed_end: None,
             mixer_pad: None,
         }
     }
@@ -357,7 +363,9 @@ fn attach_inner(
         media_start: Mutex::new(Duration::ZERO),
         media_end: Mutex::new(None),
         over: Mutex::new(None),
+        fade_start: Mutex::new(None),
         duration: Mutex::new(None),
+        analyzed_end: (track.analyzed && track.cue_out > track.cue_in).then_some(track.cue_out),
         mixer_pad: None,
     })
 }
@@ -375,6 +383,7 @@ fn link_mixer(mixer: &gst::Element, branch: &mut Branch, gain: f64) -> Result<()
     Ok(())
 }
 
+/// For a song that is on air already. See [`known_duration`].
 pub(super) async fn wait_duration(registry: &Mutex<BranchRegistry>, index: usize) -> Option<Duration> {
     for _ in 0..100 {
         let duration = {
@@ -386,9 +395,11 @@ pub(super) async fn wait_duration(registry: &Mutex<BranchRegistry>, index: usize
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    None
+    let reg = registry.lock().unwrap_or_else(|error| error.into_inner());
+    reg.live.get(index).and_then(known_duration)
 }
 
+/// For a song that starts at once. See [`known_duration`].
 pub(super) async fn wait_branch_duration(branch: &Branch) -> Option<Duration> {
     for _ in 0..100 {
         let dur = duration(branch);
@@ -397,8 +408,30 @@ pub(super) async fn wait_branch_duration(branch: &Branch) -> Option<Duration> {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    None
+    known_duration(branch)
 }
+
+/// For a song that waits behind its gate. One that is open but has no duration
+/// gets none before it plays, so the analyzed end is taken without waiting.
+pub(super) async fn wait_next_duration(branch: &Branch) -> Option<Duration> {
+    for _ in 0..100 {
+        // Asked first: the duration may arrive together with the pad.
+        let is_open = !branch.source.src_pads().is_empty();
+        if duration(branch).is_some() || (is_open && branch.analyzed_end.is_some()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    known_duration(branch)
+}
+
+/// The duration of the file, or else the analyzed end of the song. The
+/// pipeline cannot tell the duration of an MP3 without a Xing header, or of
+/// raw AAC, until it has played for a while.
+pub(super) fn known_duration(branch: &Branch) -> Option<Duration> {
+    duration(branch).or(branch.analyzed_end)
+}
+
 pub(super) fn duration(branch: &Branch) -> Option<Duration> {
     let mut cached = branch.duration.lock().unwrap_or_else(|error| error.into_inner());
     if cached.is_none() {
@@ -517,6 +550,33 @@ pub(super) fn offset(branch: &Branch) -> Duration {
         .map_or(Duration::ZERO, |mixer_pad| Duration::from_nanos(mixer_pad.offset().max(0) as u64))
 }
 
+/// Fades the branch out over its end, between two places in the file.
+pub(super) fn fade_end(branch: &Branch, start: Duration, end: Duration) -> Result<(), PipelineError> {
+    super::transition::fade(&branch.volume, (start, 1.0), (end, 0.0))?;
+    *branch.fade_start.lock().unwrap_or_else(|error| error.into_inner()) = Some(start);
+    Ok(())
+}
+
+/// Takes the fade of [`fade_end`] back. It stays once any of it was decoded,
+/// or the level would jump up in the middle.
+pub(super) fn cancel_fade_end(branch: &Branch) {
+    let mut fade_start = branch.fade_start.lock().unwrap_or_else(|error| error.into_inner());
+    let decoded = Duration::from_nanos(branch.decoded.load(Ordering::Acquire));
+    if fade_start.is_none_or(|start| start < decoded) {
+        return;
+    }
+    *fade_start = None;
+    if let Some(binding) = branch.volume.control_binding("volume") {
+        branch.volume.remove_control_binding(&binding);
+    }
+    branch.volume.set_property("volume", 1.0f64);
+}
+
+/// Where the branch stops, when that is before the end of the file.
+pub(super) fn media_end(branch: &Branch) -> Option<Duration> {
+    *branch.media_end.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 /// `over` is a place in the file.
 pub(super) fn set_over(branch: &Branch, over: Duration) {
     *branch.over.lock().unwrap_or_else(|error| error.into_inner()) = Some(over);
@@ -524,8 +584,7 @@ pub(super) fn set_over(branch: &Branch, over: Duration) {
 
 fn media_over(branch: &Branch) -> Option<Duration> {
     let over = *branch.over.lock().unwrap_or_else(|error| error.into_inner());
-    let media_end = *branch.media_end.lock().unwrap_or_else(|error| error.into_inner());
-    [over, media_end, duration(branch)].into_iter().flatten().min()
+    [over, media_end(branch), known_duration(branch)].into_iter().flatten().min()
 }
 
 /// When the branches are heard. Expects them in play order.
@@ -536,7 +595,7 @@ pub(super) fn schedule(branches: &[Branch]) -> Vec<Slot> {
         let end = branches
             .get(index + 1)
             .map(offset)
-            .or_else(|| Some(start + duration(branch)?.saturating_sub(media_start(branch))));
+            .or_else(|| Some(start + known_duration(branch)?.saturating_sub(media_start(branch))));
         Slot {
             item: branch.key.queue_item_id,
             keep: branch.keep,

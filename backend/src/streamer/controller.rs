@@ -12,7 +12,7 @@ use super::file_check::FileCheck;
 use super::overlays::Wanted;
 use super::pipeline::{
     LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
-    PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
+    PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata, TransitionPlan,
 };
 use super::recovery::Recovery;
 use super::{Outlook, QueueManager, SharedLive, SongInfo, StatusEvent};
@@ -40,9 +40,10 @@ pub(crate) struct StationController {
     /// always describes physical reality, never a desired future state —
     /// it only advances once the pipeline actually adopted the branch.
     planned_next: Option<(SongInfo, super::queue_state::QueueAnchor)>,
-    /// How long the branch in `planned_next` waits for a bridge, as the
-    /// pipeline stages it (see [`PipelineTrack::wait`]).
-    staged_wait: Duration,
+    /// How the branch in `planned_next` follows the current one, as the
+    /// pipeline stages it. Like `planned_next` it only advances once the
+    /// pipeline adopted the change. `None` when nothing is staged.
+    staged_link: Option<Link>,
     /// True when the station is stopped because its queue was empty
     /// (AutoDJ / schedule fill), as opposed to a manual stop. Only this
     /// state may auto-resume playback once the queue fills again.
@@ -156,10 +157,31 @@ pub(crate) enum SkipFollowup {
         id: u64,
         operation: super::driver::PipelineOperation,
     },
-    /// A fresh skip attempt (terminal retry) or any other operation the
-    /// commit produced (e.g. a Stop for an exhausted queue), with the
-    /// attempt id when it carries a skip.
+    /// A fresh skip attempt (terminal retry), the realign after a failed
+    /// skip, or any other operation the commit produced (e.g. a Stop for an
+    /// exhausted queue), with the correlation it carries.
     Operation(PreparedOperation),
+}
+
+/// How a staged item follows the one on air. When the queue and the settings
+/// want another link than the staged one, the item is staged again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Link {
+    /// See [`PipelineTrack::wait`].
+    wait: Duration,
+    transition: TransitionPlan,
+    /// See [`PipelineTrack::keep`].
+    keep: bool,
+}
+
+impl Link {
+    fn of(next: &PlannedNext) -> Self {
+        Self {
+            wait: next.track.wait,
+            transition: next.transition,
+            keep: next.track.keep,
+        }
+    }
 }
 
 /// The state a prepared skip needs to commit once its pipeline replacement
@@ -179,8 +201,8 @@ struct PendingSkip {
     /// for the same reason: `planned_next` must keep describing it while its
     /// realign roll is in flight).
     staged_next: Option<SongInfo>,
-    /// The wait of `staged_next`, as in the PairPlan.
-    staged_wait: Duration,
+    /// The link of `staged_next`, as in the PairPlan.
+    staged_link: Option<Link>,
     /// The manual caller's response, answered by the runtime only after the
     /// commit (or abandon) ran — never before the pipeline replaced.
     response: Option<oneshot::Sender<Result<(), PipelineError>>>,
@@ -299,12 +321,13 @@ struct PendingRealign {
     /// may change again while the roll is in flight, and the claimed branch
     /// must stay representable even if it is then removed from the queue.
     desired: Option<SongInfo>,
-    /// The wait of `desired`, as in the roll.
-    wait: Duration,
-    /// A queue reload while the roll was in flight changed the successor
-    /// away from `desired`: the completion must re-read the latest queue and
-    /// prepare another correlated realign toward it (the reload's alignment
-    /// intent must not be forgotten).
+    /// The link of `desired`, as in the roll.
+    link: Option<Link>,
+    /// A queue reload or new settings while the roll was in flight changed
+    /// the successor away from `desired`, or how it follows: the completion
+    /// must re-read the latest queue and settings and prepare another
+    /// correlated realign toward them (the alignment intent must not be
+    /// forgotten).
     dirty: bool,
     /// `expected_next` itself is the known-broken physical branch: if this
     /// roll FAILS, the still-staged broken branch must be replaced again
@@ -369,7 +392,7 @@ impl StationController {
                 generation: 0,
                 pipeline_epoch: 0,
                 planned_next: None,
-                staged_wait: Duration::ZERO,
+                staged_link: None,
                 idle: false,
                 held: None,
                 recovery: Recovery::default(),
@@ -423,7 +446,7 @@ pub(crate) fn test_controller(pipeline: Arc<dyn super::pipeline::PlaybackPipelin
         generation: 0,
         pipeline_epoch: 0,
         planned_next: None,
-        staged_wait: Duration::ZERO,
+        staged_link: None,
         idle: false,
         held: None,
         recovery: Recovery::default(),
@@ -575,6 +598,7 @@ impl StationController {
                     // clearing the record makes the supersession explicit.
                     // The current identity moved to the new track: old decode
                     // exclusions are cleared for the new current.
+                    self.staged_link = None;
                     self.pending_realign = None;
                     self.decode_exclusions = None;
                     self.queue.commit_current(&song, anchor).await;
@@ -902,12 +926,12 @@ impl StationController {
         PlannedNext { track, transition }
     }
 
-    /// How long `next` has to wait for the bridges behind the current item.
-    fn wait_of(&self, next: Option<&SongInfo>) -> Duration {
-        let (Some(current), Some(next)) = (self.queue.current_song_info(), next) else {
-            return Duration::ZERO;
-        };
-        self.queue.wait_between(current.queue_item_id, next.queue_item_id)
+    /// How `next` should follow the current item, by the queue and the settings
+    /// as they are now.
+    fn link_to(&self, next: Option<&SongInfo>) -> Option<Link> {
+        let next = next?;
+        let current = self.leveled(self.queue.current_song_info()?);
+        Some(Link::of(&self.follower(&current, next.clone())))
     }
 
     fn replace_current(&mut self, mode: ReplaceMode) -> PipelineOperation {
@@ -932,7 +956,7 @@ impl StationController {
         let next_song = self.effective_successor();
         self.planned_next = next_song.as_ref().map(|song| (song.clone(), anchor));
         let next = next_song.map(|song| self.follower(&current_track, song));
-        self.staged_wait = next.as_ref().map_or(Duration::ZERO, |next| next.track.wait);
+        self.staged_link = next.as_ref().map(Link::of);
         self.pending_realign = None;
         if matches!(mode, ReplaceMode::InitialReplaceFromStopped) {
             self.pipeline_epoch = self.pipeline_epoch.wrapping_add(1).max(1);
@@ -1085,6 +1109,7 @@ impl StationController {
         self.deferred_terminal = None;
         self.pending_realign = None;
         self.planned_next = None;
+        self.staged_link = None;
         self.files.forget();
         self.state = PipelineState::Stopped;
         PipelineOperation::Stop
@@ -1336,7 +1361,7 @@ impl StationController {
         let next_track = self.leveled(next.clone());
         let staged_song = self.queue.successor_after(&next_key);
         let next_staged = staged_song.clone().map(|successor| self.follower(&next_track, successor));
-        let staged_wait = next_staged.as_ref().map_or(Duration::ZERO, |next| next.track.wait);
+        let staged_link = next_staged.as_ref().map(Link::of);
         self.skip_attempt_seq = self.skip_attempt_seq.wrapping_add(1).max(1);
         let attempt_id = self.skip_attempt_seq;
         let resolving_play_attempt = self.pending_play;
@@ -1347,7 +1372,7 @@ impl StationController {
             next_song: next,
             anchor,
             staged_next: staged_song,
-            staged_wait,
+            staged_link,
             response: None,
             resolving_play_attempt,
             failed_current: None,
@@ -1516,7 +1541,8 @@ impl StationController {
     /// the pipeline with a queue successor that the commit's refill/reload
     /// changed; on failure everything stays on the old track/generation so
     /// the still-playing pipeline and the controller remain coherent, and a
-    /// deferred terminal event is re-resolved (bounded). Returns whether
+    /// deferred terminal event is re-resolved (bounded), or else a staged
+    /// next is aligned with what changed meanwhile. Returns whether
     /// the attempt was applied and the follow-up pipeline operation.
     pub(crate) async fn commit_skip(&mut self, attempt_id: u64, result: &Result<(), PipelineError>) -> (bool, SkipFollowup) {
         // Correlation before the take: a stale completion must not destroy
@@ -1630,10 +1656,10 @@ impl StationController {
                 // but ONLY while the pipeline is active (Playing or Paused).
                 // A stopped station must never issue new pipeline operations
                 // or create a pending_realign.
-                let staged = (pending.staged_next.as_ref().map(Self::key_of), pending.staged_wait);
+                let staged = (pending.staged_next.as_ref().map(Self::key_of), pending.staged_link);
                 let desired = (
                     desired_successor.as_ref().map(Self::key_of),
-                    self.wait_of(desired_successor.as_ref()),
+                    self.link_to(desired_successor.as_ref()),
                 );
                 let realign = if matches!(self.state, PipelineState::Playing | PipelineState::Paused) && desired != staged {
                     let current_track = self.leveled(self.queue.current_song_info().expect("a committed skip has a current track"));
@@ -1665,7 +1691,6 @@ impl StationController {
                     None
                 };
 
-                self.staged_wait = pending.staged_wait;
                 match &realign {
                     Some(_) => {
                         self.planned_next = pending.staged_next.clone().map(|song| (song, anchor));
@@ -1678,6 +1703,7 @@ impl StationController {
                         }
                     }
                 }
+                self.staged_link = self.planned_next.as_ref().and(pending.staged_link);
 
                 self.publish_song_change();
                 let _ = self.push_queue_update().await;
@@ -1697,12 +1723,13 @@ impl StationController {
                     self.last_failed_play = None;
                     self.resolved_play_success = None;
                 }
-                let followup = if self.state == PipelineState::Playing {
+                let prepared = if self.state == PipelineState::Playing {
                     match self.retry_deferred_terminal().await {
-                        Ok(Some(prepared)) => SkipFollowup::Operation(prepared),
-                        // The current item goes on.
-                        Ok(None) => SkipFollowup::None,
-                        Err(_) => SkipFollowup::Operation(PreparedOperation {
+                        Ok(Some(prepared)) => Some(prepared),
+                        // The current item goes on. What changed during the
+                        // skip was left to its commit.
+                        Ok(None) => self.align_staged(),
+                        Err(_) => Some(PreparedOperation {
                             operation: self.break_down(error.to_string()).await,
                             attempt_id: None,
                             realign_id: None,
@@ -1718,9 +1745,15 @@ impl StationController {
                     } else if pending.is_interrupted || starts_again && self.current_ended() {
                         self.leave_current().await;
                     }
-                    SkipFollowup::None
+                    // An item that is over is not followed by the staged one:
+                    // the next play replaces both.
+                    if self.current_ended() {
+                        None
+                    } else {
+                        self.align_staged()
+                    }
                 };
-                (true, followup)
+                (true, prepared.map_or(SkipFollowup::None, SkipFollowup::Operation))
             }
         }
     }
@@ -1822,7 +1855,7 @@ impl StationController {
             Ok(()) => {
                 let anchor = self.queue.anchor_after_current();
                 self.planned_next = pending.desired.clone().map(|song| (song, anchor));
-                self.staged_wait = pending.wait;
+                self.staged_link = pending.link;
                 pending.desired.as_ref().map(Self::key_of)
             }
             Err(error) => {
@@ -1927,14 +1960,14 @@ impl StationController {
             RollingChange::Attach(next) => Some(next),
             RollingChange::ReplaceNext { replacement, .. } => replacement.as_ref(),
         };
-        let wait = next.map_or(Duration::ZERO, |next| next.track.wait);
+        let link = next.map(Link::of);
         self.pending_realign = Some(PendingRealign {
             id,
             generation,
             current: current.clone(),
             expected_next,
             desired,
-            wait,
+            link,
             dirty: false,
             expected_is_broken,
             decode_retries_left: if expected_is_broken { decode_retries_left } else { 0 },
@@ -2001,20 +2034,20 @@ impl StationController {
     }
 
     /// Mint the next correlated realign toward the latest queue successor
-    /// after a realign completion whose alignment was dirtied by a reload.
-    /// `physical_next` is the branch the pipeline physically holds after
-    /// the completed roll (the desired one on success, the staged one on
-    /// failure) — the four meaningful combinations with the latest queue
-    /// successor are: replace staged with successor, drop the staged branch
-    /// (successor exhausted), attach the successor (nothing staged), or do
-    /// nothing (they already match). `None` is an explicit desired physical
-    /// state, never an automatic "no work".
+    /// after a realign completion whose alignment was dirtied by a reload or
+    /// new settings. `physical_next` is the branch the pipeline physically
+    /// holds after the completed roll (the desired one on success, the staged
+    /// one on failure) — the four meaningful combinations with the latest
+    /// queue successor are: replace staged with successor (or with itself,
+    /// when only the link changed), drop the staged branch (successor
+    /// exhausted), attach the successor (nothing staged), or do nothing (they
+    /// already match). `None` is an explicit desired physical state, never an
+    /// automatic "no work".
     fn prepare_realign_followup(&mut self, pending: &PendingRealign, physical_next: Option<TrackKey>) -> Option<(u64, PreparedOperation)> {
         let successor = self.effective_successor();
-        let is_staged = successor.as_ref().map(Self::key_of) == physical_next;
-        if is_staged && (physical_next.is_none() || self.wait_of(successor.as_ref()) == self.staged_wait) {
-            // The latest queue already wants the branch the pipeline holds;
-            // nothing to align.
+        if successor.as_ref().map(Self::key_of) == physical_next && self.link_to(successor.as_ref()) == self.staged_link {
+            // The latest queue already wants the branch the pipeline holds,
+            // and wants it to follow like that; nothing to align.
             return None;
         }
         let desired = successor.clone();
@@ -2079,9 +2112,19 @@ impl StationController {
         self.align_next()
     }
 
-    /// Brings the staged item, and how long it waits for a bridge, in line with
-    /// the queue.
-    fn align_next(&mut self) -> Option<PreparedOperation> {
+    /// Like [`Self::align_next`], but stages nothing where nothing is staged.
+    /// For what changed during a start, or during a skip that failed: the file
+    /// that failed the skip may be the next one, and a skip that overtook a
+    /// start leaves `planned_next` empty although the pipeline stages an item.
+    pub(crate) fn align_staged(&mut self) -> Option<PreparedOperation> {
+        self.planned_next.as_ref()?;
+        self.align_next()
+    }
+
+    /// Brings the staged item, and how it follows the one on air (its wait for a
+    /// bridge and its transition), in line with the queue and the settings.
+    /// `None` when it is already, or when an operation in flight will see to it.
+    pub(crate) fn align_next(&mut self) -> Option<PreparedOperation> {
         if !matches!(self.state, PipelineState::Playing | PipelineState::Paused) {
             return None;
         }
@@ -2092,17 +2135,17 @@ impl StationController {
         // would anchor on the PRE-commit identity — the pipeline already
         // adopted the new generation, so it could only fail as StalePlan —
         // and its optimistic `planned_next` write would race the commit's
-        // own realign decision. The reload still applies the new queue; the
-        // commit's successor check observes it. For an in-flight realign
-        // (whose commit already happened) the reload's new successor is
+        // own realign decision. The reload or the new settings still apply;
+        // the commit's comparison observes them. For an in-flight realign
+        // (whose commit already happened) the new successor or link is
         // remembered on the pending record (`dirty`): the completion then
-        // reconciles toward the latest queue instead of forgetting it.
+        // reconciles toward the latest state instead of forgetting it.
         if self.pending_skip.is_some() || self.pending_realign.is_some() {
             let successor = self.effective_successor();
-            let wait = self.wait_of(successor.as_ref());
+            let link = self.link_to(successor.as_ref());
             if let Some(realign) = &mut self.pending_realign {
-                if (successor.as_ref().map(Self::key_of), wait) != (realign.desired.as_ref().map(Self::key_of), realign.wait) {
-                    tracing::info!(station_id = %self.station_id, "queue changed while a realign is in flight; the realign completion will reconcile the successor");
+                if (successor.as_ref().map(Self::key_of), link) != (realign.desired.as_ref().map(Self::key_of), realign.link) {
+                    tracing::info!(station_id = %self.station_id, "queue or settings changed while a realign is in flight; the realign completion will reconcile the successor");
                     realign.dirty = true;
                 }
             }
@@ -2129,11 +2172,11 @@ impl StationController {
             );
         };
         let staged_key = Self::key_of(&staged_song);
-        if next.as_ref().map(Self::key_of).as_ref() == Some(&staged_key) && self.wait_of(next.as_ref()) == self.staged_wait {
+        if next.as_ref().map(Self::key_of).as_ref() == Some(&staged_key) && self.link_to(next.as_ref()) == self.staged_link {
             return None;
         }
         let replacement = next.clone().map(|song| self.follower(&current_track, song));
-        // Ordinary queue realignment is two-phase exactly like the skip
+        // Ordinary realignment is two-phase exactly like the skip
         // commit's: `planned_next` keeps describing the branch the pipeline
         // physically stages until the roll SUCCEEDED (`prepare_realign`
         // registers the correlated record; `commit_realign` advances it).
@@ -2155,6 +2198,9 @@ impl StationController {
             0,
         )
     }
+
+    /// Stores the settings and returns what applies them to the staged items,
+    /// except for the transition: that takes [`Self::align_next`] afterwards.
     pub(crate) fn update_config(&mut self, playback: StationPlaybackConfig) -> Vec<PipelineOperation> {
         let previous = std::mem::replace(&mut self.playback, playback);
         let mut operations = Vec::new();

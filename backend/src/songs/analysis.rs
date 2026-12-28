@@ -481,8 +481,8 @@ async fn analyze_next(db: &PgPool, music_dir: &str) -> Duration {
     started.elapsed()
 }
 
-/// Reloads the queues that hold the song. The queue itself is unchanged, so
-/// clients are not told.
+/// Reloads the queues that hold the song, so that a staged song follows by the
+/// new cue points. The queue itself is unchanged, so clients are not told.
 async fn refresh_stations(
     db: &PgPool,
     streamers: &StreamersMap,
@@ -505,7 +505,7 @@ async fn refresh_stations(
             .cloned();
         if let Some(streamer) = streamer {
             let songs = crate::stations::repository::find_station_song_info(db, station_id, music_dir).await?;
-            if let Err(error) = streamer.reload_songs(songs, false).await {
+            if let Err(error) = streamer.reload_songs(songs, true).await {
                 tracing::warn!(%station_id, %error, "the station did not take the new analysis");
             }
         }

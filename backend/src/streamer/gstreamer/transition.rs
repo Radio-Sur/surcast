@@ -157,6 +157,7 @@ fn apply(
 ) -> Result<TransitionSchedule, PipelineError> {
     match (transition, next, current_duration) {
         (TransitionPlan::Cut, Some(next), Some(current_duration)) => {
+            branch::cancel_fade_end(current);
             branch::set_over(current, current_duration);
             let current_end = timeline_base.saturating_add(current_duration.saturating_sub(branch::media_start(current)));
             Ok(start_at(next, current_end.saturating_add(wait)))
@@ -164,7 +165,7 @@ fn apply(
         (TransitionPlan::NaiveCrossfade { requested_fade }, Some(next), Some(current_duration)) => {
             let fade_start = current_duration.saturating_sub(requested_fade);
             let local_fade_start = fade_start.saturating_sub(branch::media_start(current));
-            fade(&current.volume, (fade_start, 1.0), (current_duration, 0.0))?;
+            branch::fade_end(current, fade_start, current_duration)?;
             branch::set_over(current, current_duration);
             if !wait.is_zero() {
                 let local_end = current_duration.saturating_sub(branch::media_start(current));
@@ -195,7 +196,7 @@ fn apply(
             }
             branch::seek(next, next_start, None)?;
             let local_fade_start = fade_start.saturating_sub(branch::media_start(current));
-            fade(&current.volume, (fade_start, 1.0), (current_end, 0.0))?;
+            branch::fade_end(current, fade_start, current_end)?;
             branch::set_over(current, current_end);
             if !wait.is_zero() {
                 let local_end = current_end.saturating_sub(branch::media_start(current));
