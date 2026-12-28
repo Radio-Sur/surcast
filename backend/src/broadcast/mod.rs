@@ -17,6 +17,7 @@ pub mod encoder;
 pub(crate) mod engine;
 pub mod format;
 pub(crate) mod icecast_source;
+pub(crate) mod limiter;
 pub(crate) mod mixer;
 pub(crate) mod output;
 pub(crate) mod overlay;

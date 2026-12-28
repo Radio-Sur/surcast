@@ -1002,14 +1002,21 @@ impl PlaybackPipeline for GStreamerPipeline {
 
             reg.unregister_preparing(&candidate_key);
             let release_action = branch::take_paused_release(&mut candidate);
-            let mut obsolete: Vec<_> = if let Some(expected) = expected_next.as_ref() {
-                reg.live.iter().position(|b| b.key == *expected).map(|pos| reg.live.remove(pos))
+            // The staged track that is replaced, or the one before the current.
+            let replaced = if let Some(expected) = expected_next.as_ref() {
+                reg.live.iter().position(|b| b.key == *expected)
             } else {
-                reg.live.iter().position(|b| b.key != plan.current).map(|pos| reg.live.remove(pos))
+                reg.live.iter().position(|b| b.key != plan.current)
+            };
+            if let Some(index) = replaced {
+                let replaced = reg.live.remove(index);
+                branch::end_with_fade(&replaced);
+                reg.leaving.push(replaced);
             }
-            .into_iter()
-            .collect();
-            obsolete.extend(reg.leaving.extract_if(.., |branch| branch::remaining(branch, mixed).is_zero()));
+            let obsolete: Vec<_> = reg
+                .leaving
+                .extract_if(.., |branch| branch::remaining(branch, mixed).is_zero())
+                .collect();
 
             let retirement_id = reg.alloc_retirement_id();
             for obs in &obsolete {
@@ -3567,7 +3574,8 @@ mod tests {
 
         let total = samples_in_ms(length.as_millis() as u64);
         // Twice in the song, and once with only its buffered end left.
-        let parts = [total / 4 + 1, total / 4, total / 2 - samples_in_ms(100)];
+        let quarter = total / 4 / CHANNELS * CHANNELS;
+        let parts = [quarter + CHANNELS, quarter, 2 * quarter - samples_in_ms(100)];
         for part in parts {
             harness.read(part).await;
             pipeline.set_playing(false).await.unwrap();
@@ -3982,14 +3990,99 @@ mod tests {
     }
 
     /// For a first song of five seconds.
-    const CUED: TransitionPlan = TransitionPlan::AutoCueCrossfade {
+    const CUED: TransitionPlan = TransitionPlan::AutoCue {
         current_start: Duration::from_millis(500),
         fade_start: Duration::from_millis(4_600),
         current_end: Duration::from_millis(4_900),
         next_start: Duration::ZERO,
-        duration: Duration::from_millis(300),
         fallback_fade: Duration::ZERO,
     };
+
+    /// Every song takes over at full volume, and the one before it is heard to
+    /// the end of its fade although the pipeline moves on meanwhile.
+    #[tokio::test]
+    #[ignore]
+    async fn cued_songs_start_at_full_volume_while_the_one_before_fades_out() {
+        let cue = |fade_start_ms, current_end_ms, next_start_ms| TransitionPlan::AutoCue {
+            current_start: Duration::ZERO,
+            fade_start: Duration::from_millis(fade_start_ms),
+            current_end: Duration::from_millis(current_end_ms),
+            next_start: Duration::from_millis(next_start_ms),
+            fallback_fade: Duration::ZERO,
+        };
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let [a, b, c, d] = [8_000, -4_000, 2_000, 1_000].map(|level| harness.inner.track(Duration::from_secs(12), level, 0));
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline
+            .replace(initial_plan(1, a, Some(b.clone()), cue(2_000, 6_000, 0)))
+            .await
+            .unwrap();
+        let mut audio = Vec::new();
+        for (until_ms, current, next, transition) in [(2_050, &b, &c, cue(5_000, 8_000, 500)), (7_050, &c, &d, TransitionPlan::Cut)] {
+            audio.extend(harness.read(samples_in_ms(until_ms) - audio.len()).await);
+            let event = harness.inner.next_event().await;
+            assert!(
+                matches!(event, PipelineEvent::Handover { current: ref key, .. } if *key == current.key),
+                "{event:?}"
+            );
+            harness.settle().await;
+            let next = PlannedNext {
+                track: next.clone(),
+                transition,
+            };
+            let plan = RollingPlan {
+                generation: 1,
+                current: current.key.clone(),
+                change: RollingChange::Attach(next),
+            };
+            pipeline.roll(plan).await.unwrap();
+        }
+        audio.extend(harness.read(samples_in_ms(10_500) - audio.len()).await);
+        pipeline.stop().await.unwrap();
+
+        // Both places are met within a millisecond.
+        for ms in (0..10_500).filter(|ms| ![2_000, 7_000].contains(ms)) {
+            let sample = f32::from(audio[samples_in_ms(ms)]);
+            let ms = ms as f32;
+            let left = |start: f32, end: f32| (1.0 - (ms - start) / (end - start)).clamp(0.0, 1.0);
+            let first = 8_000.0 * left(2_000.0, 6_000.0);
+            let second = if ms < 2_000.0 { 0.0 } else { -4_000.0 * left(7_000.0, 10_000.0) };
+            // Only the quiet beginning before its cue point is faded in.
+            let third = 2_000.0 * (1.0 - left(7_000.0, 7_200.0));
+            let expected = first + second + third;
+            assert!((sample - expected).abs() < 20.0, "{ms} ms: {sample} instead of {expected}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn loud_songs_that_overlap_are_turned_down_and_not_distorted() {
+        let mut harness = ReadHarness::new().await;
+        let [first, second] = [0, 1].map(|position| {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let steps = (0..500).flat_map(|step| std::iter::repeat_n(if step % 2 == 0 { 30_000 } else { 10_000 }, 441));
+            testsupport::write_samples(file.path(), steps);
+            let track = track(file.path(), position);
+            harness.inner.files.push(file);
+            track
+        });
+        let pipeline = harness.inner.pipeline.clone();
+        let transition = TransitionPlan::AutoCue {
+            current_start: Duration::ZERO,
+            fade_start: Duration::from_secs(1),
+            current_end: Duration::from_secs(5),
+            next_start: Duration::ZERO,
+            fallback_fade: Duration::ZERO,
+        };
+        pipeline.replace(initial_plan(1, first, Some(second), transition)).await.unwrap();
+        let audio = harness.read(samples_in_ms(1_200)).await;
+        pipeline.stop().await.unwrap();
+        for step in (100..118).step_by(2) {
+            let [loud, quiet] = [step, step + 1].map(|step| f32::from(audio[samples_in_ms(step * 10 + 5)]));
+            assert!(loud > 32_000.0, "step {step}: {loud}");
+            assert!((quiet / loud - 1.0 / 3.0).abs() < 0.02, "step {step}: {quiet} of {loud}");
+        }
+    }
 
     /// Speech and jingles around ads can be shorter than what is mixed ahead of
     /// the listeners: such an item is over in the mixer before it is heard.
@@ -4517,9 +4610,10 @@ mod tests {
             let wrong = alone.iter().position(|sample| !(-8_010..=-7_990).contains(sample));
             assert_eq!(wrong, None, "{case}: the next song is not alone at its full level");
             if next_start < first_end {
-                // Half of 10500 and half of -8000.
+                // Half of 10500, and half of -8000 or all of it.
+                let expected = if after == CUED { -2_750 } else { 1_250 };
                 let middle = audio[samples_in_ms((next_start + first_end) / 2)];
-                assert!((1_050..=1_450).contains(&middle), "{case}: {middle} in the middle of the fade");
+                assert!((middle - expected).abs() <= 200, "{case}: {middle} in the middle of the fade");
             }
             let event = harness.inner.next_event().await;
             assert!(
@@ -4986,12 +5080,11 @@ mod tests {
                 8,
                 current,
                 Some(next),
-                TransitionPlan::AutoCueCrossfade {
+                TransitionPlan::AutoCue {
                     current_start: Duration::from_millis(200),
                     fade_start: Duration::from_millis(800),
                     current_end: Duration::from_millis(1_200),
                     next_start: Duration::from_millis(100),
-                    duration: Duration::from_millis(400),
                     fallback_fade: Duration::from_millis(300),
                 },
             ))

@@ -2414,12 +2414,11 @@ const CROSSFADE: TransitionPlan = TransitionPlan::NaiveCrossfade {
 };
 
 /// Between two songs of [`analyzed`].
-const AUTOCUE: TransitionPlan = TransitionPlan::AutoCueCrossfade {
+const AUTOCUE: TransitionPlan = TransitionPlan::AutoCue {
     current_start: Duration::from_secs(1),
     fade_start: Duration::from_secs(176),
     current_end: Duration::from_secs(180),
     next_start: Duration::from_secs(1),
-    duration: Duration::from_secs(4),
     fallback_fade: Duration::ZERO,
 };
 

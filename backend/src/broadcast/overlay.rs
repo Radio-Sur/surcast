@@ -15,6 +15,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::limiter::Limiter;
 use super::mixer::{MixerEvent, PcmSource};
 use super::processing::Samples;
 use super::{samples_in_ms, BLOCK_FRAMES, BLOCK_SAMPLES, CHANNELS};
@@ -500,7 +501,7 @@ impl Layer {
     /// `voice` may be shorter than `out`, or empty while the clip is not heard.
     /// `release` is what is left of the clip once it was cut off.
     pub fn mix(&mut self, out: &mut [i16], voice: &[i16], release: Option<usize>) {
-        if voice.is_empty() && release.is_none() && self.volume.is_full() && self.limiter.gain == 1.0 {
+        if voice.is_empty() && release.is_none() && self.volume.is_full() && self.limiter.is_open() {
             return;
         }
         let mut voice = voice.chunks_exact(CHANNELS);
@@ -523,7 +524,7 @@ impl Layer {
             }
             None => {
                 self.volume.left = self.volume.left.saturating_sub(frames);
-                self.limiter.gain = (self.limiter.gain + Limiter::RECOVERY * frames as f32).min(1.0);
+                self.limiter.recover(frames);
             }
         }
     }
@@ -618,31 +619,6 @@ impl Volume {
     fn next(&mut self) -> f32 {
         self.left = self.left.saturating_sub(1);
         self.now()
-    }
-}
-
-/// Keeps the sum of program and clip within what a sample can hold. Turns
-/// everything down at once when it would not fit, and slowly up again.
-#[derive(Clone, Copy)]
-struct Limiter {
-    gain: f32,
-}
-
-impl Limiter {
-    /// Leaves everything as it is.
-    const OPEN: Self = Self { gain: 1.0 };
-    const MAX: f32 = i16::MAX as f32;
-    /// Per frame; from silence to full volume in a second.
-    const RECOVERY: f32 = 1.0 / super::SAMPLE_RATE as f32;
-
-    fn limit(&mut self, frame: [f32; CHANNELS]) -> [i16; CHANNELS] {
-        let peak = frame.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-        self.gain = (self.gain + Self::RECOVERY).min(1.0);
-        if peak * self.gain > Self::MAX {
-            self.gain = Self::MAX / peak;
-        }
-        // The conversion saturates.
-        frame.map(|sample| (sample * self.gain).round() as i16)
     }
 }
 

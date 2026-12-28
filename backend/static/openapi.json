@@ -569,13 +569,13 @@
               "autocue",
               "off"
             ],
-            "description": "How one song follows another: `crossfade` always fades, `autocue` listens for quiet ends and starts, `off` plays one after the other"
+            "description": "How one song follows another: `crossfade` always fades, `autocue` starts the next song at full volume where the ending gets quiet, `off` plays one after the other"
           },
           "autocue_fade_max_ms": {
             "type": "integer",
             "minimum": 0,
             "maximum": 15000,
-            "description": "Longest fade with `autocue`"
+            "description": "How long the end of a song may go on under the next one with `autocue`. 0 cuts it off"
           }
         },
         "required": [
@@ -636,13 +636,13 @@
               "off"
             ],
             "default": "autocue",
-            "description": "How one song follows another: `crossfade` always fades, `autocue` listens for quiet ends and starts, `off` plays one after the other"
+            "description": "How one song follows another: `crossfade` always fades, `autocue` starts the next song at full volume where the ending gets quiet, `off` plays one after the other"
           },
           "autocue_fade_max_ms": {
             "type": "integer",
             "minimum": 0,
             "maximum": 15000,
-            "description": "Longest fade with `autocue`"
+            "description": "How long the end of a song may go on under the next one with `autocue`. 0 cuts it off"
           }
         }
       },
@@ -689,13 +689,13 @@
               "autocue",
               "off"
             ],
-            "description": "How one song follows another: `crossfade` always fades, `autocue` listens for quiet ends and starts, `off` plays one after the other"
+            "description": "How one song follows another: `crossfade` always fades, `autocue` starts the next song at full volume where the ending gets quiet, `off` plays one after the other"
           },
           "autocue_fade_max_ms": {
             "type": "integer",
             "minimum": 0,
             "maximum": 15000,
-            "description": "Longest fade with `autocue`"
+            "description": "How long the end of a song may go on under the next one with `autocue`. 0 cuts it off"
           }
         },
         "description": "Fields that are not sent keep their values"

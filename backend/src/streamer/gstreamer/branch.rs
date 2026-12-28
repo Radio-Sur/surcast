@@ -86,7 +86,8 @@ pub(super) struct RetiringBranch {
 
 pub(super) struct BranchRegistry {
     pub(super) live: Vec<Branch>,
-    /// Songs that were replaced and fade out before the live ones start.
+    /// Songs that fade out: replaced ones before the live ones start, and the
+    /// one before the current while they overlap.
     pub(super) leaving: Vec<Branch>,
     pub(super) preparing: Vec<PreparingBranch>,
     pub(super) retiring: Vec<RetiringBranch>,
@@ -525,6 +526,19 @@ pub(super) fn fade_out(branch: &Branch, mixed: Duration, length: Duration) -> Re
         .unwrap_or_else(|| branch.volume.property("volume"));
     super::transition::fade(&branch.volume, (start, volume), (end, 0.0))?;
     *branch.media_end.lock().unwrap_or_else(|error| error.into_inner()) = Some(end);
+    stop_at(branch, end);
+    Ok(())
+}
+
+/// Ends the branch where its fade does, instead of decoding the rest of the
+/// file unheard. Its transition can no longer change then.
+pub(super) fn end_with_fade(branch: &Branch) {
+    if let Some(over) = media_over(branch) {
+        stop_at(branch, over);
+    }
+}
+
+fn stop_at(branch: &Branch, end: Duration) {
     let end = gst::ClockTime::from_nseconds(end.as_nanos() as u64);
     branch.timing_pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
         if info.buffer().and_then(|buffer| buffer.pts()).is_none_or(|pts| pts < end) {
@@ -535,7 +549,6 @@ pub(super) fn fade_out(branch: &Branch, mixed: Duration, length: Duration) -> Re
         info.flow_res = Err(gst::FlowError::Eos);
         gst::PadProbeReturn::Handled
     });
-    Ok(())
 }
 
 /// Whether any of the branch is in the audio mixed up to `mixed`.

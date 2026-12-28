@@ -26,8 +26,9 @@ pub(crate) struct Label {
 
 /// A source of interleaved program samples.
 pub(crate) trait PcmSource: Send {
-    /// Fills the beginning of `out` and returns the number of samples
-    /// written. Never blocks: fewer than `out.len()` means it ran dry.
+    /// Fills the beginning of `out`, which holds whole frames, and returns the
+    /// number of samples written. Never blocks: fewer than `out.len()` means
+    /// it ran dry.
     fn read(&mut self, out: &mut [i16]) -> usize;
 
     /// False while it is paused or stopped, whatever it still holds.

@@ -11,6 +11,14 @@ pub(super) struct TransitionSchedule {
     pub handover: Option<gst::ClockTime>,
 }
 
+/// How long a track takes to end where nothing is left of its fade: cut off
+/// between two samples, it would click.
+const DECLICK: Duration = Duration::from_millis(10);
+
+/// Fade of a track that starts inside its file. What is audible of it begins
+/// later, see `songs/cues.rs`.
+const CUE_IN_FADE: Duration = Duration::from_millis(200);
+
 /// `wait` is that of the next track, see `PipelineTrack::wait`.
 pub(super) fn apply_initial(
     transition: TransitionPlan,
@@ -96,7 +104,7 @@ impl Timeline {
     fn current_end(self, transition: TransitionPlan) -> Option<Duration> {
         Some(self.at(match transition {
             TransitionPlan::Cut | TransitionPlan::NaiveCrossfade { .. } => self.current_duration?,
-            TransitionPlan::AutoCueCrossfade { current_end, .. } => current_end,
+            TransitionPlan::AutoCue { current_end, .. } => current_end,
         }))
     }
 
@@ -107,7 +115,7 @@ impl Timeline {
         Some(self.at(match transition {
             TransitionPlan::Cut => self.current_duration?,
             TransitionPlan::NaiveCrossfade { requested_fade } => self.current_duration?.saturating_sub(requested_fade),
-            TransitionPlan::AutoCueCrossfade { fade_start, .. } => fade_start,
+            TransitionPlan::AutoCue { fade_start, .. } => fade_start,
         }))
     }
 }
@@ -180,12 +188,11 @@ fn apply(
             })
         }
         (
-            TransitionPlan::AutoCueCrossfade {
+            TransitionPlan::AutoCue {
                 current_start,
                 fade_start,
                 current_end,
                 next_start,
-                duration,
                 ..
             },
             Some(next),
@@ -196,19 +203,17 @@ fn apply(
             }
             branch::seek(next, next_start, None)?;
             let local_fade_start = fade_start.saturating_sub(branch::media_start(current));
-            branch::fade_end(current, fade_start, current_end)?;
+            branch::fade_end(current, fade_start.min(current_end.saturating_sub(DECLICK)), current_end)?;
             branch::set_over(current, current_end);
             if !wait.is_zero() {
                 let local_end = current_end.saturating_sub(branch::media_start(current));
                 return Ok(start_at(next, timeline_base.saturating_add(local_end).saturating_add(wait)));
             }
-            branch::set_offset(next, timeline_base.saturating_add(local_fade_start));
-            fade(&next.volume, (next_start, 0.0), (next_start.saturating_add(duration), 1.0))?;
-            Ok(TransitionSchedule {
-                handover: Some(clock_time(
-                    timeline_base.saturating_add(local_fade_start).saturating_add(duration / 2),
-                )),
-            })
+            let schedule = start_at(next, timeline_base.saturating_add(local_fade_start));
+            if !next_start.is_zero() {
+                fade(&next.volume, (next_start, 0.0), (next_start.saturating_add(CUE_IN_FADE), 1.0))?;
+            }
+            Ok(schedule)
         }
         _ => Ok(TransitionSchedule { handover: None }),
     }
@@ -251,12 +256,11 @@ mod tests {
     const CROSSFADE: TransitionPlan = TransitionPlan::NaiveCrossfade { requested_fade: ms(400) };
     /// Over a tail that fades from 0.9 s on; the last 0.2 s of the file are
     /// silent.
-    const AUTOCUE: TransitionPlan = TransitionPlan::AutoCueCrossfade {
+    const AUTOCUE: TransitionPlan = TransitionPlan::AutoCue {
         current_start: Duration::ZERO,
         fade_start: ms(900),
         current_end: ms(1_200),
         next_start: ms(50),
-        duration: ms(300),
         fallback_fade: Duration::ZERO,
     };
 

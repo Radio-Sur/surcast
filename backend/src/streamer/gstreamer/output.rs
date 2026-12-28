@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::super::pipeline::PipelineError;
 use crate::broadcast::clip::frames;
+use crate::broadcast::limiter::Limiter;
 use crate::broadcast::mixer::{Label, PcmSource};
 use crate::broadcast::overlay::Place;
 use crate::broadcast::{samples_in_ms, CHANNELS, SAMPLE_RATE};
@@ -18,6 +19,8 @@ use crate::broadcast::{samples_in_ms, CHANNELS, SAMPLE_RATE};
 /// Length of the buffers the audio mixer produces.
 pub(super) const MIXER_BUFFER: gst::ClockTime = gst::ClockTime::from_mseconds(10);
 const BUFFERED_MS: u64 = 300;
+const SAMPLE_BYTES: usize = size_of::<f32>();
+const FRAME_BYTES: usize = SAMPLE_BYTES * CHANNELS;
 
 pub(super) fn build(paced_by_clock: bool) -> Result<AppSink, PipelineError> {
     let sink = gst::ElementFactory::make("appsink")
@@ -32,7 +35,7 @@ pub(super) fn build(paced_by_clock: bool) -> Result<AppSink, PipelineError> {
     sink.set_drop(paced_by_clock);
     sink.set_wait_on_eos(!paced_by_clock);
     if sink.has_property("max-bytes") {
-        sink.set_property("max-bytes", samples_in_ms(BUFFERED_MS) as u64 * 2);
+        sink.set_property("max-bytes", (samples_in_ms(BUFFERED_MS) * SAMPLE_BYTES) as u64);
     } else {
         // GStreamer before 1.24 counts buffers only.
         sink.set_max_buffers((BUFFERED_MS / MIXER_BUFFER.mseconds()) as u32);
@@ -40,9 +43,11 @@ pub(super) fn build(paced_by_clock: bool) -> Result<AppSink, PipelineError> {
     Ok(sink)
 }
 
+/// Songs that overlap can add up to more than an integer sample holds, which
+/// [`Program`] has to see.
 pub(super) fn caps() -> gst::Caps {
     gst::Caps::builder("audio/x-raw")
-        .field("format", "S16LE")
+        .field("format", "F32LE")
         .field("rate", SAMPLE_RATE as i32)
         .field("channels", CHANNELS as i32)
         .field("layout", "interleaved")
@@ -61,6 +66,7 @@ struct Reading {
     /// short pauses the pipeline makes to change its branches.
     open: bool,
     rest: Option<Chunk>,
+    limiter: Limiter,
     /// Running time of the frame that is read next, in frames. `None` until
     /// something was read.
     position: Option<u64>,
@@ -80,7 +86,7 @@ struct Chunk {
 impl Chunk {
     /// Running time of its next frame, in frames.
     fn position(&self) -> u64 {
-        self.starts_at + (self.offset / (CHANNELS * 2)) as u64
+        self.starts_at + (self.offset / FRAME_BYTES) as u64
     }
 }
 
@@ -198,6 +204,9 @@ fn label_at(items: &[Slot], position: u64) -> Option<Label> {
 
 pub(super) struct Program(pub(super) Arc<Output>);
 
+/// Full scale of the pipeline in units of the program.
+const SCALE: f32 = 32_768.0;
+
 impl PcmSource for Program {
     fn read(&mut self, out: &mut [i16]) -> usize {
         // Held while pulling, so nothing of a stopped song gets past `close`.
@@ -206,17 +215,20 @@ impl PcmSource for Program {
             return 0;
         }
         let mut written = 0;
-        while written < out.len() {
+        while out.len() - written >= CHANNELS {
             let Some(mut chunk) = reading.rest.take().or_else(|| self.0.pull()) else {
                 break;
             };
-            let samples = chunk.buffer[chunk.offset..].chunks_exact(2);
-            let count = samples.len().min(out.len() - written);
-            for (target, sample) in out[written..].iter_mut().zip(samples) {
-                *target = i16::from_le_bytes([sample[0], sample[1]]);
+            let (frames, _) = chunk.buffer[chunk.offset..].as_chunks::<FRAME_BYTES>();
+            let targets = out[written..].chunks_exact_mut(CHANNELS);
+            let count = frames.len().min(targets.len());
+            for (target, frame) in targets.zip(frames) {
+                let [a, b, c, d, e, f, g, h] = *frame;
+                let samples = [[a, b, c, d], [e, f, g, h]].map(|bytes| f32::from_le_bytes(bytes) * SCALE);
+                target.copy_from_slice(&reading.limiter.limit(samples));
             }
-            written += count;
-            chunk.offset += count * 2;
+            written += count * CHANNELS;
+            chunk.offset += count * FRAME_BYTES;
             reading.position = Some(chunk.position());
             if chunk.offset < chunk.buffer.len() {
                 reading.rest = Some(chunk);

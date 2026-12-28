@@ -178,12 +178,14 @@ pub(crate) enum TransitionPlan {
     NaiveCrossfade {
         requested_fade: Duration,
     },
-    AutoCueCrossfade {
+    /// The next track starts at full volume at `fade_start`, while the current
+    /// one fades out until `current_end`. All of them are places in the files.
+    AutoCue {
         current_start: Duration,
         fade_start: Duration,
         current_end: Duration,
         next_start: Duration,
-        duration: Duration,
+        /// Of a crossfade, for files that cannot seek.
         fallback_fade: Duration,
     },
 }
@@ -343,8 +345,8 @@ pub(crate) struct PipelineInstance {
     pub metadata: watch::Receiver<Option<TrackMetadata>>,
 }
 
-/// Longest overlap next to a TTS block or a jingle: neither may be buried in
-/// a crossfade.
+/// Longest overlap next to a TTS block or a jingle: neither they nor the end
+/// of the song before them may be buried.
 const BLOCK_OVERLAP: Duration = Duration::from_millis(250);
 
 pub(crate) struct TransitionPlanner;
@@ -359,29 +361,26 @@ impl TransitionPlanner {
             return TransitionPlan::Cut;
         }
 
-        let (autocue_cap, requested_fade) = if !current.kind.is_song() || !next.kind.is_song() {
-            (config.autocue_cap.min(BLOCK_OVERLAP), Duration::ZERO)
-        } else {
-            (config.autocue_cap, config.requested_fade)
-        };
+        let are_songs = current.kind.is_song() && next.kind.is_song();
+        let requested_fade = if are_songs { config.requested_fade } else { Duration::ZERO };
 
-        if config.mode == TransitionMode::AutoCue && current.analyzed && next.analyzed {
-            let tail = current.cue_out.checked_sub(current.cross_start_next);
-            if current.cross_start_next >= current.cue_in {
-                if let Some(tail) = tail {
-                    let duration = tail.min(autocue_cap);
-                    if duration >= Duration::from_millis(200) {
-                        return TransitionPlan::AutoCueCrossfade {
-                            current_start: current.cue_in,
-                            fade_start: current.cross_start_next,
-                            current_end: current.cue_out,
-                            next_start: next.cue_in,
-                            duration,
-                            fallback_fade: requested_fade,
-                        };
-                    }
-                }
-            }
+        let has_cues = current.analyzed && current.cue_in < current.cross_start_next && current.cross_start_next <= current.cue_out;
+        if config.mode == TransitionMode::AutoCue && has_cues {
+            let tail = current.cue_out - current.cross_start_next;
+            let (fade_start, current_end) = if are_songs {
+                // The place where the next song belongs does not depend on the
+                // limit: a long tail ends earlier.
+                (current.cross_start_next, current.cross_start_next + tail.min(config.autocue_cap))
+            } else {
+                (current.cue_out - tail.min(config.autocue_cap).min(BLOCK_OVERLAP), current.cue_out)
+            };
+            return TransitionPlan::AutoCue {
+                current_start: current.cue_in,
+                fade_start,
+                current_end,
+                next_start: if next.analyzed { next.cue_in } else { Duration::ZERO },
+                fallback_fade: requested_fade,
+            };
         }
 
         if requested_fade.is_zero() {
@@ -413,12 +412,11 @@ pub(crate) fn resolve_transition(
 
     match plan {
         TransitionPlan::NaiveCrossfade { requested_fade } => naive(requested_fade),
-        TransitionPlan::AutoCueCrossfade {
+        TransitionPlan::AutoCue {
             current_start,
             fade_start,
             current_end,
             next_start,
-            duration,
             fallback_fade,
         } => {
             let Some(current_duration) = current_duration else {
@@ -431,25 +429,14 @@ pub(crate) fn resolve_transition(
                 return naive(fallback_fade);
             }
             let fade_start = fade_start.clamp(current_start, current_duration);
-            let current_end = current_end.clamp(fade_start, current_duration);
-            let available_current = current_end.saturating_sub(fade_start);
-            let available_next = next_duration.saturating_sub(next_start);
-            let duration = duration.min(available_current).min(available_next);
-            if duration < Duration::from_millis(200) {
-                naive(fallback_fade)
-            } else {
-                // `autocue_cap` limits overlap duration. Preserve cue_out and move
-                // the overlap start later when the analyzed tail is longer than
-                // the cap; truncating current_end would create an artificial EOS.
-                let fade_start = current_end.saturating_sub(duration).max(fade_start);
-                TransitionPlan::AutoCueCrossfade {
-                    current_start,
-                    fade_start,
-                    current_end,
-                    next_start,
-                    duration,
-                    fallback_fade,
-                }
+            // Not under the track after the next one.
+            let latest_end = current_duration.min(fade_start.saturating_add(next_duration - next_start));
+            TransitionPlan::AutoCue {
+                current_start,
+                fade_start,
+                current_end: current_end.clamp(fade_start, latest_end),
+                next_start,
+                fallback_fade,
             }
         }
         TransitionPlan::Cut => TransitionPlan::Cut,
@@ -624,19 +611,18 @@ mod tests {
         );
         assert_eq!(
             resolve_transition(plan, Some(Duration::from_secs(20)), Some(Duration::from_secs(20)), true, true),
-            TransitionPlan::AutoCueCrossfade {
+            TransitionPlan::AutoCue {
                 current_start: Duration::from_secs(1),
                 fade_start: Duration::from_secs(14),
                 current_end: Duration::from_secs(18),
                 next_start: Duration::from_secs(2),
-                duration: Duration::from_secs(4),
                 fallback_fade: Duration::ZERO,
             }
         );
     }
 
     #[test]
-    fn autocue_cap_moves_fade_start_without_truncating_cue_out() {
+    fn a_tail_over_the_limit_ends_earlier_and_the_next_song_keeps_its_place() {
         let current = track(true, 1, 20, 10);
         let next = track(true, 2, 30, 0);
         let plan = TransitionPlanner::plan(
@@ -646,12 +632,11 @@ mod tests {
         );
         assert_eq!(
             resolve_transition(plan, Some(Duration::from_secs(25)), Some(Duration::from_secs(30)), true, true),
-            TransitionPlan::AutoCueCrossfade {
+            TransitionPlan::AutoCue {
                 current_start: Duration::from_secs(1),
-                fade_start: Duration::from_secs(15),
-                current_end: Duration::from_secs(20),
+                fade_start: Duration::from_secs(10),
+                current_end: Duration::from_secs(15),
                 next_start: Duration::from_secs(2),
-                duration: Duration::from_secs(5),
                 fallback_fade: Duration::ZERO,
             }
         );
@@ -671,12 +656,11 @@ mod tests {
                 requested_fade: Duration::from_secs(2)
             }
         );
-        let plan = TransitionPlan::AutoCueCrossfade {
+        let plan = TransitionPlan::AutoCue {
             current_start: Duration::ZERO,
             fade_start: Duration::from_secs(2),
             current_end: Duration::from_secs(3),
             next_start: Duration::ZERO,
-            duration: Duration::from_secs(1),
             fallback_fade: Duration::from_secs(2),
         };
         assert_eq!(
@@ -715,23 +699,21 @@ mod tests {
         let overlap = Duration::from_millis(250);
         assert_eq!(
             resolve(&song, &block),
-            TransitionPlan::AutoCueCrossfade {
+            TransitionPlan::AutoCue {
                 current_start: Duration::from_secs(1),
                 fade_start: Duration::from_secs(18) - overlap,
                 current_end: Duration::from_secs(18),
                 next_start: Duration::ZERO,
-                duration: overlap,
                 fallback_fade: Duration::ZERO,
             }
         );
         assert_eq!(
             resolve(&block, &song),
-            TransitionPlan::AutoCueCrossfade {
+            TransitionPlan::AutoCue {
                 current_start: Duration::ZERO,
                 fade_start: Duration::from_secs(6) - overlap,
                 current_end: Duration::from_secs(6),
                 next_start: Duration::from_secs(1),
-                duration: overlap,
                 fallback_fade: Duration::ZERO,
             }
         );
@@ -750,18 +732,36 @@ mod tests {
     }
 
     #[test]
-    fn short_autocue_tail_falls_back_to_naive() {
+    fn a_song_without_a_tail_is_cut_where_it_ends_and_not_faded() {
         let current = track(true, 0, 10, 10);
-        let next = track(true, 0, 10, 0);
-        assert_eq!(
-            TransitionPlanner::plan(
-                config(TransitionMode::AutoCue, Duration::from_secs(2), Duration::from_secs(5)),
-                &current,
-                Some(&next)
-            ),
-            TransitionPlan::NaiveCrossfade {
-                requested_fade: Duration::from_secs(2)
-            }
+        let next = track(true, 1, 10, 9);
+        for cap in [Duration::ZERO, Duration::from_secs(5)] {
+            let plan = TransitionPlanner::plan(config(TransitionMode::AutoCue, Duration::from_secs(2), cap), &current, Some(&next));
+            // Three seconds of silence follow in the file.
+            let resolved = resolve_transition(plan, Some(Duration::from_secs(13)), Some(Duration::from_secs(20)), true, true);
+            assert_eq!(
+                resolved,
+                TransitionPlan::AutoCue {
+                    current_start: Duration::ZERO,
+                    fade_start: Duration::from_secs(10),
+                    current_end: Duration::from_secs(10),
+                    next_start: Duration::from_secs(1),
+                    fallback_fade: Duration::from_secs(2),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_next_song_that_is_not_analyzed_yet_starts_at_its_beginning_in_the_same_place() {
+        let plan = TransitionPlanner::plan(
+            config(TransitionMode::AutoCue, Duration::from_secs(2), Duration::from_secs(5)),
+            &track(true, 1, 18, 14),
+            Some(&track(false, 3, 0, 0)),
+        );
+        assert!(
+            matches!(plan, TransitionPlan::AutoCue { fade_start, next_start: Duration::ZERO, .. } if fade_start == Duration::from_secs(14)),
+            "{plan:?}"
         );
     }
 }
