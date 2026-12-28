@@ -2,6 +2,7 @@ pub mod analysis;
 pub mod artist_lists;
 pub(crate) mod artists;
 pub mod cover;
+mod cues;
 pub mod details;
 pub mod duplicates;
 pub mod files;

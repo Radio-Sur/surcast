@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::errors::{AppError, DbResult};
+use crate::songs::cues::{self, Cues};
 use crate::songs::handlers::{cover_extension_from_mime, resolve_audio_path};
 use crate::songs::repository;
 use crate::stations::handlers::stream::StationLifecycleLocks;
@@ -167,31 +168,45 @@ fn finite(v: f64) -> Option<f32> {
     }
 }
 
+/// Seconds.
+const LONG_TAIL: f64 = 15.0;
+
 /// Blocks for seconds. Without an `analyzed_at` when the file could not be
 /// measured.
 fn measure_blocking(path: &std::path::Path) -> SongAnalysis {
     let opts = autocue_rs::CueOptions::default();
-    let cues = autocue_rs::measure(path, &opts).and_then(|points| autocue_rs::compute_cues(&points, &opts).map(|result| result.0));
-    let duration = cues
+    let measured = autocue_rs::measure(path, &opts).and_then(|points| {
+        let levels = autocue_rs::compute_cues(&points, &opts)?.0;
+        Ok((cues::find(&points, levels.loudness), levels))
+    });
+    let duration = measured
         .as_ref()
         .ok()
-        .and_then(|cues| duration_seconds(cues.duration))
+        .and_then(|(_, levels)| duration_seconds(levels.duration))
         .or_else(|| discover_duration(path));
-    match cues {
-        Ok(cues) => SongAnalysis {
-            duration,
-            cue_in: cues.cue_in,
-            cue_out: cues.cue_out,
-            cross_start_next: cues.cross_start_next,
-            loudness: finite(cues.loudness),
-            loudness_range: finite(cues.loudness_range),
-            true_peak: finite(cues.true_peak),
-            true_peak_db: finite(cues.true_peak_db),
-            amplify: finite(cues.amplify),
-            sustained_ending: cues.sustained_ending,
-            longtail: cues.longtail,
-            analyzed_at: Some(chrono::Utc::now()),
-        },
+    match measured {
+        Ok((cues, levels)) => {
+            let cues = cues.unwrap_or(Cues {
+                cue_in: 0.0,
+                start_next: levels.duration,
+                cue_out: levels.duration,
+                sustained: false,
+            });
+            SongAnalysis {
+                duration,
+                cue_in: cues.cue_in,
+                cue_out: cues.cue_out,
+                cross_start_next: cues.start_next,
+                loudness: finite(levels.loudness),
+                loudness_range: finite(levels.loudness_range),
+                true_peak: finite(levels.true_peak),
+                true_peak_db: finite(levels.true_peak_db),
+                amplify: finite(levels.amplify),
+                sustained_ending: cues.sustained,
+                longtail: cues.cue_out - cues.start_next > LONG_TAIL,
+                analyzed_at: Some(chrono::Utc::now()),
+            }
+        }
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "audio analysis failed, using defaults");
             SongAnalysis {
