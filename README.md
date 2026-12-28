@@ -246,6 +246,20 @@ A day takes about 1.3 GB at 128 kbit/s. Backups never contain these files. Find
 out what your licences allow: recording a broadcast may be subject to the rights
 of others.
 
+## Transitions
+
+A station chooses in its settings how one song follows another:
+
+- **Autocue**, the default, skips silence at both ends of a song. The next song
+  starts at full volume where the ending gets quiet, and the old one fades out
+  underneath, for as long as the station allows. When a song ends abruptly, the
+  next one simply follows. The places are found in the same way as in AzuraCast.
+- **Crossfade** fades every song out and the next one in.
+- **Off** plays the files from beginning to end.
+
+Autocue needs an analysis of each song, which runs in the background. After an
+upgrade that changes it, songs are analyzed again, those in a queue first.
+
 ## Loudness
 
 Songs, speech and jingles are brought to one loudness, −16 LUFS unless a station
