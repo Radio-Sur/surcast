@@ -24,26 +24,26 @@ pub async fn find_playlist_by_id(db: &PgPool, id: Uuid) -> Result<Option<Playlis
         .db_error("failed to get playlist")
 }
 
-pub async fn find_playlist_by_slug(db: &PgPool, slug: &str) -> Result<Option<Playlist>, AppError> {
+/// What the id or slug stands for, the most likely one first. An id is not
+/// looked up.
+pub async fn find_playlist_ids(db: &PgPool, id_or_slug: &str) -> Result<Vec<Uuid>, AppError> {
+    if let Ok(uuid) = Uuid::parse_str(id_or_slug) {
+        return Ok(vec![uuid]);
+    }
     // Demo copies retain the source slug; main-account links must prefer originals.
     // Inside a demo catalog view, only that demo's playlists are visible anyway.
-    sqlx::query_as::<_, Playlist>(
-        "SELECT p.* FROM playlists p JOIN users u ON u.id=p.created_by WHERE p.slug=$1 ORDER BY (u.role='admin') DESC, p.created_at, p.id LIMIT 1",
+    sqlx::query_scalar(
+        "SELECT p.id FROM playlists p JOIN users u ON u.id=p.created_by WHERE p.slug=$1 ORDER BY (u.role='admin') DESC, p.created_at, p.id",
     )
-        .bind(slug)
-        .fetch_optional(db)
-        .await
-        .db_error("failed to get playlist by slug")
+    .bind(id_or_slug)
+    .fetch_all(db)
+    .await
+    .db_error("failed to get playlist by slug")
 }
 
 pub async fn resolve_playlist_id(db: &PgPool, id_or_slug: &str) -> Result<Uuid, AppError> {
-    if let Ok(uuid) = Uuid::parse_str(id_or_slug) {
-        return Ok(uuid);
-    }
-    find_playlist_by_slug(db, id_or_slug)
-        .await?
-        .map(|p| p.id)
-        .ok_or_else(|| AppError::not_found("Playlist not found".into()))
+    let ids = find_playlist_ids(db, id_or_slug).await?;
+    ids.first().copied().ok_or_else(|| AppError::not_found("Playlist not found".into()))
 }
 
 pub async fn insert_playlist(

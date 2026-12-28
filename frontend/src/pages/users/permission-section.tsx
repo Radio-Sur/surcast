@@ -10,15 +10,18 @@ import Typography from "@mui/material/Typography";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { withIncluded } from "@/lib/permissions";
-import type { GlobalPermission, StationPermission } from "@/types/accounts";
+import type { Permission } from "@/types/accounts";
 
-type GroupName = "library" | "system" | "on_air" | "live" | "management";
+export interface PermissionGroup<P extends Permission> {
+  name: "library" | "system" | "on_air" | "live" | "management" | "playlist";
+  permissions: readonly P[];
+}
 
 /**
  * A collapsible matrix of permissions. A permission that another selected one
  * includes, or that `inherited` grants anyway, is checked and locked.
  */
-export function PermissionSection<P extends GlobalPermission | StationPermission>({
+export function PermissionSection<P extends Permission>({
   title,
   help,
   groups,
@@ -30,7 +33,7 @@ export function PermissionSection<P extends GlobalPermission | StationPermission
 }: {
   title: string;
   help?: string;
-  groups: readonly { name: GroupName; permissions: readonly P[] }[];
+  groups: readonly PermissionGroup<P>[];
   selected: readonly P[];
   inherited?: readonly P[];
   defaultExpanded?: boolean;

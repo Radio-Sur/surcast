@@ -15,6 +15,7 @@ import { OrderSelect } from "@/components/auto-dj/order-select";
 import { RotationsSection } from "@/components/auto-dj/rotations-section";
 import { SeparationFields } from "@/components/auto-dj/separation-fields";
 import { SliderField } from "@/components/auto-dj/slider-field";
+import { PlaylistSelect } from "@/components/playlist-select";
 import { WeightedPlaylistsEditor } from "@/components/weighted-playlists-editor";
 import { useClocks } from "@/hooks/use-auto-dj";
 import {
@@ -61,7 +62,8 @@ function SourceFields({
 
   const chooseSource = (source_type: ScheduleSourceType) => {
     if (source_type === config.source_type) return setUnsaved(null);
-    if (source_type === "clock" || (source_type === "playlist" && !playlist)) return setUnsaved(source_type);
+    if (source_type === "clock" || (source_type === "playlist" && !config.source_playlist_id))
+      return setUnsaved(source_type);
     setUnsaved(null);
     onChange({ source_type });
   };
@@ -86,25 +88,20 @@ function SourceFields({
       </TextField>
 
       {source === "playlist" && (
-        <TextField
-          select
+        <PlaylistSelect
           fullWidth
           size="small"
           label={t("playlist")}
-          value={playlist?.id ?? ""}
-          onChange={(e) => {
+          playlists={playlists}
+          value={config.source_playlist_id}
+          saved={{ playlist_id: config.source_playlist_id, playlist_name: config.source_playlist_name }}
+          onChange={(source_playlist_id) => {
             setUnsaved(null);
-            onChange({ source_type: "playlist", source_playlist_id: e.target.value });
+            onChange({ source_type: "playlist", source_playlist_id });
           }}
-          error={!playlist && !unsaved}
-          helperText={playlist ? undefined : t(`playlist_${missing}`)}
-        >
-          {playlists.map(({ id, name }) => (
-            <MenuItem key={id} value={id}>
-              {name}
-            </MenuItem>
-          ))}
-        </TextField>
+          error={!config.source_playlist_id && !unsaved}
+          helperText={config.source_playlist_id ? undefined : t(`playlist_${missing}`)}
+        />
       )}
 
       {source === "clock" && (

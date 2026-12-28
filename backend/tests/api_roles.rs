@@ -86,16 +86,29 @@ impl Panel {
 
     /// Creates a role; `grants` are the permissions per station.
     async fn role(&self, name: &str, global: &[&str], everywhere: &[&str], grants: &[(Uuid, &[&str])]) -> Uuid {
-        let response = self
-            .call(
-                &self.admin,
-                Method::POST,
-                "/roles",
-                Some(role_body(name, global, everywhere, grants)),
-            )
-            .await;
+        self.save_role(role_body(name, global, everywhere, grants)).await
+    }
+
+    async fn save_role(&self, body: Value) -> Uuid {
+        let response = self.call(&self.admin, Method::POST, "/roles", Some(body)).await;
         assert_eq!(response.status_code(), 201, "{}", response.text());
         id_of(&response.json())
+    }
+
+    async fn playlist(&self, token: &str, name: &str) -> Uuid {
+        let response = self.call(token, Method::POST, "/playlists", Some(json!({"name": name}))).await;
+        assert_eq!(response.status_code(), 201, "{}", response.text());
+        id_of(&response.json())
+    }
+
+    /// The names in the list of playlists, sorted.
+    async fn playlists(&self, token: &str) -> Vec<String> {
+        let response = self.get(token, "/playlists").await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+        let list: Vec<Value> = response.json();
+        let mut names: Vec<String> = list.iter().map(|playlist| playlist["name"].as_str().unwrap().to_owned()).collect();
+        names.sort();
+        names
     }
 
     /// Creates an account with these roles; returns its id and token.
@@ -143,7 +156,19 @@ fn role_body(name: &str, global: &[&str], everywhere: &[&str], grants: &[(Uuid, 
         "permissions": global,
         "all_stations_permissions": everywhere,
         "stations": stations,
+        "all_playlists_permissions": [],
+        "playlists": [],
     })
+}
+
+/// Adds permissions on every playlist and per playlist.
+fn on_playlists(mut role: Value, everywhere: &[&str], grants: &[(Uuid, &[&str])]) -> Value {
+    role["all_playlists_permissions"] = json!(everywhere);
+    role["playlists"] = grants
+        .iter()
+        .map(|(playlist, permissions)| json!({"playlist_id": playlist, "permissions": permissions}))
+        .collect();
+    role
 }
 
 fn id_of(value: &Value) -> Uuid {
@@ -203,9 +228,11 @@ async fn an_account_without_roles_sees_nothing(pool: PgPool) {
     assert_eq!(me["role"], "user");
     assert_eq!(
         me["permissions"],
-        json!({"all": false, "global": [], "every_station": [], "stations": {}})
+        json!({"all": false, "global": [], "every_station": [], "stations": {}, "every_playlist": [], "playlists": {}})
     );
     assert_eq!(panel.get(&token, "/stations").await.json::<Value>(), json!([]));
+    panel.playlist(&panel.admin, "Hidden").await;
+    assert!(panel.playlists(&token).await.is_empty());
     let overview: Value = panel.get(&token, "/listeners/overview").await.json();
     assert_eq!(overview["stations"], json!([]));
     assert_eq!(overview["total_now"], 0);
@@ -218,7 +245,7 @@ async fn an_account_without_roles_sees_nothing(pool: PgPool) {
     ] {
         assert_refused(&panel.get(&token, &path).await, 404, "NOT_FOUND");
     }
-    for path in ["/songs", "/playlists", "/files", "/admin/icecast"] {
+    for path in ["/songs", "/files", "/admin/icecast"] {
         assert_refused(&panel.get(&token, path).await, 403, "PERMISSION_DENIED");
     }
     for path in ["/users", "/roles", "/admin/tts/settings"] {
@@ -551,8 +578,14 @@ async fn songs_reach_and_reveal_only_stations_the_account_may_use(pool: PgPool) 
 async fn roles_are_validated_and_listed(pool: PgPool) {
     let panel = Panel::new(pool).await;
     let station = panel.station(&panel.admin, "Radio").await;
+    let playlist = panel.playlist(&panel.admin, "Hits").await;
+    let staff = role_body("Staff", &["library.view"], &["station.reports"], &[(station, &["station.queue"])]);
     let role = panel
-        .role("Staff", &["library.view"], &["station.reports"], &[(station, &["station.queue"])])
+        .save_role(on_playlists(
+            staff,
+            &["playlist.view"],
+            &[(playlist, &["playlist.songs", "playlist.edit"])],
+        ))
         .await;
     panel.user("one", &[role]).await;
     panel.user("two", &[role, role]).await;
@@ -567,6 +600,8 @@ async fn roles_are_validated_and_listed(pool: PgPool) {
             "permissions": ["library.view"],
             "all_stations_permissions": ["station.reports"],
             "stations": [{"station_id": station, "permissions": ["station.queue"]}],
+            "all_playlists_permissions": ["playlist.view"],
+            "playlists": [{"playlist_id": playlist, "permissions": ["playlist.edit", "playlist.songs"]}],
             "user_count": 2,
         }])
     );
@@ -578,6 +613,16 @@ async fn roles_are_validated_and_listed(pool: PgPool) {
         (role_body("  ", &[], &[], &[]), 400, "ROLE_NAME_INVALID"),
         (role_body("X", &["everything"], &[], &[]), 400, "PERMISSION_UNKNOWN"),
         (role_body("X", &[], &[], &[(stranger, &["station.view"])]), 404, "NOT_FOUND"),
+        (
+            on_playlists(role_body("X", &[], &[], &[]), &["station.view"], &[]),
+            400,
+            "PERMISSION_UNKNOWN",
+        ),
+        (
+            on_playlists(role_body("X", &[], &[], &[]), &[], &[(stranger, &["playlist.view"])]),
+            404,
+            "NOT_FOUND",
+        ),
     ] {
         let created = panel.call(&panel.admin, Method::POST, "/roles", Some(body.clone())).await;
         assert_refused(&created, status, code);
@@ -756,7 +801,8 @@ async fn uses_of_a_playlist_name_only_stations_the_account_may_see(pool: PgPool)
     let seen = panel.station(&panel.admin, "Seen").await;
     let hidden = panel.station(&panel.admin, "Hidden").await;
     let secret = panel.station(&panel.admin, "Secret").await;
-    let role = panel.role("Guests", &["library.view"], &[], &[(seen, &["station.view"])]).await;
+    let guests = role_body("Guests", &["library.view"], &[], &[(seen, &["station.view"])]);
+    let role = panel.save_role(on_playlists(guests, &["playlist.view"], &[])).await;
     let (_, token) = panel.user("guest", &[role]).await;
     let created = panel
         .call(&panel.admin, Method::POST, "/playlists", Some(json!({"name": "Hits"})))
@@ -830,17 +876,13 @@ async fn recording_a_playlist_needs_the_permission_on_every_station_that_plays_i
     let panel = Panel::new(pool.clone()).await;
     let mine = panel.station(&panel.admin, "Mine").await;
     let other = panel.station(&panel.admin, "Other").await;
-    let global = ["library.view", "playlists.edit"];
-    let role = panel.role("Editor", &global, &[], &[(other, &["station.view"])]).await;
-    let (_, editor) = panel.user("editor", &[role]).await;
-    let role = panel
-        .role(
-            "Producer",
-            &global,
-            &[],
-            &[(mine, &["station.recordings"]), (other, &["station.view"])],
-        )
-        .await;
+    let role = async |name: &str, grants: &[(Uuid, &[&str])]| {
+        let role = role_body(name, &["library.view", "playlists.create"], &[], grants);
+        panel.save_role(on_playlists(role, &["playlist.edit"], &[])).await
+    };
+    let editors = role("Editor", &[(other, &["station.view"])]).await;
+    let (_, editor) = panel.user("editor", &[editors]).await;
+    let role = role("Producer", &[(mine, &["station.recordings"]), (other, &["station.view"])]).await;
     let (_, producer) = panel.user("producer", &[role]).await;
     let created = panel
         .call(
@@ -951,4 +993,281 @@ async fn covers_and_tags_need_the_right_to_edit_the_library(pool: PgPool) {
         assert_refused(&panel.call(&token, Method::DELETE, &cover, None).await, status, code);
         assert_refused(&panel.call(&token, Method::POST, &tags, None).await, status, code);
     }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_playlist_grant_opens_only_that_playlist(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let mine = panel.playlist(&panel.admin, "Mine").await;
+    let other = panel.playlist(&panel.admin, "Other").await;
+    let songs: Vec<Uuid> = sqlx::query_scalar("INSERT INTO songs(title,file_path) VALUES('One','1.mp3'),('Two','2.mp3') RETURNING id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let path = format!("/playlists/{mine}");
+    let requests = [
+        ("playlist.view", Method::GET, String::new(), None),
+        ("playlist.view", Method::GET, "/songs".into(), None),
+        ("playlist.view", Method::GET, "/usage".into(), None),
+        ("playlist.songs", Method::POST, "/songs".into(), Some(json!({"song_ids": songs}))),
+        (
+            "playlist.songs",
+            Method::PUT,
+            "/songs/reorder".into(),
+            Some(json!({"song_ids": [songs[1], songs[0]]})),
+        ),
+        (
+            "playlist.songs",
+            Method::PUT,
+            "/songs/sort".into(),
+            Some(json!({"by": "file_name", "order": "asc"})),
+        ),
+        ("playlist.songs", Method::DELETE, format!("/songs/{}", songs[0]), None),
+        (
+            "playlist.songs",
+            Method::DELETE,
+            "/songs/batch".into(),
+            Some(json!({"song_ids": [songs[1]]})),
+        ),
+        ("playlist.edit", Method::PUT, String::new(), Some(json!({"description": "New"}))),
+        ("playlist.delete", Method::DELETE, String::new(), None),
+    ];
+    for granted in ["playlist.view", "playlist.songs", "playlist.edit", "playlist.delete"] {
+        let role = role_body(granted, &[], &[], &[]);
+        let role = panel.save_role(on_playlists(role, &[], &[(mine, &[granted])])).await;
+        let (_, token) = panel.user(granted, &[role]).await;
+        let me: Value = panel.get(&token, "/auth/me").await.json();
+        assert_eq!(me["permissions"]["playlists"][mine.to_string()][0], "playlist.view", "{granted}");
+        assert_eq!(panel.playlists(&token).await, ["Mine"], "{granted}");
+        for (needed, method, rest, body) in &requests {
+            let answer = panel.call(&token, method.clone(), &format!("{path}{rest}"), body.clone()).await;
+            if [granted, "playlist.view"].contains(needed) {
+                assert!(answer.status_code().is_success(), "{granted}: {method} {rest}: {}", answer.text());
+            } else {
+                assert_refused(&answer, 403, "PERMISSION_DENIED");
+            }
+            // By id and by slug alike, as if it did not exist.
+            for hidden in [other.to_string(), "other".into(), "missing".into()] {
+                let answer = panel
+                    .call(&token, method.clone(), &format!("/playlists/{hidden}{rest}"), body.clone())
+                    .await;
+                assert_refused(&answer, 404, "NOT_FOUND");
+            }
+        }
+        let created = panel.call(&token, Method::POST, "/playlists", Some(json!({"name": "New"}))).await;
+        assert_refused(&created, 403, "PERMISSION_DENIED");
+    }
+    assert_eq!(panel.playlists(&panel.admin).await, ["Other"]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn whoever_creates_playlists_manages_only_these(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    let foreign = panel.playlist(&panel.admin, "Foreign").await;
+    let role = panel.role("Author", &["playlists.create"], &[], &[]).await;
+    let (user, author) = panel.user("author", &[role]).await;
+    assert!(panel.playlists(&author).await.is_empty());
+    let own = panel.playlist(&author, "Own").await;
+    assert_eq!(panel.playlists(&author).await, ["Own"]);
+    let rename = async |playlist: Uuid| {
+        let body = Some(json!({"description": "Changed"}));
+        panel.call(&author, Method::PUT, &format!("/playlists/{playlist}"), body).await
+    };
+    assert_eq!(rename(own).await.status_code(), 200);
+    assert_refused(&rename(foreign).await, 404, "NOT_FOUND");
+
+    // A token of the account reaches the same playlists.
+    let key = json!({"name": "Playlists", "scopes": ["playlists:write"]});
+    let key: Value = panel.call(&author, Method::POST, "/api-keys", Some(key)).await.json();
+    assert_eq!(panel.playlists(key["key"].as_str().unwrap()).await, ["Own"]);
+
+    // What was made in the past is no way back in.
+    let body = json!({"role_ids": []});
+    let changed = panel.call(&panel.admin, Method::PUT, &format!("/users/{user}"), Some(body)).await;
+    assert_eq!(changed.status_code(), 200, "{}", changed.text());
+    assert!(panel.playlists(&author).await.is_empty());
+    assert_refused(&rename(own).await, 404, "NOT_FOUND");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_hidden_playlist_does_not_stand_in_front_of_one_with_the_same_slug(pool: PgPool) {
+    let panel = Panel::new(pool).await;
+    panel.playlist(&panel.admin, "Hits").await;
+    let second = panel.playlist(&panel.admin, "Hits").await;
+    let role = role_body("Editor", &[], &[], &[]);
+    let role = panel.save_role(on_playlists(role, &[], &[(second, &["playlist.edit"])])).await;
+    let (_, token) = panel.user("editor", &[role]).await;
+
+    assert_eq!(id_of(&panel.get(&token, "/playlists/hits").await.json()), second);
+    let changed = panel
+        .call(&token, Method::PUT, "/playlists/hits", Some(json!({"description": "Second"})))
+        .await;
+    assert_eq!(id_of(&changed.json()), second);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn only_visible_playlists_can_be_put_on_air(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let station = panel.station(&panel.admin, "Radio").await;
+    let visible = panel.playlist(&panel.admin, "Visible").await;
+    let hidden = panel.playlist(&panel.admin, "Hidden").await;
+    let staff: &[(Uuid, &[&str])] = &[(station, &["station.programming", "station.settings", "station.queue"])];
+    let role = on_playlists(role_body("Staff", &[], &[], staff), &[], &[(visible, &["playlist.view"])]);
+    let role = panel.save_role(role).await;
+    let (_, token) = panel.user("staff", &[role]).await;
+    let template: Uuid =
+        sqlx::query_scalar("INSERT INTO tts_templates (name, kind, content) VALUES ('Weather', 'handlebars', 'Sunny') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let set = json!({"name": "Idents", "playback_order": "shuffle", "show_title": false, "keep_in_recordings": false});
+    let set = panel
+        .call(&panel.admin, Method::POST, &format!("/stations/{station}/jingles/sets"), Some(set))
+        .await;
+    let set = id_of(&set.json());
+
+    let rule = |playlist: Uuid| json!({"trigger": "playlist_start", "placement": "before", "playlist_id": playlist});
+    // What to send, what it creates, and whether another request can change that.
+    type Body<'a> = Box<dyn Fn(Uuid) -> Value + 'a>;
+    let requests: Vec<(Method, &str, bool, Body)> = vec![
+        (
+            Method::POST,
+            "schedules",
+            true,
+            Box::new(
+                |id| json!({"day_of_week": 1, "start_time": "06:00", "end_time": "09:00", "source_type": "playlist", "playlist_id": id}),
+            ),
+        ),
+        (
+            Method::POST,
+            "schedule-events",
+            true,
+            Box::new(
+                |id| json!({"start_date": "2030-05-01", "start_time": "18:00", "end_time": "19:00", "source_type": "playlist", "playlist_id": id}),
+            ),
+        ),
+        (
+            Method::PUT,
+            "auto-fill",
+            false,
+            Box::new(|id| json!({"source_type": "playlist", "source_playlist_id": id})),
+        ),
+        (
+            Method::POST,
+            "auto-fill/playlists",
+            false,
+            Box::new(|id| json!({"playlist_id": id, "weight": 1})),
+        ),
+        (
+            Method::POST,
+            "rotations",
+            true,
+            Box::new(|id| json!({"name": "", "playlist_id": id, "pace": "songs", "every": 4, "mode": "shuffle"})),
+        ),
+        (
+            Method::POST,
+            "clocks",
+            true,
+            Box::new(|id| json!({"name": id.to_string(), "items": [{"source_type": "playlist", "playlist_id": id}]})),
+        ),
+        (
+            Method::POST,
+            "tts/rules",
+            true,
+            Box::new(|id| {
+                let mut body = rule(id);
+                body["template_id"] = json!(template);
+                body
+            }),
+        ),
+        (
+            Method::POST,
+            "jingles/rules",
+            true,
+            Box::new(|id| {
+                let mut body = rule(id);
+                body["set_id"] = json!(set);
+                body
+            }),
+        ),
+        (
+            Method::PUT,
+            "emergency",
+            false,
+            Box::new(|id| json!({"enabled": true, "playlist_id": id, "after_seconds": 10})),
+        ),
+        (
+            Method::POST,
+            "queue",
+            false,
+            Box::new(|id| json!({"song_ids": [], "playlist_id": id})),
+        ),
+    ];
+    let to_queue = |playlist: Uuid| format!("/playlists/{playlist}/add-to-queue/{station}");
+    let mut kept = Vec::new();
+    for (method, area, changes, body) in &requests {
+        let path = format!("/stations/{station}/{area}");
+        for playlist in [hidden, Uuid::new_v4()] {
+            let answer = panel.call(&token, method.clone(), &path, Some(body(playlist))).await;
+            assert_refused(&answer, 404, "NOT_FOUND");
+        }
+        let answer = panel.call(&token, method.clone(), &path, Some(body(visible))).await;
+        assert!(answer.status_code().is_success(), "{area}: {}", answer.text());
+        if *changes {
+            let entry = format!("{path}/{}", id_of(&answer.json()));
+            let answer = panel.call(&token, Method::PUT, &entry, Some(body(hidden))).await;
+            assert_refused(&answer, 404, "NOT_FOUND");
+            kept.push((entry, body));
+        }
+    }
+    assert_refused(&panel.call(&token, Method::POST, &to_queue(hidden), None).await, 404, "NOT_FOUND");
+    assert_eq!(panel.call(&token, Method::POST, &to_queue(visible), None).await.status_code(), 201);
+
+    // What an administrator put there can be changed without taking it away.
+    for (entry, body) in kept {
+        for who in [&panel.admin, &token] {
+            let answer = panel.call(who, Method::PUT, &entry, Some(body(hidden))).await;
+            assert_eq!(answer.status_code(), 200, "{entry}: {}", answer.text());
+        }
+    }
+    assert_refused(&panel.get(&token, &format!("/playlists/{hidden}")).await, 404, "NOT_FOUND");
+}
+
+/// Accounts must be able to do after the update what they could do before.
+#[sqlx::test(migrations = false)]
+async fn roles_keep_their_playlists_in_the_update(pool: PgPool) {
+    use sqlx::migrate::Migrator;
+    let all = &surcast_backend::db::MIGRATIONS;
+    let old = Migrator {
+        migrations: all.iter().filter(|migration| migration.version < 32).cloned().collect(),
+        ..Migrator::DEFAULT
+    };
+    old.run(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO roles (name, permissions) VALUES ('Nobody', '{}'), ('Uploader', '{stations.create}'),
+            ('Guest', '{library.view}'), ('Editor', '{library.view,playlists.edit}'), ('Script', '{playlists.edit}')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    all.run(&pool).await.unwrap();
+
+    let roles: Vec<(String, Vec<String>, Vec<String>)> =
+        sqlx::query_as("SELECT name, permissions, all_playlists_permissions FROM roles ORDER BY name")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let texts = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let everything = ["playlist.delete", "playlist.edit", "playlist.songs", "playlist.view"];
+    assert_eq!(
+        roles,
+        [
+            ("Editor", &["library.view", "playlists.create"][..], &everything[..]),
+            ("Guest", &["library.view"], &["playlist.view"]),
+            ("Nobody", &[], &[]),
+            ("Script", &["playlists.create"], &everything),
+            ("Uploader", &["stations.create"], &[]),
+        ]
+        .map(|(name, permissions, playlists)| (name.to_owned(), texts(permissions), texts(playlists)))
+    );
 }

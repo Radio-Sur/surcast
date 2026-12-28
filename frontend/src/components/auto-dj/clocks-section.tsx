@@ -23,8 +23,8 @@ import { serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Playlist } from "@/types";
-import type { Clock, SaveClock } from "@/types/auto-dj";
-import { ClockDialog } from "./clock-dialog";
+import type { Clock } from "@/types/auto-dj";
+import { ClockDialog, type ClockDraft } from "./clock-dialog";
 import { ClockRound } from "./clock-round";
 import { useClockUses } from "./use-clock-uses";
 
@@ -83,7 +83,7 @@ export function ClocksSection({ stationId, playlists }: { stationId: string; pla
   const { data: clocks, isError, error } = useClocks(stationId);
   const { data: jingleSets = [] } = useJingleSets(stationId);
   const usesOf = useClockUses(stationId);
-  const [editing, setEditing] = useState<{ id?: string; initial: SaveClock } | null>(null);
+  const [editing, setEditing] = useState<{ id?: string; initial: ClockDraft } | null>(null);
   const [deleting, setDeleting] = useState<Clock | null>(null);
 
   const renderClock = (clock: Clock) => {

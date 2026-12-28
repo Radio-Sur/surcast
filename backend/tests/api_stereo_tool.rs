@@ -206,7 +206,7 @@ async fn the_program_belongs_to_administrators_and_the_switch_to_the_station(poo
             response.json::<Value>()["id"].clone()
         };
         let role = json!({
-            "name": permission, "description": "", "permissions": [], "all_stations_permissions": [],
+            "name": permission, "description": "", "permissions": [], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [],
             "stations": [{"station_id": station, "permissions": [permission]}],
         });
         let role = create("/api/roles", role).await;

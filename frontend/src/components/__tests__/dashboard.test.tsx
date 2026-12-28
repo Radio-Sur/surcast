@@ -13,7 +13,7 @@ function signIn(global: string[]) {
         username: "ola",
         display_name: "Ola",
         role: "user",
-        permissions: { all: false, global, every_station: [], stations: {} },
+        permissions: { all: false, global, every_station: [], stations: {}, every_playlist: [], playlists: {} },
       }),
     ),
   );

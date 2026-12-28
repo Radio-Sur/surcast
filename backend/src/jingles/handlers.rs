@@ -1,10 +1,11 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use chrono::Utc;
 use sqlx::{PgConnection, PgPool};
 use tower_http::services::ServeFile;
@@ -14,11 +15,13 @@ use super::models::*;
 use super::repository;
 use super::{deck, pool, upload};
 use crate::api::AppState;
+use crate::auth::permissions::Access;
 use crate::blocks::models::{trim, BlockKind, MAX_NAME_CHARS};
 use crate::blocks::plan::Content;
 use crate::blocks::queue::{insert_manual, reset_rule};
 use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::check_use;
 use crate::scheduling::validity::air_date;
 use crate::stations::handlers::stream::check_insert;
 use crate::stations::queue_repo::begin_queue_change;
@@ -236,11 +239,13 @@ pub async fn list_rules(State(db): State<PgPool>, Path(station): Path<String>) -
 }
 
 pub async fn create_rule(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station): Path<String>,
     Json(mut request): Json<SaveRuleRequest>,
 ) -> Result<(StatusCode, Json<JingleRule>), AppError> {
     let station_id = find_station(&db, &station).await?;
+    check_use(&db, &access, station_id, request.settings.playlist_id).await?;
     let mut tx = db.begin().await.db_error("failed to begin saving a jingle rule")?;
     check_rule(&mut tx, station_id, &mut request).await?;
     let created = repository::insert_rule(&mut tx, station_id, &request).await?;
@@ -249,11 +254,13 @@ pub async fn create_rule(
 }
 
 pub async fn update_rule(
+    Extension(access): Extension<Arc<Access>>,
     State(state): State<AppState>,
     Path((station, rule_id)): Path<(String, Uuid)>,
     Json(mut request): Json<SaveRuleRequest>,
 ) -> Result<Json<JingleRule>, AppError> {
     let station_id = find_station(&state.db, &station).await?;
+    check_use(&state.db, &access, station_id, request.settings.playlist_id).await?;
     let mut tx = begin_queue_change(&state.db, station_id).await?;
     if !rules::rule_exists(&mut tx, BlockKind::Jingle, station_id, rule_id).await? {
         return Err(rule_not_found());

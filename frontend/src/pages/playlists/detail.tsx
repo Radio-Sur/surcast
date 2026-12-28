@@ -223,10 +223,11 @@ export function PlaylistDetailPage() {
   } = usePlaylist(id);
 
   useEffect(() => {
-    if (playlist?.slug && id !== playlist.slug) {
+    // The id stays, because another playlist may have the same slug.
+    if (playlist?.slug && id !== playlist.slug && id !== playlist.id) {
       navigate(`/playlists/${playlist.slug}`, { replace: true });
     }
-  }, [playlist?.slug, id, navigate]);
+  }, [playlist?.slug, playlist?.id, id, navigate]);
   const {
     data: songsData,
     isLoading: loadingSongs,
@@ -236,7 +237,9 @@ export function PlaylistDetailPage() {
   const songs = songsData?.songs;
   const songTotal = songsData?.total ?? 0;
   const { can } = usePermissions();
-  const canEdit = can("playlists.edit");
+  const canChangeSongs = !!playlist && can("playlist.songs", playlist.id);
+  // They are chosen from the library.
+  const canAddSongs = canChangeSongs && can("library.view");
   const { data: stations } = useStations();
   const removeSong = useRemovePlaylistSong(id);
   const updatePlaylist = useUpdatePlaylist(id);
@@ -380,7 +383,7 @@ export function PlaylistDetailPage() {
                 {playlist.name}
               </Typography>
               {playlist.mode === "chart" && <ChartChip />}
-              {canEdit && (
+              {can("playlist.edit", playlist.id) && (
                 <Button size="small" variant="outlined" onClick={() => setEditOpen(true)}>
                   {t("common:edit")}
                 </Button>
@@ -420,20 +423,20 @@ export function PlaylistDetailPage() {
               </Button>
             </>
           )}
-          {canEdit && (
-            <>
-              <Button
-                variant="outlined"
-                startIcon={<SortByAlpha />}
-                onClick={() => setSortOpen(true)}
-                disabled={playlist.song_count === 0}
-              >
-                {t("playlists:sort_by_file_name")}
-              </Button>
-              <Button variant="outlined" startIcon={<Add />} onClick={() => setAddOpen(true)}>
-                {t("playlists:add_songs")}
-              </Button>
-            </>
+          {canChangeSongs && (
+            <Button
+              variant="outlined"
+              startIcon={<SortByAlpha />}
+              onClick={() => setSortOpen(true)}
+              disabled={playlist.song_count === 0}
+            >
+              {t("playlists:sort_by_file_name")}
+            </Button>
+          )}
+          {canAddSongs && (
+            <Button variant="outlined" startIcon={<Add />} onClick={() => setAddOpen(true)}>
+              {t("playlists:add_songs")}
+            </Button>
           )}
           {can("station.queue") && (
             <Button
@@ -452,7 +455,7 @@ export function PlaylistDetailPage() {
         <Paper variant="outlined" sx={{ p: 6, textAlign: "center", borderRadius: 3 }}>
           <MusicNote sx={{ fontSize: 48, mb: 1, opacity: 0.3 }} />
           <Typography>{t("playlists:empty_detail")}</Typography>
-          {canEdit && (
+          {canAddSongs && (
             <Typography variant="body2" color="text.secondary">
               {t("playlists:empty_detail_hint")}
             </Typography>
@@ -477,7 +480,7 @@ export function PlaylistDetailPage() {
           />
           {isMobile ? (
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-              {canEdit && <Button onClick={handleSelectAll}>{t("common:select_all")}</Button>}
+              {canChangeSongs && <Button onClick={handleSelectAll}>{t("common:select_all")}</Button>}
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                 <SortableContext items={filteredSongs.map((s) => s.id)} strategy={verticalListSortingStrategy}>
                   <MobileList>
@@ -486,7 +489,7 @@ export function PlaylistDetailPage() {
                         <SortablePlaylistSongRow
                           key={s.id}
                           song={s}
-                          canEdit={canEdit}
+                          canEdit={canChangeSongs}
                           selected={selectedIds.has(s.song_id)}
                           onToggleSelect={() => handleSelectOne(s.song_id)}
                           removeDisabled={removeSong.isPending}
@@ -530,7 +533,7 @@ export function PlaylistDetailPage() {
                   <Table>
                     <TableHead>
                       <TableRow>
-                        {canEdit && (
+                        {canChangeSongs && (
                           <TableCell sx={{ fontWeight: 600, width: 50 }}>
                             <Checkbox
                               size="small"
@@ -541,13 +544,13 @@ export function PlaylistDetailPage() {
                           </TableCell>
                         )}
                         <TableCell sx={{ fontWeight: 600, width: 50 }}>{t("playlists:table_hash")}</TableCell>
-                        {canEdit && <TableCell sx={{ fontWeight: 600, width: 40 }} />}
+                        {canChangeSongs && <TableCell sx={{ fontWeight: 600, width: 40 }} />}
                         <TableCell sx={{ fontWeight: 600, width: 50 }} />
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_title")}</TableCell>
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_artist")}</TableCell>
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_album")}</TableCell>
                         <TableCell sx={{ fontWeight: 600 }}>{t("playlists:table_duration")}</TableCell>
-                        {canEdit && <TableCell sx={{ fontWeight: 600, width: 50, pr: 4 }} />}
+                        {canChangeSongs && <TableCell sx={{ fontWeight: 600, width: 50, pr: 4 }} />}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -556,7 +559,7 @@ export function PlaylistDetailPage() {
                           <SortablePlaylistSongRow
                             key={s.id}
                             song={s}
-                            canEdit={canEdit}
+                            canEdit={canChangeSongs}
                             selected={selectedIds.has(s.song_id)}
                             onToggleSelect={() => handleSelectOne(s.song_id)}
                             onRemove={() =>
@@ -572,7 +575,7 @@ export function PlaylistDetailPage() {
                       ) : (
                         <TableRow>
                           <TableCell
-                            colSpan={canEdit ? 9 : 6}
+                            colSpan={canChangeSongs ? 9 : 6}
                             align="center"
                             sx={{ py: 6, color: "text.secondary", pr: 4 }}
                           >

@@ -482,7 +482,7 @@ async fn programming_and_reports_are_separate_permissions(db: PgPool) {
     ] {
         api.token.clone_from(&admin);
         let role = json!({
-            "name": permissions.join("+"), "description": "", "permissions": [], "all_stations_permissions": [],
+            "name": permissions.join("+"), "description": "", "permissions": [], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [],
             "stations": [{"station_id": api.station, "permissions": permissions}],
         });
         let role = api.create("/api/roles", role).await;

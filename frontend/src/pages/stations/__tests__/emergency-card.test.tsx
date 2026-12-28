@@ -55,7 +55,7 @@ describe("EmergencyCard", () => {
     seedEmergency({ enabled: true, playlist_id: "hidden", after_seconds: 30 });
     render(<EmergencyCard stationId="s1" playlists={[]} />);
     const user = userEvent.setup();
-    expect(await screen.findByText("Unknown playlist")).toBeInTheDocument();
+    expect(await screen.findByText("The playlist chosen before")).toBeInTheDocument();
     await user.clear(delay());
     await user.click(await toggle());
     await user.click(save());

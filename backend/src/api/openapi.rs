@@ -237,6 +237,7 @@ fn complete(method: &Method, path: &str, operation: &mut Value) {
             Requirement::Admin => "administrators only".into(),
             Requirement::Global(permission) => format!("`{}`", permission.as_str()),
             Requirement::Station(permission) => format!("`{}`", permission.as_str()),
+            Requirement::Playlist(permission) => format!("`{}`", permission.as_str()),
         };
         let access = format!("Token scope: `{scope}`. Account permission: {permission}.");
         operation["description"] = match operation["description"].as_str() {

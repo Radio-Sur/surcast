@@ -10,9 +10,10 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
-use crate::auth::permissions::{forbidden, Access, Requirement, StationPermission};
+use crate::auth::permissions::{forbidden, Access, PlaylistPermission, Requirement, StationPermission};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::{find_playlist, RequestedPlaylist};
 use crate::playlists::models::*;
 use crate::playlists::repository;
 use crate::playlists::sort::file_name;
@@ -70,6 +71,7 @@ async fn require_recordings(db: &PgPool, access: &Access, playlist: Option<Uuid>
 
 pub async fn list_playlists(
     Extension(auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
 ) -> Result<Json<Vec<PlaylistResponse>>, AppError> {
     let playlists = repository::find_all_playlists(&db).await?;
@@ -85,7 +87,7 @@ pub async fn list_playlists(
         } else {
             !demo_owners.contains(&p.created_by)
         };
-        if !visible {
+        if !visible || !access.sees_playlist(p.id) {
             continue;
         }
         let (count, total_dur) = repository::playlist_song_stats(&db, p.id).await?;
@@ -124,12 +126,9 @@ pub async fn create_playlist(
 }
 
 pub async fn get_playlist(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
 ) -> Result<Json<PlaylistResponse>, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let playlist = repository::find_playlist_by_id(&db, id)
         .await?
         .ok_or_else(|| AppError::not_found("Playlist not found".into()))?;
@@ -143,11 +142,9 @@ pub async fn update_playlist(
     Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
     Json(req): Json<UpdatePlaylistRequest>,
 ) -> Result<Json<PlaylistResponse>, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let playlist = repository::find_playlist_by_id(&db, id)
         .await?
         .ok_or_else(|| AppError::not_found("Playlist not found".into()))?;
@@ -183,9 +180,8 @@ pub async fn update_playlist(
 pub async fn get_playlist_usage(
     Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
 ) -> Result<Json<PlaylistUsage>, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
     if !repository::playlist_exists(&db, id).await? {
         return Err(AppError::not_found("Playlist not found".into()));
     }
@@ -198,13 +194,10 @@ pub async fn get_playlist_usage(
 }
 
 pub async fn delete_playlist(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
 ) -> Result<StatusCode, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let affected = repository::delete_playlist(&db, id).await?;
 
     if affected == 0 {
@@ -237,13 +230,10 @@ fn build_playlist_song(r: repository::PlaylistSongRow) -> PlaylistSongResponse {
 }
 
 pub async fn list_playlist_songs(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<PaginatedPlaylistSongs>, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let exists = repository::playlist_exists(&db, id).await?;
     if !exists {
         return Err(AppError::not_found("Playlist not found".into()));
@@ -267,14 +257,11 @@ pub async fn list_playlist_songs(
 }
 
 pub async fn add_playlist_songs(
-    Extension(_auth_user): Extension<AuthUser>,
     workspace: Option<Extension<Arc<crate::demo::Workspace>>>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
     Json(mut req): Json<AddPlaylistSongsRequest>,
 ) -> Result<(StatusCode, Json<Vec<PlaylistSongResponse>>), AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let exists = repository::playlist_exists(&db, id).await?;
     if !exists {
         return Err(AppError::not_found("Playlist not found".into()));
@@ -330,12 +317,10 @@ pub async fn add_playlist_songs(
 }
 
 pub async fn remove_playlist_song(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path((id_or_slug, song_id)): Path<(String, Uuid)>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
+    Path((_, song_id)): Path<(String, Uuid)>,
 ) -> Result<StatusCode, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let mut conn = db.acquire().await.map_err(|e| AppError::internal(e.to_string()))?;
     repository::delete_playlist_song(&mut conn, id, song_id).await?;
 
@@ -343,13 +328,10 @@ pub async fn remove_playlist_song(
 }
 
 pub async fn remove_playlist_songs_batch(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
     Json(req): Json<BatchRemovePlaylistSongsRequest>,
 ) -> Result<StatusCode, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let mut conn = db.acquire().await.map_err(|e| AppError::internal(e.to_string()))?;
     repository::delete_playlist_songs_batch(&mut conn, id, &req.song_ids).await?;
 
@@ -357,13 +339,10 @@ pub async fn remove_playlist_songs_batch(
 }
 
 pub async fn reorder_playlist_songs(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
     Json(req): Json<ReorderPlaylistSongsRequest>,
 ) -> Result<Json<Vec<PlaylistSongResponse>>, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
-
     let mut tx = db.begin().await.map_err(|e| AppError::internal(e.to_string()))?;
 
     repository::reorder_playlist_songs(&mut tx, id, &req.song_ids).await?;
@@ -377,12 +356,10 @@ pub async fn reorder_playlist_songs(
 }
 
 pub async fn sort_playlist_songs(
-    Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
-    Path(id_or_slug): Path<String>,
+    Extension(RequestedPlaylist(id)): Extension<RequestedPlaylist>,
     Json(req): Json<SortPlaylistSongsRequest>,
 ) -> Result<Json<Vec<PlaylistSongResponse>>, AppError> {
-    let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
     if !repository::playlist_exists(&db, id).await? {
         return Err(AppError::not_found("Playlist not found".into()));
     }
@@ -398,14 +375,14 @@ pub async fn sort_playlist_songs(
 }
 
 pub async fn add_playlist_to_queue(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
     State(config): State<Config>,
     State(lifecycle): State<Arc<StationLifecycleLocks>>,
     Path((playlist_id_or_slug, station_id)): Path<(String, String)>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
-    let playlist_id = repository::resolve_playlist_id(&db, &playlist_id_or_slug).await?;
+    let playlist_id = find_playlist(&db, &access, &playlist_id_or_slug, PlaylistPermission::View).await?;
     let station_id = crate::stations::handlers::resolve_station_id(&db, &station_id).await?;
     let exists = repository::playlist_exists(&db, playlist_id).await?;
     if !exists {

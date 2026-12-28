@@ -1,13 +1,16 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::Json;
+use axum::{Extension, Json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{find_station, MAX_NAME_CHARS};
+use crate::auth::permissions::Access;
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::check_use;
 use crate::scheduling::models::*;
 use crate::scheduling::repository;
 use crate::scheduling::service::auto_fill::lock_station_queue;
@@ -20,7 +23,7 @@ fn rotation_not_found() -> AppError {
     AppError::not_found("Rotation not found".into())
 }
 
-async fn validate(db: &PgPool, request: &mut SaveRotationRequest) -> Result<(), AppError> {
+async fn validate(db: &PgPool, access: &Access, station_id: Uuid, request: &mut SaveRotationRequest) -> Result<(), AppError> {
     request.name = request.name.trim().to_owned();
     if request.name.chars().count() > MAX_NAME_CHARS {
         return Err(rotation_invalid("name must not exceed 255 characters"));
@@ -38,6 +41,7 @@ async fn validate(db: &PgPool, request: &mut SaveRotationRequest) -> Result<(), 
     if request.window_start.is_some() != request.window_end.is_some() {
         return Err(rotation_invalid("window_start and window_end must be set together"));
     }
+    check_use(db, access, station_id, Some(request.playlist_id)).await?;
     if repository::find_playlist_name(db, request.playlist_id).await?.is_none() {
         return Err(rotation_invalid("playlist_id does not exist"));
     }
@@ -50,23 +54,25 @@ pub async fn list_rotations(State(db): State<PgPool>, Path(station_id): Path<Str
 }
 
 pub async fn create_rotation(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(mut request): Json<SaveRotationRequest>,
 ) -> Result<(StatusCode, Json<Rotation>), AppError> {
     let station_id = find_station(&db, &station_id).await?;
-    validate(&db, &mut request).await?;
+    validate(&db, &access, station_id, &mut request).await?;
     let rotation = repository::insert_rotation(&db, station_id, &request).await?;
     Ok((StatusCode::CREATED, Json(rotation)))
 }
 
 pub async fn update_rotation(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path((station_id, rotation_id)): Path<(String, Uuid)>,
     Json(mut request): Json<SaveRotationRequest>,
 ) -> Result<Json<Rotation>, AppError> {
     let station_id = find_station(&db, &station_id).await?;
-    validate(&db, &mut request).await?;
+    validate(&db, &access, station_id, &mut request).await?;
     repository::update_rotation(&db, station_id, rotation_id, &request)
         .await?
         .map(Json)

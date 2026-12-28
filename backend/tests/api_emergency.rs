@@ -92,7 +92,7 @@ async fn only_who_may_change_the_station_sees_the_setting(pool: PgPool) {
     let station = api.create("/api/stations", json!({"name": "Rock"})).await;
     for (permission, status) in [("station.programming", 403), ("station.settings", 200)] {
         let role = json!({
-            "name": permission, "description": "", "permissions": [], "all_stations_permissions": [],
+            "name": permission, "description": "", "permissions": [], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [],
             "stations": [{"station_id": station, "permissions": [permission]}],
         });
         let role = api.create("/api/roles", role).await;

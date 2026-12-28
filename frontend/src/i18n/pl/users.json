@@ -74,6 +74,10 @@
   "role_station_count_few": "{{count}} stacje",
   "role_station_count_many": "{{count}} stacji",
   "role_station_count_other": "{{count}} stacji",
+  "role_playlist_count_one": "{{count}} playlista",
+  "role_playlist_count_few": "{{count}} playlisty",
+  "role_playlist_count_many": "{{count}} playlist",
+  "role_playlist_count_other": "{{count}} playlisty",
   "role_delete_title": "Usunąć rolę „{{name}}”?",
   "role_delete_unused": "Żadne konto nie ma tej roli.",
   "role_delete_message_one": "{{count}} konto straci tę rolę i dostęp, który ona daje.",
@@ -89,6 +93,14 @@
   "station_add": "Dodaj stację",
   "station_choose": "Wybierz stację",
   "station_remove": "Usuń stację z roli",
+  "all_playlists": "Wszystkie playlisty",
+  "section_all_playlists_help": "Dotyczy każdej playlisty, także utworzonej później.",
+  "section_playlists": "Wybrane playlisty",
+  "section_playlists_help": "Dodaj playlistę, aby nadać uprawnienia tylko do niej.",
+  "section_playlist_inherits": "Zablokowane uprawnienia pochodzą z sekcji „Wszystkie playlisty”.",
+  "playlist_add": "Dodaj playlistę",
+  "playlist_choose": "Wybierz playlistę",
+  "playlist_remove": "Usuń playlistę z roli",
   "permission_count_one": "{{count}} uprawnienie",
   "permission_count_few": "{{count}} uprawnienia",
   "permission_count_many": "{{count}} uprawnień",
@@ -98,13 +110,14 @@
     "system": "System",
     "on_air": "Program i nadawanie",
     "live": "DJ-e i nagrania",
-    "management": "Ustawienia i statystyki"
+    "management": "Ustawienia i statystyki",
+    "playlist": "Playlisty"
   },
   "permissions": {
     "library": {
       "view": {
         "label": "Przeglądanie biblioteki",
-        "help": "Muzyka, pliki i playlisty, bez możliwości zmian."
+        "help": "Muzyka i pliki, bez możliwości zmian."
       },
       "edit": {
         "label": "Dodawanie i edycja muzyki",
@@ -116,9 +129,27 @@
       }
     },
     "playlists": {
+      "create": {
+        "label": "Tworzenie playlist",
+        "help": "Kto utworzy playlistę, ma do niej wszystkie uprawnienia, dopóki może tworzyć playlisty."
+      }
+    },
+    "playlist": {
+      "view": {
+        "label": "Podgląd playlisty",
+        "help": "Jej utwory i ustawienia. Potrzebne też, aby puścić ją na antenie stacji."
+      },
+      "songs": {
+        "label": "Zmiana utworów",
+        "help": "Usuwanie utworów i zmiana ich kolejności. Dodawanie wymaga też „Przeglądania biblioteki”."
+      },
       "edit": {
-        "label": "Zarządzanie playlistami",
-        "help": "Tworzenie, zmienianie i usuwanie playlist."
+        "label": "Edycja playlisty",
+        "help": "Nazwa, opis i tryb odtwarzania. Nagrywanie wymaga też uprawnienia „Nagrania” na stacjach, które ją grają."
+      },
+      "delete": {
+        "label": "Usuwanie playlisty",
+        "help": "Utwory zostają w bibliotece."
       }
     },
     "stations": {

@@ -122,7 +122,14 @@ describe("Station Detail Page", () => {
     const open = (granted: StationPermission[]) => {
       setupAuth({
         role: "user",
-        permissions: { all: false, global: [], every_station: [], stations: { "station-1": granted } },
+        permissions: {
+          all: false,
+          global: [],
+          every_station: [],
+          stations: { "station-1": granted },
+          every_playlist: [],
+          playlists: {},
+        },
       });
       return render(
         <Routes>

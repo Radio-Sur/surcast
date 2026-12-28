@@ -10,7 +10,15 @@ function accessWith(permissions: Partial<Permissions>) {
   return accountAccess(
     fakeCurrentUser({
       role: "user",
-      permissions: { all: false, global: [], every_station: [], stations: {}, ...permissions },
+      permissions: {
+        all: false,
+        global: [],
+        every_station: [],
+        stations: {},
+        every_playlist: [],
+        playlists: {},
+        ...permissions,
+      },
     }),
   );
 }
@@ -66,13 +74,33 @@ describe("accountAccess", () => {
     expect(can("station.view")).toBe(false);
   });
 
+  it("keeps permissions on playlists apart, per playlist and for all of them", () => {
+    const { can } = accessWith({ playlists: { p1: ["playlist.songs"] }, stations: { [MINE]: ["station.queue"] } });
+    expect(can("playlist.songs", "p1")).toBe(true);
+    expect(can("playlist.view", "p1")).toBe(true);
+    expect(can("playlist.edit", "p1")).toBe(false);
+    expect(can("playlist.view", "p2")).toBe(false);
+    expect(can("playlist.songs")).toBe(true);
+    expect(can("playlist.delete")).toBe(false);
+    expect(can("playlists.create")).toBe(false);
+    const all = accessWith({ every_playlist: ["playlist.edit"] });
+    expect(all.can("playlist.edit", "created-later")).toBe(true);
+    expect(all.can("playlist.view", "created-later")).toBe(true);
+    expect(all.can("playlist.delete", "created-later")).toBe(false);
+    expect(all.can("station.view")).toBe(false);
+  });
+
   it("restricts demo accounts although the backend reports them as unrestricted", () => {
     const { can, isAdmin, isDemo } = accountAccess(
-      fakeCurrentUser({ role: "demo", permissions: { all: true, global: [], every_station: [], stations: {} } }),
+      fakeCurrentUser({
+        role: "demo",
+        permissions: { all: true, global: [], every_station: [], stations: {}, every_playlist: [], playlists: {} },
+      }),
     );
     expect([isAdmin, isDemo]).toEqual([false, true]);
     expect(can("library.view")).toBe(true);
-    expect(can("playlists.edit")).toBe(true);
+    expect(can("playlists.create")).toBe(true);
+    expect(can("playlist.delete", "p1")).toBe(true);
     expect(can("station.queue", MINE)).toBe(true);
     expect(can("library.edit")).toBe(false);
     expect(can("stations.create")).toBe(false);

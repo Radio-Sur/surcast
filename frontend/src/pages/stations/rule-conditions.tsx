@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HolidayRuleField } from "@/components/holiday-rule-field";
+import { PlaylistSelect } from "@/components/playlist-select";
 import { ValidityFields } from "@/components/validity-fields";
 import type { Playlist } from "@/types";
 import type { RuleTrigger } from "@/types/blocks";
@@ -133,26 +134,17 @@ export function RuleConditions({
       </TextField>
 
       {songAnchor(trigger) && (
-        <TextField
-          select
+        <PlaylistSelect
           size="small"
           label={t("tts-rules:playlist")}
           required={trigger !== "song"}
+          playlists={playlists}
           value={form.playlist_id}
-          onChange={(e) => onChange({ playlist_id: e.target.value })}
+          none={trigger === "song" ? t("tts-rules:playlist_any") : undefined}
+          onChange={(playlist_id) => onChange({ playlist_id })}
           helperText={trigger !== "song" && !form.playlist_id ? t("tts-rules:playlist_required") : undefined}
           slotProps={trigger === "song" ? { ...TIME_LABEL, select: { displayEmpty: true } } : undefined}
-        >
-          {trigger === "song" && <MenuItem value="">{t("tts-rules:playlist_any")}</MenuItem>}
-          {form.playlist_id && !playlists.some((p) => p.id === form.playlist_id) && (
-            <MenuItem value={form.playlist_id}>{t("tts-rules:playlist_unknown")}</MenuItem>
-          )}
-          {playlists.map((p) => (
-            <MenuItem key={p.id} value={p.id}>
-              {p.name}
-            </MenuItem>
-          ))}
-        </TextField>
+        />
       )}
 
       {trigger === "song" && (

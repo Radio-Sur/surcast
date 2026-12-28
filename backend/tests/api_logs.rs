@@ -308,7 +308,7 @@ async fn the_activity_can_be_filtered_and_paged(db: PgPool) {
 #[sqlx::test(migrations = "./migrations")]
 async fn only_administrators_read_logs(db: PgPool) {
     let api = Api::new(db).await;
-    let role = json!({ "name": "Settings", "description": "", "permissions": ["system.settings"], "all_stations_permissions": [], "stations": [] });
+    let role = json!({ "name": "Settings", "description": "", "permissions": ["system.settings"], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [], "stations": [] });
     let (_, role) = api.admin(Method::POST, "/api/roles", Some(role)).await;
     let user = json!({ "username": "ola", "password": PASSWORD, "display_name": "", "role": "user", "role_ids": [role["id"]] });
     let (status, answer) = api.admin(Method::POST, "/api/users", Some(user)).await;

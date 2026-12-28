@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::Json;
+use axum::{Extension, Json};
 use sqlx::PgPool;
 
 use super::models::Emergency;
 use super::repository;
 use crate::api::StreamersMap;
+use crate::auth::permissions::Access;
 use crate::errors::AppError;
+use crate::playlists::access::check_use;
 use crate::scheduling::repository::find_playlist_name;
 use crate::stations::handlers::stream::{find_streamer, resolve_station_id, StationLifecycleLocks};
 
@@ -17,6 +19,7 @@ pub(super) async fn get_emergency(State(db): State<PgPool>, Path(id): Path<Strin
 }
 
 pub(super) async fn update_emergency(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
     State(lifecycle): State<Arc<StationLifecycleLocks>>,
@@ -25,6 +28,7 @@ pub(super) async fn update_emergency(
 ) -> Result<Json<Emergency>, AppError> {
     let station_id = resolve_station_id(&db, &id).await?;
     setting.check()?;
+    check_use(&db, &access, station_id, setting.playlist_id).await?;
     // A station that starts meanwhile must not miss the change.
     let _guard = lifecycle.lock(station_id).await;
     repository::find(&db, station_id).await?;

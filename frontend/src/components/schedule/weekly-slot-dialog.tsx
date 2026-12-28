@@ -193,6 +193,7 @@ export function WeeklySlotDialog({
             stationId={stationId}
             playlists={playlists}
             program={program}
+            saved={slot}
             startTime={start_time}
             onChange={(changed) => setProgram({ ...program, ...changed })}
           />

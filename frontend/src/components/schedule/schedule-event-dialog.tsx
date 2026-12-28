@@ -206,6 +206,7 @@ export function ScheduleEventDialog({
             stationId={stationId}
             playlists={playlists}
             program={form}
+            saved={editingEvent}
             startTime={form.start_time}
             readOnly={isReadOnly}
             onChange={(changed) => setForm({ ...form, ...changed })}

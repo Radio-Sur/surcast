@@ -40,7 +40,12 @@ export const MAIN_NAV: NavItem[] = [
   },
   { path: "/songs", icon: LibraryMusic, label: "music", allowed: ({ can }) => can("library.view") },
   { path: "/files", icon: Folder, label: "files", allowed: ({ can }) => can("library.view") },
-  { path: "/playlists", icon: PlaylistPlay, label: "playlists", allowed: ({ can }) => can("library.view") },
+  {
+    path: "/playlists",
+    icon: PlaylistPlay,
+    label: "playlists",
+    allowed: ({ can }) => can("playlist.view") || can("playlists.create"),
+  },
   { path: "/users", icon: People, label: "users", allowed: ({ isAdmin }) => isAdmin },
 ];
 

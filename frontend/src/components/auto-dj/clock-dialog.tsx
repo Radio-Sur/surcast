@@ -13,13 +13,14 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlaylistSelect } from "@/components/playlist-select";
 import { useSaveClock } from "@/hooks/use-auto-dj";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { reportHttpError } from "@/lib/report-error";
 import { isBetween } from "@/pages/stations/rule-form";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Playlist } from "@/types";
-import type { ClockSource, SaveClock, SaveClockItem } from "@/types/auto-dj";
+import type { ClockItem, ClockSource, SaveClockItem } from "@/types/auto-dj";
 import type { JingleSet } from "@/types/jingles";
 import { ClockRound, isLibrary } from "./clock-round";
 import { OrderSelect } from "./order-select";
@@ -28,6 +29,12 @@ import { SortableList, SortableRow } from "./sortable-list";
 const MAX_COUNT = 50;
 const MAX_ITEMS = 100;
 const SOURCES: ClockSource[] = ["playlist", "station_library", "global_library", "jingle_set"];
+
+/** A clock to start from; its items may still have the names of their playlists. */
+export interface ClockDraft {
+  name: string;
+  items: (SaveClockItem & Partial<Pick<ClockItem, "playlist_name">>)[];
+}
 
 interface DraftItem extends Omit<SaveClockItem, "count"> {
   key: string;
@@ -50,7 +57,7 @@ export function ClockDialog({
   jingleSets: JingleSet[];
   /** Absent for a new clock. */
   id?: string;
-  initial: SaveClock;
+  initial: ClockDraft;
   onClose: () => void;
 }) {
   const { t } = useTranslation(["auto-dj", "common"]);
@@ -92,8 +99,10 @@ export function ClockDialog({
     ]);
   };
 
+  const savedItem = ({ playlist_id }: DraftItem) => initial.items.find((saved) => saved.playlist_id === playlist_id);
   const itemName = (item: DraftItem) =>
     playlists.find((playlist) => playlist.id === item.playlist_id)?.name ??
+    (item.playlist_id && savedItem(item)?.playlist_name) ??
     jingleSets.find((set) => set.id === item.jingle_set_id)?.name ??
     t(`item_${item.source_type}`);
 
@@ -158,19 +167,14 @@ export function ClockDialog({
           }}
         >
           {item.source_type === "playlist" && (
-            <TextField
-              select
+            <PlaylistSelect
               size="small"
               label={t("item_playlist")}
-              value={playlists.some((playlist) => playlist.id === item.playlist_id) ? item.playlist_id : ""}
-              onChange={(e) => change(item.key, { playlist_id: e.target.value })}
-            >
-              {playlists.map((playlist) => (
-                <MenuItem key={playlist.id} value={playlist.id}>
-                  {playlist.name}
-                </MenuItem>
-              ))}
-            </TextField>
+              playlists={playlists}
+              value={item.playlist_id}
+              saved={savedItem(item)}
+              onChange={(playlist_id) => change(item.key, { playlist_id })}
+            />
           )}
           {jingles && (
             <TextField

@@ -156,7 +156,7 @@ describe("Admin Icecast Page", () => {
           id: "u",
           username: "ola",
           role: "user",
-          permissions: { all: false, global, every_station: [], stations: {} },
+          permissions: { all: false, global, every_station: [], stations: {}, every_playlist: [], playlists: {} },
         }),
       );
     server.use(

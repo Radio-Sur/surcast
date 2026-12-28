@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::api::{AppState, StreamersMap};
 use crate::auth::middleware::{authenticate, AuthUser};
 use crate::auth::models::Role;
-use crate::auth::permissions::{Access, StationPermission};
+use crate::auth::permissions::{Access, Grants, StationPermission};
 use crate::auth::throttle::ClientAddress;
 use crate::demo::Workspace;
 use crate::errors::AppError;
@@ -128,7 +128,10 @@ impl Session {
         }
         let access = match self.demo_station {
             Some(station) => Access {
-                owned: HashSet::from([station]),
+                stations: Grants {
+                    owned: HashSet::from([station]),
+                    ..Grants::default()
+                },
                 ..Access::default()
             },
             None => {

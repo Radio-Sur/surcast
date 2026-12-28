@@ -189,7 +189,14 @@ describe("AdminHttpsPage", () => {
     const requested = vi.fn();
     setupAuth({
       role: "user",
-      permissions: { all: false, global: ["library.view"], every_station: [], stations: {} },
+      permissions: {
+        all: false,
+        global: ["library.view"],
+        every_station: [],
+        stations: {},
+        every_playlist: [],
+        playlists: {},
+      },
     });
     server.use(
       http.get("/api/admin/web", () => {

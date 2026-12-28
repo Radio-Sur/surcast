@@ -279,7 +279,14 @@ describe("QueueSection", () => {
     it("is there for everybody who may change the queue", async () => {
       setupAuth({
         role: "user",
-        permissions: { all: false, global: [], every_station: ["station.view", "station.queue"], stations: {} },
+        permissions: {
+          all: false,
+          global: [],
+          every_station: ["station.view", "station.queue"],
+          stations: {},
+          every_playlist: [],
+          playlists: {},
+        },
       });
       const { dialog } = await openDialog([]);
       expect(await dialog.findByRole("textbox", { name: /What to read/ })).toBeInTheDocument();

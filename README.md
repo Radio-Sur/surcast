@@ -95,10 +95,18 @@ scripts/dev        # starts postgres, then backend (cargo watch) + frontend
 - **Administrators** may do everything and are the only ones who manage
   accounts, roles and TTS scripts.
 - **Users** may do what their roles allow. A role grants permissions for the
-  library and playlists, for all stations, or for chosen stations. Without a
-  role an account sees nothing. Whoever creates a station keeps full access to
-  it.
+  library and the system, for all stations or chosen ones, and for all playlists
+  or chosen ones. Without a role an account sees nothing.
 - **Demo** accounts work in a sandbox.
+
+Whoever creates a station keeps full access to it. Whoever creates a playlist
+has it for as long as the account may create playlists.
+
+Each playlist can be opened step by step: view it, change its songs, edit its
+name and settings, delete it. To put a playlist on air, in a schedule for
+example, an account must be able to view it. One that a station uses already
+stays there when somebody who cannot view it changes the program. After the
+upgrade to this version every role keeps the access to playlists it gave.
 
 DJs have separate accounts, kept per station, which cannot sign in to the panel.
 They have a page of their own, see [Live shows](#live-shows).

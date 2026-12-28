@@ -12,6 +12,7 @@ import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlaylistSelect } from "@/components/playlist-select";
 import { useSaveRotation } from "@/hooks/use-auto-dj";
 import { reportHttpError } from "@/lib/report-error";
 import { isBetween } from "@/pages/stations/rule-form";
@@ -95,7 +96,7 @@ export function RotationDialog({
   const everyValid = isBetween(form.every, 1, MAX_EVERY);
   const minuteValid = isBetween(form.minute_of_hour, 0, MAX_MINUTE);
   const window = windowHint(form);
-  const valid = !!playlist && (hourly ? minuteValid : everyValid) && !window.error;
+  const valid = form.playlist_id !== "" && (hourly ? minuteValid : everyValid) && !window.error;
 
   const handleSave = () =>
     save.mutate(
@@ -132,21 +133,16 @@ export function RotationDialog({
             onChange={(e) => change({ name: e.target.value })}
             slotProps={{ htmlInput: { maxLength: 255 } }}
           />
-          <TextField
-            select
+          <PlaylistSelect
             required
             size="small"
             label={t("rotation_playlist")}
-            value={playlist ? form.playlist_id : ""}
-            onChange={(e) => change({ playlist_id: e.target.value })}
-            helperText={playlist ? undefined : t("tts-rules:playlist_required")}
-          >
-            {playlists.map(({ id, name }) => (
-              <MenuItem key={id} value={id}>
-                {name}
-              </MenuItem>
-            ))}
-          </TextField>
+            playlists={playlists}
+            value={form.playlist_id}
+            saved={rotation}
+            onChange={(playlist_id) => change({ playlist_id })}
+            helperText={form.playlist_id ? undefined : t("tts-rules:playlist_required")}
+          />
           <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 2 }}>
             <TextField
               select

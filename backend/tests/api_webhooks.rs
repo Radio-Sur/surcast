@@ -66,7 +66,7 @@ impl Panel {
     /// An account whose only permission is this one on this station.
     async fn manager(&self, username: &str, station: &str, permission: &str) -> String {
         let role = json!({
-            "name": username, "description": "", "permissions": [], "all_stations_permissions": [],
+            "name": username, "description": "", "permissions": [], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [],
             "stations": [{"station_id": station, "permissions": [permission]}],
         });
         let role = self.expect(201, Method::POST, "/roles", role).await;

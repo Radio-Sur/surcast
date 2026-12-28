@@ -4,7 +4,7 @@ export type GlobalPermission =
   | "library.view"
   | "library.edit"
   | "library.delete"
-  | "playlists.edit"
+  | "playlists.create"
   | "stations.create"
   | "system.settings";
 
@@ -20,6 +20,10 @@ export type StationPermission =
   | "station.reports"
   | "station.webhooks"
   | "station.delete";
+
+export type PlaylistPermission = "playlist.view" | "playlist.songs" | "playlist.edit" | "playlist.delete";
+
+export type Permission = GlobalPermission | StationPermission | PlaylistPermission;
 
 export interface User {
   id: string;
@@ -39,6 +43,8 @@ export interface Permissions {
   global: GlobalPermission[];
   every_station: StationPermission[];
   stations: Record<string, StationPermission[]>;
+  every_playlist: PlaylistPermission[];
+  playlists: Record<string, PlaylistPermission[]>;
 }
 
 export interface CurrentUser extends User {
@@ -78,6 +84,8 @@ export interface SaveRole {
   permissions: GlobalPermission[];
   all_stations_permissions: StationPermission[];
   stations: { station_id: string; permissions: StationPermission[] }[];
+  all_playlists_permissions: PlaylistPermission[];
+  playlists: { playlist_id: string; permissions: PlaylistPermission[] }[];
 }
 
 export interface Role extends SaveRole {

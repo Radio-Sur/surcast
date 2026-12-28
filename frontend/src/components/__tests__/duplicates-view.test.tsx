@@ -203,7 +203,17 @@ describe("duplicates", () => {
   });
 
   it("offers only what the account may do", async () => {
-    setupAuth({ role: "user", permissions: { all: false, global: ["library.view"], every_station: [], stations: {} } });
+    setupAuth({
+      role: "user",
+      permissions: {
+        all: false,
+        global: ["library.view"],
+        every_station: [],
+        stations: {},
+        every_playlist: [],
+        playlists: {},
+      },
+    });
     serve([pair]);
     render(<SongsPage />, { route: ROUTE });
     expect(await screen.findByRole("button", { name: "Play b.mp3" })).toBeInTheDocument();

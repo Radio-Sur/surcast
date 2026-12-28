@@ -276,18 +276,14 @@ async fn test_resolve_playlist_id(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn test_find_playlist_by_slug(db: PgPool) {
+async fn every_playlist_with_a_slug_is_found_oldest_first(db: PgPool) {
     let user_id = make_user(&db).await;
-    let id = Uuid::new_v4();
-
-    repository::insert_playlist(&db, id, "Slug Test", "", "slug-test", user_id, PlaylistMode::Standard)
-        .await
-        .unwrap();
-
-    let pl = repository::find_playlist_by_slug(&db, "slug-test")
-        .await
-        .unwrap()
-        .expect("not found");
-    assert_eq!(pl.id, id);
-    assert_eq!(pl.name, "Slug Test");
+    let ids = [Uuid::from_u128(2), Uuid::from_u128(1)];
+    for id in ids {
+        repository::insert_playlist(&db, id, "Slug Test", "", "slug-test", user_id, PlaylistMode::Standard)
+            .await
+            .unwrap();
+    }
+    assert_eq!(repository::find_playlist_ids(&db, "slug-test").await.unwrap(), ids);
+    assert!(repository::find_playlist_ids(&db, "other").await.unwrap().is_empty());
 }

@@ -9,8 +9,10 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::check_use;
 use crate::stations::models::*;
 use crate::stations::queue_repo;
 use crate::stations::repository;
@@ -30,7 +32,7 @@ pub async fn list_queue(
 }
 
 pub async fn add_songs_to_queue(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     State(streamers): State<StreamersMap>,
     State(config): State<Config>,
@@ -40,6 +42,7 @@ pub async fn add_songs_to_queue(
 ) -> Result<(StatusCode, Json<Vec<QueueItemResponse>>), AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
     repository::verify_station_exists(&db, station_id).await?;
+    check_use(&db, &access, station_id, req.playlist_id).await?;
 
     for &song_id in &req.song_ids {
         let in_library = repository::check_song_in_library(&db, station_id, song_id).await?;

@@ -60,6 +60,10 @@ export function RolesTab() {
                   )}
                   <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.75, mt: 1 }}>
                     <Chip size="small" variant="outlined" label={t("role_user_count", { count: role.user_count })} />
+                    {role.all_playlists_permissions.length > 0 && <Chip size="small" label={t("all_playlists")} />}
+                    {role.playlists.length > 0 && (
+                      <Chip size="small" label={t("role_playlist_count", { count: role.playlists.length })} />
+                    )}
                     {role.all_stations_permissions.length > 0 && <Chip size="small" label={t("all_stations")} />}
                     {role.stations.length > 0 && (
                       <Chip size="small" label={t("role_station_count", { count: role.stations.length })} />

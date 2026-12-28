@@ -2,6 +2,7 @@
 //! the requirement of every route.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use axum::extract::{MatchedPath, RawPathParams, State};
@@ -17,6 +18,7 @@ use crate::auth::middleware::{AuthUser, TokenGrant};
 use crate::auth::models::Role;
 use crate::auth::scopes::{required_scope, Scope};
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::{find_playlist, RequestedPlaylist};
 
 macro_rules! permissions {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal,)+ }) => {
@@ -46,12 +48,12 @@ macro_rules! permissions {
 }
 
 permissions! {
-    /// Permissions that are not tied to a station.
+    /// Permissions that are not tied to a station or a playlist.
     GlobalPermission {
         LibraryView = "library.view",
         LibraryEdit = "library.edit",
         LibraryDelete = "library.delete",
-        PlaylistsEdit = "playlists.edit",
+        PlaylistsCreate = "playlists.create",
         StationsCreate = "stations.create",
         SystemSettings = "system.settings",
     }
@@ -75,12 +77,102 @@ permissions! {
     }
 }
 
-/// Any station permission includes `station.view`.
-fn includes(granted: &HashSet<StationPermission>, permission: StationPermission) -> bool {
-    match permission {
-        StationPermission::View => !granted.is_empty(),
-        _ => granted.contains(&permission),
+permissions! {
+    /// Permissions granted per playlist, or for every playlist at once. Any of
+    /// them includes `playlist.view`.
+    PlaylistPermission {
+        View = "playlist.view",
+        Songs = "playlist.songs",
+        Edit = "playlist.edit",
+        Delete = "playlist.delete",
     }
+}
+
+/// A permission on single stations or playlists.
+pub trait ObjectPermission: Copy + Eq + Hash + 'static {
+    const EACH: &'static [Self];
+    /// Every other permission includes it.
+    const VIEW: Self;
+
+    fn named(name: &str) -> Option<Self>;
+}
+
+impl ObjectPermission for StationPermission {
+    const EACH: &'static [Self] = Self::ALL;
+    const VIEW: Self = Self::View;
+
+    fn named(name: &str) -> Option<Self> {
+        Self::parse(name)
+    }
+}
+
+impl ObjectPermission for PlaylistPermission {
+    const EACH: &'static [Self] = Self::ALL;
+    const VIEW: Self = Self::View;
+
+    fn named(name: &str) -> Option<Self> {
+        Self::parse(name)
+    }
+}
+
+fn includes<P: ObjectPermission>(granted: &HashSet<P>, permission: P) -> bool {
+    if permission == P::VIEW {
+        !granted.is_empty()
+    } else {
+        granted.contains(&permission)
+    }
+}
+
+/// What an account may do with the stations, or with the playlists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grants<P: ObjectPermission> {
+    pub every: HashSet<P>,
+    pub single: HashMap<Uuid, HashSet<P>>,
+    /// Created by the account, which has every permission on them.
+    pub owned: HashSet<Uuid>,
+}
+
+impl<P: ObjectPermission> Default for Grants<P> {
+    fn default() -> Self {
+        Self {
+            every: HashSet::new(),
+            single: HashMap::new(),
+            owned: HashSet::new(),
+        }
+    }
+}
+
+impl<P: ObjectPermission> Grants<P> {
+    fn allows(&self, id: Uuid, permission: P) -> bool {
+        self.owned.contains(&id) || includes(&self.every, permission) || self.single.get(&id).is_some_and(|set| includes(set, permission))
+    }
+
+    fn allows_somewhere(&self, permission: P) -> bool {
+        !self.owned.is_empty() || includes(&self.every, permission) || self.single.values().any(|set| includes(set, permission))
+    }
+
+    fn add_single(&mut self, id: Uuid, names: &[String]) {
+        self.single.entry(id).or_default().extend(known::<P>(names));
+    }
+
+    /// On all of them, and by id. Viewing is spelled out where another
+    /// permission implies it.
+    fn summary(&self) -> (Vec<P>, BTreeMap<Uuid, Vec<P>>) {
+        let list = |granted: &HashSet<P>| P::EACH.iter().copied().filter(|p| includes(granted, *p)).collect::<Vec<_>>();
+        let mut single: BTreeMap<_, _> = self
+            .single
+            .iter()
+            .filter(|(_, set)| !set.is_empty())
+            .map(|(id, set)| (*id, list(set)))
+            .collect();
+        single.extend(self.owned.iter().map(|id| (*id, P::EACH.to_vec())));
+        (list(&self.every), single)
+    }
+}
+
+/// Unknown names (a permission removed in a later version) grant nothing.
+fn known<P: ObjectPermission>(names: &[String]) -> impl Iterator<Item = P> + use<'_, P> {
+    names.iter().filter_map(|name| P::named(name))
 }
 
 /// [`Access`] as part of the signed-in account.
@@ -90,6 +182,8 @@ pub struct PermissionSummary {
     pub global: Vec<GlobalPermission>,
     pub every_station: Vec<StationPermission>,
     pub stations: BTreeMap<Uuid, Vec<StationPermission>>,
+    pub every_playlist: Vec<PlaylistPermission>,
+    pub playlists: BTreeMap<Uuid, Vec<PlaylistPermission>>,
 }
 
 /// The sum of an account's roles, loaded once per request and available to
@@ -100,10 +194,9 @@ pub struct Access {
     /// own allowlist and sandbox restrict (`demo.rs`).
     pub unrestricted: bool,
     pub global: HashSet<GlobalPermission>,
-    pub every_station: HashSet<StationPermission>,
-    pub stations: HashMap<Uuid, HashSet<StationPermission>>,
-    /// Stations the account created. It keeps every permission on them.
-    pub owned: HashSet<Uuid>,
+    pub stations: Grants<StationPermission>,
+    /// Those the account created are its own only while it may create any.
+    pub playlists: Grants<PlaylistPermission>,
 }
 
 impl Access {
@@ -119,10 +212,11 @@ impl Access {
     }
 
     pub fn allows_station(&self, station: Uuid, permission: StationPermission) -> bool {
-        if self.unrestricted || self.owned.contains(&station) {
-            return true;
-        }
-        includes(&self.every_station, permission) || self.stations.get(&station).is_some_and(|set| includes(set, permission))
+        self.unrestricted || self.stations.allows(station, permission)
+    }
+
+    pub fn allows_playlist(&self, playlist: Uuid, permission: PlaylistPermission) -> bool {
+        self.unrestricted || self.playlists.allows(playlist, permission)
     }
 
     pub fn require_station(&self, station: Uuid, permission: StationPermission) -> Result<(), AppError> {
@@ -141,17 +235,15 @@ impl Access {
         self.allows_station(station, StationPermission::View)
     }
 
-    /// The form the panel gets. `station.view` is spelled out where another
-    /// permission implies it.
+    /// Whether the account may know that the playlist exists.
+    pub fn sees_playlist(&self, playlist: Uuid) -> bool {
+        self.allows_playlist(playlist, PlaylistPermission::View)
+    }
+
+    /// The form the panel gets.
     pub fn summary(&self) -> PermissionSummary {
-        let list = |granted: &dyn Fn(StationPermission) -> bool| StationPermission::ALL.iter().copied().filter(|p| granted(*p)).collect();
-        let mut stations: BTreeMap<Uuid, Vec<StationPermission>> = self
-            .stations
-            .iter()
-            .filter(|(_, set)| !set.is_empty())
-            .map(|(station, set)| (*station, list(&|permission| includes(set, permission))))
-            .collect();
-        stations.extend(self.owned.iter().map(|station| (*station, StationPermission::ALL.to_vec())));
+        let (every_station, stations) = self.stations.summary();
+        let (every_playlist, playlists) = self.playlists.summary();
         PermissionSummary {
             all: self.unrestricted,
             global: GlobalPermission::ALL
@@ -159,23 +251,22 @@ impl Access {
                 .copied()
                 .filter(|permission| self.global.contains(permission))
                 .collect(),
-            every_station: list(&|permission| includes(&self.every_station, permission)),
+            every_station,
             stations,
+            every_playlist,
+            playlists,
         }
     }
 
-    /// Whether the account meets the requirement, on any station if it is about one.
+    /// Whether the account meets the requirement, on any station or playlist if
+    /// it is about one.
     pub fn meets_somewhere(&self, requirement: Requirement) -> bool {
         match requirement {
             Requirement::SignedIn => true,
             Requirement::Admin => self.unrestricted,
             Requirement::Global(permission) => self.allows(permission),
-            Requirement::Station(permission) => {
-                self.unrestricted
-                    || !self.owned.is_empty()
-                    || includes(&self.every_station, permission)
-                    || self.stations.values().any(|granted| includes(granted, permission))
-            }
+            Requirement::Station(permission) => self.unrestricted || self.stations.allows_somewhere(permission),
+            Requirement::Playlist(permission) => self.unrestricted || self.playlists.allows_somewhere(permission),
         }
     }
 
@@ -201,26 +292,27 @@ impl Access {
             .copied()
             .filter(|permission| self.allows(*permission) && (grant.station_ids.is_none() || !beyond(*permission)))
             .collect();
-        let (every_station, stations) = match &grant.station_ids {
-            Some(ids) => {
-                let on_station = |id: &Uuid| usable(&|permission| self.allows_station(*id, permission));
-                (HashSet::new(), ids.iter().map(|id| (*id, on_station(id))).collect())
-            }
+        let on_station = |id: &Uuid| (*id, usable(&|permission| self.allows_station(*id, permission)));
+        let (every, single) = match &grant.station_ids {
+            Some(ids) => (HashSet::new(), ids.iter().map(on_station).collect()),
             None => (
-                usable(&|permission| self.unrestricted || includes(&self.every_station, permission)),
-                self.stations
-                    .keys()
-                    .chain(&self.owned)
-                    .map(|id| (*id, usable(&|permission| self.allows_station(*id, permission))))
-                    .collect(),
+                usable(&|permission| self.unrestricted || includes(&self.stations.every, permission)),
+                self.stations.single.keys().chain(&self.stations.owned).map(on_station).collect(),
             ),
         };
+        let mut playlists = self.playlists;
+        if self.unrestricted {
+            playlists.every.extend(PlaylistPermission::ALL);
+        }
         Self {
             unrestricted: false,
             global,
-            every_station,
-            stations,
-            owned: HashSet::new(),
+            stations: Grants {
+                every,
+                single,
+                owned: HashSet::new(),
+            },
+            playlists,
         }
     }
 
@@ -238,9 +330,9 @@ impl Access {
         if user.role != Role::User {
             return Ok(Self::unrestricted());
         }
-        type Row = (Vec<String>, Vec<String>, Option<Uuid>, Option<Vec<String>>);
+        type Row = (Vec<String>, Vec<String>, Vec<String>, Option<Uuid>, Option<Vec<String>>);
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT r.permissions, r.all_stations_permissions, rs.station_id, rs.permissions \
+            "SELECT r.permissions, r.all_stations_permissions, r.all_playlists_permissions, rs.station_id, rs.permissions \
              FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
              LEFT JOIN role_stations rs ON rs.role_id = r.id \
              WHERE ur.user_id = $1",
@@ -249,26 +341,42 @@ impl Access {
         .fetch_all(db)
         .await
         .db_error("failed to load permissions")?;
-        let owned: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM stations WHERE created_by = $1")
+        let playlists: Vec<(Uuid, Vec<String>)> = sqlx::query_as(
+            "SELECT rp.playlist_id, rp.permissions FROM user_roles ur JOIN role_playlists rp ON rp.role_id = ur.role_id WHERE ur.user_id = $1",
+        )
+        .bind(user.id)
+        .fetch_all(db)
+        .await
+        .db_error("failed to load permissions on playlists")?;
+
+        let mut access = Self::default();
+        for (global, every_station, every_playlist, station, names) in rows {
+            access.global.extend(global.iter().filter_map(|name| GlobalPermission::parse(name)));
+            access.stations.every.extend(known::<StationPermission>(&every_station));
+            access.playlists.every.extend(known::<PlaylistPermission>(&every_playlist));
+            if let (Some(station), Some(names)) = (station, names) {
+                access.stations.add_single(station, &names);
+            }
+        }
+        for (playlist, names) in playlists {
+            access.playlists.add_single(playlist, &names);
+        }
+        access.stations.owned = Self::owned(db, user, "stations").await?;
+        // Playlists had no owner before they had permissions: somebody who may no
+        // longer manage any must not get back those made in the past.
+        if access.allows(GlobalPermission::PlaylistsCreate) {
+            access.playlists.owned = Self::owned(db, user, "playlists").await?;
+        }
+        Ok(access)
+    }
+
+    async fn owned(db: &PgPool, user: &AuthUser, table: &'static str) -> Result<HashSet<Uuid>, AppError> {
+        let ids: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT id FROM {table} WHERE created_by = $1"))
             .bind(user.id)
             .fetch_all(db)
             .await
-            .db_error("failed to load owned stations")?;
-
-        let mut access = Self {
-            owned: owned.into_iter().collect(),
-            ..Self::default()
-        };
-        // Unknown names (a permission removed in a later version) grant nothing.
-        let station_permissions = |names: &[String]| names.iter().filter_map(|name| StationPermission::parse(name)).collect::<Vec<_>>();
-        for (global, every_station, station, names) in rows {
-            access.global.extend(global.iter().filter_map(|name| GlobalPermission::parse(name)));
-            access.every_station.extend(station_permissions(&every_station));
-            if let (Some(station), Some(names)) = (station, names) {
-                access.stations.entry(station).or_default().extend(station_permissions(&names));
-            }
-        }
-        Ok(access)
+            .db_error("failed to load what the account created")?;
+        Ok(ids.into_iter().collect())
     }
 }
 
@@ -297,13 +405,17 @@ pub enum Requirement {
     Global(GlobalPermission),
     /// Checked against the station in the path: `{station_id}`, else `{id}`.
     Station(StationPermission),
+    /// Checked against the playlist in the path, `{id}`, which the handler gets
+    /// as [`RequestedPlaylist`].
+    Playlist(PlaylistPermission),
 }
 
 /// The requirement of a protected route, by its pattern in the router. Routes
 /// missing here are administrator only.
 pub fn requirement(method: &Method, route: &str) -> Requirement {
     use GlobalPermission as G;
-    use Requirement::{Admin, Global, SignedIn, Station};
+    use PlaylistPermission as P;
+    use Requirement::{Admin, Global, Playlist, SignedIn, Station};
     use StationPermission as S;
 
     let read = matches!(*method, Method::GET | Method::HEAD);
@@ -327,9 +439,15 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
         ["songs", ..] | ["files", ..] if *method == Method::DELETE => Global(G::LibraryDelete),
         ["songs", ..] | ["files", ..] => Global(G::LibraryEdit),
 
+        // The handler checks that the account sees the playlist.
         ["playlists", _, "add-to-queue", "{station_id}"] => Station(S::Queue),
-        ["playlists", ..] if read => Global(G::LibraryView),
-        ["playlists", ..] => Global(G::PlaylistsEdit),
+        // Lists only the playlists the account may see.
+        ["playlists"] if read => SignedIn,
+        ["playlists"] => Global(G::PlaylistsCreate),
+        ["playlists", _] | ["playlists", _, "usage" | "songs"] if read => Playlist(P::View),
+        ["playlists", _] if *method == Method::DELETE => Playlist(P::Delete),
+        ["playlists", _] => Playlist(P::Edit),
+        ["playlists", _, "songs", ..] => Playlist(P::Songs),
 
         // Lists only the stations the account may see.
         ["listeners", "overview"] => SignedIn,
@@ -411,6 +529,12 @@ pub async fn enforce(State(state): State<AppState>, params: RawPathParams, mut r
                 None => Err(forbidden()),
             }
         }
+        Requirement::Playlist(permission) => match params.iter().find(|(name, _)| *name == "id") {
+            Some((_, playlist)) => find_playlist(&state.db, &access, playlist, permission).await.map(|id| {
+                req.extensions_mut().insert(RequestedPlaylist(id));
+            }),
+            None => Err(forbidden()),
+        },
     };
     if let Err(error) = verdict {
         return error.into_response();
@@ -422,6 +546,14 @@ pub async fn enforce(State(state): State<AppState>, params: RawPathParams, mut r
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn on_stations<const N: usize>(single: [(Uuid, HashSet<StationPermission>); N], owned: &[Uuid]) -> Grants<StationPermission> {
+        Grants {
+            single: HashMap::from(single),
+            owned: owned.iter().copied().collect(),
+            ..Grants::default()
+        }
+    }
 
     fn station_route(method: Method, rest: &str) -> Requirement {
         requirement(&method, &format!("/api/stations/{{id}}{rest}"))
@@ -483,12 +615,18 @@ mod tests {
         let (granted, owned) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let summary = Access {
             global: HashSet::from([GlobalPermission::LibraryView]),
-            stations: HashMap::from([
-                (granted, HashSet::from([S::Queue])),
-                (owned, HashSet::from([S::Reports])),
-                (Uuid::from_u128(3), HashSet::new()),
-            ]),
-            owned: HashSet::from([owned]),
+            stations: on_stations(
+                [
+                    (granted, HashSet::from([S::Queue])),
+                    (owned, HashSet::from([S::Reports])),
+                    (Uuid::from_u128(3), HashSet::new()),
+                ],
+                &[owned],
+            ),
+            playlists: Grants {
+                every: HashSet::from([PlaylistPermission::Songs]),
+                ..Grants::default()
+            },
             ..Access::default()
         }
         .summary();
@@ -498,6 +636,33 @@ mod tests {
         assert_eq!(
             summary.stations,
             BTreeMap::from([(granted, vec![S::View, S::Queue]), (owned, S::ALL.to_vec())])
+        );
+        assert_eq!(summary.every_playlist, [PlaylistPermission::View, PlaylistPermission::Songs]);
+        assert!(summary.playlists.is_empty());
+    }
+
+    #[test]
+    fn a_playlist_is_opened_step_by_step() {
+        use PlaylistPermission as P;
+        let route = |method: Method, rest: &str| requirement(&method, &format!("/api/playlists/{{id}}{rest}"));
+        for rest in ["", "/songs", "/usage"] {
+            assert_eq!(route(Method::GET, rest), Requirement::Playlist(P::View), "{rest}");
+        }
+        assert_eq!(route(Method::PUT, ""), Requirement::Playlist(P::Edit));
+        assert_eq!(route(Method::DELETE, ""), Requirement::Playlist(P::Delete));
+        for (method, rest) in [
+            (Method::POST, "/songs"),
+            (Method::PUT, "/songs/reorder"),
+            (Method::PUT, "/songs/sort"),
+            (Method::DELETE, "/songs/batch"),
+            (Method::DELETE, "/songs/{song_id}"),
+        ] {
+            assert_eq!(route(method, rest), Requirement::Playlist(P::Songs), "{rest}");
+        }
+        assert_eq!(route(Method::GET, "/something-new"), Requirement::Admin);
+        assert_eq!(
+            requirement(&Method::POST, "/api/playlists"),
+            Requirement::Global(GlobalPermission::PlaylistsCreate)
         );
     }
 
@@ -515,7 +680,7 @@ mod tests {
     fn any_station_permission_includes_viewing_it() {
         let (mine, other) = (Uuid::new_v4(), Uuid::new_v4());
         let access = Access {
-            stations: HashMap::from([(mine, HashSet::from([StationPermission::Queue]))]),
+            stations: on_stations([(mine, HashSet::from([StationPermission::Queue]))], &[]),
             ..Access::default()
         };
         assert!(access.allows_station(mine, StationPermission::View));
@@ -547,8 +712,7 @@ mod tests {
         use StationPermission as S;
         let (viewed, owned, other) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let account = Access {
-            stations: HashMap::from([(viewed, HashSet::from([S::Queue]))]),
-            owned: HashSet::from([owned]),
+            stations: on_stations([(viewed, HashSet::from([S::Queue]))], &[owned]),
             ..Access::default()
         };
         // Naming a station does not open it.
@@ -576,13 +740,35 @@ mod tests {
         assert!(!one_station.sees(Uuid::from_u128(2)));
         let scoped = Access::unrestricted().narrow(&grant(Some(&[Scope::ProgrammingWrite]), None));
         assert!(!scoped.unrestricted && scoped.allows_station(station, StationPermission::Programming));
+        for token in [one_station, scoped] {
+            assert!(token.allows_playlist(Uuid::from_u128(3), PlaylistPermission::Delete));
+        }
+    }
+
+    #[test]
+    fn a_token_reaches_the_playlists_of_its_account() {
+        use PlaylistPermission as P;
+        let [granted, owned, other] = [1, 2, 3].map(Uuid::from_u128);
+        let account = Access {
+            playlists: Grants {
+                every: HashSet::new(),
+                single: HashMap::from([(granted, HashSet::from([P::Songs]))]),
+                owned: HashSet::from([owned]),
+            },
+            ..Access::default()
+        };
+        let token = account.narrow(&grant(Some(&[Scope::PlaylistsWrite]), Some(&[Uuid::from_u128(9)])));
+        assert!(token.allows_playlist(granted, P::Songs) && token.sees_playlist(granted));
+        assert!(!token.allows_playlist(granted, P::Edit));
+        assert!(token.allows_playlist(owned, P::Delete));
+        assert!(!token.sees_playlist(other));
     }
 
     #[test]
     fn an_empty_grant_does_not_reveal_the_station() {
         let station = Uuid::new_v4();
         let access = Access {
-            stations: HashMap::from([(station, HashSet::new())]),
+            stations: on_stations([(station, HashSet::new())], &[]),
             ..Access::default()
         };
         assert!(!access.allows_station(station, StationPermission::View));
@@ -592,7 +778,7 @@ mod tests {
     fn owners_keep_every_permission() {
         let station = Uuid::new_v4();
         let access = Access {
-            owned: HashSet::from([station]),
+            stations: on_stations([], &[station]),
             ..Access::default()
         };
         for permission in StationPermission::ALL {

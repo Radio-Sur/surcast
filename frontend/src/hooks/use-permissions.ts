@@ -1,23 +1,30 @@
 import { useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import type { CurrentUser, GlobalPermission, Permissions, StationPermission } from "@/types/accounts";
+import type { CurrentUser, Permission, Permissions } from "@/types/accounts";
 
 export interface AccountAccess {
   isAdmin: boolean;
   isDemo: boolean;
   /**
-   * A station permission without a station means "on at least one station".
-   * `stationId` is the UUID, never the slug.
+   * A permission on stations or playlists without an id means "on at least one".
+   * `id` is the UUID, never the slug.
    */
-  can: (permission: GlobalPermission | StationPermission, stationId?: string) => boolean;
+  can: (permission: Permission, id?: string) => boolean;
 }
 
-const NOTHING: Permissions = { all: false, global: [], every_station: [], stations: {} };
+const NOTHING: Permissions = {
+  all: false,
+  global: [],
+  every_station: [],
+  stations: {},
+  every_playlist: [],
+  playlists: {},
+};
 
 /** Mirrors the allowlist in the backend's `demo.rs`, which has the last word. */
 const DEMO: Permissions = {
   all: false,
-  global: ["library.view", "playlists.edit"],
+  global: ["library.view", "playlists.create"],
   every_station: [
     "station.view",
     "station.broadcast",
@@ -27,15 +34,27 @@ const DEMO: Permissions = {
     "station.reports",
   ],
   stations: {},
+  every_playlist: ["playlist.view", "playlist.songs", "playlist.edit", "playlist.delete"],
+  playlists: {},
 };
 
-function isStationPermission(permission: GlobalPermission | StationPermission): permission is StationPermission {
-  return permission.startsWith("station.");
+interface Grants {
+  every: Permission[];
+  single: Record<string, Permission[]>;
 }
 
-/** Any station permission includes viewing the station. */
-function grants(granted: StationPermission[], permission: StationPermission): boolean {
-  return permission === "station.view" ? granted.length > 0 : granted.includes(permission);
+/** Where to look for a permission on stations or playlists. */
+function grantsFor(permission: Permission, permissions: Permissions): Grants | null {
+  if (permission.startsWith("station.")) return { every: permissions.every_station, single: permissions.stations };
+  if (permission.startsWith("playlist.")) return { every: permissions.every_playlist, single: permissions.playlists };
+  return null;
+}
+
+/** Any permission on a station or playlist includes viewing it. */
+function includes(granted: Permission[], permission: Permission): boolean {
+  return permission === "station.view" || permission === "playlist.view"
+    ? granted.length > 0
+    : granted.includes(permission);
 }
 
 export function accountAccess(user: CurrentUser | null): AccountAccess {
@@ -47,12 +66,13 @@ export function accountAccess(user: CurrentUser | null): AccountAccess {
   return {
     isAdmin,
     isDemo,
-    can: (permission, stationId) => {
+    can: (permission, id) => {
       if (isAdmin || permissions.all) return true;
-      if (!isStationPermission(permission)) return permissions.global.includes(permission);
-      if (grants(permissions.every_station, permission)) return true;
-      if (stationId !== undefined) return grants(permissions.stations[stationId] ?? [], permission);
-      return Object.values(permissions.stations).some((granted) => grants(granted, permission));
+      const grants = grantsFor(permission, permissions);
+      if (!grants) return includes(permissions.global, permission);
+      if (includes(grants.every, permission)) return true;
+      if (id !== undefined) return includes(grants.single[id] ?? [], permission);
+      return Object.values(grants.single).some((granted) => includes(granted, permission));
     },
   };
 }

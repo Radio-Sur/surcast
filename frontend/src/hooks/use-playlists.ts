@@ -24,6 +24,8 @@ export function useCreatePlaylist() {
   return useMutation({
     mutationFn: (data: SavePlaylist) => playlistsService.create(data),
     onSuccess: () => {
+      // The creator receives every permission on the new playlist.
+      queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
       queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },
   });

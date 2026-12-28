@@ -45,9 +45,12 @@ INSERT INTO tts_clips (id, cache_key, provider, text, file_path, duration_ms) VA
     ('00000000-0000-0000-0000-000000000011', 'key', 'edge', 'It is noon', '/old/tts/clips/key.mp3', 900);
 INSERT INTO tts_blocks (queue_item_id, template_id, status, text, clip_id, planned_at, context_key) VALUES
     ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000e1', 'ready', 'It is noon', '00000000-0000-0000-0000-000000000011', NOW(), 'c');
-INSERT INTO roles (id, name, permissions) VALUES ('00000000-0000-0000-0000-000000000021', 'Editor', ARRAY['library.view']);
+INSERT INTO roles (id, name, permissions, all_playlists_permissions) VALUES
+    ('00000000-0000-0000-0000-000000000021', 'Editor', ARRAY['library.view'], ARRAY['playlist.view']);
 INSERT INTO role_stations (role_id, station_id, permissions) VALUES
     ('00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-0000000000b1', ARRAY['station.queue']);
+INSERT INTO role_playlists (role_id, playlist_id, permissions) VALUES
+    ('00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-0000000000d1', ARRAY['playlist.songs', 'playlist.edit']);
 INSERT INTO user_roles (user_id, role_id) VALUES ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000021');
 INSERT INTO station_mounts (station_id, path, is_default) VALUES ('00000000-0000-0000-0000-0000000000b1', '/radio.mp3', true);
 INSERT INTO station_live_settings (station_id, enabled) VALUES ('00000000-0000-0000-0000-0000000000b1', true);

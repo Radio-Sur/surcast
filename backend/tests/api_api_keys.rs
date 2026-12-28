@@ -137,7 +137,7 @@ async fn a_key_acts_with_the_permissions_of_its_account(pool: PgPool) {
         .json(&json!({
             "name": "Viewer",
             "permissions": [],
-            "all_stations_permissions": [],
+            "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [],
             "stations": [{"station_id": station, "permissions": ["station.view"]}],
         }))
         .await
@@ -255,7 +255,7 @@ impl Panel {
     }
 
     fn role(&self, permissions: &[&str]) -> serde_json::Value {
-        json!({"name": "Team", "permissions": [], "all_stations_permissions": [],
+        json!({"name": "Team", "permissions": [], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [],
             "stations": [{"station_id": self.mine, "permissions": permissions}]})
     }
 

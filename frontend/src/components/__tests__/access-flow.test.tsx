@@ -10,7 +10,7 @@ import { rtlRender, screen, setupAuth, userEvent, waitFor, within } from "@/test
 import type { Permissions } from "@/types/accounts";
 
 function permissions(granted: Partial<Permissions>): Permissions {
-  return { all: false, global: [], every_station: [], stations: {}, ...granted };
+  return { all: false, global: [], every_station: [], stations: {}, every_playlist: [], playlists: {}, ...granted };
 }
 
 function openApp(path: string) {
@@ -62,19 +62,19 @@ describe("Navigation", () => {
     expect(await navigation()).toEqual(["Dashboard", "Stations"]);
   });
 
+  it.each([
+    ["one playlist", { playlists: { p1: ["playlist.view"] } }],
+    ["creating playlists", { global: ["playlists.create"] }],
+  ] satisfies [string, Partial<Permissions>][])("opens the playlists for %s", async (_, granted) => {
+    setupAuth({ role: "user", permissions: permissions(granted) });
+    openApp("/");
+    expect(await navigation()).toEqual(["Dashboard", "Playlists"]);
+  });
+
   it("opens the server settings without making the account an administrator", async () => {
     setupAuth({ role: "user", permissions: permissions({ global: ["library.view", "system.settings"] }) });
     openApp("/");
-    expect(await navigation()).toEqual([
-      "Dashboard",
-      "Music",
-      "Files",
-      "Playlists",
-      "Icecast",
-      "System",
-      "HTTPS",
-      "Webhooks",
-    ]);
+    expect(await navigation()).toEqual(["Dashboard", "Music", "Files", "Icecast", "System", "HTTPS", "Webhooks"]);
   });
 
   it("offers demo accounts what they can use", async () => {

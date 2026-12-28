@@ -232,7 +232,14 @@ describe("station permissions", () => {
   const signIn = (...permissions: StationPermission[]) =>
     setupAuth({
       role: "user",
-      permissions: { all: false, global: [], every_station: [], stations: { s1: permissions } },
+      permissions: {
+        all: false,
+        global: [],
+        every_station: [],
+        stations: { s1: permissions },
+        every_playlist: [],
+        playlists: {},
+      },
     });
   const tabNames = async () => {
     await screen.findByText("Test station");

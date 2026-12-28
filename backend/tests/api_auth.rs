@@ -292,7 +292,7 @@ async fn login_returns_the_account_with_its_permissions(pool: PgPool) {
     let user = &session["user"];
     assert_eq!(
         user["permissions"],
-        json!({"all": true, "global": [], "every_station": [], "stations": {}})
+        json!({"all": true, "global": [], "every_station": [], "stations": {}, "every_playlist": [], "playlists": {}})
     );
     assert_eq!(user["is_active"], true);
     assert_eq!(user["role_ids"], json!([]));

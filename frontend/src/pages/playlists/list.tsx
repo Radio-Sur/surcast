@@ -35,7 +35,7 @@ import { useCreatePlaylist, useDeletePlaylist, usePlaylists, usePlaylistUsage } 
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import type { PlaylistMode } from "@/types";
+import type { Playlist, PlaylistMode } from "@/types";
 import { ChartChip, PlaylistModeField } from "./playlist-mode";
 import { PlaylistUsageWarning } from "./playlist-usage";
 import { changedRecording, NO_RECORDING, PlaylistRecordingFields } from "./recording-fields";
@@ -44,7 +44,7 @@ export function PlaylistsListPage() {
   const { t } = useTranslation();
   const { showError } = useSnackbar();
   const { can } = usePermissions();
-  const canEdit = can("playlists.edit");
+  const canCreate = can("playlists.create");
   const { data: playlists, isLoading, isError, error } = usePlaylists();
   const createPlaylist = useCreatePlaylist();
   const deletePlaylist = useDeletePlaylist();
@@ -58,6 +58,9 @@ export function PlaylistsListPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const usage = usePlaylistUsage(deleteId);
 
+  // Slugs are not unique.
+  const pathOf = ({ id, slug }: Playlist) =>
+    `/playlists/${slug && playlists?.filter((other) => other.slug === slug).length === 1 ? slug : id}`;
   const playlistToDelete = deleteId ? playlists?.find((p) => p.id === deleteId) : null;
 
   const handleCreate = async () => {
@@ -124,7 +127,7 @@ export function PlaylistsListPage() {
         title={t("playlists:title")}
         subtitle={t("playlists:subtitle")}
         actions={
-          canEdit && (
+          canCreate && (
             <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>
               {t("playlists:new")}
             </Button>
@@ -136,7 +139,7 @@ export function PlaylistsListPage() {
         <Paper variant="outlined" sx={{ p: 6, textAlign: "center", borderRadius: 3 }}>
           <PlaylistPlay sx={{ fontSize: 48, mb: 1, opacity: 0.3 }} />
           <Typography>{t("playlists:empty")}</Typography>
-          {canEdit && (
+          {canCreate && (
             <Typography variant="body2" color="text.secondary">
               {t("playlists:empty_hint")}
             </Typography>
@@ -150,12 +153,12 @@ export function PlaylistsListPage() {
               variant="outlined"
               tabIndex={0}
               sx={{ borderRadius: 3, cursor: "pointer" }}
-              onClick={() => navigate(`/playlists/${p.slug || p.id}`)}
+              onClick={() => navigate(pathOf(p))}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  navigate(`/playlists/${p.slug || p.id}`);
+                  navigate(pathOf(p));
                 }
               }}
             >
@@ -179,9 +182,9 @@ export function PlaylistsListPage() {
                     {
                       label: t("common:open"),
                       icon: <Visibility fontSize="small" />,
-                      onClick: () => navigate(`/playlists/${p.slug || p.id}`),
+                      onClick: () => navigate(pathOf(p)),
                     },
-                    ...(canEdit
+                    ...(can("playlist.delete", p.id)
                       ? [
                           {
                             label: t("common:delete"),
@@ -220,12 +223,12 @@ export function PlaylistsListPage() {
                   key={p.id}
                   tabIndex={0}
                   sx={{ cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
-                  onClick={() => navigate(`/playlists/${p.slug || p.id}`)}
+                  onClick={() => navigate(pathOf(p))}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      navigate(`/playlists/${p.slug || p.id}`);
+                      navigate(pathOf(p));
                     }
                   }}
                 >
@@ -252,12 +255,12 @@ export function PlaylistsListPage() {
                       size="small"
                       onClick={(e) => {
                         e.stopPropagation();
-                        navigate(`/playlists/${p.slug || p.id}`);
+                        navigate(pathOf(p));
                       }}
                     >
                       <Visibility fontSize="small" />
                     </IconButton>
-                    {canEdit && (
+                    {can("playlist.delete", p.id) && (
                       <IconButton
                         size="small"
                         color="error"

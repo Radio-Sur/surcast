@@ -1,15 +1,17 @@
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::models::{RoleDefinition, RoleResponse};
+use super::models::{GrantsById, RoleDefinition, RoleResponse};
 use crate::errors::{AppError, DbResult};
 
 /// Every role, or only the one with `id`, by name.
 async fn select_roles(db: &PgPool, id: Option<Uuid>) -> Result<Vec<RoleResponse>, AppError> {
     sqlx::query_as(
-        "SELECT r.id, r.name, r.description, r.permissions, r.all_stations_permissions, \
+        "SELECT r.id, r.name, r.description, r.permissions, r.all_stations_permissions, r.all_playlists_permissions, \
            COALESCE((SELECT jsonb_agg(jsonb_build_object('station_id', rs.station_id, 'permissions', rs.permissions) ORDER BY rs.station_id) \
                      FROM role_stations rs WHERE rs.role_id = r.id), '[]') AS stations, \
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('playlist_id', rp.playlist_id, 'permissions', rp.permissions) ORDER BY rp.playlist_id) \
+                     FROM role_playlists rp WHERE rp.role_id = r.id), '[]') AS playlists, \
            (SELECT COUNT(*) FROM user_roles ur WHERE ur.role_id = r.id) AS user_count \
          FROM roles r WHERE $1::uuid IS NULL OR r.id = $1 ORDER BY LOWER(r.name), r.id",
     )
@@ -32,9 +34,11 @@ pub async fn find_role(db: &PgPool, id: Uuid) -> Result<Option<RoleResponse>, Ap
 pub async fn save_role(db: &PgPool, id: Uuid, role: &RoleDefinition, create: bool) -> Result<bool, AppError> {
     let mut tx = db.begin().await.db_error("begin role save")?;
     let statement = if create {
-        "INSERT INTO roles (id, name, description, permissions, all_stations_permissions) VALUES ($1, $2, $3, $4, $5)"
+        "INSERT INTO roles (id, name, description, permissions, all_stations_permissions, all_playlists_permissions) \
+         VALUES ($1, $2, $3, $4, $5, $6)"
     } else {
-        "UPDATE roles SET name = $2, description = $3, permissions = $4, all_stations_permissions = $5, updated_at = NOW() WHERE id = $1"
+        "UPDATE roles SET name = $2, description = $3, permissions = $4, all_stations_permissions = $5, \
+             all_playlists_permissions = $6, updated_at = NOW() WHERE id = $1"
     };
     let saved = sqlx::query(statement)
         .bind(id)
@@ -42,6 +46,7 @@ pub async fn save_role(db: &PgPool, id: Uuid, role: &RoleDefinition, create: boo
         .bind(&role.description)
         .bind(&role.permissions)
         .bind(&role.all_stations_permissions)
+        .bind(&role.all_playlists_permissions)
         .execute(&mut *tx)
         .await;
     if let Err(sqlx::Error::Database(error)) = &saved {
@@ -53,27 +58,48 @@ pub async fn save_role(db: &PgPool, id: Uuid, role: &RoleDefinition, create: boo
         return Ok(false);
     }
 
-    sqlx::query("DELETE FROM role_stations WHERE role_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
+    save_grants(&mut tx, id, ("role_stations", "station_id"), &role.stations, "Station not found").await?;
+    save_grants(
+        &mut tx,
+        id,
+        ("role_playlists", "playlist_id"),
+        &role.playlists,
+        "Playlist not found",
+    )
+    .await?;
+    tx.commit().await.db_error("commit role save")?;
+    Ok(true)
+}
+
+/// Replaces what the role grants on single stations or playlists.
+async fn save_grants(
+    conn: &mut PgConnection,
+    role: Uuid,
+    (table, column): (&'static str, &'static str),
+    grants: &GrantsById,
+    not_found: &str,
+) -> Result<(), AppError> {
+    sqlx::query(&format!("DELETE FROM {table} WHERE role_id = $1"))
+        .bind(role)
+        .execute(&mut *conn)
         .await
-        .db_error("failed to clear role stations")?;
-    for (station_id, permissions) in &role.stations {
-        let granted = sqlx::query("INSERT INTO role_stations (role_id, station_id, permissions) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(station_id)
+        .db_error("failed to clear the grants of a role")?;
+    let insert = format!("INSERT INTO {table} (role_id, {column}, permissions) VALUES ($1, $2, $3)");
+    for (object, permissions) in grants {
+        let granted = sqlx::query(&insert)
+            .bind(role)
+            .bind(object)
             .bind(permissions)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await;
         if let Err(sqlx::Error::Database(error)) = &granted {
             if error.is_foreign_key_violation() {
-                return Err(AppError::not_found("Station not found".into()));
+                return Err(AppError::not_found(not_found.into()));
             }
         }
-        granted.db_error("failed to save role station")?;
+        granted.db_error("failed to save a grant of a role")?;
     }
-    tx.commit().await.db_error("commit role save")?;
-    Ok(true)
+    Ok(())
 }
 
 pub async fn delete_role(db: &PgPool, id: Uuid) -> Result<bool, AppError> {

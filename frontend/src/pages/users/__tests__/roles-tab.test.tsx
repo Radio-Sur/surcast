@@ -3,6 +3,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { fakeRole, fakeUser } from "@/mocks/accounts";
+import { fakePlaylist } from "@/mocks/data";
 import { seedRoles } from "@/mocks/handlers/roles";
 import { seedUsers } from "@/mocks/handlers/users";
 import { server } from "@/mocks/server";
@@ -47,6 +48,9 @@ beforeEach(() => {
         { id: "jazz", name: "Jazz FM" },
       ]),
     ),
+    http.get("/api/playlists", () =>
+      HttpResponse.json([fakePlaylist({ id: "hits", name: "Hits" }), fakePlaylist({ id: "news", name: "New songs" })]),
+    ),
   );
 });
 
@@ -56,7 +60,7 @@ describe("Role editor", () => {
     const user = await openRoles();
     await user.click(await screen.findByText("New role", undefined, { timeout: 5000 }));
     fireEvent.change(screen.getByLabelText(/^role name/i), { target: { value: " Night shift " } });
-    fireEvent.click(section(/^Library and system/).getByLabelText("Manage playlists"));
+    fireEvent.click(section(/^Library and system/).getByLabelText("Create playlists"));
     fireEvent.click(section(/^All stations/).getByLabelText("Statistics"));
     fireEvent.change(await screen.findByLabelText("Add a station"), { target: { value: "jazz" } });
     fireEvent.click(section(/^Jazz FM/).getByLabelText("Start and stop the broadcast"));
@@ -65,9 +69,11 @@ describe("Role editor", () => {
     expect(sent).toHaveBeenCalledWith({
       name: "Night shift",
       description: "",
-      permissions: ["library.view", "playlists.edit"],
+      permissions: ["library.view", "playlists.create"],
       all_stations_permissions: ["station.view", "station.reports"],
       stations: [{ station_id: "jazz", permissions: ["station.view", "station.broadcast"] }],
+      all_playlists_permissions: [],
+      playlists: [],
     });
   });
 
@@ -102,8 +108,46 @@ describe("Role editor", () => {
         permissions: ["library.view"],
         all_stations_permissions: ["station.view", "station.recordings"],
         stations: [{ station_id: "rock", permissions: ["station.view", "station.queue"] }],
+        all_playlists_permissions: [],
+        playlists: [],
       }),
     );
+  });
+
+  it("gives permissions on all playlists and more on a chosen one", async () => {
+    const sent = record("post", "/api/roles");
+    const user = await openRoles();
+    await user.click(await screen.findByText("New role", undefined, { timeout: 5000 }));
+    fireEvent.change(screen.getByLabelText(/^role name/i), { target: { value: "Hits editor" } });
+    fireEvent.click(section(/^All playlists/).getByLabelText("View the playlist"));
+    fireEvent.change(await screen.findByLabelText("Add a playlist"), { target: { value: "hits" } });
+    const hits = section(/^Hits/);
+    expect(hits.getByLabelText("View the playlist")).toBeDisabled();
+    fireEvent.click(hits.getByLabelText("Change the songs"));
+    await user.click(screen.getByText("Save"));
+    expect(await screen.findByLabelText("Edit role Hits editor")).toBeInTheDocument();
+    expect(sent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stations: [],
+        all_playlists_permissions: ["playlist.view"],
+        playlists: [{ playlist_id: "hits", permissions: ["playlist.view", "playlist.songs"] }],
+      }),
+    );
+    expect(screen.getByText("1 playlist")).toBeInTheDocument();
+  });
+
+  it("keeps the playlists of a role that is changed otherwise", async () => {
+    const playlists = [{ playlist_id: "news", permissions: ["playlist.view", "playlist.edit"] as const }];
+    seedRoles({
+      ...presenter,
+      playlists: playlists.map((grant) => ({ ...grant, permissions: [...grant.permissions] })),
+    });
+    const sent = record("put", "/api/roles/presenter");
+    const user = await openRoles();
+    await user.click(await screen.findByLabelText("Edit role Presenter", undefined, { timeout: 5000 }));
+    expect(await screen.findByText("New songs")).toBeInTheDocument();
+    await user.click(screen.getByText("Save"));
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(expect.objectContaining({ playlists })));
   });
 
   it("leaves out removed stations and stations without permissions", async () => {

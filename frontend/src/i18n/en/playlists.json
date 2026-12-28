@@ -27,6 +27,7 @@
   "usage_kind_tts_rule": "TTS rule",
   "usage_kind_jingle_rule": "jingle rule",
   "not_found": "Playlist not found.",
+  "chosen_before": "The playlist chosen before",
   "add_songs": "Add Songs",
   "add_to_queue": "Add to Queue",
   "song_count": "{{count}} song",

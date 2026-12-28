@@ -150,9 +150,11 @@ describe("recording settings of a playlist", () => {
         role: "user",
         permissions: {
           all: false,
-          global: ["library.view", "playlists.edit"],
+          global: ["library.view", "playlists.create"],
           every_station: [],
           stations: { s1: ["station.view"] },
+          every_playlist: ["playlist.view", "playlist.edit"],
+          playlists: {},
         },
       });
     });

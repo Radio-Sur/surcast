@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -8,6 +10,7 @@ use uuid::Uuid;
 
 use super::{checked_program, find_station};
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
 use crate::scheduling::repository;
@@ -83,7 +86,7 @@ pub async fn list_schedule_events(
 }
 
 pub async fn create_schedule_event(
-    Extension(_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(req): Json<CreateScheduleEventRequest>,
@@ -99,7 +102,7 @@ pub async fn create_schedule_event(
         .map_err(|_| AppError::bad_request("Invalid end_time format, use HH:MM".into()))?;
 
     validate_times(start_time, end_time)?;
-    let program = checked_program(&db, station_id, req.program.apply(SlotProgram::default())).await?;
+    let program = checked_program(&db, &access, station_id, req.program.apply(SlotProgram::default())).await?;
 
     let recurrence_days = req.recurrence_days.as_deref().map(join_days);
 
@@ -141,7 +144,7 @@ async fn find_station_event(db: &PgPool, station_id: Uuid, event_id: Uuid) -> Re
 }
 
 pub async fn update_schedule_event(
-    Extension(_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path((station_id, event_id)): Path<(String, Uuid)>,
     Json(req): Json<UpdateScheduleEventRequest>,
@@ -165,7 +168,7 @@ pub async fn update_schedule_event(
     };
 
     validate_times(start_time, end_time)?;
-    let program = checked_program(&db, station_id, req.program.apply(existing.program.clone())).await?;
+    let program = checked_program(&db, &access, station_id, req.program.apply(existing.program.clone())).await?;
 
     let recurrence_days = match req.recurrence_days {
         Some(days) => days.as_deref().map(join_days),

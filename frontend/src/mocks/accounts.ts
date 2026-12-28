@@ -21,7 +21,14 @@ export function fakeCurrentUser(overrides?: Partial<CurrentUser>): CurrentUser {
   return {
     ...user,
     // Like the backend, which restricts demo accounts by other means.
-    permissions: { all: user.role !== "user", global: [], every_station: [], stations: {} },
+    permissions: {
+      all: user.role !== "user",
+      global: [],
+      every_station: [],
+      stations: {},
+      every_playlist: [],
+      playlists: {},
+    },
     ...overrides,
   };
 }
@@ -55,6 +62,8 @@ export function fakeRole(overrides?: Partial<Role>): Role {
     permissions: [],
     all_stations_permissions: [],
     stations: [],
+    all_playlists_permissions: [],
+    playlists: [],
     user_count: 0,
     ...overrides,
   };

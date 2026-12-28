@@ -19,11 +19,12 @@ use super::{queue, TtsService};
 use crate::api::router::AppState;
 use crate::auth::middleware::AuthUser;
 use crate::auth::models::Role;
-use crate::auth::permissions::forbidden;
+use crate::auth::permissions::{forbidden, Access};
 use crate::blocks::models::{trim, BlockKind, MAX_NAME_CHARS};
 use crate::blocks::queue::reset_rule;
 use crate::blocks::{find_station, repository as rules, sync_station, InsertedBlock};
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::check_use;
 use crate::stations::handlers::stream::{check_insert, sync_station_queues};
 
 const MAX_CONTENT_BYTES: usize = 100_000;
@@ -400,11 +401,13 @@ pub async fn list_rules(State(db): State<PgPool>, Path(station_id): Path<String>
 }
 
 pub async fn create_rule(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(mut request): Json<SaveRuleRequest>,
 ) -> Result<(StatusCode, Json<TtsRule>), AppError> {
     let station_id = find_station(&db, &station_id).await?;
+    check_use(&db, &access, station_id, request.settings.playlist_id).await?;
     validate_rule(&mut request)?;
     let mut transaction = db.begin().await.db_error("failed to begin TTS rule create")?;
     check_rule_template(&mut transaction, &request).await?;
@@ -414,11 +417,13 @@ pub async fn create_rule(
 }
 
 pub async fn update_rule(
+    Extension(access): Extension<Arc<Access>>,
     State(state): State<AppState>,
     Path((station_id, rule_id)): Path<(String, Uuid)>,
     Json(mut request): Json<SaveRuleRequest>,
 ) -> Result<Json<TtsRule>, AppError> {
     let station_id = find_station(&state.db, &station_id).await?;
+    check_use(&state.db, &access, station_id, request.settings.playlist_id).await?;
     let mut transaction = state.db.begin().await.db_error("failed to begin TTS rule update")?;
     if !rules::rule_exists(&mut transaction, BlockKind::Tts, station_id, rule_id).await? {
         return Err(rule_not_found());

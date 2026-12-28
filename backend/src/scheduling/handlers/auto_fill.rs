@@ -11,8 +11,10 @@ use uuid::Uuid;
 use super::{check_playlist, check_window, checked_clock, find_station};
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::config::Config;
 use crate::errors::AppError;
+use crate::playlists::access::check_use;
 use crate::scheduling::models::*;
 use crate::scheduling::repository;
 use crate::scheduling::service::fill_queue_from_schedule;
@@ -79,13 +81,14 @@ pub async fn get_auto_fill(
 }
 
 pub async fn update_auto_fill(
-    Extension(_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(req): Json<UpdateAutoFillRequest>,
 ) -> Result<Json<AutoFillResponse>, AppError> {
     let station_id = find_station(&db, &station_id).await?;
     check_window(req.songs_ahead, req.min_song_gap)?;
+    check_use(&db, &access, station_id, req.source_playlist_id.flatten()).await?;
     check_playlist(&db, req.source_playlist_id.flatten()).await?;
     let current = repository::find_auto_fill_config(&db, station_id).await?.unwrap_or_default();
     let source_type = req.source_type.unwrap_or(current.source_type);
@@ -126,13 +129,14 @@ fn checked_weight(weight: Option<i32>) -> Result<i32, AppError> {
 }
 
 pub async fn add_auto_fill_playlist(
-    Extension(_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(req): Json<AddAutoFillPlaylistRequest>,
 ) -> Result<(StatusCode, Json<AutoFillPlaylistResponse>), AppError> {
     let station_id = find_station(&db, &station_id).await?;
     let weight = checked_weight(req.weight)?;
+    check_use(&db, &access, station_id, Some(req.playlist_id)).await?;
     check_playlist(&db, Some(req.playlist_id)).await?;
 
     let row = repository::insert_auto_fill_playlist(&db, station_id, req.playlist_id, weight).await?;

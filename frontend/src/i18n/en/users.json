@@ -70,6 +70,8 @@
   "role_user_count_other": "{{count}} accounts",
   "role_station_count_one": "{{count}} station",
   "role_station_count_other": "{{count}} stations",
+  "role_playlist_count_one": "{{count}} playlist",
+  "role_playlist_count_other": "{{count}} playlists",
   "role_delete_title": "Delete role “{{name}}”?",
   "role_delete_unused": "No account has this role.",
   "role_delete_message_one": "{{count}} account will lose this role and the access it gives.",
@@ -83,6 +85,14 @@
   "station_add": "Add a station",
   "station_choose": "Choose a station",
   "station_remove": "Remove station from the role",
+  "all_playlists": "All playlists",
+  "section_all_playlists_help": "Applies to every playlist, including ones created later.",
+  "section_playlists": "Selected playlists",
+  "section_playlists_help": "Add a playlist to give permissions on it alone.",
+  "section_playlist_inherits": "Locked permissions come from the “All playlists” section.",
+  "playlist_add": "Add a playlist",
+  "playlist_choose": "Choose a playlist",
+  "playlist_remove": "Remove playlist from the role",
   "permission_count_one": "{{count}} permission",
   "permission_count_other": "{{count}} permissions",
   "permission_groups": {
@@ -90,13 +100,14 @@
     "system": "System",
     "on_air": "Programme and broadcast",
     "live": "DJs and recordings",
-    "management": "Settings and statistics"
+    "management": "Settings and statistics",
+    "playlist": "Playlists"
   },
   "permissions": {
     "library": {
       "view": {
         "label": "Browse the library",
-        "help": "Music, files and playlists, without changing anything."
+        "help": "Music and files, without changing anything."
       },
       "edit": {
         "label": "Add and edit music",
@@ -108,9 +119,27 @@
       }
     },
     "playlists": {
+      "create": {
+        "label": "Create playlists",
+        "help": "Whoever creates a playlist has every permission on it, for as long as they may create playlists."
+      }
+    },
+    "playlist": {
+      "view": {
+        "label": "View the playlist",
+        "help": "Its songs and settings. Also needed to put it on air on a station."
+      },
+      "songs": {
+        "label": "Change the songs",
+        "help": "Remove songs and change their order. Adding songs also needs “Browse the library”."
+      },
       "edit": {
-        "label": "Manage playlists",
-        "help": "Create, change and delete playlists."
+        "label": "Edit the playlist",
+        "help": "Name, description and playback mode. Recording also needs “Recordings” on the stations that play it."
+      },
+      "delete": {
+        "label": "Delete the playlist",
+        "help": "The songs stay in the library."
       }
     },
     "stations": {

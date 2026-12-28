@@ -143,7 +143,14 @@ describe("AdminSettingsPage", () => {
           id: "u",
           username: "ola",
           role: "user",
-          permissions: { all: false, global: ["library.view"], every_station: [], stations: {} },
+          permissions: {
+            all: false,
+            global: ["library.view"],
+            every_station: [],
+            stations: {},
+            every_playlist: [],
+            playlists: {},
+          },
         }),
       ),
       http.get("/api/admin/settings", () => {

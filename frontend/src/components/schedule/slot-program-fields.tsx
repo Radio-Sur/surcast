@@ -3,6 +3,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { ClockSelect } from "@/components/auto-dj/clock-select";
+import { PlaylistSelect } from "@/components/playlist-select";
 import { useClocks } from "@/hooks/use-auto-dj";
 import { useAutoFill } from "@/hooks/use-auto-fill";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -18,6 +19,7 @@ export function SlotProgramFields({
   stationId,
   playlists,
   program,
+  saved,
   startTime,
   readOnly = false,
   onChange,
@@ -25,6 +27,8 @@ export function SlotProgramFields({
   stationId: string;
   playlists: Playlist[];
   program: SlotProgram;
+  /** The slot before the change. */
+  saved?: { playlist_id: string | null; playlist_name: string | null } | null;
   startTime: string;
   readOnly?: boolean;
   onChange: (changed: Partial<SlotProgram>) => void;
@@ -55,21 +59,18 @@ export function SlotProgramFields({
       </TextField>
 
       {source_type === "playlist" && (
-        <TextField
-          select
+        <PlaylistSelect
           size="small"
           label={t("schedule:dialog_playlist")}
-          value={playlist?.id ?? ""}
-          onChange={(e) => onChange({ playlist_id: e.target.value })}
+          playlists={playlists}
+          value={program.playlist_id}
+          saved={saved}
+          nameOf={({ name, total_duration_seconds: seconds }) =>
+            seconds > 0 ? `${name} (${fmtDuration(seconds)})` : name
+          }
+          onChange={(playlist_id) => onChange({ playlist_id })}
           disabled={readOnly}
-        >
-          {playlists.map((p) => (
-            <MenuItem key={p.id} value={p.id}>
-              {p.name}
-              {p.total_duration_seconds > 0 ? ` (${fmtDuration(p.total_duration_seconds)})` : ""}
-            </MenuItem>
-          ))}
-        </TextField>
+        />
       )}
 
       {source_type === "clock" && (

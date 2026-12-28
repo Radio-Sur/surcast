@@ -1,11 +1,15 @@
+use std::sync::Arc;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::Json;
+use axum::{Extension, Json};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{find_station, MAX_NAME_CHARS};
+use crate::auth::permissions::Access;
 use crate::errors::{AppError, DbResult};
+use crate::playlists::access::check_use;
 use crate::scheduling::models::*;
 use crate::scheduling::repository;
 
@@ -21,6 +25,13 @@ fn name_taken() -> AppError {
 
 fn clock_not_found() -> AppError {
     AppError::not_found("Clock not found".into())
+}
+
+async fn check_playlists(db: &PgPool, access: &Access, station_id: Uuid, request: &SaveClockRequest) -> Result<(), AppError> {
+    for item in request.items.iter().take(MAX_ITEMS) {
+        check_use(db, access, station_id, item.playlist_id).await?;
+    }
+    Ok(())
 }
 
 async fn validate(conn: &mut PgConnection, station_id: Uuid, request: &mut SaveClockRequest) -> Result<(), AppError> {
@@ -60,11 +71,13 @@ pub async fn list_clocks(State(db): State<PgPool>, Path(station_id): Path<String
 }
 
 pub async fn create_clock(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(mut request): Json<SaveClockRequest>,
 ) -> Result<(StatusCode, Json<Clock>), AppError> {
     let station_id = find_station(&db, &station_id).await?;
+    check_playlists(&db, &access, station_id, &request).await?;
     let mut transaction = db.begin().await.db_error("failed to begin clock create")?;
     validate(&mut transaction, station_id, &mut request).await?;
     let clock = repository::insert_clock(&mut transaction, station_id, &request.name)
@@ -76,11 +89,13 @@ pub async fn create_clock(
 }
 
 pub async fn update_clock(
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path((station_id, clock_id)): Path<(String, Uuid)>,
     Json(mut request): Json<SaveClockRequest>,
 ) -> Result<Json<Clock>, AppError> {
     let station_id = find_station(&db, &station_id).await?;
+    check_playlists(&db, &access, station_id, &request).await?;
     let mut transaction = db.begin().await.db_error("failed to begin clock update")?;
     if !repository::lock_clock(&mut transaction, station_id, clock_id).await? {
         return Err(clock_not_found());

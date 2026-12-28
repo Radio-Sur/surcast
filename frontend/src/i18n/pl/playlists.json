@@ -29,6 +29,7 @@
   "usage_kind_tts_rule": "reguła TTS",
   "usage_kind_jingle_rule": "reguła dżingli",
   "not_found": "Playlista nie znaleziona.",
+  "chosen_before": "Playlista wybrana wcześniej",
   "add_songs": "Dodaj utwory",
   "add_to_queue": "Dodaj do kolejki",
   "song_count": "{{count}} utwór",

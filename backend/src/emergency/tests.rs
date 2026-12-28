@@ -1,9 +1,10 @@
 //! A station that has nothing to play, with a real decoder.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
-use axum::Json;
+use axum::{Extension, Json};
 use chrono::{Days, NaiveDate, Utc};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 use super::models::Emergency;
 use super::{handlers, repository};
+use crate::auth::permissions::Access;
 use crate::events::testsupport::{collect, Radio, SONGS};
 use crate::events::EventData;
 use crate::scheduling::validity::air_date;
@@ -27,6 +29,7 @@ async fn save(radio: &Radio, db: &PgPool, after_seconds: i32) -> Uuid {
     let playlist: Uuid = sqlx::query_scalar("SELECT id FROM playlists").fetch_one(db).await.unwrap();
     let state = &radio.state;
     let Json(saved) = handlers::update_emergency(
+        Extension(Arc::new(Access::unrestricted())),
         State(state.db.clone()),
         State(state.streamers.clone()),
         State(state.lifecycle.clone()),

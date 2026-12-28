@@ -6,7 +6,6 @@
   "playlist": "Playlista",
   "playlist_required": "Wybierz playlistę.",
   "playlist_hint": "Utwory są odtwarzane w losowej kolejności. Wybierz takie, które pasują o każdej porze.",
-  "playlist_unknown": "Nieznana playlista",
   "after": "Włącz po (sekundy ciszy)",
   "after_invalid": "Wpisz liczbę całkowitą od {{min}} do {{max}}.",
   "saved": "Zapisano ustawienia dźwięku awaryjnego",

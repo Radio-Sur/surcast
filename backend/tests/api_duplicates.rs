@@ -331,7 +331,7 @@ async fn a_merge_never_deletes_the_only_copy(pool: PgPool) {
 async fn merging_needs_the_right_to_delete(pool: PgPool) {
     let api = Api::new(pool).await;
     let (keep, copy) = (api.song("Song", "a.wav", "x").await, api.song("Song", "b.wav", "x").await);
-    let role = json!({"name": "Editor", "permissions": ["library.view", "library.edit"], "all_stations_permissions": [], "stations": []});
+    let role = json!({"name": "Editor", "permissions": ["library.view", "library.edit"], "all_stations_permissions": [], "all_playlists_permissions": [], "playlists": [], "stations": []});
     let role = api.post("/api/roles", role).await;
     assert_eq!(role.status_code(), 201, "{}", role.text());
     let role = role.json::<Value>()["id"].clone();
@@ -340,8 +340,21 @@ async fn merging_needs_the_right_to_delete(pool: PgPool) {
     assert_eq!(account.status_code(), 201, "{}", account.text());
     let editor = login(&api.server, "editor", "password123").await;
 
-    let found = api.request("GET", "/api/songs/duplicates", &editor, None).await;
-    assert_eq!(found.json::<Value>()["total"], 1, "{}", found.text());
+    let playlist = api.post("/api/playlists", json!({"name": "Hits"})).await.json::<Value>()["id"].clone();
+    let added = api
+        .post(
+            &format!("/api/playlists/{}/songs", playlist.as_str().unwrap()),
+            json!({"song_ids": [keep]}),
+        )
+        .await;
+    assert_eq!(added.status_code(), 201, "{}", added.text());
+    let named = async |token: &str| {
+        let found = api.request("GET", "/api/songs/duplicates", token, None).await;
+        assert_eq!(found.json::<Value>()["total"], 1, "{}", found.text());
+        found.text().contains("Hits")
+    };
+    assert!(named(&api.admin).await);
+    assert!(!named(&editor).await, "the account may not see the playlist");
     let merge = json!({"keep": keep, "remove": [copy]});
     let refused = api.request("POST", "/api/songs/duplicates/merge", &editor, Some(merge)).await;
     assert_eq!(refused.status_code(), 403);

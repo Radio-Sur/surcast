@@ -3,12 +3,12 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
-import MenuItem from "@mui/material/MenuItem";
 import Skeleton from "@mui/material/Skeleton";
 import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlaylistSelect } from "@/components/playlist-select";
 import { useEmergency, useSaveEmergency } from "@/hooks/use-emergency";
 import { serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
@@ -78,25 +78,15 @@ function EmergencyForm({
             maxWidth: 640,
           }}
         >
-          <TextField
-            select
+          <PlaylistSelect
             required
             size="small"
             label={t("playlist")}
+            playlists={playlists}
             value={playlistId}
-            onChange={(e) => setPlaylistId(e.target.value)}
+            onChange={setPlaylistId}
             helperText={playlistId ? t("playlist_hint") : t("playlist_required")}
-          >
-            {/* Not everyone who may change the settings may see the playlists. */}
-            {playlistId && !playlists.some((playlist) => playlist.id === playlistId) && (
-              <MenuItem value={playlistId}>{t("playlist_unknown")}</MenuItem>
-            )}
-            {playlists.map((playlist) => (
-              <MenuItem key={playlist.id} value={playlist.id}>
-                {playlist.name}
-              </MenuItem>
-            ))}
-          </TextField>
+          />
           <TextField
             type="number"
             size="small"

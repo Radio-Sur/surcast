@@ -108,7 +108,14 @@ it("is for administrators only", async () => {
   const asked = vi.fn();
   setupAuth({
     role: "user",
-    permissions: { all: false, global: ["system.settings"], every_station: [], stations: {} },
+    permissions: {
+      all: false,
+      global: ["system.settings"],
+      every_station: [],
+      stations: {},
+      every_playlist: [],
+      playlists: {},
+    },
   });
   server.use(
     http.get("/api/admin/artist-names", () => {

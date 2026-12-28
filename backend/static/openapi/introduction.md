@@ -66,7 +66,7 @@ Every error has the same shape:
 
 Decide by `code`, which never changes its meaning. `error` is a hint for developers and may be reworded. The codes to expect are listed with each operation. Any operation can also fail with 500 `INTERNAL` or `DB_ERROR`; the reason is in the logs of the server.
 
-A station the token must not see answers 404, like one that does not exist.
+A station or playlist the token must not see answers 404, like one that does not exist.
 
 # Streams
 

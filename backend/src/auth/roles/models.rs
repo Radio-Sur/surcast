@@ -3,12 +3,18 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::permissions::{GlobalPermission, StationPermission};
+use crate::auth::permissions::{GlobalPermission, PlaylistPermission, StationPermission};
 use crate::errors::AppError;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StationGrant {
     pub station_id: Uuid,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PlaylistGrant {
+    pub playlist_id: Uuid,
     pub permissions: Vec<String>,
 }
 
@@ -21,6 +27,9 @@ pub struct RoleResponse {
     pub all_stations_permissions: Vec<String>,
     #[sqlx(json)]
     pub stations: Vec<StationGrant>,
+    pub all_playlists_permissions: Vec<String>,
+    #[sqlx(json)]
+    pub playlists: Vec<PlaylistGrant>,
     pub user_count: i64,
 }
 
@@ -33,7 +42,12 @@ pub struct SaveRoleRequest {
     pub permissions: Vec<String>,
     pub all_stations_permissions: Vec<String>,
     pub stations: Vec<StationGrant>,
+    pub all_playlists_permissions: Vec<String>,
+    pub playlists: Vec<PlaylistGrant>,
 }
+
+/// Permissions by station or by playlist, without empty grants.
+pub type GrantsById = BTreeMap<Uuid, Vec<&'static str>>;
 
 /// A checked [`SaveRoleRequest`]: known names, each once.
 #[derive(Debug)]
@@ -42,8 +56,9 @@ pub struct RoleDefinition {
     pub description: String,
     pub permissions: Vec<&'static str>,
     pub all_stations_permissions: Vec<&'static str>,
-    /// Without empty grants.
-    pub stations: BTreeMap<Uuid, Vec<&'static str>>,
+    pub stations: GrantsById,
+    pub all_playlists_permissions: Vec<&'static str>,
+    pub playlists: GrantsById,
 }
 
 fn known_names(names: &[String], known: impl Fn(&str) -> Option<&'static str>) -> Result<Vec<&'static str>, AppError> {
@@ -56,6 +71,24 @@ fn known_names(names: &[String], known: impl Fn(&str) -> Option<&'static str>) -
     Ok(names)
 }
 
+fn merged<'a>(
+    grants: impl Iterator<Item = (Uuid, &'a [String])>,
+    known: impl Fn(&str) -> Option<&'static str>,
+) -> Result<GrantsById, AppError> {
+    let mut by_id = GrantsById::new();
+    for (id, names) in grants {
+        let names = known_names(names, &known)?;
+        if names.is_empty() {
+            continue;
+        }
+        let granted = by_id.entry(id).or_default();
+        granted.extend(names);
+        granted.sort_unstable();
+        granted.dedup();
+    }
+    Ok(by_id)
+}
+
 impl TryFrom<SaveRoleRequest> for RoleDefinition {
     type Error = AppError;
 
@@ -66,24 +99,17 @@ impl TryFrom<SaveRoleRequest> for RoleDefinition {
         }
         let global = |name: &str| GlobalPermission::parse(name).map(GlobalPermission::as_str);
         let station = |name: &str| StationPermission::parse(name).map(StationPermission::as_str);
-
-        let mut stations: BTreeMap<Uuid, Vec<&'static str>> = BTreeMap::new();
-        for grant in &request.stations {
-            let names = known_names(&grant.permissions, station)?;
-            if names.is_empty() {
-                continue;
-            }
-            let granted = stations.entry(grant.station_id).or_default();
-            granted.extend(names);
-            granted.sort_unstable();
-            granted.dedup();
-        }
+        let playlist = |name: &str| PlaylistPermission::parse(name).map(PlaylistPermission::as_str);
+        let stations = request.stations.iter().map(|grant| (grant.station_id, &*grant.permissions));
+        let playlists = request.playlists.iter().map(|grant| (grant.playlist_id, &*grant.permissions));
         Ok(Self {
             name: name.to_owned(),
             description: request.description.trim().to_owned(),
             permissions: known_names(&request.permissions, global)?,
             all_stations_permissions: known_names(&request.all_stations_permissions, station)?,
-            stations,
+            stations: merged(stations, station)?,
+            all_playlists_permissions: known_names(&request.all_playlists_permissions, playlist)?,
+            playlists: merged(playlists, playlist)?,
         })
     }
 }
@@ -106,6 +132,22 @@ mod tests {
                     permissions: names(permissions),
                 })
                 .collect(),
+            all_playlists_permissions: Vec::new(),
+            playlists: Vec::new(),
+        }
+    }
+
+    fn on_playlists(all: &[&str], playlists: &[(Uuid, &str)]) -> SaveRoleRequest {
+        SaveRoleRequest {
+            all_playlists_permissions: all.iter().map(|name| name.to_string()).collect(),
+            playlists: playlists
+                .iter()
+                .map(|(playlist_id, permission)| PlaylistGrant {
+                    playlist_id: *playlist_id,
+                    permissions: vec![permission.to_string()],
+                })
+                .collect(),
+            ..request(&[], &[], &[])
         }
     }
 
@@ -125,6 +167,17 @@ mod tests {
         assert_eq!(role.name, "Editors");
         assert_eq!(role.permissions, ["library.view"]);
         assert_eq!(role.stations, BTreeMap::from([(one, vec!["station.broadcast", "station.queue"])]));
+
+        let role = RoleDefinition::try_from(on_playlists(
+            &["playlist.view"],
+            &[(one, "playlist.songs"), (two, "playlist.edit"), (one, "playlist.edit")],
+        ))
+        .unwrap();
+        assert_eq!(role.all_playlists_permissions, ["playlist.view"]);
+        assert_eq!(
+            role.playlists,
+            BTreeMap::from([(one, vec!["playlist.edit", "playlist.songs"]), (two, vec!["playlist.edit"])])
+        );
     }
 
     #[test]
@@ -134,6 +187,11 @@ mod tests {
             request(&[], &["library.view"], &[]),
             request(&[], &[], &[(Uuid::from_u128(1), &["stations.create"])]),
             request(&["admin"], &[], &[]),
+            request(&["playlist.edit"], &[], &[]),
+            request(&[], &["playlist.edit"], &[]),
+            on_playlists(&["station.view"], &[]),
+            on_playlists(&["playlists.create"], &[]),
+            on_playlists(&[], &[(Uuid::from_u128(1), "station.view")]),
         ] {
             assert_eq!(RoleDefinition::try_from(wrong).unwrap_err().code(), "PERMISSION_UNKNOWN");
         }

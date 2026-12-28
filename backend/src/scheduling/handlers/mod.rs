@@ -14,7 +14,9 @@ pub use events::*;
 pub use schedule::*;
 
 use crate::api::AppState;
+use crate::auth::permissions::Access;
 use crate::errors::AppError;
+use crate::playlists::access::check_use;
 use crate::scheduling::models::{SlotProgram, SourceType};
 use crate::scheduling::repository;
 use crate::stations::handlers::stream::resolve_station_id;
@@ -84,11 +86,14 @@ fn check_window(songs_ahead: Option<i32>, min_gap: Option<i32>) -> Result<(), Ap
     Ok(())
 }
 
-async fn checked_program(db: &PgPool, station_id: Uuid, program: SlotProgram) -> Result<SlotProgram, AppError> {
+async fn checked_program(db: &PgPool, access: &Access, station_id: Uuid, program: SlotProgram) -> Result<SlotProgram, AppError> {
     if program.source_type == SourceType::Playlist && program.playlist_id.is_none() {
         return Err(AppError::bad_request("playlist_id is required when source_type is playlist".into()).with_code("PLAYLIST_REQUIRED"));
     }
     check_playlist(db, program.playlist_id).await?;
+    if program.source_type == SourceType::Playlist {
+        check_use(db, access, station_id, program.playlist_id).await?;
+    }
     check_window(program.auto_dj_songs_ahead, program.auto_dj_min_gap)?;
     Ok(SlotProgram {
         clock_id: checked_clock(db, station_id, program.source_type, program.clock_id).await?,

@@ -6,7 +6,6 @@
   "playlist": "Playlist",
   "playlist_required": "Choose a playlist.",
   "playlist_hint": "Its songs play in random order. Choose songs that fit at any time.",
-  "playlist_unknown": "Unknown playlist",
   "after": "Start after (seconds of silence)",
   "after_invalid": "Enter a whole number from {{min}} to {{max}}.",
   "saved": "Emergency audio settings saved",

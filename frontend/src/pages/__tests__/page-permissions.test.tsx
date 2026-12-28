@@ -8,11 +8,20 @@ import { PlaylistDetailPage } from "@/pages/playlists/detail";
 import { PlaylistsListPage } from "@/pages/playlists/list";
 import { SongsPage } from "@/pages/songs";
 import { render, screen, setupAuth, userEvent, within } from "@/test/test-utils";
-import type { GlobalPermission, StationPermission } from "@/types/accounts";
+import type { GlobalPermission, PlaylistPermission, StationPermission } from "@/types/accounts";
 
-function signIn(global: GlobalPermission[], stations: Record<string, StationPermission[]> = {}) {
-  setupAuth({ role: "user", permissions: { all: false, global, every_station: [], stations } });
+function signIn(
+  global: GlobalPermission[],
+  stations: Record<string, StationPermission[]> = {},
+  playlists: Record<string, PlaylistPermission[]> = {},
+) {
+  setupAuth({
+    role: "user",
+    permissions: { all: false, global, every_station: [], stations, every_playlist: [], playlists },
+  });
 }
+
+const viewed = { p1: ["playlist.view"] } satisfies Record<string, PlaylistPermission[]>;
 
 const scanned = vi.fn();
 
@@ -39,7 +48,7 @@ beforeEach(() => {
         { id: "jazz", name: "Jazz FM", description: "" },
       ]),
     ),
-    http.get("/api/playlists", () => HttpResponse.json([fakePlaylist({ name: "Morning" })])),
+    http.get("/api/playlists", () => HttpResponse.json([fakePlaylist({ id: "p1", name: "Morning" })])),
     http.get("/api/playlists/:id", () =>
       HttpResponse.json(fakePlaylist({ id: "p1", slug: "morning", name: "Morning", song_count: 1 })),
     ),
@@ -117,7 +126,7 @@ describe("Files", () => {
 
 describe("Playlists", () => {
   it("lists playlists without the means to change them", async () => {
-    signIn(["library.view"]);
+    signIn(["library.view"], {}, viewed);
     render(<PlaylistsListPage />);
     const row = within((await screen.findByText("Morning", undefined, { timeout: 5000 })).closest("tr")!);
     expect(row.getAllByRole("button")).toHaveLength(1);
@@ -125,7 +134,7 @@ describe("Playlists", () => {
   });
 
   it("shows a playlist read-only", async () => {
-    signIn(["library.view"]);
+    signIn(["library.view"], {}, viewed);
     openPlaylist();
     const row = within((await screen.findByText("Song one", undefined, { timeout: 5000 })).closest("tr")!);
     expect(row.queryByRole("button")).not.toBeInTheDocument();
@@ -136,7 +145,7 @@ describe("Playlists", () => {
   });
 
   it("queues a playlist only on stations whose queue the account manages", async () => {
-    signIn(["library.view"], { rock: ["station.view"], jazz: ["station.queue"] });
+    signIn(["library.view"], { rock: ["station.view"], jazz: ["station.queue"] }, viewed);
     openPlaylist();
     await userEvent
       .setup({ delay: null, pointerEventsCheck: 0 })
@@ -144,5 +153,64 @@ describe("Playlists", () => {
     const dialog = within(await screen.findByRole("dialog"));
     expect(await dialog.findByText("Jazz FM")).toBeVisible();
     expect(dialog.queryByText("Rock FM")).not.toBeInTheDocument();
+  });
+
+  it("offers to delete only the playlists that may be deleted", async () => {
+    signIn(["playlists.create"], {}, { p1: ["playlist.view", "playlist.delete"], p2: ["playlist.edit"] });
+    server.use(
+      http.get("/api/playlists", () =>
+        HttpResponse.json([fakePlaylist({ id: "p1", name: "Morning" }), fakePlaylist({ id: "p2", name: "Evening" })]),
+      ),
+    );
+    render(<PlaylistsListPage />);
+    const buttons = async (name: string) =>
+      within((await screen.findByText(name, undefined, { timeout: 5000 })).closest("tr")!).getAllByRole("button");
+    expect(await buttons("Morning")).toHaveLength(2);
+    expect(await buttons("Evening")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /new playlist/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["playlist.songs", ["library.view"], ["Add Songs", "Sort by file name"], true],
+    // Songs are chosen from the library.
+    ["playlist.songs", [], ["Sort by file name"], true],
+    ["playlist.edit", ["library.view"], ["Edit"], false],
+    ["playlist.delete", ["library.view"], [], false],
+  ] satisfies [PlaylistPermission, GlobalPermission[], string[], boolean][])(
+    "opens with %s and %j what belongs to it",
+    async (permission, global, buttons, songs) => {
+      signIn(global, {}, { p1: [permission], other: ["playlist.songs", "playlist.edit"] });
+      openPlaylist();
+      const row = within((await screen.findByText("Song one", undefined, { timeout: 5000 })).closest("tr")!);
+      const found = ["Add Songs", "Edit", "Sort by file name"].filter((name) => screen.queryByRole("button", { name }));
+      expect(found).toEqual(buttons);
+      expect(row.queryAllByRole("checkbox")).toHaveLength(songs ? 1 : 0);
+    },
+  );
+
+  it("tells playlists with the same slug apart", async () => {
+    signIn([], {}, { p1: ["playlist.view"], p2: ["playlist.view"] });
+    server.use(
+      http.get("/api/playlists", () =>
+        HttpResponse.json([
+          fakePlaylist({ id: "p1", slug: "hits", name: "Hits" }),
+          fakePlaylist({ id: "p2", slug: "hits", name: "Hits!" }),
+        ]),
+      ),
+      http.get("/api/playlists/:id", ({ params }) =>
+        HttpResponse.json(fakePlaylist({ id: params.id as string, slug: "hits", name: `Opened ${params.id}` })),
+      ),
+    );
+    render(
+      <Routes>
+        <Route path="/playlists" element={<PlaylistsListPage />} />
+        <Route path="/playlists/:id" element={<PlaylistDetailPage />} />
+      </Routes>,
+      { route: "/playlists" },
+    );
+    await userEvent
+      .setup({ delay: null, pointerEventsCheck: 0 })
+      .click(await screen.findByText("Hits!", undefined, { timeout: 5000 }));
+    expect(await screen.findByText("Opened p2")).toBeInTheDocument();
   });
 });

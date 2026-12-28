@@ -432,7 +432,7 @@ async fn describe(db: &PgPool, music_dir: &str, access: &Access, groups: Vec<Gro
                 .extension()
                 .map(|extension| extension.to_string_lossy().to_lowercase());
             let bitrate_kbps = bitrates.get(&song.id).copied();
-            let playlists = playlists.remove(&song.id).unwrap_or_default();
+            let mut playlists = playlists.remove(&song.id).unwrap_or_default();
             let mut stations = stations.remove(&song.id).unwrap_or_default();
             merits.push((
                 song.id,
@@ -445,6 +445,7 @@ async fn describe(db: &PgPool, music_dir: &str, access: &Access, groups: Vec<Gro
                     has_cover: song.has_cover,
                 },
             ));
+            playlists.retain(|playlist| access.sees_playlist(playlist.id));
             stations.retain(|station| access.sees(station.id));
             candidates.push(DuplicateCandidate {
                 plays: count_plays(song.id, false),

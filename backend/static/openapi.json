@@ -184,7 +184,7 @@
           "library.view",
           "library.edit",
           "library.delete",
-          "playlists.edit",
+          "playlists.create",
           "stations.create",
           "system.settings"
         ]
@@ -206,13 +206,25 @@
         ],
         "description": "Any of them implies `station.view`."
       },
+      "PlaylistPermission": {
+        "type": "string",
+        "enum": [
+          "playlist.view",
+          "playlist.songs",
+          "playlist.edit",
+          "playlist.delete"
+        ],
+        "description": "Any of them implies `playlist.view`. `playlist.songs` adds, removes and orders songs, `playlist.edit` changes the name, the description, the mode and what is recorded."
+      },
       "Permissions": {
         "type": "object",
         "required": [
           "all",
           "global",
           "every_station",
-          "stations"
+          "stations",
+          "every_playlist",
+          "playlists"
         ],
         "properties": {
           "all": {
@@ -240,6 +252,22 @@
                 "$ref": "#/components/schemas/StationPermission"
               }
             }
+          },
+          "every_playlist": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistPermission"
+            }
+          },
+          "playlists": {
+            "type": "object",
+            "description": "Permissions by playlist id. With `playlists.create`, those the account created are listed with every permission.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PlaylistPermission"
+              }
+            }
           }
         }
       },
@@ -249,7 +277,9 @@
           "name",
           "permissions",
           "all_stations_permissions",
-          "stations"
+          "stations",
+          "all_playlists_permissions",
+          "playlists"
         ],
         "properties": {
           "name": {
@@ -293,6 +323,35 @@
                 }
               }
             }
+          },
+          "all_playlists_permissions": {
+            "type": "array",
+            "description": "Hold on every playlist, including ones created later.",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistPermission"
+            }
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "playlist_id",
+                "permissions"
+              ],
+              "properties": {
+                "playlist_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaylistPermission"
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -305,6 +364,8 @@
           "permissions",
           "all_stations_permissions",
           "stations",
+          "all_playlists_permissions",
+          "playlists",
           "user_count"
         ],
         "properties": {
@@ -349,6 +410,35 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/StationPermission"
+                  }
+                }
+              }
+            }
+          },
+          "all_playlists_permissions": {
+            "type": "array",
+            "description": "Hold on every playlist, including ones created later.",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistPermission"
+            }
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "playlist_id",
+                "permissions"
+              ],
+              "properties": {
+                "playlist_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaylistPermission"
                   }
                 }
               }
@@ -7692,6 +7782,7 @@
         ],
         "operationId": "listPlaylists",
         "summary": "List playlists",
+        "description": "Only those the account may see.",
         "security": [
           {
             "BearerAuth": []
@@ -7719,7 +7810,7 @@
         ],
         "operationId": "createPlaylist",
         "summary": "Create a playlist",
-        "description": "`record` and `tracklist` also need `station.recordings` on at least one station.",
+        "description": "The account has every permission on the playlists it created, as long as it may create playlists.\n\n`record` and `tracklist` also need `station.recordings` on at least one station.",
         "security": [
           {
             "BearerAuth": []
@@ -11959,6 +12050,7 @@
         ],
         "operationId": "queuePlaylist",
         "summary": "Add a playlist to the queue of a station",
+        "description": "The account must also see the playlist (`playlist.view`).",
         "parameters": [
           {
             "$ref": "#/components/parameters/Playlist"

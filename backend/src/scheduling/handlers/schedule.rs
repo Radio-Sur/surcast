@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -8,6 +10,7 @@ use uuid::Uuid;
 
 use super::{checked_program, find_station};
 use crate::auth::middleware::AuthUser;
+use crate::auth::permissions::Access;
 use crate::errors::AppError;
 use crate::scheduling::models::*;
 use crate::scheduling::repository;
@@ -69,7 +72,7 @@ pub async fn list_schedules(
 }
 
 pub async fn create_schedule(
-    Extension(_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path(station_id): Path<String>,
     Json(req): Json<CreateScheduleRequest>,
@@ -82,7 +85,7 @@ pub async fn create_schedule(
         .map_err(|_| AppError::bad_request("Invalid end_time format, use HH:MM".into()))?;
 
     validate_schedule_input(req.day_of_week, start_time, end_time)?;
-    let program = checked_program(&db, station_id, req.program.apply(SlotProgram::default())).await?;
+    let program = checked_program(&db, &access, station_id, req.program.apply(SlotProgram::default())).await?;
 
     let schedule = ScheduleInput {
         day_of_week: req.day_of_week,
@@ -106,7 +109,7 @@ async fn find_station_schedule(db: &PgPool, station_id: Uuid, schedule_id: Uuid)
 }
 
 pub async fn update_schedule(
-    Extension(_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
     Path((station_id, schedule_id)): Path<(String, Uuid)>,
     Json(req): Json<UpdateScheduleRequest>,
@@ -128,7 +131,7 @@ pub async fn update_schedule(
         None => existing.end_time,
     };
     validate_schedule_input(day_of_week, start_time, end_time)?;
-    let program = checked_program(&db, station_id, req.program.apply(existing.program.clone())).await?;
+    let program = checked_program(&db, &access, station_id, req.program.apply(existing.program.clone())).await?;
 
     let schedule = ScheduleInput {
         day_of_week,
