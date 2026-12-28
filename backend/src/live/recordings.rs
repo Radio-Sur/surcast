@@ -13,6 +13,11 @@ use crate::errors::AppError;
 
 pub(crate) const INTERRUPTED: &str = "The server stopped during this recording";
 
+/// Whether a stored error says so. Everything up to that moment was recovered.
+pub(crate) fn is_interruption(error: Option<&str>) -> bool {
+    error == Some(INTERRUPTED)
+}
+
 /// The absolute path of a recording, never outside `root`. `None` when the
 /// file does not exist.
 pub(super) async fn locate(root: &Path, relative: &str) -> std::io::Result<Option<PathBuf>> {

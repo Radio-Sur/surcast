@@ -67,6 +67,8 @@
   "recording_none": "Bez nagrania",
   "recording_missing": "Plik został usunięty",
   "recording_error": "Błąd nagrywania: {{error}}",
+  "recording_interrupted": "Serwer zatrzymał się podczas tego nagrania. Wszystko, co zdążyło się zapisać, zostało odzyskane i można to pobrać, ale może brakować końcówki.",
+  "recording_interrupted_empty": "Serwer zatrzymał się podczas tego nagrania, zanim cokolwiek się zapisało.",
   "play": "Odtwórz nagranie",
   "hide_player": "Zamknij odtwarzacz",
   "download": "Pobierz",

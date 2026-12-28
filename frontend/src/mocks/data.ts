@@ -398,7 +398,14 @@ export function fakeBroadcast(overrides?: Partial<Broadcast>): Broadcast {
     playlist_id: null,
     started_at: "2026-01-01T20:00:00Z",
     ended_at: "2026-01-01T21:30:00Z",
-    recording: { format: "mp3", bytes: 5 * 1024 * 1024, error: null, available: true, duration_ms: 5_400_000 },
+    recording: {
+      format: "mp3",
+      bytes: 5 * 1024 * 1024,
+      error: null,
+      interrupted: false,
+      available: true,
+      duration_ms: 5_400_000,
+    },
     recording_clean: true,
     track_count: null,
     ...overrides,
@@ -460,6 +467,7 @@ export function fakeProgramRecording(overrides?: Partial<ProgramRecording>): Pro
     bytes: 55 * 1024 * 1024,
     missing_ms: 0,
     error: null,
+    interrupted: false,
     ...overrides,
   };
 }

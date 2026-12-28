@@ -76,11 +76,20 @@ describe("ProgramRecordingCard", () => {
       { enabled: true, state: "recording" },
       fakeProgramRecording({ id: "now", started_at: "2026-01-15T11:00:00Z", ended_at: null }),
       fakeProgramRecording({ id: "f1", missing_ms: 1500, error: "disk full" }),
+      fakeProgramRecording({
+        id: "f0",
+        started_at: "2026-01-15T09:00:00Z",
+        error: "The server stopped during this recording",
+        interrupted: true,
+      }),
     );
     render(<ProgramRecordingCard stationId="s1" />);
     const user = userEvent.setup();
-    await waitFor(() => expect(rows()).toHaveLength(2));
-    const [running, finished] = rows();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const [running, finished, interrupted] = rows();
+    expect(within(interrupted).getByRole("alert")).toHaveTextContent(/recovered and can be downloaded/);
+    expect(within(interrupted).queryByText(/Recording error/)).not.toBeInTheDocument();
+    expect(within(interrupted).getByRole("link", { name: "Download" })).toBeInTheDocument();
     expect(within(running).getByText("Recording")).toBeInTheDocument();
     expect(within(running).queryByRole("button")).not.toBeInTheDocument();
     expect(within(running).queryByRole("link")).not.toBeInTheDocument();
@@ -95,7 +104,7 @@ describe("ProgramRecordingCard", () => {
 
     await user.click(within(finished).getByRole("button", { name: "Delete the recording" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(rows()).toHaveLength(2));
   });
 
   it("shows one day", async () => {

@@ -17,6 +17,7 @@ import { formatBytes } from "@/lib/format-bytes";
 import { formatDateTime } from "@/lib/format-date-time";
 import { serverMessage } from "@/lib/is-http-error";
 import { AudioPlayer } from "@/pages/stations/audio-player";
+import { InterruptedNote } from "@/pages/stations/recording-row";
 import { TabCard } from "@/pages/stations/tab-card";
 import type { Broadcast } from "@/types/live";
 import { useDjRecordings } from "./hooks";
@@ -55,6 +56,7 @@ export function RecordingsCard({ token }: { token: string }) {
             <Typography variant="body2" color="text.secondary">
               {details.filter(Boolean).join(" · ")}
             </Typography>
+            {recording?.interrupted && <InterruptedNote recovered={recording.available} />}
           </Box>
           {recording?.available ? (
             <Box sx={{ display: "flex", ml: "auto" }}>

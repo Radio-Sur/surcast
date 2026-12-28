@@ -515,7 +515,7 @@ async fn recordings_can_be_played_in_parts_downloaded_and_deleted(db: PgPool) {
     let list = api.station("GET", "broadcasts", None).await.json::<Value>();
     assert_eq!(
         list["broadcasts"][0]["recording"],
-        json!({"format": "mp3", "bytes": 0, "error": null, "available": false, "duration_ms": null})
+        json!({"format": "mp3", "bytes": 0, "error": null, "interrupted": false, "available": false, "duration_ms": null})
     );
 }
 

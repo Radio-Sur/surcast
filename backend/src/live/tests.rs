@@ -775,12 +775,12 @@ async fn a_crash_leaves_playable_recordings() {
         let cut = find("cut");
         assert!((cut.ended_at.unwrap() - written).num_seconds().abs() < 2);
         let recording = cut.recording.as_ref().unwrap();
-        assert!(recording.available && recording.error.is_some() && recording.bytes > 10_000);
+        assert!(recording.available && recording.interrupted && recording.bytes > 10_000);
         assert!(duration_of(&root.join("s/cut.mp3")).0 > 0.9);
         assert!(find("renamed").recording.as_ref().unwrap().available);
         for name in ["empty", "lost"] {
             let recording = find(name).recording.as_ref().unwrap();
-            assert!(!recording.available && recording.error.is_some(), "{name}");
+            assert!(!recording.available && recording.interrupted, "{name}");
         }
         assert!(find("unrecorded").recording.is_none());
         assert!((find("unrecorded").ended_at.unwrap() - sign).num_seconds().abs() < 2);
@@ -791,8 +791,14 @@ async fn a_crash_leaves_playable_recordings() {
         .await
         .unwrap();
         assert_eq!(ends, [("cut".to_owned(), true), ("unrecorded".to_owned(), true)]);
-        assert_eq!(find("regular").recording.as_ref().unwrap().error, None);
+        let regular = find("regular").recording.as_ref().unwrap();
+        assert_eq!((&regular.error, regular.interrupted), (&None, false));
         assert!(!root.join("s/empty.mp3.part").exists());
+
+        recordings::delete(db, root, cut.id, "s/cut.mp3").await.unwrap();
+        let all = harness.broadcasts().await;
+        let deleted = all.iter().find(|broadcast| broadcast.id == cut.id).unwrap().recording.as_ref().unwrap();
+        assert!(!deleted.available && !deleted.interrupted, "nothing is left to be told about the file");
     })
     .await;
 }

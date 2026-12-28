@@ -58,6 +58,8 @@ export interface Recording {
   format: AudioFormat;
   bytes: number;
   error: string | null;
+  /** The error is that the server stopped. What was saved until then is `available`. */
+  interrupted: boolean;
   available: boolean;
   /** `null` while it is running, or when it is unknown. */
   duration_ms: number | null;

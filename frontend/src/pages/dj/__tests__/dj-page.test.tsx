@@ -200,7 +200,14 @@ describe("The slot", () => {
 
 describe("Recordings", () => {
   it("can be played and downloaded, but not deleted", async () => {
-    const recording = { format: "mp3" as const, bytes: 1024, error: null, available: false, duration_ms: null };
+    const recording = {
+      format: "mp3" as const,
+      bytes: 1024,
+      error: null,
+      interrupted: false,
+      available: false,
+      duration_ms: null,
+    };
     serve({}, [
       fakeBroadcast({ id: "b2", started_at: "2026-03-01T19:00:00Z", ended_at: null, recording }),
       fakeBroadcast({ id: "b1" }),

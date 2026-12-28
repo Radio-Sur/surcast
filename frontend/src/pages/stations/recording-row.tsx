@@ -2,6 +2,7 @@ import Close from "@mui/icons-material/Close";
 import Delete from "@mui/icons-material/Delete";
 import Download from "@mui/icons-material/Download";
 import PlayArrow from "@mui/icons-material/PlayArrow";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
@@ -11,6 +12,16 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioPlayer, type Seek } from "./audio-player";
 
+/** Says that a recording ends where the server stopped, and what is left of it. */
+export function InterruptedNote({ recovered }: { recovered: boolean }) {
+  const { t } = useTranslation("live");
+  return (
+    <Alert severity={recovered ? "warning" : "error"} sx={{ mt: 0.75, py: 0, width: "fit-content" }}>
+      {t(recovered ? "recording_interrupted" : "recording_interrupted_empty")}
+    </Alert>
+  );
+}
+
 /** An entry of a list of recordings. Without a `file` it can be neither played, downloaded nor deleted. */
 export function RecordingRow({
   title,
@@ -18,6 +29,7 @@ export function RecordingRow({
   marks,
   details,
   problems = [],
+  interrupted = false,
   file,
   actions,
   playing,
@@ -32,6 +44,8 @@ export function RecordingRow({
   marks?: ReactNode;
   details: (string | null | false | undefined)[];
   problems?: string[];
+  /** Whether the server stopped meanwhile. The `file` holds what was saved until then. */
+  interrupted?: boolean;
   file?: { url: string; downloadUrl: string };
   /** Buttons that do not need the file. */
   actions?: ReactNode;
@@ -60,6 +74,7 @@ export function RecordingRow({
               {problem}
             </Typography>
           ))}
+          {interrupted && <InterruptedNote recovered={Boolean(file)} />}
         </Box>
         {(file || actions) && (
           <Box sx={{ display: "flex", ml: "auto" }}>

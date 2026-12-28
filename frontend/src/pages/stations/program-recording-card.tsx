@@ -236,7 +236,7 @@ function ProgramRecordingList({ stationId }: { stationId: string }) {
     const seconds = ended_at ? Math.round((Date.parse(ended_at) - Date.parse(started_at)) / 1000) : 0;
     const problems = [
       missing_ms > 0 && t("missing", { seconds: (missing_ms / 1000).toLocaleString(i18n.language) }),
-      recording.error && t("live:recording_error", { error: recording.error }),
+      recording.error && !recording.interrupted && t("live:recording_error", { error: recording.error }),
     ];
     return (
       <RecordingRow
@@ -245,6 +245,7 @@ function ProgramRecordingList({ stationId }: { stationId: string }) {
         running={ended_at ? undefined : t("running")}
         details={[ended_at && fmt(seconds), FORMAT_NAMES[format], formatBytes(bytes)]}
         problems={problems.filter((problem): problem is string => Boolean(problem))}
+        interrupted={recording.interrupted}
         file={
           ended_at
             ? {

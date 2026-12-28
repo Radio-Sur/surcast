@@ -287,7 +287,11 @@ pub enum ShowKind {
 pub struct Recording {
     pub format: AudioFormat,
     pub bytes: i64,
+    /// In English.
     pub error: Option<String>,
+    /// The error is that the server stopped. What was saved until then is
+    /// `available`.
+    pub interrupted: bool,
     /// Whether the file can be played: finished and not deleted.
     pub available: bool,
     /// `None` while it is running or unknown.

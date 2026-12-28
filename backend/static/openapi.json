@@ -2656,11 +2656,16 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "Why the recording ends early, in English. The part until then may still be `available`"
+              },
+              "interrupted": {
+                "type": "boolean",
+                "description": "The server stopped during this recording. Everything that had been saved until then was recovered and can be downloaded if it is `available`"
               },
               "available": {
                 "type": "boolean",
-                "description": "False while the recording is running and after it was deleted"
+                "description": "False while the recording is running, after it was deleted, and when nothing was saved"
               },
               "duration_ms": {
                 "type": [
@@ -2675,6 +2680,7 @@
               "format",
               "bytes",
               "error",
+              "interrupted",
               "available",
               "duration_ms"
             ]

@@ -91,8 +91,9 @@ pub(super) async fn list(
         }
         None => None,
     };
+    let recordings = repository::list(&db, station_id, period, per_page, (page - 1) * per_page).await?;
     Ok(Json(RecordingPage {
-        recordings: repository::list(&db, station_id, period, per_page, (page - 1) * per_page).await?,
+        recordings: recordings.into_iter().map(Into::into).collect(),
         total: repository::count(&db, station_id, period).await?,
         page,
         per_page,

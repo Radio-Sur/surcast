@@ -3,7 +3,9 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
 use tokio::fs::{self, File, OpenOptions};
@@ -16,8 +18,9 @@ use crate::broadcast::encoder::{EncodedStream, Encoder};
 use crate::broadcast::format::{AudioFormat, EncoderSpec};
 use crate::broadcast::{PcmBlock, CHANNELS, SAMPLE_RATE};
 
-/// Lost at most in a crash.
 const WRITE_BUFFER: usize = 32 * 1024;
+/// What is written this often survives a crash.
+const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 /// PostgreSQL and the broadcast itself may need the same disk.
 pub(crate) const MIN_FREE_BYTES: u64 = 1024 * 1024 * 1024;
 const LOW_SPACE: &str = "less than 1 GB is free on the disk of the recordings";
@@ -76,7 +79,8 @@ pub(crate) struct Recorder {
     writer: JoinHandle<Option<String>>,
     error: Option<String>,
     format: AudioFormat,
-    frames: u64,
+    /// Shared with the writer.
+    frames: Arc<AtomicU64>,
     root: PathBuf,
     /// Relative to `root`, ends in [`PARTIAL_SUFFIX`].
     partial: String,
@@ -103,12 +107,14 @@ impl Recorder {
 
     fn record_to(file: File, root: &Path, partial: String, spec: EncoderSpec) -> Result<Self, String> {
         let (encoder, stream) = Encoder::start(spec).map_err(|error| error.to_string())?;
+        let frames = Arc::<AtomicU64>::default();
+        let flac_length = (spec.format == AudioFormat::Flac).then(|| (root.join(&partial), frames.clone()));
         Ok(Self {
             encoder: Some(encoder),
-            writer: tokio::spawn(write(stream, file)),
+            writer: tokio::spawn(write(stream, file, flac_length)),
             error: None,
             format: spec.format,
-            frames: 0,
+            frames,
             root: root.to_owned(),
             partial,
         })
@@ -141,7 +147,7 @@ impl Recorder {
         if let Err(error) = encoder.push(block) {
             self.error = Some(error.to_string());
         } else if !self.writer.is_finished() {
-            self.frames += (block.size() / (CHANNELS * 2)) as u64;
+            self.frames.fetch_add((block.size() / (CHANNELS * 2)) as u64, Ordering::Relaxed);
             return true;
         }
         self.encoder = None;
@@ -156,8 +162,9 @@ impl Recorder {
         // A failed write also makes the encoder fail; the write is the cause.
         let mut error = written.or(self.error);
         let partial = self.root.join(&self.partial);
+        let frames = self.frames.load(Ordering::Relaxed);
         if error.is_none() && self.format == AudioFormat::Flac {
-            error = write_flac_length(&partial, self.frames)
+            error = write_flac_length(&partial, frames)
                 .await
                 .err()
                 .map(|error| format!("cannot complete the recording: {error}"));
@@ -177,13 +184,16 @@ impl Recorder {
             format: self.format,
             bytes,
             error,
-            duration_ms: is_whole.then(|| (self.frames * 1000 / u64::from(SAMPLE_RATE)) as i64),
+            duration_ms: is_whole.then(|| (frames * 1000 / u64::from(SAMPLE_RATE)) as i64),
         }
     }
 }
 
-async fn write(mut stream: EncodedStream, file: File) -> Option<String> {
+/// `flac_length` names the file whose header is kept up to date, and counts
+/// the frames that belong into it.
+async fn write(mut stream: EncodedStream, file: File, flac_length: Option<(PathBuf, Arc<AtomicU64>)>) -> Option<String> {
     let mut file = BufWriter::with_capacity(WRITE_BUFFER, file);
+    let mut flushed_at = Instant::now();
     while let Some(chunk) = stream.next().await {
         let result = match chunk {
             Ok(chunk) => file.write_all(&chunk).await.map_err(|error| write_error(&error)),
@@ -193,6 +203,17 @@ async fn write(mut stream: EncodedStream, file: File) -> Option<String> {
             // Keeps what still fits.
             let _ = file.flush().await;
             return Some(error);
+        }
+        if flushed_at.elapsed() >= FLUSH_INTERVAL {
+            flushed_at = Instant::now();
+            if let Err(error) = file.flush().await {
+                return Some(write_error(&error));
+            }
+            if let Some((path, frames)) = &flac_length {
+                // The header may not be there yet, and `finish` reports what
+                // stays wrong.
+                let _ = write_flac_length(path, frames.load(Ordering::Relaxed)).await;
+            }
         }
     }
     let finished = match file.flush().await {
@@ -320,6 +341,35 @@ mod tests {
         let stored = recorder.finish().await;
         let (_, announced) = duration_of(&dir.path().join(stored.path.unwrap()));
         assert_eq!(announced, Some(2.0));
+    }
+
+    #[tokio::test]
+    async fn a_crash_costs_the_last_seconds_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut recorders = Vec::new();
+        for format in AudioFormat::ALL {
+            recorders.push(start(dir.path(), "dj", format).await);
+        }
+        let mut ticks = tokio::time::interval(Duration::from_millis(20));
+        for _ in 0..160 {
+            ticks.tick().await;
+            for recorder in &mut recorders {
+                assert!(recorder.push(&tone(BLOCK_SAMPLES)));
+            }
+        }
+        // As the next start finds it, without anything being finished.
+        for recorder in &recorders {
+            let left = dir.path().join(format!("left.{}", recorder.format.extension()));
+            std::fs::copy(dir.path().join(&recorder.partial), &left).unwrap();
+            let (decoded, announced) = duration_of(&left);
+            assert!((1.5..=3.3).contains(&decoded), "{:?}: {decoded} of 3.2 s", recorder.format);
+            if recorder.format == AudioFormat::Flac {
+                assert!(
+                    (announced.unwrap() - decoded).abs() < 0.5,
+                    "{announced:?} s announced for {decoded} s"
+                );
+            }
+        }
     }
 
     #[tokio::test]

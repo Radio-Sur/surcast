@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::broadcast::format::{AudioFormat, Container, EncoderSpec};
 use crate::errors::AppError;
+use crate::live::recordings::is_interruption;
 
 const GIB: i64 = 1024 * 1024 * 1024;
 const SEGMENT_MINUTES: [i32; 5] = [15, 30, 60, 120, 180];
@@ -108,6 +109,24 @@ pub(super) struct ProgramFile {
     pub error: Option<String>,
 }
 
+#[derive(Serialize)]
+pub(super) struct ListedFile {
+    #[serde(flatten)]
+    file: ProgramFile,
+    /// The error is that the server stopped. What was saved until then is in
+    /// the file.
+    interrupted: bool,
+}
+
+impl From<ProgramFile> for ListedFile {
+    fn from(file: ProgramFile) -> Self {
+        Self {
+            interrupted: is_interruption(file.error.as_deref()),
+            file,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct ListQuery {
     pub page: Option<i64>,
@@ -118,7 +137,7 @@ pub(super) struct ListQuery {
 
 #[derive(Serialize)]
 pub(super) struct RecordingPage {
-    pub recordings: Vec<ProgramFile>,
+    pub recordings: Vec<ListedFile>,
     pub total: i64,
     pub page: i64,
     pub per_page: i64,

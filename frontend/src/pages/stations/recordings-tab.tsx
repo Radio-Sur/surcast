@@ -124,7 +124,10 @@ function ShowRecordings({ stationId }: { stationId: string }) {
           track_count !== null && t("shows:track_count", { count: track_count }),
           ...describeRecording(broadcast),
         ]}
-        problems={recording?.error ? [t("live:recording_error", { error: recording.error })] : []}
+        problems={
+          recording?.error && !recording.interrupted ? [t("live:recording_error", { error: recording.error })] : []
+        }
+        interrupted={recording?.interrupted}
         file={
           isPlayable(broadcast)
             ? { url: recordingUrl(stationId, id, token), downloadUrl: recordingUrl(stationId, id, token, true) }

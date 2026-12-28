@@ -5,6 +5,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::models::{Broadcast, LiveSettings, Recording, SaveLiveSettings, ScheduleEntry, ShowKind, Streamer};
+use super::recordings::is_interruption;
 use crate::broadcast::format::AudioFormat;
 use crate::errors::{AppError, DbResult};
 
@@ -553,6 +554,7 @@ impl From<BroadcastRow> for Broadcast {
             recording: row.recording_format.map(|format| Recording {
                 format,
                 bytes: row.recording_bytes,
+                interrupted: is_interruption(row.recording_error.as_deref()),
                 error: row.recording_error,
                 available,
                 duration_ms: row.recording_ms,
@@ -651,9 +653,10 @@ pub(super) async fn find_own_recording(db: &PgPool, streamer_id: Uuid, broadcast
         .db_error("failed to look up a recording of a DJ")
 }
 
-/// Forgets the file; the broadcast and the format of its recording stay.
+/// Forgets the file and what was wrong with it; the broadcast and the format of
+/// its recording stay.
 pub(super) async fn clear_recording(db: &PgPool, broadcast_id: Uuid) -> Result<(), AppError> {
-    sqlx::query("UPDATE live_broadcasts SET recording_path = NULL, recording_bytes = 0 WHERE id = $1")
+    sqlx::query("UPDATE live_broadcasts SET recording_path = NULL, recording_bytes = 0, recording_error = NULL WHERE id = $1")
         .bind(broadcast_id)
         .execute(db)
         .await

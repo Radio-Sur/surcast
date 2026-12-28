@@ -64,7 +64,14 @@ describe("RecordingsTab", () => {
   });
 
   it("marks the current show and explains missing recordings", async () => {
-    const recording = { format: "mp3" as const, bytes: 1024, error: null, available: false, duration_ms: null };
+    const recording = {
+      format: "mp3" as const,
+      bytes: 1024,
+      error: null,
+      interrupted: false,
+      available: false,
+      duration_ms: null,
+    };
     seedBroadcasts(
       fakeBroadcast({ streamer_name: "Now", ended_at: null, recording }),
       fakeBroadcast({ streamer_name: "Broken", recording: { ...recording, error: "disk full" } }),
@@ -75,6 +82,29 @@ describe("RecordingsTab", () => {
     expect(within(await row("Broken")).getByText("Recording error: disk full")).toBeInTheDocument();
     expect(within(await row("Expired")).getByText(/The file was deleted$/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Play the recording" })).not.toBeInTheDocument();
+  });
+
+  it("offers what was saved before the server stopped", async () => {
+    const recording = {
+      format: "mp3" as const,
+      bytes: 1024,
+      error: "The server stopped during this recording",
+      interrupted: true,
+      available: true,
+      duration_ms: null,
+    };
+    seedBroadcasts(
+      fakeBroadcast({ id: "b1", streamer_name: "Cut", recording }),
+      fakeBroadcast({ streamer_name: "Lost", recording: { ...recording, bytes: 0, available: false } }),
+    );
+    render(<RecordingsTab stationId="s1" />);
+    const cut = within(await row("Cut"));
+    expect(cut.getByRole("alert")).toHaveTextContent(/recovered and can be downloaded, but the end may be missing/);
+    expect(cut.getByRole("link", { name: "Download" })).toHaveAttribute("href", expect.stringContaining("download=1"));
+    const lost = within(await row("Lost"));
+    expect(lost.getByRole("alert")).toHaveTextContent(/before anything was saved/);
+    expect(lost.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Recording error/)).not.toBeInTheDocument();
   });
 
   it("filters by DJ and starts again from the first page", async () => {
@@ -111,7 +141,14 @@ describe("Shows of playlists", () => {
   const findSongs = (dialog: HTMLElement) => within(dialog).findAllByRole("button", { name: /Turn Me On|Second Song/ });
 
   it("tells what kind of show it was and how long its recording is", async () => {
-    const recording = { format: "flac" as const, bytes: 1024, error: null, available: true, duration_ms: 3_725_000 };
+    const recording = {
+      format: "flac" as const,
+      bytes: 1024,
+      error: null,
+      interrupted: false,
+      available: true,
+      duration_ms: 3_725_000,
+    };
     seedBroadcasts(
       fakeBroadcast({ ...evening, recording, recording_clean: true }),
       fakeBroadcast({ recording, recording_clean: false }),
@@ -130,7 +167,14 @@ describe("Shows of playlists", () => {
     { state: "never made", recording: null, details: /Songs: 3 · Not recorded$/ },
     {
       state: "deleted",
-      recording: { format: "mp3" as const, bytes: 1024, error: null, available: false, duration_ms: 5_400_000 },
+      recording: {
+        format: "mp3" as const,
+        bytes: 1024,
+        error: null,
+        interrupted: false,
+        available: false,
+        duration_ms: 5_400_000,
+      },
       details: /Songs: 3 · The file was deleted$/,
     },
   ])("lists what was played in a show whose recording was $state", async ({ recording, details }) => {
@@ -249,7 +293,14 @@ describe("Shows of playlists", () => {
   });
 
   it("says that the list of a running show still grows, and plays nothing yet", async () => {
-    const recording = { format: "mp3" as const, bytes: 1024, error: null, available: false, duration_ms: null };
+    const recording = {
+      format: "mp3" as const,
+      bytes: 1024,
+      error: null,
+      interrupted: false,
+      available: false,
+      duration_ms: null,
+    };
     seedBroadcasts(fakeBroadcast({ ...evening, id: "b1", ended_at: null, recording, track_count: 3 }));
     const { show, ...tracklist } = fakeTracklist();
     seedTracklist("b1", { ...tracklist, show: { ...show, ended_at: null } });

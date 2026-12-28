@@ -357,7 +357,8 @@
           "ended_at",
           "bytes",
           "missing_ms",
-          "error"
+          "error",
+          "interrupted"
         ],
         "properties": {
           "id": {
@@ -400,7 +401,11 @@
               "string",
               "null"
             ],
-            "description": "Why the file ends early"
+            "description": "Why the file ends early, in English. It can be downloaded nevertheless"
+          },
+          "interrupted": {
+            "type": "boolean",
+            "description": "The server stopped during this recording. Everything that had been saved until then was recovered"
           }
         }
       },

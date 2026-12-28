@@ -226,6 +226,10 @@ one of:
   were played over is not turned down. What is marked with *Keep in recordings*
   stays.
 
+When the server stops in the middle of a recording, even in a crash, everything
+up to about the last second is kept and can be downloaded after the next start.
+The same is true for recordings of the whole program.
+
 A **track list** notes which songs a show played and when, with or without a
 recording. Turn it on for a playlist or a DJ. It can be downloaded as a ZIP with
 `tracklist.json` and the covers, also while the show is still running. That is

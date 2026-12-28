@@ -67,6 +67,8 @@
   "recording_none": "Not recorded",
   "recording_missing": "The file was deleted",
   "recording_error": "Recording error: {{error}}",
+  "recording_interrupted": "The server stopped during this recording. Everything saved until then was recovered and can be downloaded, but the end may be missing.",
+  "recording_interrupted_empty": "The server stopped during this recording before anything was saved.",
   "play": "Play the recording",
   "hide_player": "Close the player",
   "download": "Download",

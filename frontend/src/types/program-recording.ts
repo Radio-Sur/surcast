@@ -27,6 +27,8 @@ export interface ProgramRecording {
   bytes: number;
   missing_ms: number;
   error: string | null;
+  /** The error is that the server stopped. What was saved until then is in the file. */
+  interrupted: boolean;
 }
 
 export interface PaginatedProgramRecordings {
