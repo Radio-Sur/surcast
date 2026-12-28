@@ -274,12 +274,12 @@ describe("QueueSection", () => {
     await choose(user, /Jingle set/, "Idents");
     await choose(user, /^Jingle( \*)?$/, "Old (switched off)");
     await user.click(screen.getByRole("button", { name: "Over the current audio" }));
-    const offset = screen.getByRole("spinbutton", { name: "Seconds before the end" });
+    const offset = screen.getByRole("spinbutton", { name: "Ends how many seconds before the end" });
     await user.clear(offset);
     expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
     await user.type(offset, "2.5");
     fireEvent.change(screen.getByRole("slider"), { target: { value: -20 } });
-    expect(screen.getByText("It ends 2.5 s before the end.")).toBeInTheDocument();
+    expect(screen.getByText("It ends 2.5 s before the end, or before the next song fades in.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() =>
       expect(bodies[1]).toEqual({

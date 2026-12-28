@@ -297,7 +297,7 @@ describe("jingle rules", () => {
     await user.click(screen.getByRole("button", { name: "Add rule" }));
     await user.click(screen.getByRole("button", { name: "Over the current audio" }));
     await choose(user, /Where/, "Over the end of the song");
-    const offset = screen.getByRole("spinbutton", { name: "Seconds before the end" });
+    const offset = screen.getByRole("spinbutton", { name: "Ends how many seconds before the end" });
     await user.clear(offset);
     await user.type(offset, "61");
     expect(screen.getByText("Enter a number from 0 to 60.")).toBeInTheDocument();
