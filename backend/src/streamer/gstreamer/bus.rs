@@ -7,6 +7,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::super::pipeline::{PipelineError, PipelineEvent, TrackKey, TrackMetadata};
 use super::branch::{Branch, BranchRegistry};
+use super::graph::MixPosition;
 use super::{ActivePlan, ReplaceCancellation};
 
 pub(super) fn is_element_or_child(src: &gst::Object, element: &gst::Element) -> bool {
@@ -141,6 +142,7 @@ pub(super) fn install(
     pipeline: &gst::Pipeline,
     clock_gate: &gst::Element,
     sink: &AppSink,
+    mixed: MixPosition,
     registry: Arc<Mutex<BranchRegistry>>,
     metadata: watch::Sender<Option<TrackMetadata>>,
     active: Arc<Mutex<Option<ActivePlan>>>,
@@ -206,6 +208,7 @@ pub(super) fn install(
     sink.set_callbacks(
         AppSinkCallbacks::builder()
             .eos(move |_| {
+                mixed.drained();
                 if let Some((generation, current)) = ended.lock().unwrap_or_else(|error| error.into_inner()).take() {
                     let _ = eos_events.send(PipelineEvent::CurrentEos { generation, current });
                 }

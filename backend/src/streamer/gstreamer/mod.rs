@@ -303,8 +303,39 @@ impl GStreamerPipeline {
         }
         self.force_stopped();
     }
+    /// Lets the end of the mix leave the buffers, if there is one: see
+    /// [`graph::MixPosition`]. What is left of the old song is heard before
+    /// the new one anyway.
+    async fn wait_for_the_end(&self, state: PipelineState, cancellation: &ReplaceCancellation) -> Result<(), PipelineError> {
+        if !self.mixed.is_draining() {
+            return Ok(());
+        }
+        // Nothing is read in a pause. More than the buffers hold otherwise.
+        let patience = if state == PipelineState::Playing { 500 } else { 0 };
+        for _ in 0..patience {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            if !self.mixed.is_draining() {
+                // The end that passed has nothing to do with the new songs.
+                cancellation.cancelled.store(false, Ordering::Release);
+                return Ok(());
+            }
+        }
+        Err(PipelineError::StalePlan)
+    }
+
     async fn replace_active(&self, plan: &PairPlan, cancellation: &ReplaceCancellation) -> Result<(), PipelineError> {
         let previous_state = self.snapshot.lock().unwrap_or_else(|error| error.into_inner()).state;
+        self.wait_for_the_end(previous_state, cancellation).await?;
+        if self.mixed.has_ended() {
+            // Not every version of GStreamer goes on behind an end.
+            self.output.close();
+            self.set_state(PipelineState::Stopped)?;
+            self.replace_initial(plan.clone(), cancellation).await?;
+            if previous_state == PipelineState::Paused {
+                self.set_playing(false).await?;
+            }
+            return Ok(());
+        }
         let mut candidates = vec![branch::attach_paused(
             &self.pipeline,
             &self.mixer,
@@ -888,6 +919,12 @@ impl PlaybackPipeline for GStreamerPipeline {
         };
         // The mixer waits for the candidate, whose gate is closed.
         let mixed = self.mixed.get();
+        if self.mixed.has_ended() {
+            // Too late for a short track: it is over in the mixer before
+            // anybody hears it. Its end brings the next one.
+            rollback(candidate);
+            return Err(PipelineError::StalePlan);
+        }
 
         let handover_at = {
             let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
@@ -1071,6 +1108,7 @@ impl GStreamerPipelineFactory {
             &pipeline,
             &clock_gate,
             &sink,
+            mixed.clone(),
             registry.clone(),
             metadata.clone(),
             active.clone(),
@@ -3930,6 +3968,75 @@ mod tests {
             let expected = first_step + index / samples_in_ms(10);
             assert_eq!(usize::from(step_of(*sample) as u16), expected, "{context}: sample {index}");
         }
+    }
+
+    /// Speech and jingles around ads can be shorter than what is mixed ahead of
+    /// the listeners: such an item is over in the mixer before it is heard.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn items_shorter_than_the_buffer_follow_each_other() {
+        const LEVELS: [i16; 6] = [8_000, 1_000, 2_000, 3_000, 4_000, 5_000];
+        for lengths_ms in [[2_500, 2_000, 1_870, 600, 300, 3_000], [2_500, 600, 600, 3_000, 300, 300]] {
+            let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+            let mut items = testsupport::queued_songs(&["a", "b", "c", "d", "e", "f"]);
+            for ((item, ms), level) in items.iter_mut().zip(lengths_ms).zip(LEVELS) {
+                let file = harness.inner.wav(Duration::from_millis(ms), level);
+                item.file_path = file.to_str().unwrap().to_owned();
+            }
+            let controller = crate::streamer::controller::test_controller(harness.inner.pipeline.clone(), items);
+            let events = harness.inner.take_events();
+            let runtime = StationRuntime::spawn(controller, events, Arc::new(RecordingDeck::default()));
+            runtime.play().await.unwrap();
+
+            // At the pace of the engine, and silence where nothing is delivered.
+            let blocks = lengths_ms.iter().sum::<u64>() / 20 + 75;
+            let mut audio = vec![0; blocks as usize * BLOCK_SAMPLES];
+            let mut ticks = tokio::time::interval(Duration::from_millis(20));
+            for block in audio.chunks_exact_mut(BLOCK_SAMPLES) {
+                ticks.tick().await;
+                harness.program.read(block);
+            }
+            let left: Vec<i16> = audio.into_iter().step_by(CHANNELS).collect();
+            let runs: Vec<(i16, u64)> = left
+                .chunk_by(|a, b| a == b)
+                .map(|run| (run[0], (run.len() as u64 * 1_000).div_ceil(SAMPLE_RATE.into())))
+                .collect();
+            let heard: Vec<(i16, u64)> = runs.iter().copied().filter(|(level, _)| *level != 0).collect();
+            let expected: Vec<(i16, u64)> = LEVELS.into_iter().zip(lengths_ms).collect();
+            assert_eq!(heard, expected, "{runs:?}");
+            // The program starts again after an item that was over too soon.
+            let last = runs.iter().rposition(|(level, _)| *level != 0).unwrap();
+            let pause = runs[1..last].iter().filter(|(level, _)| *level == 0).map(|(_, ms)| *ms).max();
+            assert!(pause.unwrap_or(0) < 500, "{runs:?}");
+            runtime.shutdown().await.unwrap();
+        }
+    }
+
+    /// The end of the last song is on its way through the buffer by then.
+    #[tokio::test]
+    #[ignore]
+    async fn a_skip_over_the_last_seconds_keeps_the_program_going() {
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let old = harness.inner.track(Duration::from_secs(2), 8_000, 0);
+        let new = harness.inner.track(Duration::from_secs(2), -8_000, 1);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline
+            .replace(initial_plan(1, old.clone(), None, TransitionPlan::Cut))
+            .await
+            .unwrap();
+        let mut audio = harness.read(samples_in_ms(500)).await;
+        testsupport::wait_for_timeout(Duration::from_secs(5), "the end of the mix", || pipeline.mixed.has_ended()).await;
+
+        let skip = tokio::spawn({
+            let pipeline = pipeline.clone();
+            async move { pipeline.replace(skip_plan(&old, new, None)).await }
+        });
+        audio.extend(harness.read(samples_in_ms(3_500)).await);
+        skip.await.unwrap().unwrap();
+        let (tail, start) = audio.split_at(samples_in_ms(2_000));
+        assert!(tail.iter().all(|sample| *sample == 8_000), "the old song is heard out");
+        assert!(start.iter().all(|sample| *sample == -8_000), "the new one follows from its start");
+        pipeline.stop().await.unwrap();
     }
 
     #[tokio::test]
