@@ -43,7 +43,7 @@ Copy `.env.example` to `.env` and adjust the values:
 | `SERVER_PORT`         | Backend port                                  | `3001`                      |
 | `MUSIC_DIR`           | Music library directory (original filenames, subfolders allowed) | `./music` |
 | `TTS_DIR`             | TTS clips and the managed Python environment; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.tts` |
-| `RECORDINGS_DIR`      | Recordings of live shows and of whole programs; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
+| `RECORDINGS_DIR`      | Recordings of shows and of whole programs; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
 | `JINGLES_DIR`         | Uploaded jingles                              | `<MUSIC_DIR>.jingles`       |
 | `BACKUP_DIR`          | Backups made in the panel                     | `<MUSIC_DIR>.backups`       |
 | `STEREO_TOOL_DIR`     | The Stereo Tool program and presets           | `<MUSIC_DIR>.stereotool`    |
@@ -168,8 +168,8 @@ password. The station has to be started; the queue waits until the show is over.
   by the length of the fade, so listeners hear the show from its first second.
 - **Transition after the show** fades the next song in under the end of the
   show.
-- **Recording** saves what the DJ sent, without songs or transitions. Recordings
-  are listed in the *Recordings* tab.
+- **Recording** saves what the DJ sent, without songs or transitions, see
+  [Recordings and track lists of shows](#recordings-and-track-lists-of-shows).
 - DJ accounts can be limited to a weekly schedule.
 
 DJs sign in at `/dj` with the same username and password; the *DJ* tab has the
@@ -192,6 +192,19 @@ stored in the file. Everything else in the file stays, and a song that is on air
 goes on playing. MP3, FLAC, OGG, Opus, M4A, AAC and WAV can be changed, WMA
 cannot. The server needs permission to write to the music folder.
 
+## Artists
+
+The artist of a song stays as it is written, for example `Oliver Heldens / Hi-Lo`,
+and that is what listeners see. Next to it Surcast keeps a list of everybody the
+text names, so the song is found, filtered and counted under each of them. When
+the list is wrong, correct it in the edit dialog of the song: click a name to
+change it, move it to the front to make it the main artist, or go back to the
+automatic list.
+
+Well-known names that look like several artists, such as *Earth, Wind & Fire*,
+stay whole. Administrators add others in *Administration → System* and can try
+there how a text is taken apart; lists corrected by hand never change with it.
+
 ## Duplicates
 
 *Songs → Duplicates* lists songs that are in the library more than once: files
@@ -200,6 +213,26 @@ title and length. Live versions and remixes count as other songs. Every file is
 examined once in the background, so after an upgrade the list grows for a while.
 Merging keeps one song in all playlists, stations and queues and deletes the
 files of the others; a song that is on air cannot be removed.
+
+## Recordings and track lists of shows
+
+Shows of DJs and runs of a playlist can be recorded, each to a file of its own in
+the *Recordings* tab. For DJs recording is turned on for the whole station, for
+a playlist in its settings. What listeners hear does not change. A recording is
+one of:
+
+- **full**: with jingles, speech and ads, as they were heard.
+- **clean**: only the show. Jingles, speech and ads are cut out, and music they
+  were played over is not turned down. What is marked with *Keep in recordings*
+  stays.
+
+A **track list** notes which songs a show played and when, with or without a
+recording. Turn it on for a playlist or a DJ. It can be downloaded as a ZIP with
+`tracklist.json` and the covers, also while the show is still running. That is
+all a web player needs to show the current song next to the recording: every song
+has its place in the file, also in a clean one. The format is described in the
+[API documentation](#api). Titles stay in the list when a song is deleted; its
+cover does not.
 
 ## Program recording
 
@@ -233,6 +266,11 @@ is heard alone in between; one that is not ready in time leaves the usual
 transition. Next to speech or an ad there is no such overlap. The music is turned
 down underneath unless you switch that off.
 
+Shows can be recorded without jingles and speech. What you mark with *Keep in
+recordings*, a rule, a whole set of jingles or a single item, stays in such a
+recording anyway, for example the opening of a show or the name of the next
+song.
+
 The **jingle deck** on the *Queue* tab plays a jingle the moment its button is
 pressed, over a song, a live DJ or silence, and turns everything else down
 meanwhile. The DJ hears it only on the stream, not in their own software.
@@ -245,6 +283,13 @@ Spots are heard in **ad breaks**, at fixed times or every few minutes, after the
 song that plays then. Each break takes the campaigns that are furthest behind
 for the day and never two spots of the same advertiser. Without a break no spot
 is heard.
+
+A break can open and close with a jingle, with speech from a TTS template, or
+with both, for example "advertising" and "after the ads". The jingles are
+outermost. The break never waits for speech: what is not ready in time is left
+out. Its length counts with that of the last speech from the same template, so a
+break can become longer than its limit. Long speech leaves less room for spots,
+but never takes the place of all of them.
 
 Only what listeners really heard counts, from 90% of a spot. A spot that was
 skipped or did not air because of a DJ is made up later the same day; what is
@@ -271,8 +316,9 @@ silent while the station is paused. Webhooks can tell you about both.
 Besides the library and playlists, AutoDJ and schedules can play **clocks**: a
 repeating order such as two hits, a jingle, one classic. **Rotations** mix songs
 of a playlist in every few songs, minutes, or once an hour. The same song,
-artist or album can be kept apart by a number of minutes. When nothing fits, the
-rules are relaxed, so the station never goes silent.
+artist or album can be kept apart by a number of minutes. Every artist of a song
+counts, not only the first. When nothing fits, the rules are relaxed, for the
+first artist of a song last, so the station never goes silent.
 
 The *Schedule* tab has two kinds of slots: events, for one date or repeating,
 and below them a weekly schedule for what plays at the same time every week.
@@ -369,7 +415,9 @@ the stream.
 - **Providers:** ElevenLabs (needs an API key and a voice), Edge TTS and gTTS.
   They are tried in the order set in the panel until one of them delivers.
 - **Text:** a template with tags such as `{{next.title}}`, or a Python script
-  that reads the `context` dictionary and prints the text.
+  that reads the `context` dictionary and prints the text. A song has its artists
+  as one text and as a list, so a template can greet them one by one or, with
+  `{{join next.artists ", " " and "}}`, as "A, B and C".
 - **Scripts run on the server with the privileges of the backend.** Only
   administrators can create templates and scripts. Do not paste code you do not
   trust.
