@@ -635,6 +635,7 @@
               "autocue",
               "off"
             ],
+            "default": "autocue",
             "description": "How one song follows another: `crossfade` always fades, `autocue` listens for quiet ends and starts, `off` plays one after the other"
           },
           "autocue_fade_max_ms": {

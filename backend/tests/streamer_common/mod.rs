@@ -507,7 +507,7 @@ impl BackendSession {
 impl StreamerTestApp {
     // ---- stations --------------------------------------------------------
 
-    /// Creates a station with the default API transition mode (crossfade).
+    /// Creates a station with the default API transition mode (autocue).
     pub async fn create_station(&self, name: &str, mount_name: &str) -> Result<TestStation, Box<dyn std::error::Error>> {
         self.create_station_with(name, mount_name, json!({})).await
     }

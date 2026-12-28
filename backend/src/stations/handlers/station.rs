@@ -20,7 +20,7 @@ use super::stream::resolve_station_id;
 use super::stream::StationLifecycleLocks;
 
 fn normalize_transition_mode(value: Option<String>) -> Result<TransitionMode, AppError> {
-    let mode = value.unwrap_or_else(|| TransitionMode::Crossfade.as_str().to_owned());
+    let mode = value.unwrap_or_else(|| TransitionMode::AutoCue.as_str().to_owned());
     TransitionMode::parse(&mode).ok_or_else(|| {
         AppError::bad_request(format!(
             "Invalid transition_mode '{mode}', expected one of: crossfade, autocue, off"

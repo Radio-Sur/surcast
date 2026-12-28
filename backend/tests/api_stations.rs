@@ -38,6 +38,14 @@ async fn test_create_station_returns_201(pool: PgPool) {
     assert_eq!(body["name"].as_str().unwrap(), "Test Station");
     assert_eq!(body["description"].as_str().unwrap(), "A test");
     assert!(!body["id"].as_str().unwrap().is_empty());
+    assert_eq!(body["transition_mode"], "autocue");
+
+    let resp = server
+        .post("/api/stations")
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .json(&json!({"name": "Chosen", "transition_mode": "crossfade"}))
+        .await;
+    assert_eq!(resp.json::<serde_json::Value>()["transition_mode"], "crossfade");
 }
 
 #[sqlx::test(migrations = "./migrations")]

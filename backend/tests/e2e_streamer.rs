@@ -677,7 +677,13 @@ async fn auto_dj_keeps_songs_ahead_with_crossfade_handovers() {
     // configured songs_ahead minimum and nothing tops it up. The queue must
     // be refilled at every handover so upcoming stays at songs_ahead.
     run_streamer_test(async |app| {
-        let station = app.create_station("Crossfade keep-ahead", "crossfade-keep-ahead").await?;
+        let station = app
+            .create_station_with(
+                "Crossfade keep-ahead",
+                "crossfade-keep-ahead",
+                serde_json::json!({"transition_mode": "crossfade"}),
+            )
+            .await?;
         let tones = [
             (330.0, "ka A"),
             (440.0, "ka B"),
