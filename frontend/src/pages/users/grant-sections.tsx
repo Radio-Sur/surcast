@@ -17,6 +17,8 @@ interface Texts {
   everyHelp: string;
   single: string;
   singleHelp: string;
+  /** Instead of `singleHelp` while there is nothing to choose from. */
+  none: string;
   /** Why some permissions of a single one are locked. */
   inherits: string;
   add: string;
@@ -65,7 +67,7 @@ export function GrantSections<P extends Permission>({
           {texts.single}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {texts.singleHelp}
+          {objects?.length === 0 ? texts.none : texts.singleHelp}
         </Typography>
       </Box>
       {grants.map(({ id, permissions }) => (

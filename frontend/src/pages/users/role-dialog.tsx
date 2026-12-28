@@ -132,6 +132,7 @@ export function RoleDialog({ role, onClose }: { role: Role | null; onClose: () =
             inherits: t("section_playlist_inherits"),
             add: t("playlist_add"),
             choose: t("playlist_choose"),
+            none: t("playlist_none"),
             remove: t("playlist_remove"),
           }}
           groups={PLAYLIST_PERMISSION_GROUPS}
@@ -151,6 +152,7 @@ export function RoleDialog({ role, onClose }: { role: Role | null; onClose: () =
             inherits: t("section_station_inherits"),
             add: t("station_add"),
             choose: t("station_choose"),
+            none: t("station_none"),
             remove: t("station_remove"),
           }}
           groups={STATION_PERMISSION_GROUPS}

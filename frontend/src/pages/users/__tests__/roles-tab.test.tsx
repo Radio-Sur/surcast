@@ -162,6 +162,16 @@ describe("Role editor", () => {
     await waitFor(() => expect(sent).toHaveBeenCalledWith(expect.objectContaining({ stations: [] })));
   });
 
+  it("says why there is no playlist to choose", async () => {
+    server.use(http.get("/api/playlists", () => HttpResponse.json([])));
+    const user = await openRoles();
+    await user.click(await screen.findByText("New role", undefined, { timeout: 5000 }));
+    expect(await screen.findByText(/^There are no playlists yet/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Add a playlist")).not.toBeInTheDocument();
+    expect(await screen.findByLabelText("Add a station")).toBeInTheDocument();
+    expect(screen.queryByText(/^There are no stations yet/)).not.toBeInTheDocument();
+  });
+
   it("explains a taken name and keeps the form", async () => {
     const user = await openRoles();
     await user.click(await screen.findByText("New role", undefined, { timeout: 5000 }));
