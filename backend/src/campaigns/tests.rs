@@ -11,13 +11,14 @@ use uuid::Uuid;
 use super::plays::{self, AdLog};
 use super::repository;
 use crate::blocks::plan::Playback;
+use crate::blocks::queue::before_cut;
 use crate::blocks::worker::{Worker, WorkerContext};
 use crate::listeners::ListenersState;
 use crate::stations::queue_repo::{begin_queue_change, find_queue_items, settle_queue};
 use crate::stations::repository::find_station_song_info;
 use crate::stats::history::PlayHistory;
 use crate::streamer::SongInfo;
-use crate::tts::TtsService;
+use crate::tts::{queue as speech_queue, repository as templates, TtsService};
 
 /// Seconds after noon.
 fn noon(seconds: i64) -> DateTime<Local> {
@@ -92,12 +93,82 @@ impl Station {
         .unwrap()
     }
 
+    /// Speech around the spots, from templates called `Hello` and `Bye`.
+    async fn speak(&self) -> [Uuid; 2] {
+        let mut ids = [Uuid::nil(); 2];
+        for (id, name) in ids.iter_mut().zip(["Hello", "Bye"]) {
+            *id = sqlx::query_scalar("INSERT INTO tts_templates (name, kind, content) VALUES ($1, 'handlebars', 'Hi') RETURNING id")
+                .bind(name)
+                .fetch_one(&self.db)
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE station_ad_breaks SET opening_template_id = $1, closing_template_id = $2")
+            .bind(ids[0])
+            .bind(ids[1])
+            .execute(&self.db)
+            .await
+            .unwrap();
+        ids
+    }
+
+    /// All speech in the queue is made, but not that of the template `failed`.
+    async fn render(&self, failed: &str) {
+        sqlx::query(
+            "WITH clip AS (INSERT INTO tts_clips (cache_key, provider, text, file_path, duration_ms)
+                           VALUES ('hi', 'edge', 'Hi', '/tts/hi.mp3', 4000) RETURNING id)
+             UPDATE tts_blocks b SET status = CASE WHEN t.name = $1 THEN 'failed' ELSE 'ready' END,
+                                     clip_id = CASE WHEN t.name = $1 THEN NULL ELSE clip.id END
+             FROM clip, tts_templates t WHERE t.id = b.template_id",
+        )
+        .bind(failed)
+        .execute(&self.db)
+        .await
+        .unwrap();
+    }
+
+    /// What playback finds to play, in order.
+    async fn audible(&self) -> String {
+        let songs = find_station_song_info(&self.db, self.id, "/music").await.unwrap();
+        let titles: Vec<String> = songs.into_iter().filter(|song| song.playable).map(|song| song.title).collect();
+        titles.join(" ")
+    }
+
+    /// The spot `Sale` of another campaign. Both are equally far behind, and
+    /// this one comes first because of its id.
+    async fn second_spot(&self) {
+        let id = Uuid::from_u128(1);
+        sqlx::query(
+            "INSERT INTO station_campaigns (id, station_id, name, advertiser, starts_on, ends_on, plays_per_day, created_at)
+             VALUES ($1, $2, 'Summer', 'Bolt', '2026-01-01', '2027-01-01', 1, '2026-01-01')",
+        )
+        .bind(id)
+        .bind(self.id)
+        .execute(&self.db)
+        .await
+        .unwrap();
+        self.jingle("Sale", 30_000, Some(id)).await;
+    }
+
+    /// Takes the break out of the queue and makes it due again, as if it had
+    /// never been there.
+    async fn reset_break(&self) {
+        for query in [
+            "DELETE FROM station_queue WHERE song_id IS NULL",
+            "UPDATE station_ad_breaks SET last_fired_at = '2026-01-01'",
+            "UPDATE station_jingles SET last_queued_at = NULL",
+        ] {
+            sqlx::query(query).execute(&self.db).await.unwrap();
+        }
+    }
+
     /// The rows that have not been played, the one on air first.
     async fn rows(&self) -> Vec<(Uuid, String)> {
         sqlx::query_as(
-            "SELECT sq.id, COALESCE(s.title, j.name) FROM station_queue sq JOIN stations st ON st.id = sq.station_id
+            "SELECT sq.id, COALESCE(s.title, j.name, t.name) FROM station_queue sq JOIN stations st ON st.id = sq.station_id
              LEFT JOIN songs s ON s.id = sq.song_id LEFT JOIN jingle_blocks b ON b.queue_item_id = sq.id
              LEFT JOIN station_jingles j ON j.id = b.jingle_id
+             LEFT JOIN tts_blocks tb ON tb.queue_item_id = sq.id LEFT JOIN tts_templates t ON t.id = tb.template_id
              WHERE sq.station_id = $1 AND sq.id <> ALL(st.consumed_queue_item_ids) ORDER BY sq.position",
         )
         .bind(self.id)
@@ -335,4 +406,166 @@ async fn a_stored_break_stays_together_and_leaves_as_a_whole(db: PgPool) {
     // Nor do the jingles play when a break has nothing between them.
     station.plan(noon(900), true).await;
     assert_eq!(station.layout().await, "a d b c");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_break_with_jingles_and_speech_airs_in_order(db: PgPool) {
+    let mut station = Station::new(db).await;
+    let opening = station.jingle("Open", 4_000, None).await;
+    let closing = station.jingle("Close", 4_000, None).await;
+    station.speak().await;
+    sqlx::query("UPDATE station_ad_breaks SET opening_set_id = $1, closing_set_id = $2, max_seconds = 120")
+        .bind(opening)
+        .bind(closing)
+        .execute(&station.db)
+        .await
+        .unwrap();
+    station.second_spot().await;
+
+    station.plan(noon(0), true).await;
+    let layout = "a Open Hello Sale Ad Bye Close b c d";
+    assert_eq!(station.layout().await, layout);
+    let rows = station.rows().await;
+    let queue = find_queue_items(&station.db, station.id, None).await.unwrap();
+    let of_break = queue.iter().filter(|item| {
+        let in_speech = item.tts.as_ref().is_some_and(|speech| speech.ad_break);
+        in_speech || item.jingle.as_ref().is_some_and(|jingle| jingle.ad_break)
+    });
+    assert_eq!(of_break.count(), 6);
+
+    // Nothing waits for speech that is not made yet.
+    assert_eq!(station.audible().await, "a Open Sale Ad Close b c d");
+    station.render("").await;
+    assert_eq!(station.audible().await, layout);
+
+    // As after a restart: the plan is read from the database.
+    station.plan(noon(60), true).await;
+    assert_eq!(station.rows().await, rows);
+    assert_eq!(station.audible().await, layout);
+
+    let hello = station.info("Hello").await;
+    PlayHistory::new(station.db.clone(), station.id).begin_item(&hello).await;
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM play_history")
+        .fetch_all(&station.db)
+        .await
+        .unwrap();
+    assert_eq!(kinds, ["tts"]);
+    station.log.begin(&hello, 0, noon(184).to_utc()).await;
+    assert!(station.completed().await.is_empty(), "speech is no proof of play");
+
+    station.advance("Bye").await;
+    station.plan(noon(250), true).await;
+    assert_eq!(station.layout().await, "Bye Close b c d");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_break_airs_without_speech_that_failed(db: PgPool) {
+    let station = Station::new(db).await;
+    station.speak().await;
+    station.plan(noon(0), true).await;
+    assert_eq!(station.layout().await, "a Hello Ad Bye b c d");
+    station.render("Hello").await;
+    assert_eq!(station.audible().await, "a Ad Bye b c d");
+    station.advance("Ad").await;
+    station.plan(noon(180), true).await;
+    assert_eq!(station.audible().await, "a Ad Bye b c d");
+
+    // Speech that is late goes with its spots, and comes with the next ones.
+    station.reset_break().await;
+    station.advance("b").await;
+    station.plan(noon(180), true).await;
+    assert_eq!(station.layout().await, "b Hello Ad Bye c d");
+    station.plan(noon(3_600), false).await;
+    assert_eq!(station.layout().await, "b c d");
+    station.plan(noon(3_700), true).await;
+    assert_eq!(station.layout().await, "b Hello Ad Bye c d");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn long_speech_takes_the_place_of_spots_but_never_of_all(db: PgPool) {
+    let station = Station::new(db).await;
+    station.second_spot().await;
+    station.speak().await;
+    // The spots have 30 seconds each. Unknown speech is expected to have five.
+    let (both, one) = ("a Hello Sale Ad Bye b c d", "a Hello Sale Bye b c d");
+    for (last_clip_ms, max_seconds, expected) in [
+        (None, 70, both),
+        (None, 69, one),
+        (Some(15_000), 90, both),
+        (Some(15_000), 89, one),
+        // Nothing fits beside it, so only the spots count.
+        (Some(35_000), 60, both),
+        (Some(35_000), 59, one),
+        (Some(35_000), 29, "a b c d"),
+    ] {
+        station.reset_break().await;
+        sqlx::query("UPDATE tts_templates SET last_clip_ms = $1")
+            .bind(last_clip_ms)
+            .execute(&station.db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE station_ad_breaks SET max_seconds = $1")
+            .bind(max_seconds)
+            .execute(&station.db)
+            .await
+            .unwrap();
+        station.plan(noon(0), true).await;
+        assert_eq!(station.layout().await, expected, "{last_clip_ms:?} in {max_seconds} s");
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_deleted_template_leaves_the_break_and_the_queue(db: PgPool) {
+    let station = Station::new(db).await;
+    let ids = station.speak().await;
+    station.plan(noon(0), true).await;
+    for (id, expected) in ids.into_iter().zip(["a Ad Bye b c d", "a Ad b c d"]) {
+        let mut tx = station.db.begin().await.unwrap();
+        assert_eq!(speech_queue::remove_template_blocks(&mut tx, id).await.unwrap(), [station.id]);
+        templates::delete_template(&mut tx, id).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(station.layout().await, expected);
+    }
+    station.reset_break().await;
+    station.plan(noon(0), true).await;
+    assert_eq!(station.layout().await, "a Ad b c d");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_break_with_speech_leaves_the_queue_as_a_whole(db: PgPool) {
+    let station = Station::new(db).await;
+    station.speak().await;
+    sqlx::query("UPDATE station_ad_breaks SET every_minutes = NULL, times = '{12:02}'")
+        .execute(&station.db)
+        .await
+        .unwrap();
+    let full = "a Hello Ad Bye b c d";
+    station.plan(noon(0), true).await;
+    assert_eq!(station.layout().await, full);
+
+    // A slot cuts the song a minute before the time of the break.
+    let on_air = station.find("a").await;
+    let mut tx = begin_queue_change(&station.db, station.id).await.unwrap();
+    before_cut(&mut tx, station.id, on_air, noon(60).to_utc()).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(station.layout().await, "a b c d");
+    station.plan(noon(60), true).await;
+    assert_eq!(station.layout().await, full);
+
+    let ad_break = repository::list_breaks(&station.db, station.id).await.unwrap().remove(0);
+    let mut tx = begin_queue_change(&station.db, station.id).await.unwrap();
+    repository::update_break(&mut tx, station.id, ad_break.id, &ad_break.settings)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(station.layout().await, "a b c d");
+
+    // Once its speech is on air, it is heard to its end.
+    station.reset_break().await;
+    station.plan(noon(0), true).await;
+    station.advance("Hello").await;
+    let mut tx = begin_queue_change(&station.db, station.id).await.unwrap();
+    repository::delete_break(&mut tx, station.id, ad_break.id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(station.layout().await, "Hello Ad Bye b c d");
 }

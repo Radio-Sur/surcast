@@ -111,6 +111,7 @@ pub struct StationSongResponse {
     pub song_id: Uuid,
     pub title: String,
     pub artist: String,
+    pub artists: Vec<String>,
     pub album: String,
     pub duration: i32,
     pub has_cover: bool,
@@ -146,6 +147,8 @@ pub struct QueueItemResponse {
     pub position: i32,
     pub title: String,
     pub artist: String,
+    /// Empty for blocks.
+    pub artists: Vec<String>,
     pub album: String,
     pub duration: i32,
     pub has_cover: bool,
@@ -192,6 +195,8 @@ pub struct QueueBlockResponse {
     pub placement: Placement,
     #[serde(flatten)]
     pub play: PlaySettings,
+    /// Whether it opens or closes an ad break, whose rows stay together.
+    pub ad_break: bool,
     pub status: BlockStatus,
     pub text: Option<String>,
     pub provider: Option<ProviderKind>,

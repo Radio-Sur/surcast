@@ -3,7 +3,7 @@
     "/songs/duplicates": {
       "get": {
         "summary": "Find songs that are in the library twice",
-        "description": "Groups of songs with identical audio (`same_audio`), and of songs with the same artist and title whose length differs by at most two seconds (`similar`). Case, accents, punctuation and guests (\"feat.\") do not matter; a remix or a live version is another song. A song is in one group only. The audio of new songs is examined in the background.",
+        "description": "Groups of songs with identical audio (`same_audio`), and of songs with the same artist and title whose length differs by at most two seconds (`similar`). Case, accents, punctuation, the order of the artists and guests (\"feat.\") do not matter; a remix or a live version is another song. A song is in one group only. The audio of new songs is examined in the background.",
         "tags": [
           "Songs"
         ],
@@ -184,6 +184,7 @@
           "id",
           "title",
           "artist",
+          "artists",
           "album",
           "duration",
           "file_path",
@@ -210,6 +211,13 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everybody in the credit, the main artist first"
           },
           "album": {
             "type": "string"

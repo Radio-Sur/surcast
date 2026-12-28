@@ -1,0 +1,414 @@
+{
+  "paths": {
+    "/stations/{id}/broadcasts/{broadcast_id}/tracklist": {
+      "get": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "getTracklist",
+        "summary": "Get the track list of a show",
+        "description": "The same document as `tracklist.json` in the archive below, where the format is explained. Here `cover` is always null, because there are no files next to the document.\n\nIt also works while the show is still running and then contains what has played so far.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "broadcast_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the broadcast"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The songs of the show and when they played",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tracklist"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or `TRACKLIST_NOT_KEPT`: the show has no track list, because it was not turned on for its playlist or DJ"
+          }
+        }
+      }
+    },
+    "/stations/{id}/broadcasts/{broadcast_id}/tracklist/zip": {
+      "get": {
+        "tags": [
+          "Live"
+        ],
+        "operationId": "downloadTracklist",
+        "summary": "Download the track list of a show with covers",
+        "description": "Everything a web player needs to show, next to a recording, which song is playing. The ZIP contains:\n\n| Entry | Content |\n| --- | --- |\n| `tracklist.json` | The document described by the schema `Tracklist`, in UTF-8. Always the first entry |\n| `covers/<name>.<jpg, png, webp, ...>` | The covers, as they are in the audio files. The name comes from the content, so songs with the same picture share one file. The folder is missing when no song has a cover |\n\nNo other request is needed. `timeline` lists every moment a song played, in order, and `track` leads to its description in `tracks`:\n\n```js\nconst list = JSON.parse(tracklistJson);\n\n// What is heard at this second of the recording?\nfunction trackAt(seconds) {\n  const ms = seconds * 1000;\n  const entry = list.timeline.findLast((entry) => entry.offset_ms !== null && entry.offset_ms <= ms);\n  if (!entry || (entry.end_offset_ms !== null && entry.end_offset_ms <= ms)) return null; // no song\n  return list.tracks[entry.track]; // title, artists, cover, ...\n}\n\naudio.addEventListener(\"timeupdate\", () => show(trackAt(audio.currentTime)));\n```\n\n**Clock or recording.** `at` and `until` are the moments on the clock when listeners heard the song. `offset_ms` and `end_offset_ms` are the places in the recording file. Use the offsets to seek, and never compute them from the clock: jingles, speech and ads are cut out of a *clean* recording (`show.recording.clean`), so everything after a cut comes earlier in the file than `at` minus `show.started_at`. The offsets already take the cuts into account.\n\n**Gaps.** Only songs are listed. Between two entries there may be time without a song: speech, jingles, ads, a pause.\n\n**Ids.** The keys of `tracks` are only valid inside one document. The next download may number the same songs differently. To recognize a song across documents, use `song_id`.\n\n**Versions.** Check `format` and `version`. New fields may appear without a new version, so ignore what you do not know. `version` grows when programs written for the version before could no longer read the document correctly.\n\nThe archive is made for each request, with the covers the songs have now. Titles and artists are kept with the show and stay when a song is deleted. While the show is still running, the archive contains what has played so far.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          },
+          {
+            "name": "broadcast_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "`id` of the broadcast"
+          },
+          {
+            "$ref": "#/components/parameters/Token"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archive. `Content-Disposition` suggests a name with the show and its date",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or `TRACKLIST_NOT_KEPT`: the show has no track list, because it was not turned on for its playlist or DJ"
+          },
+          "409": {
+            "description": "`BACKUP_NO_SPACE`: less than 1 GB is free on the disk of the recordings, where the archive is put together"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Tracklist": {
+        "type": "object",
+        "description": "Which songs a show played, and when. Values that are not known are null; no field is ever left out. All moments are RFC 3339 in UTC with milliseconds.",
+        "required": [
+          "format",
+          "version",
+          "station",
+          "show",
+          "tracks",
+          "timeline"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "surcast-tracklist",
+            "description": "Tells this format apart from others"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Grows only with changes that programs written for the version before cannot cope with. New fields do not count",
+            "example": 1
+          },
+          "station": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "slug"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string",
+                "description": "The name as it appears in addresses"
+              }
+            }
+          },
+          "show": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "started_at",
+              "ended_at",
+              "recording"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "`id` of the broadcast, also in the address of its recording"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "playlist"
+                ],
+                "description": "`live`: a DJ was on air. `playlist`: a playlist was played"
+              },
+              "name": {
+                "type": "string",
+                "description": "Name of the DJ or of the playlist"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Null while the show is running"
+              },
+              "recording": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The recording the offsets belong to. Null when the show was not recorded. The file itself may have been deleted since",
+                "required": [
+                  "format",
+                  "duration_ms",
+                  "clean"
+                ],
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "mp3",
+                      "aac",
+                      "vorbis",
+                      "opus",
+                      "flac"
+                    ]
+                  },
+                  "duration_ms": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "int64",
+                    "description": "Length of the file. Null while it is being recorded, or when it is not known"
+                  },
+                  "clean": {
+                    "type": "boolean",
+                    "description": "True when jingles, speech and ads were left out, except those marked to stay. The file is then shorter than the show"
+                  }
+                }
+              }
+            }
+          },
+          "tracks": {
+            "type": "object",
+            "description": "Every song once, by an id that is only valid inside this document. The ids are numbers as text, in the order the songs first played. Empty when no song played",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TracklistTrack"
+            }
+          },
+          "timeline": {
+            "type": "array",
+            "description": "Every time a song played, in order. A song that played twice has two entries with the same `track`",
+            "items": {
+              "$ref": "#/components/schemas/TracklistEntry"
+            }
+          }
+        },
+        "example": {
+          "format": "surcast-tracklist",
+          "version": 1,
+          "station": {
+            "id": "0b5c7d1e-9a34-4a52-8f0e-3f6d2f6f1c11",
+            "name": "My Radio",
+            "slug": "my-radio"
+          },
+          "show": {
+            "id": "5a0e4c1b-7f0d-4a38-9a55-0f8f3b7c2d10",
+            "kind": "playlist",
+            "name": "Evening",
+            "started_at": "2026-12-28T20:00:00.000Z",
+            "ended_at": "2026-12-28T20:09:40.000Z",
+            "recording": {
+              "format": "mp3",
+              "duration_ms": 560000,
+              "clean": true
+            }
+          },
+          "tracks": {
+            "1": {
+              "title": "Turn Me On",
+              "artist": "Oliver Heldens / Hi-Lo",
+              "artists": [
+                "Oliver Heldens",
+                "Hi-Lo"
+              ],
+              "album": "",
+              "duration_ms": 180000,
+              "cover": "covers/3f2a9c0d5be1746f.jpg",
+              "song_id": "e2c1a9b4-6d0f-4d0b-9c55-1f0b7a3e8d21"
+            },
+            "2": {
+              "title": "Midnight Signal",
+              "artist": "Paper Lanterns",
+              "artists": [
+                "Paper Lanterns"
+              ],
+              "album": "Harbour Lights",
+              "duration_ms": 200000,
+              "cover": null,
+              "song_id": "9d3b1f60-2c5e-4c0f-8a0f-6a1f4c7e9b32"
+            }
+          },
+          "timeline": [
+            {
+              "at": "2026-12-28T20:00:00.000Z",
+              "until": "2026-12-28T20:03:00.000Z",
+              "offset_ms": 0,
+              "end_offset_ms": 180000,
+              "track": "1"
+            },
+            {
+              "at": "2026-12-28T20:03:20.000Z",
+              "until": "2026-12-28T20:06:40.000Z",
+              "offset_ms": 180000,
+              "end_offset_ms": 380000,
+              "track": "2"
+            },
+            {
+              "at": "2026-12-28T20:06:40.000Z",
+              "until": "2026-12-28T20:09:40.000Z",
+              "offset_ms": 380000,
+              "end_offset_ms": 560000,
+              "track": "1"
+            }
+          ]
+        }
+      },
+      "TracklistTrack": {
+        "type": "object",
+        "description": "A song as it was in the library when it last played in this show",
+        "required": [
+          "title",
+          "artist",
+          "artists",
+          "album",
+          "duration_ms",
+          "cover",
+          "song_id"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string",
+            "description": "All artists in one line, as people should read it. Empty when unknown"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same artists one by one, the main one first. Empty when unknown"
+          },
+          "album": {
+            "type": "string",
+            "description": "Empty when unknown"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Length of the whole song. It may have played shorter, see `timeline`"
+          },
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the picture inside the ZIP. Null when the song has none or is gone, and always null in the document without the ZIP",
+            "example": "covers/3f2a9c0d5be1746f.jpg"
+          },
+          "song_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`id` in the library, the same in every document. The song may have been deleted since. Null when only the title is known, for example from the software of a DJ"
+          }
+        }
+      },
+      "TracklistEntry": {
+        "type": "object",
+        "required": [
+          "at",
+          "until",
+          "offset_ms",
+          "end_offset_ms",
+          "track"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the song began on air"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ended on air. Null while it is playing"
+          },
+          "offset_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where the song begins in the recording file, in milliseconds from its start, with everything that was cut out already taken into account. Null without a recording"
+          },
+          "end_offset_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where it ends in the recording file. Null without a recording and while the song is playing"
+          },
+          "track": {
+            "type": "string",
+            "description": "Key of the song in `tracks`",
+            "example": "1"
+          }
+        }
+      }
+    }
+  }
+}

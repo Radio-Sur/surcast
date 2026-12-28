@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAppConfig } from "@/hooks/use-config";
+import { useStations } from "@/hooks/use-stations";
 import { mountsService } from "@/lib/services/mounts";
 import type { SaveMount } from "@/types/mounts";
 
@@ -18,8 +19,15 @@ export function useMountFormats(stationId: string) {
   return useQuery({
     queryKey: ["mount-formats", stationId],
     queryFn: () => mountsService.formats(stationId),
+    enabled: !!stationId,
     staleTime: Number.POSITIVE_INFINITY,
   });
+}
+
+/** The formats a playlist can be recorded in. Every station offers the same, so any will do. */
+export function useRecordingFormats() {
+  const { data: stations } = useStations();
+  return useMountFormats(stations?.[0]?.id ?? "");
 }
 
 /** Creates a mount, or updates the one with the given `id`. */

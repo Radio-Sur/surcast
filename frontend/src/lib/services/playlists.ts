@@ -3,9 +3,9 @@ import type { HttpClient } from "@/lib/http-client";
 import type {
   PaginatedPlaylistSongs,
   Playlist,
-  PlaylistMode,
   PlaylistSong,
   PlaylistUsage,
+  SavePlaylist,
   SongSelections,
 } from "@/types";
 
@@ -13,10 +13,8 @@ export function createPlaylistsService(client: HttpClient) {
   return {
     list: () => client.get<Playlist[]>("/playlists"),
     get: (id: string) => client.get<Playlist>(`/playlists/${id}`),
-    create: (data: { name: string; description?: string; mode?: PlaylistMode }) =>
-      client.post<Playlist>("/playlists", data),
-    update: (id: string, data: { name?: string; description?: string; mode?: PlaylistMode }) =>
-      client.put<Playlist>(`/playlists/${id}`, data),
+    create: (data: SavePlaylist) => client.post<Playlist>("/playlists", data),
+    update: (id: string, data: Partial<SavePlaylist>) => client.put<Playlist>(`/playlists/${id}`, data),
     delete: (id: string) => client.delete(`/playlists/${id}`),
     usage: (id: string) => client.get<PlaylistUsage>(`/playlists/${id}/usage`),
     getSongs: (id: string, params?: { page?: number; per_page?: number }) => {

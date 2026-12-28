@@ -1,5 +1,6 @@
 import { setupServer } from "msw/node";
 import { apiKeysHandlers } from "./handlers/api-keys";
+import { artistsHandlers } from "./handlers/artists";
 import { authHandlers } from "./handlers/auth";
 import { autoDjHandlers } from "./handlers/auto-dj";
 import { backupsHandlers } from "./handlers/backups";
@@ -31,6 +32,7 @@ import { webhooksHandlers } from "./handlers/webhooks";
 export const server = setupServer(
   ...authHandlers,
   ...stationsHandlers,
+  ...artistsHandlers,
   ...songsHandlers,
   ...filesHandlers,
   ...playlistsHandlers,

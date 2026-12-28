@@ -12,6 +12,7 @@ function makeStatus(overrides: Partial<import("@/types").StreamStatus> = {}): im
     elapsed: 0,
     title: "",
     artist: "",
+    artists: [],
     duration: 300,
     live: null,
     recovering: false,

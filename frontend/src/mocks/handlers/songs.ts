@@ -56,10 +56,14 @@ export const songsHandlers = [
   }),
 
   http.put("/api/songs/:id", async ({ params, request }) => {
-    const body = (await request.json()) as Partial<ReturnType<typeof fakeSong>>;
+    const { artists, ...body } = (await request.json()) as Partial<ReturnType<typeof fakeSong>>;
     const existing = songs.get(params.id as string);
     if (!existing) return HttpResponse.json({ error: "Not found" }, { status: 404 });
     const updated = { ...existing, ...body, updated_at: new Date().toISOString() };
+    if (artists?.length) Object.assign(updated, { artists, artists_source: "manual" });
+    else if (artists || updated.artist !== existing.artist) {
+      Object.assign(updated, { artists: updated.artist ? [updated.artist] : [], artists_source: "text" });
+    }
     songs.set(params.id as string, updated);
     return HttpResponse.json(updated);
   }),

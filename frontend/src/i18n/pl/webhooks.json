@@ -152,6 +152,7 @@
   "tag_station": "Nazwa stacji",
   "tag_title": "Tytuł utworu lub audycji",
   "tag_artist": "Wykonawca albo nazwa DJ-a",
+  "tag_artists": "Wszyscy wykonawcy utworu, po przecinku",
   "tag_album": "Album",
   "tag_playlist": "Playlista, z której pochodzi utwór",
   "tag_kind": "Co jest na antenie: song (utwór) lub live (DJ)",

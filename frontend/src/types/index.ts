@@ -4,6 +4,7 @@ import type { DateLimits, Validity } from "./calendar";
 import type { EmergencyStatus } from "./emergency";
 import type { QueueJingle } from "./jingles";
 import type { LiveStatus } from "./live";
+import type { AudioFormat } from "./mounts";
 import type { QueueTts } from "./tts";
 
 export interface Station {
@@ -36,10 +37,17 @@ export interface AuthResponse {
   user: CurrentUser;
 }
 
+/** `text`: split from the credit automatically, `tags`: from the tags of the file. */
+export type ArtistsSource = "text" | "tags" | "manual";
+
 export interface Song extends Validity {
   id: string;
   title: string;
+  /** The credit as written. */
   artist: string;
+  /** Everybody in the credit, the main artist first. */
+  artists: string[];
+  artists_source: ArtistsSource;
   album: string;
   duration: number;
   file_size: number;
@@ -57,7 +65,8 @@ export interface Song extends Validity {
   station_ids: string[];
 }
 
-export type UpdateSong = Partial<Pick<Song, "title" | "artist" | "album" | "duration" | keyof Validity>>;
+/** `artists` makes the list a manual one; an empty one is split automatically again. */
+export type UpdateSong = Partial<Pick<Song, "title" | "artist" | "artists" | "album" | "duration" | keyof Validity>>;
 
 export type UploadJobStatusValue = "processing" | "done" | "error";
 
@@ -113,6 +122,7 @@ export interface StationSong extends Validity {
   song_id: string;
   title: string;
   artist: string;
+  artists: string[];
   album: string;
   duration: number;
   has_cover: boolean;
@@ -126,6 +136,7 @@ export interface PaginatedSongs {
   per_page: number;
 }
 
+/** Somebody in the list of at least one song. The name is empty for songs without an artist. */
 export interface ArtistEntry {
   name: string;
   album_count: number;
@@ -137,6 +148,16 @@ export interface PaginatedArtists {
   total: number;
   page: number;
   per_page: number;
+}
+
+/** Names that are never split, besides the well-known ones the server knows. */
+export interface ArtistNames {
+  names: string[];
+}
+
+export interface SavedArtistNames extends ArtistNames {
+  /** Songs whose list of artists is another one now. */
+  changed_songs: number;
 }
 
 export interface AlbumSelector {
@@ -159,6 +180,7 @@ export interface QueueItem {
   position: number;
   title: string;
   artist: string;
+  artists: string[];
   album: string;
   duration: number;
   has_cover: boolean;
@@ -186,7 +208,24 @@ export function isPlaylistGroup(item: QueueItem | PlaylistGroup): item is Playli
 /** `chart` ("Lista przebojów") forces playback in playlist order. */
 export type PlaylistMode = "standard" | "chart";
 
-export interface Playlist {
+/** What is kept of each run of a playlist. */
+export interface PlaylistRecording {
+  record: boolean;
+  /** Without jingles, speech and ads. */
+  record_clean: boolean;
+  record_format: AudioFormat;
+  record_bitrate_kbps: number;
+  /** Whether the songs played are listed. Works without a recording, too. */
+  tracklist: boolean;
+}
+
+export interface SavePlaylist extends Partial<PlaylistRecording> {
+  name: string;
+  description?: string;
+  mode?: PlaylistMode;
+}
+
+export interface Playlist extends PlaylistRecording {
   id: string;
   mode: PlaylistMode;
   name: string;
@@ -226,6 +265,7 @@ export interface PlaylistSong extends Validity {
   position: number;
   title: string;
   artist: string;
+  artists: string[];
   album: string;
   duration: number;
   has_cover: boolean;
@@ -255,6 +295,7 @@ export interface StreamStatus {
   elapsed: number;
   title: string;
   artist: string;
+  artists: string[];
   duration: number;
   /** Set while a DJ is on air instead of the queue. */
   live: LiveStatus | null;

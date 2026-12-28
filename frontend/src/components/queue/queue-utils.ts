@@ -184,7 +184,7 @@ export function rowNumbers(rows: (QueueItem | PlaylistGroup)[]): (number | null)
  */
 export function gluedTo(item: QueueItem): string | null {
   const block = blockOf(item);
-  return block && (block.rule_id || block.mode === "overlay" || item.jingle?.ad_break) ? block.anchor_item_id : null;
+  return block && (block.rule_id || block.mode === "overlay" || block.ad_break) ? block.anchor_item_id : null;
 }
 
 /**
@@ -192,7 +192,7 @@ export function gluedTo(item: QueueItem): string | null {
  * keeps together.
  */
 export function isAttached(item: QueueItem) {
-  return gluedTo(item) !== null || isOverlay(item) || !!item.jingle?.ad_break;
+  return gluedTo(item) !== null || isOverlay(item) || !!blockOf(item)?.ad_break;
 }
 
 /** A song or a block added by hand, moved together with the blocks glued to it. */

@@ -305,6 +305,55 @@ async fn breaks_come_at_times_or_in_intervals(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn breaks_have_speech_until_its_template_is_deleted(db: PgPool) {
+    let api = Api::new(db).await;
+    let path = api.on("ad-breaks");
+    let template = async |name: &str| {
+        let body = json!({"name": name, "kind": "handlebars", "content": "Hello", "language": "en-US"});
+        api.create("/api/admin/tts/templates", body).await
+    };
+    let (opening, closing) = (template("Ads").await, template("Back").await);
+
+    for field in ["opening_template_id", "closing_template_id"] {
+        let mut unknown = json!({"every_minutes": 30, "max_seconds": 60});
+        unknown[field] = json!(Uuid::new_v4());
+        let (status, body) = api.post(&path, unknown).await;
+        assert_eq!((status, &body["code"]), (400, &json!("AD_BREAK_INVALID")), "{field}");
+    }
+    let both = json!({"every_minutes": 30, "max_seconds": 60, "opening_template_id": opening, "closing_template_id": closing});
+    let (status, created) = api.post(&path, both.clone()).await;
+    assert_eq!(status, 201, "{created}");
+    let speech = |ad_break: &Value| (ad_break["opening_template_id"].clone(), ad_break["closing_template_id"].clone());
+    assert_eq!(speech(&created), (json!(opening), json!(closing)));
+    let one = format!("{path}/{}", text(&created["id"]));
+    let (_, silent) = api.put(&one, json!({"every_minutes": 30, "max_seconds": 60})).await;
+    assert_eq!(speech(&silent), (Value::Null, Value::Null));
+    assert_eq!(api.put(&one, both).await.0, 200);
+
+    // The break waits in the queue.
+    let group = Uuid::new_v4();
+    for (position, id) in [&opening, &closing].into_iter().enumerate() {
+        sqlx::query(
+            "WITH item AS (INSERT INTO station_queue (station_id, position) VALUES ($1::uuid, $2) RETURNING id)
+             INSERT INTO tts_blocks (queue_item_id, template_id, ad_group, ad_airs_at) SELECT id, $3::uuid, $4::uuid, NOW() FROM item",
+        )
+        .bind(&api.station)
+        .bind(position as i32)
+        .bind(id)
+        .bind(group)
+        .execute(&api.db)
+        .await
+        .unwrap();
+    }
+    assert_eq!(api.get(&api.on("queue")).await[0]["tts"]["ad_break"], json!(true));
+    assert_eq!(api.delete(&format!("/api/admin/tts/templates/{opening}")).await, 204);
+    assert_eq!(speech(&api.get(&path).await[0]), (Value::Null, json!(closing)));
+    let queue = api.get(&api.on("queue")).await;
+    let templates: Vec<&Value> = queue.as_array().unwrap().iter().map(|item| &item["tts"]["template_id"]).collect();
+    assert_eq!(templates, [&json!(closing)]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn the_report_compares_plan_and_plays_and_outlives_the_campaign(db: PgPool) {
     let api = Api::new(db).await;
     let id = api.create(&api.on("campaigns"), campaign(json!({}))).await;

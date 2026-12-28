@@ -13,6 +13,8 @@ use super::output::Slot;
 pub(super) struct Branch {
     pub(super) generation: u64,
     pub(super) key: TrackKey,
+    /// See `PipelineTrack::keep`.
+    keep: bool,
     pub(super) elements: Vec<gst::Element>,
     pub(super) source: gst::Element,
     pub(super) volume: gst::Element,
@@ -46,6 +48,7 @@ impl Branch {
         Self {
             generation,
             key,
+            keep: true,
             elements,
             source,
             volume,
@@ -343,6 +346,7 @@ fn attach_inner(
     Ok(Branch {
         generation,
         key: track.key.clone(),
+        keep: track.keep,
         elements,
         source,
         volume,
@@ -535,6 +539,7 @@ pub(super) fn schedule(branches: &[Branch]) -> Vec<Slot> {
             .or_else(|| Some(start + duration(branch)?.saturating_sub(media_start(branch))));
         Slot {
             item: branch.key.queue_item_id,
+            keep: branch.keep,
             start,
             end,
             over,

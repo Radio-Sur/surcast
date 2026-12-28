@@ -2,6 +2,7 @@ import i18n from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
 import enApiKeys from "./en/api-keys.json";
+import enArtists from "./en/artists.json";
 import enAuth from "./en/auth.json";
 import enAutoDj from "./en/auto-dj.json";
 import enBackups from "./en/backups.json";
@@ -25,6 +26,7 @@ import enProgramRecording from "./en/program-recording.json";
 import enSchedule from "./en/schedule.json";
 import enSessions from "./en/sessions.json";
 import enSettings from "./en/settings.json";
+import enShows from "./en/shows.json";
 import enSongs from "./en/songs.json";
 import enStations from "./en/stations.json";
 import enStats from "./en/stats.json";
@@ -36,6 +38,7 @@ import enTwoFactor from "./en/two-factor.json";
 import enUsers from "./en/users.json";
 import enWebhooks from "./en/webhooks.json";
 import plApiKeys from "./pl/api-keys.json";
+import plArtists from "./pl/artists.json";
 import plAuth from "./pl/auth.json";
 import plAutoDj from "./pl/auto-dj.json";
 import plBackups from "./pl/backups.json";
@@ -59,6 +62,7 @@ import plProgramRecording from "./pl/program-recording.json";
 import plSchedule from "./pl/schedule.json";
 import plSessions from "./pl/sessions.json";
 import plSettings from "./pl/settings.json";
+import plShows from "./pl/shows.json";
 import plSongs from "./pl/songs.json";
 import plStations from "./pl/stations.json";
 import plStats from "./pl/stats.json";
@@ -74,6 +78,7 @@ const resources = {
   en: {
     common: enCommon,
     nav: enNav,
+    artists: enArtists,
     auth: enAuth,
     songs: enSongs,
     files: enFiles,
@@ -103,6 +108,7 @@ const resources = {
     logs: enLogs,
     "program-recording": enProgramRecording,
     sessions: enSessions,
+    shows: enShows,
     "stereo-tool": enStereoTool,
     "two-factor": enTwoFactor,
     webhooks: enWebhooks,
@@ -110,6 +116,7 @@ const resources = {
   pl: {
     common: plCommon,
     nav: plNav,
+    artists: plArtists,
     auth: plAuth,
     songs: plSongs,
     files: plFiles,
@@ -139,6 +146,7 @@ const resources = {
     logs: plLogs,
     "program-recording": plProgramRecording,
     sessions: plSessions,
+    shows: plShows,
     "stereo-tool": plStereoTool,
     "two-factor": plTwoFactor,
     webhooks: plWebhooks,

@@ -54,6 +54,7 @@ beforeEach(() => {
             position: 0,
             title: "Song one",
             artist: "",
+            artists: [],
             album: "",
             duration: 10,
             has_cover: false,

@@ -16,6 +16,7 @@ export function fakeHistoryEntry(overrides?: Partial<HistoryEntry>): HistoryEntr
     broadcast_id: null,
     title: "Test Song",
     artist: "Test Artist",
+    artists: ["Test Artist"],
     album: "Test Album",
     playlist_name: "Test Playlist",
     started_at: "2026-01-01T12:00:00Z",
@@ -46,7 +47,15 @@ export const statsHandlers = [
   http.get("/api/stations/:id/reports/top", () =>
     HttpResponse.json({
       songs: [
-        { song_id: "song-1", title: "Test Song", artist: "Test Artist", plays: 4, avg_listeners: 12.5, avg_change: 1 },
+        {
+          song_id: "song-1",
+          title: "Test Song",
+          artist: "Test Artist",
+          artists: ["Test Artist"],
+          plays: 4,
+          avg_listeners: 12.5,
+          avg_change: 1,
+        },
       ],
       artists: [{ artist: "Test Artist", plays: 4 }],
     } satisfies TopReport),

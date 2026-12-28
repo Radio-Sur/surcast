@@ -241,6 +241,7 @@ describe("statistics tab: top", () => {
     const flat = screen.getByText("Flat").closest("tr") as HTMLElement;
     expect(within(flat).getByText("0")).toBeInTheDocument();
     expect(screen.getByText("1 play")).toBeInTheDocument();
+    expect(screen.getByText(/the sum can be higher than the number of plays/)).toBeInTheDocument();
   });
 });
 

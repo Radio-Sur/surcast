@@ -63,12 +63,14 @@ pub async fn find_set(db: &PgPool, station_id: Uuid, set_id: Uuid) -> Result<Jin
 
 pub async fn insert_set(db: &PgPool, station_id: Uuid, request: &SaveSetRequest) -> Result<Uuid, AppError> {
     sqlx::query_scalar(
-        "INSERT INTO station_jingle_sets (station_id, name, playback_order, show_title) VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO station_jingle_sets (station_id, name, playback_order, show_title, keep_in_recordings)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
     .bind(station_id)
     .bind(&request.name)
     .bind(request.playback_order)
     .bind(request.show_title)
+    .bind(request.keep_in_recordings)
     .fetch_one(db)
     .await
     .map_err(set_error)
@@ -86,14 +88,18 @@ pub async fn update_set(conn: &mut PgConnection, station_id: Uuid, set_id: Uuid,
     .execute(&mut *conn)
     .await
     .db_error("failed to restart a jingle set")?;
-    sqlx::query("UPDATE station_jingle_sets SET name = $2, playback_order = $3, show_title = $4, updated_at = NOW() WHERE id = $1")
-        .bind(set_id)
-        .bind(&request.name)
-        .bind(request.playback_order)
-        .bind(request.show_title)
-        .execute(conn)
-        .await
-        .map_err(set_error)?;
+    sqlx::query(
+        "UPDATE station_jingle_sets SET name = $2, playback_order = $3, show_title = $4, keep_in_recordings = $5, updated_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(set_id)
+    .bind(&request.name)
+    .bind(request.playback_order)
+    .bind(request.show_title)
+    .bind(request.keep_in_recordings)
+    .execute(conn)
+    .await
+    .map_err(set_error)?;
     Ok(())
 }
 

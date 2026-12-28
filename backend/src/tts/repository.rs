@@ -77,9 +77,11 @@ pub async fn insert_template(db: &PgPool, request: &SaveTemplateRequest) -> Resu
         .db_error("failed to create TTS template")
 }
 
+/// Forgets how long the last speech was unless only the name changes.
 pub async fn update_template(conn: &mut PgConnection, id: Uuid, request: &SaveTemplateRequest) -> Result<TtsTemplate, AppError> {
     sqlx::query_as(
-        "UPDATE tts_templates SET name = $2, kind = $3, content = $4, language = $5, voices = $6, updated_at = NOW()
+        "UPDATE tts_templates SET name = $2, kind = $3, content = $4, language = $5, voices = $6, updated_at = NOW(),
+                last_clip_ms = CASE WHEN (kind, content, language, voices) = ($3, $4, $5, $6) THEN last_clip_ms END
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -99,6 +101,20 @@ pub async fn delete_template(conn: &mut PgConnection, id: Uuid) -> Result<(), Ap
         .execute(conn)
         .await
         .db_error("failed to delete TTS template")?;
+    Ok(())
+}
+
+/// Remembers how long the last speech of a template is: ad breaks are filled
+/// before theirs is made. Speech from before an edit says nothing about the
+/// template as it is, so `template` must be the current version.
+pub async fn save_clip_length(db: &PgPool, template: &TtsTemplate, duration_ms: i32) -> Result<(), AppError> {
+    sqlx::query("UPDATE tts_templates SET last_clip_ms = $3 WHERE id = $1 AND updated_at = $2 AND last_clip_ms IS DISTINCT FROM $3")
+        .bind(template.id)
+        .bind(template.updated_at)
+        .bind(duration_ms)
+        .execute(db)
+        .await
+        .db_error("failed to save the length of speech")?;
     Ok(())
 }
 

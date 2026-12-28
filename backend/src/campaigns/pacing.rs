@@ -475,6 +475,8 @@ mod tests {
                 days: Vec::new(),
                 max_seconds: 120,
                 opening_set_id: None,
+                opening_template_id: None,
+                closing_template_id: None,
                 closing_set_id: None,
             },
             last_fired_at: at(8, 0).to_utc(),

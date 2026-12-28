@@ -1,6 +1,7 @@
 //! Renders the program block by block at real-time pace and hands it to the
 //! outputs.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -9,12 +10,13 @@ use gstreamer as gst;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
+use super::capture::{Parts, Tap};
 use super::clip::{self, ClipSource};
 use super::deck::DeckClip;
 use super::emergency::{Demand, EmergencyTrack};
 use super::mixer::{LiveTransition, MixerEvent, PcmSource, ProgramMixer};
 use super::overlay::{Cue, Overlay};
-use super::{PcmBlock, BLOCK_FRAMES, BLOCK_SAMPLES, SAMPLE_RATE};
+use super::{pcm_block, PcmBlock, BLOCK_FRAMES, BLOCK_SAMPLES, SAMPLE_RATE};
 use crate::live::LiveStatus;
 
 const BLOCK_DURATION: Duration = Duration::from_nanos(BLOCK_FRAMES as u64 * 1_000_000_000 / SAMPLE_RATE as u64);
@@ -83,8 +85,13 @@ pub(crate) enum EngineEvent {
     OnAir(LiveStatus),
     /// The DJ on air left; the next song may be prepared.
     PlayoutNeeded,
-    /// Sent for DJs who are not heard yet, too.
-    Title { broadcast_id: Uuid, title: String },
+    /// Sent for DJs who are not heard yet, too. `ahead` is how long it takes
+    /// until the audio is heard that comes with it.
+    Title {
+        broadcast_id: Uuid,
+        title: String,
+        ahead: Duration,
+    },
     /// Nothing is left of this DJ. Sent for DJs who were never heard, too.
     Over(Uuid),
     /// This clip will be heard, very soon or after the one that is heard now.
@@ -125,6 +132,8 @@ struct Control {
     /// Goes to whoever picks the songs for an emergency.
     demands: Option<mpsc::UnboundedSender<Demand>>,
     stopped: bool,
+    /// What was left of the DJ on air then, for the recording.
+    unheard: Option<(Uuid, VecDeque<i16>)>,
     events: mpsc::UnboundedSender<EngineEvent>,
 }
 
@@ -205,10 +214,11 @@ pub(crate) struct ProgramEngine {
 }
 
 impl ProgramEngine {
-    /// `process` may change every block before `output` receives it. Neither
-    /// may block.
+    /// `process` may change every block before `output` receives it, but not
+    /// what goes to `capture`. None of them may block.
     pub fn start(
         playout: Box<dyn PcmSource>,
+        capture: Tap,
         process: impl FnMut(&mut [i16; BLOCK_SAMPLES]) + Send + 'static,
         output: impl FnMut(&PcmBlock) + Send + 'static,
     ) -> Result<(Self, mpsc::UnboundedReceiver<EngineEvent>), String> {
@@ -220,13 +230,14 @@ impl ProgramEngine {
             deck_title: String::new(),
             demands: None,
             stopped: false,
+            unheard: None,
             events,
         })));
         std::thread::Builder::new()
             .name("program".into())
             .spawn({
                 let shared = shared.clone();
-                move || run(&shared, playout, process, output)
+                move || run(&shared, playout, capture, process, output)
             })
             .map_err(|error| error.to_string())?;
         Ok((Self { shared }, receiver))
@@ -270,7 +281,12 @@ impl ProgramEngine {
         };
         if dj.title != title {
             dj.title.clone_from(&title);
-            control.send(EngineEvent::Title { broadcast_id, title });
+            let ahead = control.mixer.until_heard(broadcast_id);
+            control.send(EngineEvent::Title {
+                broadcast_id,
+                title,
+                ahead,
+            });
         }
     }
 
@@ -289,13 +305,14 @@ impl ProgramEngine {
     }
 
     /// Lays a clip over the program when it is due, with the program turned
-    /// down to `duck` (linear). Its file is decoded from now on.
-    pub fn add_overlay(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32) {
+    /// down to `duck` (linear). Its file is decoded from now on. `keep` says
+    /// whether it is part of a clean recording.
+    pub fn add_overlay(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32, keep: bool) {
         match clip::decode(source) {
             Ok(clip) => {
                 let mut control = self.shared.lock();
                 if !control.stopped {
-                    control.mixer.add_overlay(Overlay { id, cue, duck, clip });
+                    control.mixer.add_overlay(Overlay { id, cue, duck, keep, clip });
                 }
             }
             Err(error) => {
@@ -315,15 +332,15 @@ impl ProgramEngine {
 
     /// Plays a clip at once over whatever is on air, a DJ included, with
     /// everything else turned down to `duck` (linear). Replaces the one
-    /// started before.
-    pub fn play_on_deck(&self, title: String, source: ClipSource, duck: f32) -> std::io::Result<()> {
+    /// started before. `keep` says whether it is part of a clean recording.
+    pub fn play_on_deck(&self, title: String, source: ClipSource, duck: f32, keep: bool) -> std::io::Result<()> {
         let clip = clip::decode(source)?;
         let mut control = self.shared.lock();
         if control.stopped {
             return Ok(());
         }
         control.deck_title = title;
-        let replaced = control.mixer.deck.play(DeckClip { duck, clip });
+        let replaced = control.mixer.deck.play(DeckClip { duck, keep, clip });
         // Not under the lock.
         drop(control);
         drop(replaced);
@@ -365,55 +382,59 @@ impl ProgramEngine {
         Ok(())
     }
 
-    /// Ends the program at once and disconnects the DJ.
+    /// Ends the program at once and disconnects the DJ. A recording still gets
+    /// what they sent.
     pub fn stop(&self) {
         let mut control = self.shared.lock();
-        if !control.stopped {
-            control.stopped = true;
-            control.djs.clear();
-            control.demands = None;
-            control.mixer = ProgramMixer::new();
-            control.send(EngineEvent::Stopped);
+        if control.stopped {
+            return;
         }
+        control.stopped = true;
+        control.djs.clear();
+        control.demands = None;
+        control.unheard = control.mixer.take_unheard();
+        let mixer = std::mem::replace(&mut control.mixer, ProgramMixer::new());
+        control.send(EngineEvent::Stopped);
+        // Not under the lock.
+        drop(control);
+        drop(mixer);
     }
 }
 
 fn run(
     shared: &Shared,
     mut playout: Box<dyn PcmSource>,
+    mut capture: Tap,
     mut process: impl FnMut(&mut [i16; BLOCK_SAMPLES]),
     mut output: impl FnMut(&PcmBlock),
 ) {
     let mut schedule = Schedule { due: Instant::now() };
     let mut samples = [0; BLOCK_SAMPLES];
+    let mut parts = Parts::new();
     let mut events = Vec::new();
     loop {
+        let at = Utc::now();
+        parts.begin(capture.wants_audio());
         {
             let mut control = shared.lock();
             if control.stopped {
+                let unheard = control.unheard.take();
+                drop(control);
+                if let Some((dj, samples)) = unheard {
+                    capture.finish(dj, samples, at);
+                }
                 return;
             }
-            control.mixer.render(&mut *playout, &mut samples, &mut events);
+            control.mixer.render(&mut *playout, &mut samples, &mut parts, &mut events);
             for event in events.drain(..) {
                 control.report(event);
             }
         }
+        capture.push(&parts, at);
         process(&mut samples);
-        output(&block(&samples));
+        output(&pcm_block(&samples));
         std::thread::sleep(schedule.next(Instant::now()));
     }
-}
-
-fn block(samples: &[i16; BLOCK_SAMPLES]) -> PcmBlock {
-    let mut buffer = gst::Buffer::with_size(size_of_val(samples)).expect("a few kilobytes of memory");
-    {
-        let buffer = buffer.get_mut().expect("not shared yet");
-        let mut bytes = buffer.map_writable().expect("system memory is writable");
-        for (bytes, sample) in bytes.chunks_exact_mut(2).zip(samples) {
-            bytes.copy_from_slice(&sample.to_le_bytes());
-        }
-    }
-    buffer
 }
 
 /// When the blocks are due. Counting from the start instead of from the
@@ -439,6 +460,7 @@ mod tests {
     use std::sync::mpsc as blocks;
 
     use super::*;
+    use crate::broadcast::capture::{self, Source};
     use crate::broadcast::mixer::Silence;
     use crate::broadcast::CHANNELS;
     use crate::streamer::testsupport::write_wav;
@@ -458,6 +480,7 @@ mod tests {
         let (sender, output) = blocks::channel();
         let (engine, events) = ProgramEngine::start(
             Box::new(Song),
+            capture::channel().0,
             |_| {},
             move |block| {
                 let _ = sender.send(block.clone());
@@ -526,6 +549,7 @@ mod tests {
         let mut first = true;
         let (engine, _events) = ProgramEngine::start(
             Box::new(Song),
+            capture::channel().0,
             |_| {},
             move |block| {
                 if std::mem::take(&mut first) {
@@ -559,7 +583,15 @@ mod tests {
         drop(input);
         assert_eq!(engine.connected_streamer(), None);
 
-        assert!(matches!(next(&mut events).await, EngineEvent::Title { .. }));
+        // It is heard once the buffer is filled.
+        assert_eq!(
+            next(&mut events).await,
+            EngineEvent::Title {
+                broadcast_id,
+                title: "Early title".into(),
+                ahead: BLOCK_DURATION
+            }
+        );
         let EngineEvent::OnAir(live) = next(&mut events).await else {
             panic!("the DJ must be heard")
         };
@@ -596,22 +628,87 @@ mod tests {
 
         // One that cannot be decoded is never heard, nor is its title kept.
         engine
-            .play_on_deck("Gone".into(), source(Path::new("/gone/jingle.wav")), 0.5)
+            .play_on_deck("Gone".into(), source(Path::new("/gone/jingle.wav")), 0.5, false)
             .unwrap();
         tokio::time::sleep(BLOCK_DURATION * 5).await;
-        engine.play_on_deck("Applause".into(), source(file.path()), 1.0).unwrap();
+        engine.play_on_deck("Applause".into(), source(file.path()), 1.0, false).unwrap();
         assert_eq!(next(&mut events).await, EngineEvent::DeckBegun("Applause".into()));
         tokio::time::sleep(BLOCK_DURATION * 5).await;
         engine.stop_deck();
         assert_eq!(next(&mut events).await, EngineEvent::DeckOver);
         engine.stop();
-        engine.play_on_deck("Late".into(), source(file.path()), 1.0).unwrap();
+        engine.play_on_deck("Late".into(), source(file.path()), 1.0, false).unwrap();
         assert_eq!(next(&mut events).await, EngineEvent::Stopped);
 
         let program: Vec<i16> = output.into_iter().flat_map(|block| samples(&block)).collect();
         // The decoder may round.
         let together = program.iter().filter(|sample| (1_499..=1_501).contains(*sample)).count();
         assert!(together >= 3 * BLOCK_SAMPLES, "only {together} samples of the jingle over the DJ");
+    }
+
+    #[tokio::test]
+    async fn the_pieces_are_the_program_before_the_processing_and_end_with_the_engine() {
+        let (tap, mut pieces) = capture::channel();
+        pieces.want_audio(true);
+        let process = |block: &mut [i16; BLOCK_SAMPLES]| block.fill(0);
+        let (engine, mut events) = ProgramEngine::start(Box::new(Silence), tap, process, |_| {}).unwrap();
+        let dj = session("Ana");
+        let broadcast_id = dj.broadcast_id;
+        let input = engine.connect(dj).unwrap();
+        input.push(&[-5; 3 * BLOCK_SAMPLES]);
+        drop(input);
+        while next(&mut events).await != EngineEvent::Over(broadcast_id) {}
+        engine.stop();
+
+        let mut sources = Vec::new();
+        let mut heard = Vec::new();
+        while let Some(piece) = tokio::time::timeout(Duration::from_secs(5), pieces.next()).await.expect("an end") {
+            sources.push(piece.source);
+            heard.extend(piece.audio.iter().flat_map(|audio| samples(&audio.full)));
+        }
+        sources.dedup();
+        assert_eq!(sources.last(), Some(&Source::Nothing), "the DJ has left");
+        assert!(sources.contains(&Source::Live(broadcast_id)));
+        assert_eq!(heard, [-5; 3 * BLOCK_SAMPLES]);
+    }
+
+    #[tokio::test]
+    async fn a_stop_leaves_the_recording_everything_the_dj_on_air_sent() {
+        let (tap, mut pieces) = capture::channel();
+        pieces.want_audio(true);
+        let (engine, mut events) = ProgramEngine::start(Box::new(Silence), tap, |_| {}, |_| {}).unwrap();
+        let patient = |name: &str| {
+            let mut dj = session(name);
+            dj.transition.buffer = Duration::from_secs(10);
+            dj
+        };
+        let numbers = |seconds: usize| -> Vec<i16> {
+            let samples = seconds * SAMPLE_RATE as usize * CHANNELS;
+            (0..samples).map(|index| (index % 30_000) as i16 + 1).collect()
+        };
+        let ana = patient("Ana");
+        let ana_id = ana.broadcast_id;
+        // More than the queue of the reader holds.
+        let sent = numbers(12);
+        let input = engine.connect(ana).unwrap();
+        input.push(&sent);
+        assert!(matches!(next(&mut events).await, EngineEvent::OnAir(_)));
+        // The next one is connected, but not heard yet.
+        drop(input);
+        let waiting = engine.connect(patient("Ben")).unwrap();
+        waiting.push(&numbers(1));
+        engine.stop();
+
+        let (mut full, mut clean) = (Vec::new(), Vec::new());
+        while let Some(piece) = tokio::time::timeout(Duration::from_secs(5), pieces.next()).await.expect("an end") {
+            assert_eq!(piece.missed_frames, 0);
+            let Some(audio) = piece.audio else { continue };
+            assert_eq!(piece.source, Source::Live(ana_id));
+            full.extend(samples(&audio.full));
+            clean.extend(samples(&audio.clean.expect("all of it is the DJ")));
+        }
+        assert!(full == sent, "{} of {} samples", full.len(), sent.len());
+        assert!(clean == sent);
     }
 
     #[tokio::test]
@@ -623,6 +720,7 @@ mod tests {
                 song_id: Uuid::new_v4(),
                 title: title.into(),
                 artist: String::new(),
+                artists: Vec::new(),
                 album: String::new(),
                 duration: 5,
                 has_cover: false,
@@ -637,6 +735,7 @@ mod tests {
         let (sender, output) = blocks::channel();
         let (engine, mut events) = ProgramEngine::start(
             Box::new(Silence),
+            capture::channel().0,
             |_| {},
             move |block| {
                 let _ = sender.send(block.clone());

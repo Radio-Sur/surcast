@@ -3,14 +3,17 @@ import type { TtsTemplateKind } from "@/types/tts";
 
 export type TtsKey = ParseKeys<"tts">;
 
+/** Songs, or the artists of one. */
+export type TagList = "songs" | "names";
+
 export interface TemplateTag {
   /** Path in the render context, or the opening of a block helper. */
   path: string;
   description: TtsKey;
   /** Known only right before airtime, so it rules out pregeneration. */
   live?: boolean;
-  /** A list of songs, readable only in `{{#each}}`. */
-  list?: boolean;
+  /** A list, readable only in `{{#each}}` or with a helper such as `join`. */
+  list?: TagList;
   /** Value in the preview, which uses made-up songs. */
   sample?: string;
   /** Handlebars text to insert when it is not just `{{path}}`. */
@@ -26,10 +29,11 @@ interface TagGroup {
 }
 
 function songTags(song: "prev" | "next", sample: Record<string, string>): TemplateTag[] {
-  return (
+  const tags: TemplateTag[] = (
     [
       ["title", "tag_song_title"],
       ["artist", "tag_song_artist"],
+      ["artists", "tag_song_artists"],
       ["album", "tag_song_album"],
       ["duration", "tag_song_duration"],
       ["file_name", "tag_song_file_name"],
@@ -37,20 +41,25 @@ function songTags(song: "prev" | "next", sample: Record<string, string>): Templa
       ["countdown", "tag_song_countdown"],
     ] as const
   ).map(([field, description]) => ({ path: `${song}.${field}`, description, sample: sample[field] }));
+  return tags.map((tag) =>
+    tag.path.endsWith(".artists") ? { ...tag, list: "names", snippet: `{{join ${tag.path} ", "}}` } : tag,
+  );
 }
 
 const NEXT_SAMPLE = {
   title: "Glass & Gold",
-  artist: "The Northern Line",
+  artist: "The Northern Line & Ada Blum",
+  artists: "The Northern Line, Ada Blum",
   album: "Departures",
   duration: "243",
-  file_name: "The Northern Line - Glass & Gold",
+  file_name: "The Northern Line & Ada Blum - Glass & Gold",
   position: "3",
   countdown: "3",
 };
 const PREV_SAMPLE = {
   title: "Slow Tide",
   artist: "Marta Wolna",
+  artists: "Marta Wolna",
   album: "Coastline",
   duration: "187",
   file_name: "Marta Wolna - Slow Tide",
@@ -68,7 +77,7 @@ export const TAG_GROUPS: TagGroup[] = [
       {
         path: "upcoming",
         description: "tag_upcoming",
-        list: true,
+        list: "songs",
         live: true,
         snippet: "{{#each upcoming}}{{this.artist}}, {{this.title}}. {{/each}}",
       },
@@ -84,7 +93,7 @@ export const TAG_GROUPS: TagGroup[] = [
       {
         path: "playlist.songs",
         description: "tag_playlist_songs",
-        list: true,
+        list: "songs",
         snippet: "{{#each playlist.songs}}{{this.artist}}, {{this.title}}. {{/each}}",
       },
     ],
@@ -126,6 +135,11 @@ export const TAG_GROUPS: TagGroup[] = [
         path: "#each playlist.songs",
         description: "tag_each",
         snippet: "{{#each playlist.songs}}{{this.title}}. {{/each}}",
+      },
+      {
+        path: "#each next.artists",
+        description: "tag_each_artist",
+        snippet: "{{#each next.artists}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}",
       },
     ],
   },

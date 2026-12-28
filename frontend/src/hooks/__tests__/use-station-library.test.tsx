@@ -30,6 +30,7 @@ describe("useStationSongs", () => {
             song_id: "song1",
             title: "Song One",
             artist: "Artist",
+            artists: ["Artist"],
             album: "Album",
             duration: 200,
             has_cover: false,

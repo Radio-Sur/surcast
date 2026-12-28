@@ -82,13 +82,18 @@ impl LiveSettings {
     }
 
     pub fn recording_spec(&self) -> EncoderSpec {
-        EncoderSpec {
-            format: self.record_format,
-            container: Container::File,
-            bitrate_kbps: self.record_bitrate_kbps as u32,
-            sample_rate: self.record_format.sample_rates()[0],
-            channels: 2,
-        }
+        recording_spec(self.record_format, self.record_bitrate_kbps)
+    }
+}
+
+/// How the recording of a show is encoded.
+pub fn recording_spec(format: AudioFormat, bitrate_kbps: i32) -> EncoderSpec {
+    EncoderSpec {
+        format,
+        container: Container::File,
+        bitrate_kbps: bitrate_kbps as u32,
+        sample_rate: format.sample_rates()[0],
+        channels: 2,
     }
 }
 
@@ -220,6 +225,10 @@ pub struct Streamer {
     pub comments: String,
     pub is_active: bool,
     pub enforce_schedule: bool,
+    /// Whether recordings of their shows leave out jingles and speech.
+    pub record_clean: bool,
+    /// Whether the titles of their shows are kept.
+    pub tracklist: bool,
     #[sqlx(skip)]
     pub schedule: Vec<ScheduleEntry>,
     pub last_broadcast_at: Option<DateTime<Utc>>,
@@ -260,7 +269,18 @@ pub struct SaveStreamerRequest {
     pub comments: Option<String>,
     pub is_active: Option<bool>,
     pub enforce_schedule: Option<bool>,
+    pub record_clean: Option<bool>,
+    pub tracklist: Option<bool>,
     pub schedule: Option<Vec<ScheduleEntryRequest>>,
+}
+
+/// What a show is made of: a DJ, or a run of a playlist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ShowKind {
+    Live,
+    Playlist,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -270,15 +290,25 @@ pub struct Recording {
     pub error: Option<String>,
     /// Whether the file can be played: finished and not deleted.
     pub available: bool,
+    /// `None` while it is running or unknown.
+    pub duration_ms: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Broadcast {
     pub id: Uuid,
+    pub kind: ShowKind,
+    /// `None` for a DJ, and once the playlist was deleted.
+    pub playlist_id: Option<Uuid>,
     pub streamer_id: Option<Uuid>,
+    /// The name of the playlist for one of a playlist.
     pub streamer_name: String,
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    /// Whether jingles and speech are left out of the recording.
+    pub recording_clean: bool,
+    /// `None` when no track list is kept.
+    pub track_count: Option<i64>,
     pub recording: Option<Recording>,
 }
 
@@ -287,6 +317,7 @@ pub struct BroadcastQuery {
     pub page: Option<i64>,
     pub per_page: Option<i64>,
     pub streamer_id: Option<Uuid>,
+    pub kind: Option<ShowKind>,
 }
 
 #[derive(Debug, Serialize)]

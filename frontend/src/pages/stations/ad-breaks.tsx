@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { fmt } from "@/components/queue";
 import { useAdBreaks, useDeleteAdBreak, useSaveAdBreak } from "@/hooks/use-campaigns";
 import { useJingleSets } from "@/hooks/use-jingles";
+import { useTtsTemplateOptions } from "@/hooks/use-tts";
 import { serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
@@ -29,6 +30,7 @@ export function AdBreaks({ stationId }: { stationId: string }) {
   const { showError } = useSnackbar();
   const { data: breaks, error } = useAdBreaks(stationId);
   const { data: sets } = useJingleSets(stationId);
+  const { data: templates } = useTtsTemplateOptions(stationId);
   const save = useSaveAdBreak(stationId);
   const remove = useDeleteAdBreak(stationId);
   const describeDays = useDaysText();
@@ -37,7 +39,8 @@ export function AdBreaks({ stationId }: { stationId: string }) {
 
   const list = new Intl.ListFormat(i18n.language, { type: "conjunction" });
   const nameOf = (adBreak: AdBreak) => adBreak.name || t("break_fallback");
-  const setName = (id: string | null) => sets?.find((set) => set.id === id)?.name ?? "…";
+  const setName = (id: string) => sets?.find((set) => set.id === id)?.name ?? "…";
+  const templateName = (id: string) => templates?.find((template) => template.id === id)?.name ?? "…";
 
   const describeTime = ({ every_minutes, times, days }: AdBreak) => {
     const when =
@@ -46,11 +49,13 @@ export function AdBreaks({ stationId }: { stationId: string }) {
         : t("tts-rules:summary_schedule", { times: list.format(times.map(toInput)) });
     return [when, describeDays(days)].filter(Boolean).join(", ");
   };
-  const describeContent = ({ max_seconds, opening_set_id, closing_set_id }: AdBreak) =>
+  const describeContent = (adBreak: AdBreak) =>
     [
-      t("break_max", { duration: fmt(max_seconds) }),
-      opening_set_id && t("break_opening", { set: setName(opening_set_id) }),
-      closing_set_id && t("break_closing", { set: setName(closing_set_id) }),
+      t("break_max", { duration: fmt(adBreak.max_seconds) }),
+      adBreak.opening_set_id && t("break_opening", { set: setName(adBreak.opening_set_id) }),
+      adBreak.opening_template_id && t("break_opening_speech", { template: templateName(adBreak.opening_template_id) }),
+      adBreak.closing_template_id && t("break_closing_speech", { template: templateName(adBreak.closing_template_id) }),
+      adBreak.closing_set_id && t("break_closing", { set: setName(adBreak.closing_set_id) }),
     ]
       .filter(Boolean)
       .join(" · ");

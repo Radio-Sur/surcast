@@ -52,6 +52,7 @@ const MESSAGE_TAGS: MessageTag[] = [
   { name: "station", description: "tag_station", events: STATION_ONLY },
   { name: "title", description: "tag_title", events: SONGS },
   { name: "artist", description: "tag_artist", events: SONGS },
+  { name: "artists", description: "tag_artists", events: SONGS },
   { name: "album", description: "tag_album", events: ["song.changed"] },
   { name: "playlist", description: "tag_playlist", events: ["song.changed"] },
   { name: "kind", description: "tag_kind", events: ["song.changed"] },

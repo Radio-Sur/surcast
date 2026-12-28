@@ -18,6 +18,9 @@ pub struct JingleSet {
     pub name: String,
     pub playback_order: PlaybackOrder,
     pub show_title: bool,
+    /// Whether its jingles stay in recordings of shows without jingles and
+    /// speech, however they are played.
+    pub keep_in_recordings: bool,
     /// By position.
     #[sqlx(skip)]
     pub jingles: Vec<Jingle>,
@@ -32,6 +35,8 @@ pub struct SaveSetRequest {
     pub playback_order: PlaybackOrder,
     #[serde(default)]
     pub show_title: bool,
+    #[serde(default)]
+    pub keep_in_recordings: bool,
 }
 
 fn shuffle() -> PlaybackOrder {

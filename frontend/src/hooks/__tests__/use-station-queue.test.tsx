@@ -38,6 +38,7 @@ describe("useStationQueue", () => {
             position: 0,
             title: "Test",
             artist: "A",
+            artists: ["A"],
             album: "B",
             duration: 200,
             has_cover: false,

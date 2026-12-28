@@ -22,6 +22,7 @@ pub mod playlists;
 pub mod program_recording;
 pub mod scheduling;
 pub mod settings;
+pub mod shows;
 pub mod songs;
 pub mod stations;
 pub mod stats;

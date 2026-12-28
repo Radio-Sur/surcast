@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
+use crate::songs::artist_lists;
 use crate::songs::cover::read_embedded_cover;
 use crate::songs::handlers::is_audio_file;
 use crate::songs::import::{import_song_file, sha256_file, ImportOrigin, ImportOutcome, ImportRequest};
@@ -411,7 +412,8 @@ async fn refresh_track(
         Some(hash),
         has_cover,
     )
-    .await
+    .await?;
+    artist_lists::settle(db, Some(music_dir), song_id).await
 }
 
 async fn backfill_hashes(db: &PgPool, music_dir: &str) -> Result<i64, AppError> {

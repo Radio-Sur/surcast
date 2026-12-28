@@ -2,6 +2,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
+use crate::songs::artists::{artists_sql, by_artist_sql};
 use crate::stations::models::*;
 use crate::streamer::SongInfo;
 
@@ -169,16 +170,21 @@ pub async fn update_station_fields(db: &PgPool, params: &UpdateStationParams) ->
     Ok(())
 }
 
-const LIBRARY_COLUMNS: &str =
-    "ss.id, ss.song_id, s.title, s.artist, s.album, s.duration, s.mime_type, s.has_cover, s.valid_from, s.valid_until";
+fn library_columns() -> String {
+    format!(
+        "ss.id, ss.song_id, s.title, s.artist, {} AS artists, s.album, s.duration, s.mime_type, s.has_cover, s.valid_from, s.valid_until",
+        artists_sql("s")
+    )
+}
 
 pub async fn find_station_songs_joined(conn: &mut PgConnection, station_id: Uuid) -> Result<Vec<StationSongResponse>, AppError> {
     sqlx::query_as(&format!(
-        "SELECT {LIBRARY_COLUMNS}
+        "SELECT {}
            FROM station_songs ss
            JOIN songs s ON s.id = ss.song_id
            WHERE ss.station_id = $1
-           ORDER BY s.title"
+           ORDER BY s.title",
+        library_columns()
     ))
     .bind(station_id)
     .fetch_all(&mut *conn)
@@ -193,12 +199,13 @@ pub async fn find_station_songs_joined_paginated(
     offset: i64,
 ) -> Result<Vec<StationSongResponse>, AppError> {
     sqlx::query_as(&format!(
-        "SELECT {LIBRARY_COLUMNS}
+        "SELECT {}
            FROM station_songs ss
            JOIN songs s ON s.id = ss.song_id
            WHERE ss.station_id = $1
            ORDER BY s.title
-           LIMIT $2 OFFSET $3"
+           LIMIT $2 OFFSET $3",
+        library_columns()
     ))
     .bind(station_id)
     .bind(limit)
@@ -280,10 +287,11 @@ pub async fn verify_station_exists(db: &PgPool, station_id: Uuid) -> Result<(), 
 /// address the current item by its index in this list. A block is cued to its
 /// whole clip, with the overlap window at the very end.
 pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &str) -> Result<Vec<SongInfo>, AppError> {
-    let mut items = sqlx::query_as::<_, SongInfo>(
+    let mut items = sqlx::query_as::<_, SongInfo>(&format!(
         r#"SELECT sq.id AS queue_item_id, COALESCE(sq.song_id, sq.id) AS song_id, sq.position,
                   COALESCE(s.title, t.name, j.name, '') AS title,
                   COALESCE(s.artist, '') AS artist,
+                  COALESCE({artists}, '{{}}') AS artists,
                   COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) AS duration,
                   COALESCE(s.file_path, c.file_path, j.file_path, '') AS file_path,
                   COALESCE(s.cue_in, j.cue_in, 0) AS cue_in,
@@ -293,6 +301,9 @@ pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &s
                   CASE WHEN sq.song_id IS NOT NULL THEN 'song' WHEN jb.queue_item_id IS NOT NULL THEN 'jingle' ELSE 'tts' END AS kind,
                   (b.queue_item_id IS NOT NULL OR jb.ad_group IS NOT NULL) AS is_spoken,
                   COALESCE(js.show_title, true) AS show_title,
+                  (sq.song_id IS NOT NULL OR COALESCE(b.ad_group, jb.ad_group) IS NULL
+                      AND (COALESCE(b.keep_in_recordings, jb.keep_in_recordings, false) OR COALESCE(js.keep_in_recordings, false))
+                  ) AS keep_in_recordings,
                   COALESCE(s.loudness, c.loudness, j.loudness) AS loudness,
                   COALESCE(s.true_peak_db, c.true_peak_db, j.true_peak_db) AS true_peak_db,
                   audio.is_ready AND COALESCE(b.mode, jb.mode, 'insert') = 'insert' AS playable,
@@ -306,6 +317,7 @@ pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &s
                       'overlay_target', COALESCE(b.overlay_target, jb.overlay_target),
                       'lead_in_ms', COALESCE(b.lead_in_ms, jb.lead_in_ms),
                       'lead_out_ms', COALESCE(b.lead_out_ms, jb.lead_out_ms),
+                      'keep_in_recordings', COALESCE(b.keep_in_recordings, jb.keep_in_recordings),
                       'airs_at', COALESCE(b.airs_at, jb.airs_at),
                       'by_rule', COALESCE(b.rule_id, jb.rule_id) IS NOT NULL,
                       'ready', audio.is_ready
@@ -326,7 +338,8 @@ pub async fn find_station_song_info(db: &PgPool, station_id: Uuid, music_dir: &s
            ) audio
            WHERE sq.station_id = $1
            ORDER BY sq.position"#,
-    )
+        artists = artists_sql("s"),
+    ))
     .bind(station_id)
     .fetch_all(db)
     .await
@@ -346,16 +359,18 @@ pub async fn resolve_station_id_from_slug(db: &PgPool, slug: &str) -> Result<Uui
         .ok_or_else(|| AppError::not_found("Station not found".into()))
 }
 
+/// Songs by this artist, alone or with others.
 pub async fn insert_station_songs_by_artist(conn: &mut PgConnection, station_id: Uuid, artist: &str) -> Result<i32, AppError> {
-    let result = sqlx::query(
+    let result = sqlx::query(&format!(
         r#"INSERT INTO station_songs (station_id, song_id)
            SELECT $1, s.id
            FROM songs s
-           WHERE s.artist = $2
+           WHERE {}
              AND NOT EXISTS (
                SELECT 1 FROM station_songs ss WHERE ss.station_id = $1 AND ss.song_id = s.id
              )"#,
-    )
+        by_artist_sql("s", "$2")
+    ))
     .bind(station_id)
     .bind(artist)
     .execute(&mut *conn)
@@ -365,15 +380,16 @@ pub async fn insert_station_songs_by_artist(conn: &mut PgConnection, station_id:
 }
 
 pub async fn insert_station_songs_by_album(conn: &mut PgConnection, station_id: Uuid, artist: &str, album: &str) -> Result<i32, AppError> {
-    let result = sqlx::query(
+    let result = sqlx::query(&format!(
         r#"INSERT INTO station_songs (station_id, song_id)
            SELECT $1, s.id
            FROM songs s
-           WHERE s.artist = $2 AND s.album = $3
+           WHERE {} AND s.album = $3
              AND NOT EXISTS (
                SELECT 1 FROM station_songs ss WHERE ss.station_id = $1 AND ss.song_id = s.id
              )"#,
-    )
+        by_artist_sql("s", "$2")
+    ))
     .bind(station_id)
     .bind(artist)
     .bind(album)

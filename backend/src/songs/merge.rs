@@ -166,6 +166,7 @@ async fn move_places(conn: &mut PgConnection, table: &str, owner: &str, keep: Uu
 async fn move_records(conn: &mut PgConnection, keep: Uuid, remove: &[Uuid]) -> Result<(), AppError> {
     for statement in [
         "UPDATE play_history SET song_id = $1 WHERE song_id = ANY($2)",
+        "UPDATE broadcast_tracks SET song_id = $1 WHERE song_id = ANY($2)",
         // Other copies on the disk stay known to the scanner.
         "UPDATE library_files SET song_id = $1 WHERE song_id = ANY($2)",
         "INSERT INTO duplicate_dismissals (dismissal_id, song_id)
@@ -342,7 +343,18 @@ mod tests {
             )
             .await;
 
+            run(
+                db,
+                format!(
+                    "INSERT INTO live_broadcasts (id, station_id, streamer_name) VALUES ('{STATION}', '{STATION}', 'DJ');
+                     INSERT INTO broadcast_tracks (broadcast_id, song_id, title, started_at)
+                         VALUES ('{STATION}', '{COPY}', 'T', NOW()), ('{STATION}', '{SECOND_COPY}', 'T', NOW());"
+                ),
+            )
+            .await;
+
             let known: BTreeSet<String> = [
+                "broadcast_tracks",
                 "demo_sandboxes",
                 "duplicate_dismissals",
                 "folder_cover_cache",

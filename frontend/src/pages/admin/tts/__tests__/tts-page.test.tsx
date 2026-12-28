@@ -190,6 +190,7 @@ describe("TTS templates", () => {
     seedTtsRule({ template_id: template.id });
     const user = await openPage();
     await user.click(await screen.findByRole("button", { name: "Delete template Intro" }));
+    expect(screen.getByText(/Ad breaks that use it will play without this speech/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete" }));
 
     expect(await screen.findByText(/At least one TTS rule uses this template/)).toBeInTheDocument();

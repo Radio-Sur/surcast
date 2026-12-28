@@ -79,6 +79,8 @@ export function seedAdBreak(overrides?: Partial<AdBreak>): AdBreak {
     days: [],
     max_seconds: 120,
     opening_set_id: null,
+    opening_template_id: null,
+    closing_template_id: null,
     closing_set_id: null,
     created_at: CREATED_AT,
     updated_at: CREATED_AT,

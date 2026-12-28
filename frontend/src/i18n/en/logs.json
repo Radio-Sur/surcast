@@ -82,6 +82,7 @@
     "POST account/two-factor/enable": "Turn on two-factor sign-in",
     "POST account/two-factor/disable": "Turn off two-factor sign-in",
     "POST account/two-factor/recovery-codes": "Create new recovery codes",
+    "PUT admin/artist-names": "Change artist names that are never split",
     "POST admin/backups": "Create backup",
     "PUT admin/backups/settings": "Change backup schedule",
     "POST admin/backups/upload": "Upload backup",

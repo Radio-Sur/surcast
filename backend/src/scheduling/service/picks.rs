@@ -23,6 +23,10 @@ pub(super) struct AutoPick {
     /// Queued by a rotation.
     #[serde(default)]
     pub rotation: bool,
+    /// The playlist the station's own AutoDJ took the song from. Unless it is a
+    /// chart, such rows are no run of it, so they have no origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<Uuid>,
     /// In the order the changes were made.
     pub undo: Vec<Undo>,
 }

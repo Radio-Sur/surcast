@@ -268,3 +268,106 @@ async fn playlist_mode_changes_only_when_requested(pool: PgPool) {
         assert_eq!(updated["mode"], "chart");
     }
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn how_shows_are_kept_is_validated_and_changes_only_when_requested(pool: PgPool) {
+    let (server, token) = setup_auth(pool).await;
+    let auth = format!("Bearer {token}");
+    let kept = |playlist: &serde_json::Value| {
+        let fields = ["record", "record_clean", "record_format", "record_bitrate_kbps", "tracklist"];
+        json!(fields.map(|field| playlist[field].clone()))
+    };
+    let create = async |body: serde_json::Value| server.post("/api/playlists").add_header("Authorization", &auth).json(&body).await;
+    let plain = create(json!({"name": "Plain"})).await.json::<serde_json::Value>();
+    assert_eq!(kept(&plain), json!([false, false, "mp3", 192, false]));
+    let created =
+        create(json!({"name": "Evening", "record": true, "record_clean": true, "record_format": "opus", "record_bitrate_kbps": 96}))
+            .await
+            .json::<serde_json::Value>();
+    assert_eq!(kept(&created), json!([true, true, "opus", 96, false]));
+
+    let url = format!("/api/playlists/{}", created["id"].as_str().unwrap());
+    let update = async |body: serde_json::Value| server.put(&url).add_header("Authorization", &auth).json(&body).await;
+    update(json!({"tracklist": true})).await;
+    update(json!({"name": "Night"})).await;
+    let saved = server
+        .get(&url)
+        .add_header("Authorization", &auth)
+        .await
+        .json::<serde_json::Value>();
+    assert_eq!(
+        (kept(&saved), &saved["name"]),
+        (json!([true, true, "opus", 96, true]), &json!("Night"))
+    );
+
+    for wrong in [
+        json!({"name": "Wrong", "record_bitrate_kbps": 100}),
+        json!({"name": "Wrong", "record_format": "vorbis", "record_bitrate_kbps": 24}),
+        json!({"name": "Wrong", "record_format": "flac", "record_bitrate_kbps": 100_000}),
+        json!({"name": "Wrong", "record_bitrate_kbps": -1}),
+    ] {
+        for answer in [create(wrong.clone()).await, update(wrong.clone()).await] {
+            assert_eq!(answer.status_code(), 400, "{wrong}");
+            assert_eq!(answer.json::<serde_json::Value>()["code"], "AUDIO_FORMAT_UNSUPPORTED", "{wrong}");
+        }
+    }
+    let unchanged = server
+        .get(&url)
+        .add_header("Authorization", &auth)
+        .await
+        .json::<serde_json::Value>();
+    assert_eq!(unchanged, saved);
+    let all = server.get("/api/playlists").add_header("Authorization", &auth).await;
+    assert_eq!(all.json::<Vec<serde_json::Value>>().len(), 2);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn songs_are_added_by_everybody_who_takes_part(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO songs (title, artist, artists, artists_source, album, file_path) VALUES
+             ('One', 'Oliver Heldens / Hi-Lo', '{Oliver Heldens,Hi-Lo}', 'text', 'First', '1.mp3'),
+             ('Two', 'HI-LO', '{HI-LO}', 'text', 'Second', '2.mp3'),
+             ('Three', 'Moby feat. Hi-Lo', '{Moby,Hi-Lo}', 'text', 'Second', '3.mp3'),
+             ('Four', 'Moby & Sia', '{}', 'pending', 'Second', '4.mp3')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (server, token) = setup_auth(pool).await;
+    let auth = format!("Bearer {token}");
+    for (selection, expected) in [
+        (json!({"artist_names": ["hi-lo"]}), vec!["One", "Three", "Two"]),
+        (json!({"artist_names": ["Moby & Sia"]}), vec!["Four"]),
+        (json!({"artist_names": ["Moby", "Hi-Lo"]}), vec!["Three", "One", "Two"]),
+        (
+            json!({"album_selectors": [{"artist": "Hi-Lo", "album": "Second"}]}),
+            vec!["Three", "Two"],
+        ),
+    ] {
+        let playlist = server
+            .post("/api/playlists")
+            .add_header("Authorization", &auth)
+            .json(&json!({"name": format!("Of {}", expected.join(" "))}))
+            .await
+            .json::<serde_json::Value>();
+        let added = server
+            .post(&format!("/api/playlists/{}/songs", playlist["id"].as_str().unwrap()))
+            .add_header("Authorization", &auth)
+            .json(&selection)
+            .await;
+        assert_eq!(added.status_code(), 201, "{}", added.text());
+        let songs = added.json::<Vec<serde_json::Value>>();
+        let titles: Vec<&str> = songs.iter().map(|song| song["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, expected, "{selection}");
+        for song in &songs {
+            let artists = match song["title"].as_str().unwrap() {
+                "One" => json!(["Oliver Heldens", "Hi-Lo"]),
+                "Two" => json!(["HI-LO"]),
+                "Three" => json!(["Moby", "Hi-Lo"]),
+                // Not split yet
+                _ => json!(["Moby & Sia"]),
+            };
+            assert_eq!(song["artists"], artists);
+        }
+    }
+}

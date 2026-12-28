@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::blocks;
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::service::auto_fill::lock_station_queue;
+use crate::songs::artists::artists_sql;
 use crate::stations::models::QueueItemResponse;
 use crate::stations::repository;
 
@@ -174,11 +175,12 @@ pub async fn sync_current_song_index_after_renumber(conn: &mut PgConnection, sta
 
 /// The queue as clients see it, optionally only the rows of some songs.
 pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[Uuid]>) -> Result<Vec<QueueItemResponse>, AppError> {
-    sqlx::query_as(
+    sqlx::query_as(&format!(
         r#"SELECT sq.id, sq.station_id, sq.song_id, sq.position,
                   CASE WHEN sq.song_id IS NOT NULL THEN 'song' WHEN jb.queue_item_id IS NOT NULL THEN 'jingle' ELSE 'tts' END AS kind,
                   COALESCE(s.title, t.name, j.name, '') AS title,
                   COALESCE(s.artist, '') AS artist,
+                  COALESCE({artists}, '{{}}') AS artists,
                   COALESCE(s.album, '') AS album,
                   COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) AS duration,
                   COALESCE(s.mime_type, j.mime_type, 'audio/mpeg') AS mime_type,
@@ -196,6 +198,8 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'overlay_target', b.overlay_target,
                       'lead_in_ms', b.lead_in_ms,
                       'lead_out_ms', b.lead_out_ms,
+                      'keep_in_recordings', b.keep_in_recordings,
+                      'ad_break', b.ad_group IS NOT NULL,
                       'status', b.status,
                       'text', b.text,
                       'provider', c.provider,
@@ -215,6 +219,7 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
                       'overlay_target', jb.overlay_target,
                       'lead_in_ms', jb.lead_in_ms,
                       'lead_out_ms', jb.lead_out_ms,
+                      'keep_in_recordings', jb.keep_in_recordings,
                       'ad_break', jb.ad_group IS NOT NULL,
                       'campaign', CASE WHEN ca.id IS NOT NULL THEN jsonb_build_object('id', ca.id, 'advertiser', ca.advertiser) END
                   ) END AS jingle
@@ -230,7 +235,8 @@ pub async fn find_queue_items(db: &PgPool, station_id: Uuid, song_ids: Option<&[
            LEFT JOIN playlists p ON p.id = sq.origin_playlist_id
            WHERE sq.station_id = $1 AND ($2::uuid[] IS NULL OR sq.song_id = ANY($2))
            ORDER BY sq.position"#,
-    )
+        artists = artists_sql("s"),
+    ))
     .bind(station_id)
     .bind(song_ids)
     .fetch_all(db)

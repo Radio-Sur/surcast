@@ -539,6 +539,88 @@ async fn playback_gets_the_file_the_cue_points_and_whether_to_show_the_title(poo
     assert!(songs.iter().all(|song| song.show_title));
 }
 
+/// Whether each row of the queue stays in a recording without jingles and
+/// speech.
+async fn kept(api: &Api) -> Vec<bool> {
+    let rows = repository::find_station_song_info(&api.pool, api.station, "/music").await.unwrap();
+    rows.iter().map(|row| row.keep_in_recordings).collect()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_mark_of_a_rule_reaches_its_jingles_and_no_others(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let items = api.queue_songs("ab").await;
+    api.play(items[0]).await;
+    let set = api.set("Idents", "sequential").await;
+    let jingle = api.add_jingles(set, &["J"]).await[0];
+    let rules = api.path("rules");
+    let rule = json!({"set_id": set, "trigger": "song", "placement": "before", "match_title": "b"});
+    let (status, created) = api.post(&rules, rule.clone()).await;
+    assert_eq!((status, &created["keep_in_recordings"]), (201, &json!(false)));
+    api.create(&api.path("queue"), json!({"jingle_id": jingle})).await;
+    api.tick().await;
+    assert_eq!(api.layout().await, "a J b J");
+    assert_eq!(kept(&api).await, [true, false, true, false]);
+
+    // The one that waits is replaced.
+    let mut marked = rule.clone();
+    marked["keep_in_recordings"] = json!(true);
+    let path = api.path(format_args!("rules/{}", id(&created)));
+    let (status, updated) = api.put(&path, marked).await;
+    assert_eq!((status, &updated["keep_in_recordings"]), (200, &json!(true)));
+    assert_eq!(api.get(&rules).await, json!([updated]));
+    api.tick().await;
+    assert_eq!(api.layout().await, "a J b J");
+    assert_eq!(kept(&api).await, [true, true, true, false]);
+    let queue = api.queue().await;
+    assert_eq!(queue[1]["jingle"]["keep_in_recordings"], json!(true));
+    assert_eq!(queue[3]["jingle"]["keep_in_recordings"], json!(false));
+
+    // Left out it is off, like every other setting of a rule.
+    let (status, updated) = api.put(&path, rule).await;
+    assert_eq!((status, &updated["keep_in_recordings"]), (200, &json!(false)));
+    api.tick().await;
+    assert_eq!(kept(&api).await, [true, false, true, false]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_mark_of_a_set_counts_for_its_jingles_except_in_ad_breaks(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let (status, created) = api.post(&api.path("sets"), json!({"name": "Openings"})).await;
+    assert_eq!((status, &created["keep_in_recordings"]), (201, &json!(false)));
+    let set = id(&created);
+    let path = api.path(format_args!("sets/{set}"));
+    let jingle = api.add_jingles(set, &["J"]).await[0];
+    let queue = api.path("queue");
+    let first = api.create(&queue, json!({"jingle_id": jingle})).await;
+    api.create(&queue, json!({"jingle_id": jingle, "keep_in_recordings": true})).await;
+    assert_eq!(kept(&api).await, [false, true], "a jingle added by hand has a mark of its own");
+
+    let marked = json!({"name": "Openings", "keep_in_recordings": true});
+    let (status, saved) = api.put(&path, marked).await;
+    assert_eq!((status, &saved["keep_in_recordings"]), (200, &json!(true)));
+    assert_eq!(api.get(&api.path("sets")).await[0]["keep_in_recordings"], json!(true));
+    assert_eq!(kept(&api).await, [true, true]);
+    let rows = api.queue().await;
+    let own = [0, 1].map(|index: usize| rows[index]["jingle"]["keep_in_recordings"].clone());
+    assert_eq!(own, [json!(false), json!(true)]);
+
+    // Advertising never stays, whatever is marked.
+    sqlx::query("UPDATE jingle_blocks SET ad_group = gen_random_uuid(), keep_in_recordings = true WHERE queue_item_id = $1")
+        .bind(first)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept(&api).await, [false, true]);
+
+    let (status, saved) = api.put(&path, json!({"name": "Openings"})).await;
+    assert_eq!((status, &saved["keep_in_recordings"]), (200, &json!(false)));
+    let (_, other) = api
+        .post(&api.path("sets"), json!({"name": "Closings", "keep_in_recordings": true}))
+        .await;
+    assert_eq!(other["keep_in_recordings"], json!(true));
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn permissions_separate_reading_the_program_and_the_queue(pool: PgPool) {
     let mut api = Api::new(pool.clone()).await;

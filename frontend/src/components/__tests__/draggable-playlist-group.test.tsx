@@ -26,6 +26,7 @@ const baseGroup = {
       position: 0,
       title: "S1",
       artist: "A",
+      artists: ["A"],
       album: "B",
       duration: 200,
       has_cover: false,

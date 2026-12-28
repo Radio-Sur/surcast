@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::models::{Emergency, EmergencySong, SongRow};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::validity::air_date;
+use crate::songs::artists::artists_sql;
 use crate::streamer::pipeline::LoudnessConfig;
 
 /// The defaults for a station without a row.
@@ -68,13 +69,14 @@ pub(super) async fn find_standby(db: &PgPool, station_id: Uuid, music_dir: &str)
     let Some(setting) = setting else {
         return Ok(Standby::default());
     };
-    let songs: Vec<SongRow> = sqlx::query_as(
-        "SELECT s.id AS song_id, s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path, s.cue_in, s.cue_out,
+    let songs: Vec<SongRow> = sqlx::query_as(&format!(
+        "SELECT s.id AS song_id, s.title, s.artist, {} AS artists, s.album, s.duration, s.has_cover, s.file_path, s.cue_in, s.cue_out,
                 s.loudness, s.true_peak_db, s.valid_from, s.valid_until
          FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id
          WHERE ps.playlist_id = $1 AND s.missing_since IS NULL
          ORDER BY s.id",
-    )
+        artists_sql("s")
+    ))
     .bind(setting.playlist_id)
     .fetch_all(db)
     .await

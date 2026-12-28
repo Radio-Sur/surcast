@@ -19,6 +19,8 @@
   "show_title": "Show listeners the name of the jingle",
   "show_title_on_hint": "Players show the name of the jingle while it plays.",
   "show_title_off_hint": "Players keep showing the song that played before.",
+  "keep_in_recordings": "Keep in recordings",
+  "keep_in_recordings_hint": "Playlists and DJs can be recorded without jingles and speech. The jingles of this set stay in anyway, however they are played, for example the opening of a show. Only in ad breaks they are left out.",
   "title_shown": "listeners see the names",
   "title_hidden": "listeners do not see the names",
   "jingle_count_one": "{{count}} jingle",

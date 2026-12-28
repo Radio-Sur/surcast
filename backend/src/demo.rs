@@ -20,6 +20,8 @@ use crate::api::router::{router_for_state, AppState};
 use crate::auth::{middleware::authenticate, models::Role, repository};
 use crate::db::{schema_version, MIGRATIONS};
 use crate::errors::{AppError, DbResult};
+use crate::songs::artist_lists;
+use crate::songs::artists::ArtistNames;
 
 type Slot = Arc<RwLock<Option<Arc<Workspace>>>>;
 
@@ -689,6 +691,37 @@ pub(crate) async fn merge_songs(conn: &mut PgConnection, keep: Uuid, remove: &[U
     Ok(())
 }
 
+/// Splits the credits in the sandboxes again after the names that are never
+/// split have changed. Must be the last thing a transaction does in the real
+/// library: it leaves another search path.
+pub(crate) async fn split_artists_again(conn: &mut PgConnection, names: &ArtistNames) -> Result<(), AppError> {
+    // Others are built again before they are used.
+    let current: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT generation FROM demo_sandboxes WHERE ready AND (seed->>'schema_version')::bigint = $1 ORDER BY user_id FOR SHARE",
+    )
+    .bind(schema_version())
+    .fetch_all(&mut *conn)
+    .await
+    .db_error("find sandboxes to split artists in")?;
+    for generation in current {
+        let schema = schema(generation);
+        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+            .bind(format!("{schema}.songs"))
+            .fetch_one(&mut *conn)
+            .await
+            .db_error("find the songs of a sandbox")?;
+        if !exists {
+            continue;
+        }
+        sqlx::query(&format!("SET LOCAL search_path TO {schema}, public"))
+            .execute(&mut *conn)
+            .await
+            .db_error("enter a sandbox")?;
+        artist_lists::split_again(conn, names).await?;
+    }
+    Ok(())
+}
+
 fn merge_in_seed(seed: &mut Value, keep: Uuid, remove: &[Uuid]) {
     let keep = json!(keep);
     let remove: Vec<Value> = remove.iter().map(|id| json!(id)).collect();
@@ -857,15 +890,19 @@ fn install_locked<'a>(
         }
         // Read-only catalog requests see only the assigned real station.
         (&mut *tx).execute(format!(
-            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs CASCADE;
+            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs, {schema}.artist_names CASCADE;
              DROP TABLE {schema}.stations, {schema}.playlists CASCADE;
              CREATE VIEW {schema}.stations AS SELECT * FROM public.stations WHERE id='{station}';
              CREATE VIEW {schema}.station_songs AS SELECT * FROM public.station_songs WHERE station_id='{station}';
              CREATE VIEW {schema}.station_mounts AS SELECT * FROM public.station_mounts WHERE station_id='{station}';
              CREATE VIEW {schema}.listener_stats AS SELECT * FROM public.listener_stats WHERE station_id='{station}';
+             CREATE VIEW {schema}.artist_names AS SELECT * FROM public.artist_names;
              CREATE VIEW {schema}.playlists AS SELECT * FROM public.playlists WHERE created_by='{user}';
              CREATE VIEW {schema}.playlist_songs AS SELECT ps.* FROM public.playlist_songs ps JOIN {schema}.playlists p ON p.id=ps.playlist_id;"
         ).as_str()).await.db_error("scope demo catalog")?;
+        // Old seeds have no lists of artists, or lists made with other names.
+        let library = format!("{}/{}", music_dir(state, user), seed["library_id"].as_str().unwrap_or_default());
+        artist_lists::split_copies(&mut tx, &library).await?;
         sqlx::query(&format!("DELETE FROM {schema}.icecast_settings"))
             .execute(&mut *tx)
             .await

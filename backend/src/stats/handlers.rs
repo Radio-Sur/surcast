@@ -58,14 +58,15 @@ pub async fn export_history(
     Query(range): Query<ExportQuery>,
 ) -> Result<impl IntoResponse, AppError> {
     let station_id = resolve_station_id(&db, &station_id).await?;
+    let with_artists = repository::has_artists(&db, station_id, range.from, range.to).await?;
     // Years of history: rows leave as they arrive from the database.
     let (tx, rx) = mpsc::channel::<Result<String, sqlx::Error>>(2);
     tokio::spawn(async move {
         let mut rows = repository::stream_history(&db, station_id, range.from, range.to);
-        let mut chunk = String::from(csv::HEADER);
+        let mut chunk = csv::header(with_artists);
         while let Some(row) = rows.next().await {
             match row {
-                Ok(entry) => csv::append(&mut chunk, &entry),
+                Ok(entry) => csv::append(&mut chunk, &entry, with_artists),
                 Err(error) => {
                     tracing::error!(%station_id, %error, "history export failed");
                     // Breaks the download off instead of passing for complete.

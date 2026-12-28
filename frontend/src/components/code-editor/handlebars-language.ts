@@ -2,16 +2,16 @@
  * What can be typed at a place of a Handlebars template. Mirrors the scope
  * rules of `backend/src/tts/template.rs`, which has the final say.
  */
-import { TAG_GROUPS, type TtsKey } from "@/lib/tts-template-tags";
+import { TAG_GROUPS, type TagList, type TtsKey } from "@/lib/tts-template-tags";
 import type { CodeProblem } from "@/types/tts";
 
 interface Value {
-  shape: "object" | "songs" | "text";
+  shape: "object" | "text" | TagList;
   description?: TtsKey;
   live: boolean;
   sample?: string;
   fields?: Map<string, Value>;
-  /** Element of `songs`. */
+  /** Element of a list. */
   item?: Value;
 }
 
@@ -19,7 +19,8 @@ interface Scope {
   /** `null` when the block reads something unknown. */
   value: Value | null;
   params: Map<string, Value>;
-  inLoop: boolean;
+  /** The kind of list that the innermost loop here goes through. */
+  looped: TagList | null;
 }
 
 interface Block {
@@ -60,6 +61,7 @@ const HELPERS = new Map<string, { description: TtsKey; maxArgs: number; block?: 
   ["upper", { description: "helper_upper", maxArgs: 1, head: true }],
   ["lower", { description: "helper_lower", maxArgs: 1, head: true }],
   ["len", { description: "helper_len", maxArgs: 1, head: true }],
+  ["join", { description: "helper_join", maxArgs: 3, head: true }],
   ["eq", { description: "helper_eq", maxArgs: 2 }],
   ["ne", { description: "helper_ne", maxArgs: 2 }],
   ["gt", { description: "helper_gt", maxArgs: 2 }],
@@ -79,12 +81,13 @@ const LOOP_LOCALS = new Map<string, Value>([
 
 function buildRoot(): Value {
   const root = new Map<string, Value>();
-  const lists: Value[] = [];
+  const songLists: Value[] = [];
   for (const group of TAG_GROUPS) {
     if (group.handlebarsOnly) continue;
     for (const { path, description, live = false, list, sample } of group.tags) {
-      const value: Value = { shape: list ? "songs" : "text", description, live, sample };
-      if (list) lists.push(value);
+      const value: Value = { shape: list ?? "text", description, live, sample };
+      if (list === "songs") songLists.push(value);
+      if (list === "names") value.item = { shape: "text", description: "tag_listed_artist", live };
       const [name, field] = path.split(".");
       if (!field) {
         root.set(name, value);
@@ -99,14 +102,20 @@ function buildRoot(): Value {
     }
   }
   const songFields = root.get("next")?.fields ?? [];
-  for (const list of lists) {
-    const fields = new Map(Array.from(songFields, ([name, field]) => [name, { ...field, live: list.live }]));
-    list.item = { shape: "object", description: "tag_listed_song", live: list.live, fields };
+  for (const list of songLists) {
+    const { live } = list;
+    const fields = new Map(
+      Array.from(songFields, ([name, field]): [string, Value] => {
+        const item = field.item && { ...field.item, live };
+        return [name, { ...field, live, item }];
+      }),
+    );
+    list.item = { shape: "object", description: "tag_listed_song", live, fields };
   }
   return { shape: "object", live: false, fields: root };
 }
 
-const ROOT_SCOPE: Scope = { value: buildRoot(), params: new Map(), inLoop: false };
+const ROOT_SCOPE: Scope = { value: buildRoot(), params: new Map(), looped: null };
 
 function scopesOf(blocks: Block[]): Scope[] {
   return [ROOT_SCOPE, ...blocks.flatMap((block) => (block.scope && !block.inverse ? [block.scope] : []))];
@@ -119,7 +128,7 @@ function resolve(path: string, scopes: Scope[]): Value | null {
     depth = 0;
     rest = rest.slice("@root".length);
   } else if (rest.startsWith("@")) {
-    return (scopes[depth].inLoop && LOOP_LOCALS.get(rest)) || null;
+    return (scopes[depth].looped && LOOP_LOCALS.get(rest)) || null;
   }
   for (; rest === ".." || rest.startsWith("../"); rest = rest.slice(3)) depth--;
   if (depth < 0) return null;
@@ -150,7 +159,8 @@ function openBlock(blocks: Block[], tag: string) {
     const params = new Map<string, Value>();
     if (first && value) params.set(first, value);
     if (second) params.set(second, { shape: "text", description: "tag_loop_index", live: false });
-    scope = { value, params, inLoop: name === "each" || scopes[scopes.length - 1].inLoop };
+    const looped = target?.shape === "names" ? "names" : "songs";
+    scope = { value, params, looped: name === "each" ? looped : scopes[scopes.length - 1].looped };
   }
   blocks.push({ name, scope, inverse: false });
 }
@@ -222,13 +232,21 @@ function missingBraces(after: string, braces: number): { missing: string; adjace
   return { missing: "}".repeat(braces), adjacent: true };
 }
 
-type Expected = "text" | "list" | "object" | "any";
+/** A list stands for the kinds of lists that suit. */
+type Expected = "text" | "object" | "any" | TagList[];
 
 function fits(value: Value, expected: Expected): boolean {
   if (expected === "any") return true;
   if (expected === "text") return value.shape !== "songs";
   if (expected === "object") return value.shape === "object";
-  return value.shape === "songs" || Array.from(value.fields?.values() ?? []).some((field) => field.shape === "songs");
+  const suits = ({ shape }: Value) => (shape === "songs" || shape === "names") && expected.includes(shape);
+  return suits(value) || Array.from(value.fields?.values() ?? []).some(suits);
+}
+
+/** Loops over songs cannot be nested; one over artists fits into them. */
+function loopableLists(scopes: Scope[]): TagList[] {
+  if (scopes.some(({ looped }) => looped === "names")) return [];
+  return scopes.some(({ looped }) => looped) ? ["names"] : ["songs", "names"];
 }
 
 export function completeHandlebars(before: string, after: string): HandlebarsSuggestion[] {
@@ -236,7 +254,7 @@ export function completeHandlebars(before: string, after: string): HandlebarsSug
   if (tag === null) return [];
   const scopes = scopesOf(blocks);
   const scope = scopes[scopes.length - 1];
-  const loopAllowed = scopes.every(({ inLoop }) => !inLoop);
+  const loopable = loopableLists(scopes);
   const toRoot = "../".repeat(scopes.length - 1);
   const isTriple = tag.startsWith("{");
   const body = tag.replace(/^\{?~?\s*/, "");
@@ -259,9 +277,13 @@ export function completeHandlebars(before: string, after: string): HandlebarsSug
     };
     block("if", null, "block_if");
     block("unless", null, "block_unless");
-    if (loopAllowed) {
+    if (loopable.includes("songs")) {
       block("each", `${toRoot}upcoming`, "block_each", true);
       block("each", `${toRoot}playlist.songs`, "block_each");
+    }
+    if (loopable.includes("names")) {
+      const artists = scope.value?.fields?.get("artists");
+      block("each", artists ? "artists" : `${toRoot}next.artists`, "block_each_artist", artists?.live);
     }
     block("with", `${toRoot}next`, "block_with");
     block("with", `${toRoot}prev`, "block_with");
@@ -287,11 +309,14 @@ export function completeHandlebars(before: string, after: string): HandlebarsSug
     // `.` and `..` are still being typed.
     if (/(^|\/)\.\.?$/.test(base)) return;
     const replaceLength = partial.length - wordStart;
-    if (expected === "list" && !loopAllowed) return;
+    if (Array.isArray(expected) && expected.length === 0) return;
 
     const addValue = (name: string, value: Value) => {
       if (!fits(value, expected)) return;
-      const descend = value.shape === "object" && (expected === "text" || expected === "list");
+      // A list of names has no text of its own, but its entries do.
+      const descend =
+        (value.shape === "object" && (expected === "text" || Array.isArray(expected))) ||
+        (value.shape === "names" && expected === "text");
       add({
         label: name,
         kind: value.shape === "object" ? "object" : "field",
@@ -306,9 +331,11 @@ export function completeHandlebars(before: string, after: string): HandlebarsSug
     if (base === "") {
       for (const { params } of scopes) for (const [name, value] of params) addValue(name, value);
     }
+    if (base === "" && scope.value?.shape === "text") addValue("this", scope.value);
     const target = base === "" ? scope.value : resolve(base, scopes);
     for (const [name, value] of target?.fields ?? []) addValue(name, value);
-    if (base === "" && scope.inLoop && expected !== "object") {
+    if (base !== "" && target?.shape === "names" && target.item) addValue("[0]", target.item);
+    if (base === "" && scope.looped && expected !== "object") {
       for (const [name, value] of LOOP_LOCALS) addValue(name, value);
     }
     if (/^(\.\.\/)*$/.test(base) && base.length < toRoot.length) {
@@ -376,24 +403,40 @@ export function completeHandlebars(before: string, after: string): HandlebarsSug
 
   const helper = HELPERS.get(name);
   if (!helper) return suggestions;
+  if (name === "join" && args.length > 0) {
+    const isFirst = args.length === 1;
+    if (partial === "" && args.length < helper.maxArgs) {
+      const label = isFirst ? '", "' : '" & "';
+      const description = isFirst ? "join_separator" : "join_last_separator";
+      add({ label, kind: "keyword", description, insertText: label, replaceLength: 0 });
+    }
+    return suggestions;
+  }
   if (args.length >= helper.maxArgs) {
     if (isBlock && !nested && args.length === 1 && (name === "each" || name === "with")) {
-      const label = "as |song|";
+      const variable = resolve(args[0], scopes)?.shape === "names" ? "name" : "song";
       add({
-        label,
+        label: `as |${variable}|`,
         kind: "keyword",
         description: "block_as",
-        insertText: `as |\${1:song}|`,
+        insertText: `as |\${1:${variable}}|`,
         isSnippet: true,
         replaceLength: partial.length,
       });
     }
     return suggestions;
   }
-  const expected = { each: "list", with: "object", upper: "text", lower: "text" }[name] as Expected | undefined;
-  addValues(partial, expected ?? "any", "");
-  if (expected === "list" && toRoot && partial === "" && loopAllowed) {
-    for (const path of ["upcoming", "playlist.songs"]) {
+  const expectations: Partial<Record<string, Expected>> = {
+    each: loopable,
+    with: "object",
+    upper: "text",
+    lower: "text",
+    join: ["names"],
+  };
+  addValues(partial, expectations[name] ?? "any", "");
+  if (name === "each" && toRoot && partial === "") {
+    const songLists = loopable.includes("songs") ? ["upcoming", "playlist.songs"] : [];
+    for (const path of [...songLists, ...(loopable.includes("names") ? ["next.artists"] : [])]) {
       const value = resolve(path, [ROOT_SCOPE]);
       const label = toRoot + path;
       add({

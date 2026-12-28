@@ -446,6 +446,7 @@ mod tests {
     const ADMIN_ONLY: &[&str] = &[
         "/users",
         "/roles",
+        "/admin/artist-names",
         "/admin/tts/",
         "/admin/backups",
         "/admin/logs",

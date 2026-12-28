@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { playlistsService } from "@/lib/services/playlists";
-import type { Playlist, PlaylistMode, SongSelections } from "@/types";
+import type { Playlist, SavePlaylist, SongSelections } from "@/types";
 
 export function usePlaylists<T = Playlist[]>(select?: (playlists: Playlist[]) => T) {
   return useQuery({
@@ -22,7 +22,7 @@ export function useCreatePlaylist() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name: string; description?: string; mode?: PlaylistMode }) => playlistsService.create(data),
+    mutationFn: (data: SavePlaylist) => playlistsService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },
@@ -33,8 +33,7 @@ export function useUpdatePlaylist(id: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: { name?: string; description?: string; mode?: PlaylistMode }) =>
-      playlistsService.update(id, data),
+    mutationFn: (data: Partial<SavePlaylist>) => playlistsService.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },

@@ -16,6 +16,7 @@ export function fakeTtsBlock(overrides: Partial<QueueItem> = {}, tts: Partial<Qu
       rule_id: null,
       anchor_item_id: null,
       placement: "before",
+      ad_break: false,
       status: "ready",
       text: "Coming up next",
       provider: "edge",

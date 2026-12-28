@@ -143,6 +143,7 @@
           "song_id",
           "title",
           "artist",
+          "artists",
           "album",
           "playlist_name",
           "duration",
@@ -182,6 +183,13 @@
           "artist": {
             "type": "string",
             "description": "The name of the DJ for `live`"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The artists behind `artist`, the main one first. Empty unless `kind` is `song`"
           },
           "album": {
             "type": "string",
@@ -605,7 +613,8 @@
             "required": [
               "song_id",
               "title",
-              "artist"
+              "artist",
+              "artists"
             ],
             "properties": {
               "song_id": {
@@ -618,6 +627,13 @@
               },
               "artist": {
                 "type": "string"
+              },
+              "artists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The artists behind `artist`, the main one first"
               }
             }
           }
@@ -855,7 +871,8 @@
                 "format": "uuid"
               },
               "streamer_name": {
-                "type": "string"
+                "type": "string",
+                "description": "The name of the DJ or of the playlist"
               },
               "format": {
                 "type": "string",

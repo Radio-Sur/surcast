@@ -52,8 +52,8 @@ pub(crate) async fn fill_queue_from_schedule_locked(connection: &mut PgConnectio
 pub(crate) async fn fill_queue_at(connection: &mut PgConnection, station_id: Uuid, now: DateTime<Local>) -> Result<Vec<Uuid>, AppError> {
     let slots = Slots::load(&mut *connection, station_id).await?;
     let (slot, now) = slots.on_queue(&mut *connection, station_id, now).await?;
-    let mut fill = Fill::new(&mut *connection, station_id, slot.as_ref(), now, false).await?;
-    fill.drop_out_of_date(&mut *connection, None).await?;
+    let mut fill = Fill::new(&mut *connection, station_id, slot.as_ref(), now, false, None).await?;
+    fill.drop_out_of_date(&mut *connection).await?;
     Ok(fill.run(connection).await?.song_ids)
 }
 
@@ -75,8 +75,8 @@ pub(crate) async fn replace_out_of_date(
     let mut transaction = queue_repo::begin_queue_change(db, station_id).await?;
     let slots = Slots::load(&mut transaction, station_id).await?;
     let (slot, now) = slots.on_queue(&mut transaction, station_id, now).await?;
-    let mut fill = Fill::new(&mut transaction, station_id, slot.as_ref(), now, false).await?;
-    if !fill.drop_out_of_date(&mut transaction, on_air).await? {
+    let mut fill = Fill::new(&mut transaction, station_id, slot.as_ref(), now, false, on_air).await?;
+    if !fill.drop_out_of_date(&mut transaction).await? {
         return Ok(false);
     }
     let filled = fill.run(&mut transaction).await?;
@@ -112,7 +112,7 @@ pub(crate) async fn take_over_queue(
     now: DateTime<Local>,
 ) -> Result<Option<Takeover>, AppError> {
     picks::drop_upcoming(&mut *connection, station_id, on_air).await?;
-    let Filled { song_ids, by_slot } = Fill::new(&mut *connection, station_id, Some(slot), now, true)
+    let Filled { song_ids, by_slot } = Fill::new(&mut *connection, station_id, Some(slot), now, true, on_air)
         .await?
         .run(&mut *connection)
         .await?;

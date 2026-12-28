@@ -23,6 +23,7 @@ const baseQueueItem = {
   position: 0,
   title: "Test Song",
   artist: "Test Artist",
+  artists: ["Test Artist"],
   album: "Test Album",
   duration: 200,
   has_cover: false,
@@ -109,6 +110,7 @@ describe("QueueSection", () => {
           elapsed: 30,
           title: "Test Song",
           artist: "Test Artist",
+          artists: ["Test Artist"],
           duration: 200,
           live: null,
           recovering: false,
@@ -291,8 +293,20 @@ describe("QueueSection", () => {
         overlay_target: "song",
         lead_in_ms: 5000,
         lead_out_ms: 10_000,
+        keep_in_recordings: false,
       }),
     );
+  });
+
+  it("adds a jingle that stays in recordings", async () => {
+    const bodies = captureJingles();
+    seedJingleSet({ id: "set-1", station_id: "s1", name: "Idents", jingles: [fakeJingle()] });
+    const user = renderQueue({ played: [], nowPlaying: null, upcoming: [baseQueueItem] });
+    await user.click(screen.getByRole("button", { name: "Add jingle" }));
+    await choose(user, /Jingle set/, "Idents");
+    await user.click(screen.getByRole("checkbox", { name: "Keep in recordings" }));
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(bodies).toEqual([{ set_id: "set-1", keep_in_recordings: true }]));
   });
 
   it("plays TTS over the current audio at once and explains a refusal", async () => {
@@ -376,17 +390,25 @@ describe("QueueSection", () => {
             campaign: { id: "c", advertiser: "Acme" },
           },
         ),
+        fakeTtsBlock(
+          { id: "t", title: "After the ads" },
+          { ad_break: true, anchor_item_id: "gone", placement: "after" },
+        ),
         fakeQueueItem({ id: "a", title: "Song A" }),
       ],
     });
-    expect(screen.getAllByText("ad")).toHaveLength(2);
+    expect(screen.getAllByText("ad")).toHaveLength(3);
     expect(screen.getByText("Acme · Spring")).toBeInTheDocument();
     expect(screen.getByText("Jingle · Idents")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Move (Sale|Ad ident)/ })).not.toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: "Actions" })[1]);
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: /^Insert/ })).not.toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move (Sale|Ad ident|After the ads)/ })).not.toBeInTheDocument();
+    for (const row of [1, 2]) {
+      await user.click(screen.getAllByRole("button", { name: "Actions" })[row]);
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByRole("menuitem", { name: /^Insert/ })).not.toBeInTheDocument();
+      expect(within(menu).getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    }
   });
 
   it("carries overlays along when their song moves", async () => {

@@ -92,6 +92,7 @@ async fn main() {
     webhooks::spawn(pool.clone(), services.events.clone());
     events::spawn_publishers(listeners_state.clone(), services.events.clone());
 
+    live::recover(&pool, &config).await;
     program_recording::start(pool.clone(), &config).await;
 
     // Startup restore: every station persisted as started is started again,
@@ -114,6 +115,7 @@ async fn main() {
     .await;
 
     tokio::spawn(songs::tagging::remove_leftovers(config.music_dir.clone()));
+    songs::artist_lists::spawn(pool.clone(), config.music_dir.clone());
     songs::analysis::spawn(pool.clone(), streamers.clone(), lifecycle.clone(), config.music_dir.clone());
     backups::spawn_schedule(pool.clone(), services.backups.clone(), services.events.clone());
 
@@ -154,15 +156,7 @@ async fn main() {
         if let Some(live_server) = live_server {
             live_server.shutdown().await;
         }
-        shutdown_events.close();
-        let active = {
-            let mut streamers = shutdown_streamers.lock().unwrap_or_else(|error| error.into_inner());
-            streamers.drain().map(|(_, streamer)| streamer).collect::<Vec<_>>()
-        };
-        futures::future::join_all(active.into_iter().map(|streamer| async move {
-            streamer.shutdown().await;
-        }))
-        .await;
+        stream_handlers::stop_stations(&shutdown_streamers, &shutdown_events).await;
         let _ = im.stop().await;
         drop(cleaning);
     };

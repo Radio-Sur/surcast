@@ -52,6 +52,7 @@ describe("Playlist Detail Page", () => {
             song_id: "s1",
             title: "Song One",
             artist: "Artist A",
+            artists: ["Artist A"],
             album: "Album A",
             duration: 200,
             position: 0,
@@ -61,6 +62,7 @@ describe("Playlist Detail Page", () => {
             song_id: "s2",
             title: "Song Two",
             artist: "Artist B",
+            artists: ["Artist B"],
             album: "Album B",
             duration: 200,
             position: 1,
@@ -130,7 +132,7 @@ describe("Playlist Detail Page", () => {
   });
 
   it("sorts by file name only after confirmation and shows the new order", async () => {
-    const song = { artist: "", album: "", duration: 200, has_cover: false, mime_type: "audio/mpeg" };
+    const song = { artist: "", artists: [], album: "", duration: 200, has_cover: false, mime_type: "audio/mpeg" };
     let songs = [
       { ...song, id: "ps-1", song_id: "s1", title: "Ten", file_name: "10.mp3", position: 0 },
       { ...song, id: "ps-2", song_id: "s2", title: "Two", file_name: "2.mp3", position: 1 },
@@ -182,6 +184,7 @@ describe("Playlist Detail Page", () => {
               song_id: "s1",
               title: "Song One",
               artist: "Artist A",
+              artists: ["Artist A"],
               album: "Album A",
               duration: 200,
               position: 0,

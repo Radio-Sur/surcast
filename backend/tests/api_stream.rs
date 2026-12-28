@@ -47,6 +47,7 @@ async fn test_stream_status_no_streamer_returns_200(pool: PgPool) {
     assert_eq!(resp.status_code(), 200);
     let body = resp.json::<serde_json::Value>();
     assert!(!body["playing"].as_bool().unwrap());
+    assert_eq!((&body["artist"], &body["artists"]), (&json!(""), &json!([])));
 }
 
 #[sqlx::test(migrations = "./migrations")]

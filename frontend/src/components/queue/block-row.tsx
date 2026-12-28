@@ -156,8 +156,10 @@ export function BlockRow({
 
   const { tts, jingle } = block;
   const overlay = isOverlay(block);
-  const color = jingle?.ad_break ? "warning" : jingle ? "secondary" : "info";
-  const automatic = blockOf(block)?.rule_id && blockOf(block)?.anchor_item_id;
+  const settings = blockOf(block);
+  const adBreak = settings?.ad_break;
+  const color = adBreak ? "warning" : jingle ? "secondary" : "info";
+  const automatic = settings?.rule_id && settings.anchor_item_id;
 
   return (
     <Box
@@ -241,7 +243,7 @@ export function BlockRow({
                 />
               </Tooltip>
             )}
-            {jingle?.ad_break && (
+            {adBreak && (
               <Tooltip title={t("campaigns:queue_ad_hint")}>
                 <Chip
                   label={t("campaigns:queue_ad")}
@@ -278,7 +280,7 @@ export function BlockRow({
           actions={[
             // Nothing can be put beside an overlay, which has no turn.
             // Nor inside of an ad break.
-            ...(onInsert && !overlay && !jingle?.ad_break
+            ...(onInsert && !overlay && !adBreak
               ? insertActions(t, (kind, placement) => onInsert(block, kind, placement))
               : []),
             // Demo accounts may not generate speech.

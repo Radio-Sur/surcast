@@ -10,6 +10,7 @@ use super::plan::{role_heir, Block, Content, Item, Jingle, Kind, Queue, Song, Sp
 use crate::campaigns::breaks::{self, AdRow};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::service::auto_fill::lock_station_queue;
+use crate::songs::artists::artists_sql;
 use crate::stations::queue_repo;
 use crate::tts::models::{BlockStatus, Pregenerate};
 
@@ -22,7 +23,8 @@ pub(crate) const CLOCK_BLOCKS: &str = "SELECT b.queue_item_id FROM tts_blocks b 
      WHERE r.trigger IN ('schedule', 'interval')
      UNION ALL SELECT b.queue_item_id FROM jingle_blocks b JOIN station_jingle_rules r ON r.id = b.rule_id
      WHERE r.trigger IN ('schedule', 'interval')
-     UNION ALL SELECT b.queue_item_id FROM jingle_blocks b WHERE b.ad_group IS NOT NULL";
+     UNION ALL SELECT b.queue_item_id FROM jingle_blocks b WHERE b.ad_group IS NOT NULL
+     UNION ALL SELECT b.queue_item_id FROM tts_blocks b WHERE b.ad_group IS NOT NULL";
 
 /// Prepares the queue for ending the item on air at `now`, before its time.
 ///
@@ -97,7 +99,11 @@ pub(crate) async fn insert_manual(
         None => (queue.start(), queue.start()),
     };
     let (index, neighbour) = if requested.0 < earliest.0 { earliest } else { requested };
-    let item = Item::new_block(Block::manual(content), queue.items.get(neighbour));
+    let block = Block {
+        play,
+        ..Block::manual(content)
+    };
+    let item = Item::new_block(block, queue.items.get(neighbour));
     let id = item.id;
     queue.items.insert(index, item);
 
@@ -316,6 +322,7 @@ struct SongColumns {
     song_id: Option<Uuid>,
     title: String,
     artist: String,
+    artists: Vec<String>,
     album: String,
     duration: i32,
     file_path: String,
@@ -392,6 +399,7 @@ impl QueueRow {
                 id,
                 title: self.song.title,
                 artist: self.song.artist,
+                artists: self.song.artists,
                 album: self.song.album,
                 duration: self.song.duration,
                 file_path: self.song.file_path,
@@ -441,9 +449,10 @@ pub(super) async fn load(conn: &mut PgConnection, station_id: Uuid) -> Result<Qu
     let Some((current, consumed, legacy_position, cursor_format)) = cursor else {
         return Ok(Queue::default());
     };
-    let rows = sqlx::query_as::<_, QueueRow>(
+    let rows = sqlx::query_as::<_, QueueRow>(&format!(
         "SELECT sq.id, sq.position, sq.origin_playlist_id, sq.is_auto_dj, sq.playlist_first, sq.playlist_last, sq.rule_ids,
                 sq.song_id, COALESCE(s.title, '') AS title, COALESCE(s.artist, '') AS artist, COALESCE(s.album, '') AS album,
+                COALESCE({artists}, '{{}}') AS artists,
                 COALESCE(s.duration, 0) AS duration, COALESCE(s.file_path, '') AS file_path,
                 s.missing_since IS NOT NULL AS missing,
                 COALESCE(b.rule_id, jb.rule_id) AS rule_id, COALESCE(r.created_at, jr.created_at) AS rule_created_at,
@@ -453,6 +462,7 @@ pub(super) async fn load(conn: &mut PgConnection, station_id: Uuid) -> Result<Qu
                 COALESCE(b.duck, jb.duck, true) AS duck, COALESCE(b.duck_db, jb.duck_db, 0) AS duck_db,
                 COALESCE(b.overlay_target, jb.overlay_target, 'song') AS overlay_target,
                 COALESCE(b.lead_in_ms, jb.lead_in_ms, 0) AS lead_in_ms, COALESCE(b.lead_out_ms, jb.lead_out_ms, 0) AS lead_out_ms,
+                COALESCE(b.keep_in_recordings, jb.keep_in_recordings, false) AS keep_in_recordings,
                 COALESCE(b.airs_at, jb.airs_at) AS airs_at,
                 b.template_id, COALESCE(b.pregenerate, 'none') AS pregenerate,
                 COALESCE(b.pregenerate_songs, 5) AS pregenerate_songs, COALESCE(b.status, 'pending') AS status,
@@ -462,7 +472,8 @@ pub(super) async fn load(conn: &mut PgConnection, station_id: Uuid) -> Result<Qu
                 CASE WHEN jb.mode = 'bridge' AND j.id IS NOT NULL
                      THEN ROUND((COALESCE(NULLIF(j.cue_out, 0), j.duration_ms / 1000.0::float8) - j.cue_in) * 1000)::int
                      ELSE COALESCE(j.duration_ms, 0) END AS jingle_ms,
-                jb.ad_break_id, jb.ad_group, jb.ad_order, jb.ad_airs_at, js.campaign_id
+                COALESCE(b.ad_break_id, jb.ad_break_id) AS ad_break_id, COALESCE(b.ad_group, jb.ad_group) AS ad_group,
+                COALESCE(b.ad_order, jb.ad_order) AS ad_order, COALESCE(b.ad_airs_at, jb.ad_airs_at) AS ad_airs_at, js.campaign_id
          FROM station_queue sq
          LEFT JOIN songs s ON s.id = sq.song_id
          LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
@@ -474,7 +485,8 @@ pub(super) async fn load(conn: &mut PgConnection, station_id: Uuid) -> Result<Qu
          LEFT JOIN station_jingle_sets js ON js.id = j.set_id
          WHERE sq.station_id = $1
          ORDER BY sq.position, sq.created_at, sq.id",
-    )
+        artists = artists_sql("s"),
+    ))
     .bind(station_id)
     .fetch_all(conn)
     .await
@@ -558,16 +570,16 @@ async fn insert_block(conn: &mut PgConnection, station_id: Uuid, item: &Item, bl
     let query = match &block.content {
         Content::Speech(speech) => sqlx::query(
             "INSERT INTO tts_blocks (queue_item_id, rule_id, anchor_item_id, placement, mode, overlay_offset_ms, duck_db, overlay_target,
-                                     duck, lead_in_ms, lead_out_ms, airs_at, template_id, pregenerate, pregenerate_songs)
-             VALUES ($4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $1, $2, $3)",
+                                     duck, lead_in_ms, lead_out_ms, airs_at, keep_in_recordings, template_id, pregenerate, pregenerate_songs)
+             VALUES ($4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $1, $2, $3)",
         )
         .bind(speech.template_id)
         .bind(speech.pregenerate)
         .bind(speech.pregenerate_songs),
         Content::Jingle(jingle) => sqlx::query(
             "INSERT INTO jingle_blocks (queue_item_id, rule_id, anchor_item_id, placement, mode, overlay_offset_ms, duck_db, overlay_target,
-                                        duck, lead_in_ms, lead_out_ms, airs_at, jingle_id)
-             VALUES ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $1)",
+                                        duck, lead_in_ms, lead_out_ms, airs_at, keep_in_recordings, jingle_id)
+             VALUES ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $1)",
         )
         .bind(jingle.id),
     };
@@ -584,11 +596,16 @@ async fn insert_block(conn: &mut PgConnection, station_id: Uuid, item: &Item, bl
         .bind(block.play.lead_in_ms)
         .bind(block.play.lead_out_ms)
         .bind(block.airs_at)
+        .bind(block.play.keep_in_recordings)
         .execute(&mut *conn)
         .await
         .db_error("failed to insert a block")?;
-    match &block.ad {
-        Some(ad) => breaks::save_row(conn, item.id, ad).await,
-        None => Ok(()),
-    }
+    let Some(ad) = &block.ad else {
+        return Ok(());
+    };
+    let kind = match block.content {
+        Content::Speech(_) => BlockKind::Tts,
+        Content::Jingle(_) => BlockKind::Jingle,
+    };
+    breaks::save_row(conn, item.id, kind, ad).await
 }

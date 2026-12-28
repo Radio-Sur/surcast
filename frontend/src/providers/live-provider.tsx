@@ -140,6 +140,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
                     elapsed: data.elapsed ?? 0,
                     title: data.title ?? "",
                     artist: data.artist ?? "",
+                    artists: data.artists ?? [],
                     duration: data.duration ?? 0,
                     live: data.live ?? null,
                     recovering: data.recovering ?? false,

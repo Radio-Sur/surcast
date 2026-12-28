@@ -38,6 +38,7 @@ pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
         song_id: Uuid::new_v4(),
         title: title.to_owned(),
         artist: String::new(),
+        artists: Vec::new(),
         duration: 1,
         file_path: "/dev/null".into(),
         position,
@@ -48,6 +49,7 @@ pub(crate) fn queued_song(title: &str, position: i32) -> SongInfo {
         kind: QueueItemKind::Song,
         is_spoken: false,
         show_title: true,
+        keep_in_recordings: true,
         loudness: None,
         true_peak_db: None,
         playable: true,
@@ -88,6 +90,7 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
         kind: QueueItemKind::Song,
         gain: 1.0,
         wait: Duration::ZERO,
+        keep: true,
     }
 }
 
@@ -488,11 +491,11 @@ impl crate::streamer::pipeline::PlaybackPipeline for RecordingPipeline {
 
 /// What the queue handed to the engine and has not taken back.
 #[derive(Default)]
-pub(crate) struct RecordingDeck(Mutex<Vec<(Uuid, ClipSource, Cue, f32)>>);
+pub(crate) struct RecordingDeck(Mutex<Vec<(Uuid, ClipSource, Cue, f32, bool)>>);
 
 impl OverlayDeck for RecordingDeck {
-    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32) {
-        self.0.lock().push((id, source, cue, duck));
+    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32, keep: bool) {
+        self.0.lock().push((id, source, cue, duck, keep));
     }
     fn remove(&self, id: Uuid) {
         self.0.lock().retain(|(other, ..)| *other != id);
@@ -500,7 +503,7 @@ impl OverlayDeck for RecordingDeck {
 }
 
 impl RecordingDeck {
-    pub(crate) fn overlays(&self) -> Vec<(Uuid, ClipSource, Cue, f32)> {
+    pub(crate) fn overlays(&self) -> Vec<(Uuid, ClipSource, Cue, f32, bool)> {
         self.0.lock().clone()
     }
 }

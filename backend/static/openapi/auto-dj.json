@@ -1306,11 +1306,11 @@
           },
           "avoid_artist_repeat": {
             "type": "boolean",
-            "description": "Keep songs of one artist apart, see `min_song_gap`"
+            "description": "Keep songs that share an artist apart, see `min_song_gap`"
           },
           "min_song_gap": {
             "type": "integer",
-            "description": "With `avoid_artist_repeat`: different artists that come before one is repeated",
+            "description": "With `avoid_artist_repeat`: a song that shares any of its `artists` with an earlier song has to wait until songs with this many different main artists (the first of `artists`) came between the two. A song with several artists counts once, a song without artists does not count",
             "minimum": 0,
             "maximum": 1000
           },
@@ -1324,13 +1324,13 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
+            "description": "Minutes before the same song, also from another file or with its artists in another order, is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "artist_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
+            "description": "Minutes before any artist of a song is on air again; 0 = off. Every entry of `artists` counts. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song; among the artists from the last of `artists` to the first, so that the main artist is kept apart longest. Among equal songs, all modes but `sequential` and `reverse` prefer the one whose artist was heard longest ago"
           },
           "album_separation_minutes": {
             "type": "integer",
@@ -1389,11 +1389,11 @@
           },
           "avoid_artist_repeat": {
             "type": "boolean",
-            "description": "Keep songs of one artist apart, see `min_song_gap`"
+            "description": "Keep songs that share an artist apart, see `min_song_gap`"
           },
           "min_song_gap": {
             "type": "integer",
-            "description": "With `avoid_artist_repeat`: different artists that come before one is repeated",
+            "description": "With `avoid_artist_repeat`: a song that shares any of its `artists` with an earlier song has to wait until songs with this many different main artists (the first of `artists`) came between the two. A song with several artists counts once, a song without artists does not count",
             "minimum": 0,
             "maximum": 1000
           },
@@ -1407,13 +1407,13 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same song, also from another file, is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
+            "description": "Minutes before the same song, also from another file or with its artists in another order, is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
           },
           "artist_separation_minutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10080,
-            "description": "Minutes before the same artist is on air again; 0 = off. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song"
+            "description": "Minutes before any artist of a song is on air again; 0 = off. Every entry of `artists` counts. Applies to everything chosen automatically. When no song fits, the rules are broken in the order album, artist, song; among the artists from the last of `artists` to the first, so that the main artist is kept apart longest. Among equal songs, all modes but `sequential` and `reverse` prefer the one whose artist was heard longest ago"
           },
           "album_separation_minutes": {
             "type": "integer",

@@ -1,13 +1,11 @@
-//! One show: from the first byte of audio until the DJ is gone and the
-//! recording is complete.
+//! The connection of one DJ: from the first byte of audio until they are gone.
+//! Their show is recorded from the program, see `shows`.
 
-use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use chrono::{DateTime, Local, Utc};
 use tokio::io::AsyncReadExt;
-use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -15,8 +13,7 @@ use super::decoder::{Decoded, DecodedStream, DecoderInput};
 use super::harbor::{admit, send, Connection, Harbor, OnAir};
 use super::models::slot_end;
 use super::protocol::{Body, Head};
-use super::recorder::Recorder;
-use super::repository::{self, Dj, StoredRecording};
+use super::repository::{self, Dj};
 use crate::broadcast::{PcmBlock, CHANNELS, SAMPLE_RATE};
 use crate::events::EventData;
 
@@ -61,11 +58,10 @@ impl Session {
                 started_at,
             },
         );
-        let mut recording = Recording::new(&harbor, &dj, broadcast_id);
         let received = AtomicBool::new(false);
         let reason = {
             let feed = receive(stream, head, rest, &input, &received);
-            let play = play(&harbor, &dj, broadcast_id, &*on_air, decoded, &mut recording, &received);
+            let play = play(&harbor, &dj, broadcast_id, &*on_air, decoded, &received);
             tokio::pin!(feed, play);
             let mut feeding = true;
             let mut transport = "the DJ disconnected";
@@ -94,13 +90,12 @@ impl Session {
                 ended_at,
             },
         );
-        // AutoDJ returns now; the rest may take a moment.
+        // AutoDJ returns now.
         drop(on_air);
         harbor.leave(dj.station_id, broadcast_id);
         tracing::info!(station_id = %dj.station_id, dj = dj.name, %broadcast_id, reason, "DJ left");
         // Errors are logged where they are made; the next start closes the row.
         let _ = repository::end_broadcast(&harbor.db, broadcast_id, ended_at).await;
-        recording.finish().await;
     }
 }
 
@@ -139,15 +134,14 @@ async fn receive(mut stream: Connection, head: &Head, rest: Vec<u8>, input: &Dec
     reason
 }
 
-/// Plays and records what the decoder delivers. Returns `None` at the regular
-/// end, or what went wrong.
+/// Plays what the decoder delivers. Returns `None` at the regular end, or what
+/// went wrong.
 async fn play(
     harbor: &Harbor,
     dj: &Dj,
     broadcast_id: Uuid,
     on_air: &dyn OnAir,
     mut decoded: DecodedStream,
-    recording: &mut Recording<'_>,
     received: &AtomicBool,
 ) -> Option<String> {
     let mut samples = Vec::new();
@@ -164,7 +158,6 @@ async fn play(
             Ok(Decoded::Audio(block)) => {
                 copy_samples(&block, &mut samples);
                 on_air.push(&samples);
-                recording.push(&block).await;
 
                 let began = *began.get_or_insert_with(Instant::now);
                 frames += (samples.len() / CHANNELS) as u64;
@@ -207,109 +200,6 @@ async fn watch_admission(harbor: &Harbor, dj: &Dj) -> &'static str {
         }
         if let Err(refusal) = admit(&known) {
             return refusal.reason();
-        }
-    }
-}
-
-/// The optional recording of a show. Its failures never reach the show.
-struct Recording<'a> {
-    harbor: &'a Harbor,
-    dj: &'a Dj,
-    broadcast_id: Uuid,
-    state: State,
-}
-
-enum State {
-    /// Starts with the first audio.
-    Waiting,
-    Running(Recorder),
-    /// Failed, being completed in the background.
-    Failed(JoinHandle<()>),
-    Off,
-}
-
-impl<'a> Recording<'a> {
-    fn new(harbor: &'a Harbor, dj: &'a Dj, broadcast_id: Uuid) -> Self {
-        Self {
-            harbor,
-            dj,
-            broadcast_id,
-            state: if dj.settings.record { State::Waiting } else { State::Off },
-        }
-    }
-
-    async fn push(&mut self, block: &PcmBlock) {
-        if matches!(self.state, State::Waiting) {
-            self.state = self.start().await;
-        }
-        let State::Running(recorder) = &mut self.state else {
-            return;
-        };
-        if !recorder.push(block) {
-            if let State::Running(recorder) = std::mem::replace(&mut self.state, State::Off) {
-                // Completing it may take long on a slow disk.
-                self.state = State::Failed(tokio::spawn(self.completion(recorder)));
-            }
-        }
-    }
-
-    async fn start(&self) -> State {
-        let settings = &self.dj.settings;
-        let started = Recorder::start(
-            &self.harbor.recordings_dir,
-            self.dj.station_id,
-            &self.dj.name,
-            Local::now(),
-            settings.recording_spec(),
-        );
-        let (stored, state) = match started.await {
-            Ok(recorder) => (recorder.in_progress(), State::Running(recorder)),
-            Err(error) => {
-                tracing::error!(broadcast_id = %self.broadcast_id, error, "the live broadcast is not recorded");
-                let stored = StoredRecording {
-                    path: None,
-                    format: settings.record_format,
-                    bytes: 0,
-                    error: Some(error),
-                };
-                (stored, State::Off)
-            }
-        };
-        let _ = repository::save_recording(&self.harbor.db, self.broadcast_id, &stored).await;
-        state
-    }
-
-    async fn finish(mut self) {
-        match std::mem::replace(&mut self.state, State::Off) {
-            State::Running(recorder) => self.completion(recorder).await,
-            State::Failed(completing) => {
-                let _ = completing.await;
-            }
-            State::Waiting | State::Off => {}
-        }
-    }
-
-    /// Finishes and stores the file, without borrowing the show.
-    fn completion(&self, recorder: Recorder) -> impl Future<Output = ()> + Send + 'static {
-        let (db, events) = (self.harbor.db.clone(), self.harbor.events.clone());
-        let (station_id, broadcast_id, streamer_name) = (self.dj.station_id, self.broadcast_id, self.dj.name.clone());
-        async move {
-            let stored = recorder.finish().await;
-            if let Some(error) = &stored.error {
-                tracing::error!(%broadcast_id, error, "the recording of a live broadcast failed");
-            }
-            let saved = repository::save_recording(&db, broadcast_id, &stored).await;
-            if saved.is_ok() && stored.path.is_some_and(|path| !path.ends_with(repository::PARTIAL_SUFFIX)) {
-                events.publish(
-                    Some(station_id),
-                    EventData::RecordingReady {
-                        broadcast_id,
-                        streamer_name,
-                        format: stored.format.as_str().to_owned(),
-                        bytes: stored.bytes,
-                    },
-                );
-            }
         }
     }
 }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AddSongsDialog } from "@/components/add-songs-dialog";
 import { useAddPlaylistSongs, usePlaylistSongsAll } from "@/hooks/use-playlists";
+import { countSongsByArtist } from "@/lib/artists";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 
@@ -24,10 +25,7 @@ export function AddSongsToPlaylistDialog({
   const [isRefetching, setIsRefetching] = useState(false);
 
   const existingSongIds = new Set(allSongs?.map((s) => s.song_id) ?? []);
-  const existingArtistCounts: Record<string, number> = {};
-  for (const s of allSongs ?? []) {
-    existingArtistCounts[s.artist] = (existingArtistCounts[s.artist] ?? 0) + 1;
-  }
+  const existingArtistCounts = countSongsByArtist(allSongs ?? []);
 
   return (
     <AddSongsDialog

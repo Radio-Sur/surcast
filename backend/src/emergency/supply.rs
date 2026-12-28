@@ -267,6 +267,7 @@ mod tests {
                 song_id: Uuid::new_v4(),
                 title: path.to_string_lossy().into_owned(),
                 artist: String::new(),
+                artists: Vec::new(),
                 album: String::new(),
                 duration: 1,
                 has_cover: false,

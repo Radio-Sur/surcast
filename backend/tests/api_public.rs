@@ -337,7 +337,7 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
         .call(
             "PUT",
             &format!("/playlists/{playlist}"),
-            Some(json!({"description": "The best"})),
+            Some(json!({"description": "The best", "record_format": "opus", "record_bitrate_kbps": 96})),
             200,
         )
         .await;
@@ -454,6 +454,15 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
     )
     .bind(&station)
     .bind(&path)
+    .execute(&api.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH show AS (UPDATE live_broadcasts SET tracklist = true, recording_ms = 1000 RETURNING id) \
+         INSERT INTO broadcast_tracks (broadcast_id, song_id, title, artist, artists, duration_ms, started_at, offset_ms) \
+         SELECT id, $1::uuid, 'Blue Monday', 'New Order', ARRAY['New Order'], 448000, NOW(), 0 FROM show",
+    )
+    .bind(&first)
     .execute(&api.db)
     .await
     .unwrap();

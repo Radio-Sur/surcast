@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
 use rand::rngs::StdRng;
-use rand::{RngExt, SeedableRng};
+use rand::SeedableRng;
 use sqlx::types::Json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -15,8 +15,9 @@ use uuid::Uuid;
 use super::chart::{self, ChartRun, ChartSong};
 use super::picks::{self, AutoPick, Undo};
 use super::rotation;
-use super::selection::{key_columns, Airings, Breach, Candidate, Rules};
+use super::selection::{draw, key_columns, Airings, Breach, Candidate, Rules, SongKeys, SongRow};
 use super::slots::ActiveSlot;
+use crate::blocks::queue::CLOCK_BLOCKS;
 use crate::errors::{AppError, DbResult};
 use crate::jingles;
 use crate::playlists::models::PlaylistMode;
@@ -131,6 +132,15 @@ enum Source {
     GlobalLibrary,
 }
 
+impl Source {
+    fn playlist_id(self) -> Option<Uuid> {
+        match self {
+            Self::Playlist(id) => Some(id),
+            Self::StationLibrary | Self::GlobalLibrary => None,
+        }
+    }
+}
+
 /// The key progress is stored under.
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -170,6 +180,8 @@ struct Program<'a> {
 /// A song that was chosen but not queued yet, and what choosing it changes.
 struct Choice {
     song: Candidate,
+    /// The playlist it was chosen from.
+    playlist_id: Option<Uuid>,
     breach: Breach,
     progress: Progress,
 }
@@ -185,6 +197,8 @@ enum Progress {
 struct NewSong {
     song: Candidate,
     origin_playlist_id: Option<Uuid>,
+    /// See [`AutoPick::playlist`].
+    playlist_id: Option<Uuid>,
     is_auto_dj: bool,
     is_rotation: bool,
     /// Edges of the run. `None`: decided by the queue.
@@ -209,11 +223,14 @@ pub(super) struct Fill<'a> {
     /// The slot begins now: it gets at least one song, however long the queue
     /// is, and the first one is its own.
     takes_over: bool,
+    /// The item the runtime plays, which the stored cursor may not know yet.
+    on_air: Option<Uuid>,
     /// Songs added so far.
     added: Vec<Uuid>,
     /// The slot's own program gave some of them, not the AutoDJ behind it.
     by_slot: bool,
     timeline: Option<Timeline>,
+    /// Made by the airings of `timeline`, see [`Airings::candidate`].
     songs: HashMap<(Source, bool, NaiveDate), Arc<Vec<Candidate>>>,
     cycles: HashMap<Source, HashMap<Uuid, i32>>,
     rng: StdRng,
@@ -233,6 +250,8 @@ struct Timeline {
     rotations: Vec<Rotation>,
     /// Rows that will air outside the dates of their song.
     out_of_date: Vec<Uuid>,
+    /// What the first song of a slot is put in front of, until it is chosen.
+    waiting: Vec<(Option<Candidate>, TimeDelta)>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -242,24 +261,19 @@ struct QueuedSong {
     #[sqlx(flatten)]
     validity: Validity,
     #[sqlx(flatten)]
-    keys: Keys,
+    keys: SongKeys,
     seconds: i32,
     is_current: bool,
     is_played: bool,
-}
-
-#[derive(sqlx::FromRow)]
-struct Keys {
-    song_key: Option<i64>,
-    artist_key: Option<i64>,
-    album_key: Option<i64>,
+    /// Placed by the clock: a slot begins behind it.
+    is_due: bool,
 }
 
 #[derive(sqlx::FromRow)]
 struct AiredSong {
     song_id: Option<Uuid>,
     #[sqlx(flatten)]
-    keys: Keys,
+    keys: SongKeys,
     started_at: DateTime<Utc>,
     on_air: bool,
 }
@@ -271,6 +285,7 @@ impl<'a> Fill<'a> {
         slot: Option<&'a ActiveSlot>,
         now: DateTime<Local>,
         takes_over: bool,
+        on_air: Option<Uuid>,
     ) -> Result<Self, AppError> {
         let rng = match slot.filter(|_| takes_over) {
             // A slot is rehearsed before it begins: the start has to choose
@@ -288,6 +303,7 @@ impl<'a> Fill<'a> {
             config: repository::find_auto_fill_config(connection, station_id).await?,
             now,
             takes_over,
+            on_air,
             added: Vec::new(),
             by_slot: false,
             timeline: None,
@@ -300,7 +316,8 @@ impl<'a> Fill<'a> {
     /// Removes songs chosen automatically that will be outside their dates when
     /// they air, and what was chosen after the first of them: the choices are
     /// taken back in order. Returns whether there were any.
-    pub async fn drop_out_of_date(&mut self, connection: &mut PgConnection, on_air: Option<Uuid>) -> Result<bool, AppError> {
+    pub async fn drop_out_of_date(&mut self, connection: &mut PgConnection) -> Result<bool, AppError> {
+        let on_air = self.on_air;
         if !picks::has_dated(&mut *connection, self.station_id, on_air).await? {
             return Ok(false);
         }
@@ -521,7 +538,8 @@ impl<'a> Fill<'a> {
                         ELSE COALESCE(s.duration, CEIL(COALESCE(c.duration_ms, j.duration_ms) / 1000.0)::int, 0) END AS seconds,
                     sq.id IS NOT DISTINCT FROM st.current_queue_item_id AS is_current,
                     (sq.id = ANY(st.consumed_queue_item_ids)
-                     OR (st.current_queue_cursor_format = 0 AND sq.position < st.current_song_index)) AS is_played
+                     OR (st.current_queue_cursor_format = 0 AND sq.position < st.current_song_index)) AS is_played,
+                    sq.id IN ({CLOCK_BLOCKS}) AS is_due
              FROM station_queue sq
              JOIN stations st ON st.id = sq.station_id
              LEFT JOIN songs s ON s.id = sq.song_id
@@ -540,30 +558,25 @@ impl<'a> Fill<'a> {
 
         let mut airings = Airings::default();
         for song in &aired {
-            let Keys {
-                song_key,
-                artist_key,
-                album_key,
-            } = song.keys;
-            airings.record(song.song_id, song_key, artist_key, album_key, song.started_at);
+            let keys = &song.keys;
+            airings.record(song.song_id, keys.song_key(), keys.artists(), keys.album_key, song.started_at);
         }
         if let Some(last) = aired.last().and_then(|song| song.song_id) {
             airings.exclude(last);
         }
         let mut airs_at = now;
         let mut out_of_date = Vec::new();
+        let mut waiting = Vec::new();
         for row in &queue {
-            let song = row.song_id.map(|id| Candidate {
-                id,
-                song_key: row.keys.song_key,
-                artist_key: row.keys.artist_key,
-                album_key: row.keys.album_key,
-                seconds: row.seconds,
-            });
+            let song = row.song_id.map(|id| airings.candidate(id, &row.keys, row.seconds));
             if row.is_played {
                 if let Some(song) = &song {
                     airings.played(song);
                 }
+                continue;
+            }
+            if self.takes_over && !row.is_current && !row.is_due && self.on_air != Some(row.id) {
+                waiting.push((song, TimeDelta::seconds(row.seconds.into())));
                 continue;
             }
             // The history may not know yet that the current song began.
@@ -580,12 +593,20 @@ impl<'a> Fill<'a> {
             }
             airs_at = (starts_at + TimeDelta::seconds(row.seconds.into())).max(now);
         }
+        let mut after = TimeDelta::zero();
+        for (song, length) in &waiting {
+            if let Some(song) = song {
+                airings.wait(song, after, &rules, airs_at + after);
+            }
+            after += *length;
+        }
         Ok(Timeline {
             airings,
             airs_at,
             whole_history: false,
             rotations: repository::list_rotations(connection, self.station_id).await?,
             out_of_date,
+            waiting,
         })
     }
 
@@ -689,6 +710,7 @@ impl<'a> Fill<'a> {
         match mode {
             AutoDjMode::Random | AutoDjMode::Oldest => Ok(self.select(&*songs, mode, &rules).map(|(breach, song)| Choice {
                 song,
+                playlist_id: source.playlist_id(),
                 breach,
                 progress: Progress::None,
             })),
@@ -708,18 +730,20 @@ impl<'a> Fill<'a> {
                 };
                 Ok(self.select(pool, mode, &rules).map(|(breach, song)| Choice {
                     song,
+                    playlist_id: source.playlist_id(),
                     breach,
                     progress: Progress::Shuffle { source, cycle },
                 }))
             }
             AutoDjMode::Sequential | AutoDjMode::Reverse => {
                 let last = load_sequence(connection, self.station_id, source, mode).await?;
-                let order = sequence_from(&songs, last, mode == AutoDjMode::Reverse);
+                let order = sequence_from(songs.iter().map(|song| song.id), last, mode == AutoDjMode::Reverse);
                 let chosen = self.select(order.iter().map(|index| &songs[*index]), mode, &rules);
                 Ok(chosen.map(|(breach, song)| {
                     let index = songs.iter().position(|other| other.id == song.id).unwrap_or_default();
                     Choice {
                         song,
+                        playlist_id: source.playlist_id(),
                         breach,
                         progress: Progress::Sequence {
                             source,
@@ -749,11 +773,13 @@ impl<'a> Fill<'a> {
         program: Program<'_>,
     ) -> Result<Option<Choice>, AppError> {
         let airs_on = self.airs_on();
-        let next = chart::next_song(connection, self.station_id, playlist_id, program.run, airs_on).await?;
         let rules = self.rules(program.artist_gap);
+        let station_id = self.station_id;
         let timeline = self.timeline();
+        let next = chart::next_song(connection, station_id, playlist_id, program.run, airs_on, &mut timeline.airings).await?;
         Ok(next.map(|next| Choice {
             song: next.song,
+            playlist_id: Some(playlist_id),
             breach: timeline.airings.check(&next.song, &rules, timeline.airs_at),
             progress: Progress::Chart(next),
         }))
@@ -781,18 +807,9 @@ impl<'a> Fill<'a> {
                 self.choose(&mut *connection, Source::Playlist(playlist_id), program.mode, program.artist_gap)
                     .await?
             };
-            proposals.extend(choice.map(|choice| (weight, choice)));
+            proposals.extend(choice.map(|choice| (weight, choice.breach, choice)));
         }
-        let Some(least) = proposals.iter().map(|(_, choice)| choice.breach).min() else {
-            return Ok(None);
-        };
-        proposals.retain(|(_, choice)| choice.breach == least);
-        let total_weight: i32 = proposals.iter().map(|(weight, _)| *weight).sum();
-        let mut draw = self.rng.random_range(0..total_weight);
-        Ok(proposals.into_iter().find_map(|(weight, choice)| {
-            draw -= weight;
-            (draw < 0).then_some(choice)
-        }))
+        Ok(draw(proposals, &mut self.rng))
     }
 
     /// The next song of the clock; the jingles that come before it are queued
@@ -903,17 +920,18 @@ impl<'a> Fill<'a> {
              WHERE id = (SELECT id FROM station_queue WHERE station_id = $1 ORDER BY position DESC LIMIT 1)",
         )
         .bind(self.station_id)
-        .bind(self.auto_pick(false, Vec::new()))
+        .bind(self.auto_pick(false, None, Vec::new()))
         .execute(connection)
         .await
         .db_error("failed to mark a jingle of a clock")?;
         Ok(())
     }
 
-    fn auto_pick(&self, rotation: bool, undo: Vec<Undo>) -> Json<AutoPick> {
+    fn auto_pick(&self, rotation: bool, playlist: Option<Uuid>, undo: Vec<Undo>) -> Json<AutoPick> {
         Json(AutoPick {
             run: self.slot.map(|slot| slot.run_key.clone()),
             rotation,
+            playlist,
             undo,
         })
     }
@@ -929,6 +947,7 @@ impl<'a> Fill<'a> {
         let mut new = NewSong {
             song: choice.song,
             origin_playlist_id: program.origin_playlist_id,
+            playlist_id: choice.playlist_id.filter(|_| program.origin_playlist_id.is_none()),
             is_auto_dj: program.is_auto_dj,
             is_rotation: program.is_rotation,
             edges: None,
@@ -969,13 +988,20 @@ impl<'a> Fill<'a> {
         .bind(new.is_auto_dj)
         .bind(first)
         .bind(last)
-        .bind(self.auto_pick(new.is_rotation, new.undo))
+        .bind(self.auto_pick(new.is_rotation, new.playlist_id, new.undo))
         .execute(connection)
         .await
         .db_error("failed to queue song")?;
         let timeline = self.timeline();
         timeline.airings.queue(&new.song, timeline.airs_at);
         timeline.airs_at += TimeDelta::seconds(new.song.seconds.into());
+        timeline.airings.stop_waiting();
+        for (song, length) in std::mem::take(&mut timeline.waiting) {
+            if let Some(song) = &song {
+                timeline.airings.queue(song, timeline.airs_at);
+            }
+            timeline.airs_at += length;
+        }
         self.added.push(new.song.id);
         Ok(())
     }
@@ -1001,7 +1027,7 @@ impl<'a> Fill<'a> {
             Source::GlobalLibrary => ("songs s WHERE $1::uuid IS NOT NULL AND", "s.artist, s.album, s.title, s.id"),
         };
         let order = if ordered { format!("ORDER BY {order}") } else { String::new() };
-        let songs: Vec<Candidate> = sqlx::query_as(&format!(
+        let rows: Vec<SongRow> = sqlx::query_as(&format!(
             "SELECT s.id, {}, s.duration AS seconds FROM {from} s.missing_since IS NULL AND {} {order}",
             key_columns("s"),
             valid_on("s", "$2")
@@ -1014,7 +1040,9 @@ impl<'a> Fill<'a> {
         .fetch_all(connection)
         .await
         .db_error("failed to load the songs of a source")?;
-        let songs = Arc::new(songs);
+        let airings = &mut self.timeline().airings;
+        let songs = rows.iter().map(|song| airings.candidate(song.id, &song.keys, song.seconds));
+        let songs: Arc<Vec<Candidate>> = Arc::new(songs.collect());
         self.songs.insert((source, ordered, airs_on), songs.clone());
         Ok(songs)
     }
@@ -1035,7 +1063,7 @@ impl<'a> Fill<'a> {
         for song in aired {
             timeline
                 .airings
-                .record(song.song_id, song.keys.song_key, None, None, song.started_at);
+                .record(song.song_id, song.keys.song_key(), None, None, song.started_at);
         }
         timeline.whole_history = true;
         Ok(())
@@ -1118,13 +1146,12 @@ async fn playlist_mode(connection: &mut PgConnection, playlist_id: Uuid) -> Resu
 
 /// The indices of `songs` in the order they are due, from the one after `last`
 /// (a song and its former index) once around.
-pub(super) fn sequence_from(songs: &[Candidate], last: Option<(Uuid, i32)>, reverse: bool) -> Vec<usize> {
+pub(super) fn sequence_from(mut songs: impl ExactSizeIterator<Item = Uuid>, last: Option<(Uuid, i32)>, reverse: bool) -> Vec<usize> {
     let count = songs.len();
     // The songs behind a removed one moved up to its index.
     let start = last.map_or(0, |(song_id, index)| {
         songs
-            .iter()
-            .position(|song| song.id == song_id)
+            .position(|song| song == song_id)
             .map_or(index as usize, |index| if reverse { index } else { index + 1 })
             .min(count)
     });
@@ -1199,22 +1226,11 @@ mod tests {
 
     #[test]
     fn a_place_in_a_source_survives_changes_of_the_source() {
-        let songs = |ids: &[u128]| -> Vec<Candidate> {
-            ids.iter()
-                .map(|id| Candidate {
-                    id: Uuid::from_u128(*id),
-                    song_key: None,
-                    artist_key: None,
-                    album_key: None,
-                    seconds: 0,
-                })
-                .collect()
-        };
         let next = |ids: &[u128], last: Option<(u128, i32)>, reverse| {
-            let songs = songs(ids);
-            let order = sequence_from(&songs, last.map(|(id, index)| (Uuid::from_u128(id), index)), reverse);
-            assert_eq!(order.len(), songs.len());
-            songs[order[0]].id.as_u128()
+            let songs = ids.iter().map(|id| Uuid::from_u128(*id));
+            let order = sequence_from(songs, last.map(|(id, index)| (Uuid::from_u128(id), index)), reverse);
+            assert_eq!(order.len(), ids.len());
+            ids[order[0]]
         };
         let all = [1, 2, 3, 4];
         assert_eq!((next(&all, None, false), next(&all, None, true)), (1, 4));

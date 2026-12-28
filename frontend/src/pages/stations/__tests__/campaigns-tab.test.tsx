@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { fakeSpot, seedAdBreak, seedCampaign, seedReport } from "@/mocks/handlers/campaigns";
 import { seedJingleSet } from "@/mocks/handlers/jingles";
+import { seedTtsTemplate } from "@/mocks/handlers/tts";
 import { server } from "@/mocks/server";
 import { CampaignsTab } from "@/pages/stations/campaigns-tab";
 import { render, screen, setupAuth, userEvent, waitFor, within } from "@/test/test-utils";
@@ -165,12 +166,17 @@ describe("ad breaks", () => {
     const item = await screen.findByRole("listitem", { name: "Ad break" });
     expect(within(item).getByText("Every 20 minutes")).toBeInTheDocument();
     expect(within(item).getByText("up to 2:00 · opening: Ad idents")).toBeInTheDocument();
+    expect(within(item).queryByText(/speech/)).not.toBeInTheDocument();
     const jingles = { opening_set_id: "set", closing_set_id: null };
-    const settings = { name: "", enabled: true, days: [], max_seconds: 120, ...jingles };
+    const speech = { opening_template_id: null, closing_template_id: null };
+    const settings = { name: "", enabled: true, days: [], max_seconds: 120, ...jingles, ...speech };
     expect(added).toEqual([{ ...settings, times: [], every_minutes: 20 }]);
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Edit ad break: Ad break" }));
+    // There are no templates.
+    expect(await screen.findByRole("combobox", { name: /Opening jingle/ })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /speech/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: /When/ }));
     await user.click(await screen.findByRole("option", { name: "At set times" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -179,6 +185,48 @@ describe("ad breaks", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("At 12:00")).toBeInTheDocument();
     expect(changed).toEqual([{ ...settings, times: ["12:00:00"], every_minutes: null }]);
+  });
+
+  it("puts speech between the jingles and the spots, and takes it out again", async () => {
+    seedJingleSet({ id: "set", station_id: "s1", name: "Ad idents" });
+    seedJingleSet({ id: "outro", station_id: "s1", name: "Outros" });
+    seedTtsTemplate({ id: "ads", name: "Advertising" });
+    seedTtsTemplate({ id: "back", name: "After the ads" });
+    const added = record<AdBreakSettings>("post", "/api/stations/s1/ad-breaks");
+    const changed = record<AdBreakSettings>("put", "/api/stations/s1/ad-breaks/:id");
+    const user = open();
+    const choose = async (field: string, option: string) => {
+      await user.click(await screen.findByRole("combobox", { name: new RegExp(field) }));
+      await user.click(await screen.findByRole("option", { name: option }));
+    };
+    await user.click(await screen.findByRole("button", { name: "Add ad break" }));
+    await choose("Opening jingle", "Ad idents");
+    await choose("Opening speech", "Advertising");
+    await choose("Closing speech", "After the ads");
+    await choose("Closing jingle", "Outros");
+    // Every field shows a different choice, which tells them apart.
+    const fields = await screen.findAllByRole("combobox", { name: /(Opening|Closing) (jingle|speech)/ });
+    expect(fields.map((field) => field.textContent)).toEqual(["Ad idents", "Advertising", "After the ads", "Outros"]);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        "up to 2:00 · opening: Ad idents · opening speech: Advertising · closing speech: After the ads · closing: Outros",
+      ),
+    ).toBeInTheDocument();
+    const all = {
+      opening_set_id: "set",
+      opening_template_id: "ads",
+      closing_template_id: "back",
+      closing_set_id: "outro",
+    };
+    expect(added).toEqual([expect.objectContaining(all)]);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Edit ad break: Ad break" }));
+    await choose("Opening speech", "None");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(changed).toEqual([expect.objectContaining({ ...all, opening_template_id: null })]));
   });
 });
 

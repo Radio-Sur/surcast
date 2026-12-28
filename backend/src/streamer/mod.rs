@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use sqlx::PgPool;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Notify};
@@ -32,6 +33,7 @@ use self::queue_manager::QueueManager;
 use self::queue_state::QueueCursor;
 use self::runtime::StationRuntime;
 use crate::blocks::models::{Placement, PlaySettings};
+use crate::broadcast::capture;
 use crate::broadcast::clip::ClipSource;
 use crate::broadcast::emergency::EmergencyTrack;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
@@ -42,6 +44,7 @@ use crate::emergency::supply::Supply;
 use crate::events::{watch_queue, Announcer, EventData, SharedOnAir, StationEvents};
 use crate::live::LiveStatus;
 use crate::program_recording::{ProgramRecording, Report, Setup};
+use crate::shows::ShowRecorder;
 use crate::stations::models::QueueItemKind;
 use crate::stats::history::PlayHistory;
 use crate::stereo_tool::session::{Processing, ProcessingStatus, Settings};
@@ -80,6 +83,8 @@ pub struct SongInfo {
     pub song_id: Uuid,
     pub title: String,
     pub artist: String,
+    /// The names behind `artist`; empty for blocks.
+    pub artists: Vec<String>,
     pub duration: i32,
     pub file_path: String,
     pub position: i32,
@@ -93,6 +98,10 @@ pub struct SongInfo {
     pub is_spoken: bool,
     /// False for jingles that leave the title of the song before in place.
     pub show_title: bool,
+    /// Whether it stays in a recording without jingles and speech. True for
+    /// songs, never for a row of an ad break.
+    #[serde(skip)]
+    pub keep_in_recordings: bool,
     /// LUFS and dBTP; `None` until analyzed.
     pub loudness: Option<f32>,
     pub true_peak_db: Option<f32>,
@@ -132,6 +141,8 @@ pub enum StatusEvent {
         elapsed: u64,
         title: String,
         artist: String,
+        /// Empty for blocks and DJs.
+        artists: Vec<String>,
         duration: i32,
         /// Set while a DJ is on air instead of the queue.
         live: Option<LiveStatus>,
@@ -148,6 +159,7 @@ pub enum StatusEvent {
         elapsed: u64,
         title: String,
         artist: String,
+        artists: Vec<String>,
         duration: i32,
         /// Set while a DJ is on air instead of the queue.
         live: Option<LiveStatus>,
@@ -200,6 +212,7 @@ pub struct StationStreamer {
     outputs: Arc<OutputSet>,
     processing: Processing,
     recording: ProgramRecording,
+    shows: ShowRecorder,
     live: SharedLive,
     announced: SharedAnnounced,
     emergency: SharedEmergency,
@@ -279,7 +292,8 @@ impl StationStreamer {
         let (processing, mut processor) = Processing::new(station_id);
         let outputs = OutputSet::new(delayed(title_rx, processing.heard()), events.clone());
         let (recording, mut tap) = ProgramRecording::new(station_id, db.clone());
-        let (engine, engine_events) = ProgramEngine::start(playout.program, move |samples| processor.process(samples), {
+        let (captured, pieces) = capture::channel();
+        let (engine, engine_events) = ProgramEngine::start(playout.program, captured, move |samples| processor.process(samples), {
             let outputs = outputs.clone();
             move |block| {
                 tap.push(block, Utc::now());
@@ -288,6 +302,7 @@ impl StationStreamer {
         })
         .map_err(PipelineError::Initialization)?;
         let engine = Arc::new(engine);
+        let shows = ShowRecorder::new(events.clone(), db.clone(), pieces);
         let emergency_supply = Supply::start(engine.clone(), db.clone(), station_id, music_dir.into());
         let runtime = StationRuntime::spawn(controller, playout.events, engine.clone());
         let refresh = Arc::new(Notify::new());
@@ -311,6 +326,7 @@ impl StationStreamer {
             status: status_tx.clone(),
             title,
             history,
+            shows: shows.notices(),
             logged: Logged::Nothing,
             overlays: Vec::new(),
             deck: None,
@@ -332,6 +348,7 @@ impl StationStreamer {
             outputs,
             processing,
             recording,
+            shows,
             live,
             announced,
             emergency,
@@ -414,7 +431,7 @@ impl StationStreamer {
     }
 
     /// Silences the station, disconnects the DJ, releases the mounts and
-    /// completes the recording in a task of its own. Resolves with the result
+    /// completes the recordings in a task of its own. Resolves with the result
     /// of `playout_stopped`.
     fn end_program(
         &self,
@@ -425,10 +442,11 @@ impl StationStreamer {
         self.engine.stop();
         let outputs = self.outputs.clone();
         let recording = self.recording.finish();
+        let shows = self.shows.finish();
         let on_air = self.on_air.lock().unwrap_or_else(|error| error.into_inner()).take();
         let (done, receiver) = oneshot::channel();
         tokio::spawn(async move {
-            let (result, (), ()) = tokio::join!(playout_stopped, outputs.shutdown(), recording);
+            let (result, (), (), ()) = tokio::join!(playout_stopped, outputs.shutdown(), recording, shows);
             if let Some(on_air) = on_air {
                 let _ = on_air.await;
             }
@@ -455,13 +473,14 @@ impl StationStreamer {
                 elapsed,
                 title,
                 artist,
+                artists,
                 duration,
                 live,
                 recovering,
                 emergency,
             } => Ok(serde_json::json!({
                 "playing": playing, "queue_item_id": queue_item_id, "song_index": song_index, "total": total, "elapsed": elapsed,
-                "title": title, "artist": artist, "duration": duration, "live": live,
+                "title": title, "artist": artist, "artists": artists, "duration": duration, "live": live,
                 "recovering": recovering, "emergency": emergency,
             })),
             StatusEvent::SongChange { .. } => unreachable!(),
@@ -540,8 +559,9 @@ impl StationStreamer {
     }
 
     /// Plays a jingle at once over whatever is on air, a DJ included.
-    pub(crate) fn play_on_deck(&self, title: String, source: ClipSource, duck: f32) -> std::io::Result<()> {
-        self.engine.play_on_deck(title, source, duck)
+    /// `keep` says whether it is part of a recording without jingles.
+    pub(crate) fn play_on_deck(&self, title: String, source: ClipSource, duck: f32, keep: bool) -> std::io::Result<()> {
+        self.engine.play_on_deck(title, source, duck, keep)
     }
 
     /// Fades out the jingle of [`Self::play_on_deck`], if one is heard.
@@ -588,6 +608,16 @@ impl StationStreamer {
 
     pub(crate) fn recording_status(&self) -> Report {
         self.recording.status()
+    }
+
+    /// Where the recordings of shows go. None are made without it.
+    pub(crate) fn configure_shows(&self, recordings_dir: PathBuf) {
+        self.shows.configure(recordings_dir);
+    }
+
+    /// Must follow every change of what is recorded.
+    pub(crate) fn refresh_shows(&self) {
+        self.shows.refresh();
     }
 }
 

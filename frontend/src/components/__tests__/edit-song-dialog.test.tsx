@@ -4,14 +4,14 @@ import { EditSongDialog } from "@/components/edit-song-dialog";
 import { render, screen, userEvent } from "@/test/test-utils";
 
 describe("EditSongDialog", () => {
-  const song = {
-    id: "1",
+  const fields = {
     title: "Test Song",
     artist: "Test Artist",
     album: "Test Album",
     valid_from: null,
     valid_until: null,
   };
+  const song = { ...fields, id: "1", artists: ["Test Artist"], artists_source: "text" as const };
 
   it("renders when song is provided", () => {
     render(<EditSongDialog song={song} hasCover={false} isPending={false} onSave={vi.fn()} onClose={vi.fn()} />);
@@ -35,7 +35,7 @@ describe("EditSongDialog", () => {
     const user = userEvent.setup();
     render(<EditSongDialog song={song} hasCover={false} isPending={false} onSave={onSave} onClose={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: /save/i }));
-    expect(onSave).toHaveBeenCalledWith(song, false);
+    expect(onSave).toHaveBeenCalledWith("1", fields, false);
   });
 
   it("saves the dates, unless the last is before the first", async () => {
@@ -58,7 +58,7 @@ describe("EditSongDialog", () => {
     fireEvent.change(until, { target: { value: "2026-12-26" } });
     fireEvent.change(screen.getByLabelText("Valid from"), { target: { value: "" } });
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(onSave).toHaveBeenCalledWith({ ...song, valid_from: null, valid_until: "2026-12-26" }, false);
+    expect(onSave).toHaveBeenCalledWith("1", { ...fields, valid_from: null, valid_until: "2026-12-26" }, false);
   });
 
   it("writes to the file only when asked to, each time anew", async () => {
@@ -68,7 +68,7 @@ describe("EditSongDialog", () => {
     const { rerender } = render(<EditSongDialog song={song} {...props} />);
     await user.click(screen.getByRole("checkbox", { name: "Also write to the file" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(onSave).toHaveBeenLastCalledWith(song, true);
+    expect(onSave).toHaveBeenLastCalledWith("1", fields, true);
 
     rerender(<EditSongDialog song={{ ...song, id: "2" }} {...props} />);
     expect(screen.getByRole("checkbox", { name: "Also write to the file" })).not.toBeChecked();

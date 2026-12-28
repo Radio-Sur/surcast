@@ -19,6 +19,8 @@
   "show_title": "Pokazuj słuchaczom nazwę dżingla",
   "show_title_on_hint": "Odtwarzacze pokazują nazwę dżingla, gdy gra.",
   "show_title_off_hint": "Odtwarzacze nadal pokazują utwór, który grał przed nim.",
+  "keep_in_recordings": "Zostaw w nagraniach",
+  "keep_in_recordings_hint": "Playlisty i audycje DJ-ów można nagrywać bez dżingli i mowy. Dżingle z tego zestawu i tak zostaną w nagraniu, na przykład początek audycji, bez względu na to, jak są odtwarzane. Pomijane są tylko w blokach reklamowych.",
   "title_shown": "słuchacze widzą nazwy",
   "title_hidden": "słuchacze nie widzą nazw",
   "jingle_count_one": "{{count}} dżingiel",

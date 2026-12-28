@@ -79,6 +79,7 @@ export function useRuleSummary(playlists: Playlist[]) {
       [describeDays(rule.days), window].filter(Boolean).join(" "),
       rule.holiday_rule !== "any" && t(`calendar:summary_${rule.holiday_rule}`),
       describePeriod(rule),
+      rule.keep_in_recordings && t("summary_keep_in_recordings"),
     ]
       .filter(Boolean)
       .join(", ");

@@ -19,13 +19,13 @@ use crate::broadcast::overlay::Cue;
 
 /// The part of [`ProgramEngine`] needed here.
 pub(crate) trait OverlayDeck: Send + Sync {
-    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32);
+    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32, keep: bool);
     fn remove(&self, id: Uuid);
 }
 
 impl OverlayDeck for ProgramEngine {
-    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32) {
-        self.add_overlay(id, source, cue, duck);
+    fn add(&self, id: Uuid, source: ClipSource, cue: Cue, duck: f32, keep: bool) {
+        self.add_overlay(id, source, cue, duck, keep);
     }
     fn remove(&self, id: Uuid) {
         self.remove_overlay(id);
@@ -44,6 +44,8 @@ pub(crate) struct Wanted {
     source: ClipSource,
     start: Start,
     duck: f32,
+    /// See [`SongInfo::keep_in_recordings`].
+    keep: bool,
 }
 
 impl Wanted {
@@ -83,6 +85,7 @@ impl Wanted {
             },
             start,
             duck: place.play.duck_gain(),
+            keep: item.keep_in_recordings,
         }
     }
 }
@@ -118,7 +121,7 @@ impl Overlays {
                 Start::At(at) => Cue::After(frames((at - Utc::now()).to_std().unwrap_or_default())),
                 Start::On(cue) => cue,
             };
-            deck.add(id, wanted.source.clone(), cue, wanted.duck);
+            deck.add(id, wanted.source.clone(), cue, wanted.duck, wanted.keep);
             self.waiting.insert(id, wanted);
         }
     }

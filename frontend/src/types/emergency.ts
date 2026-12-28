@@ -11,6 +11,7 @@ export interface EmergencyStatus {
   song_id: string;
   title: string;
   artist: string;
+  artists: string[];
   album: string;
   duration: number;
   has_cover: boolean;

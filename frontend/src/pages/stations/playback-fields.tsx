@@ -1,4 +1,5 @@
 import Box from "@mui/material/Box";
+import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
 import MenuItem from "@mui/material/MenuItem";
@@ -87,6 +88,7 @@ export function PlaybackFields({
   const { t, i18n } = useTranslation("tts-rules");
   const titleId = useId();
   const duckId = useId();
+  const keepHintId = useId();
   const song = songAnchor(anchor);
   const overlay = form.mode === "overlay";
   const bridge = form.mode === "bridge";
@@ -256,6 +258,20 @@ export function PlaybackFields({
               />
             </Preview>
           ))}
+
+      <Box>
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={form.keep_in_recordings}
+              onChange={(_, keep_in_recordings) => onChange({ keep_in_recordings })}
+              slotProps={{ input: { "aria-describedby": keepHintId } }}
+            />
+          }
+          label={t("keep_in_recordings")}
+        />
+        <FormHelperText id={keepHintId}>{t("keep_in_recordings_hint")}</FormHelperText>
+      </Box>
     </Box>
   );
 }

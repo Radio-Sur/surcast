@@ -147,8 +147,11 @@ export function TopView({ stationId, range }: { stationId: string; range: Listen
         <Songs songs={data.songs} />
       </Box>
       <Box component="section">
-        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600, mb: 1.5 }}>
+        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
           {t("top_artists")}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {t("top_artists_hint")}
         </Typography>
         <Artists artists={data.artists} />
       </Box>

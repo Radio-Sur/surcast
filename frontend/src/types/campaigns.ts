@@ -58,9 +58,12 @@ export interface AdBreakSettings {
   times: string[];
   every_minutes: number | null;
   days: number[];
-  /** With the opening and the closing. */
+  /** With the opening and the closing. Speech counts with its expected length. */
   max_seconds: number;
+  /** In the order in which they are heard, with the spots in the middle. */
   opening_set_id: string | null;
+  opening_template_id: string | null;
+  closing_template_id: string | null;
   closing_set_id: string | null;
 }
 

@@ -69,8 +69,9 @@ pub async fn update_settings(
     let station_id = find_station(&db, &station).await?;
     request.settings.validate()?;
     repository::save_settings(&db, station_id, &request).await?;
-    if !request.settings.enabled {
-        if let Some(streamer) = running(&streamers, station_id) {
+    if let Some(streamer) = running(&streamers, station_id) {
+        streamer.refresh_shows();
+        if !request.settings.enabled {
             streamer.disconnect_live();
         }
     }
@@ -153,6 +154,8 @@ fn changes<'a>(
         comments: request.comments.as_deref(),
         is_active: request.is_active,
         enforce_schedule: request.enforce_schedule,
+        record_clean: request.record_clean,
+        tracklist: request.tracklist,
         schedule,
     }
 }
@@ -232,8 +235,8 @@ pub async fn list_broadcasts(
     let page = query.page.unwrap_or(1).clamp(1, i64::from(i32::MAX));
     let per_page = query.per_page.unwrap_or(50).clamp(1, 200);
     Ok(Json(BroadcastPage {
-        broadcasts: repository::find_broadcasts(&db, station_id, query.streamer_id, per_page, (page - 1) * per_page).await?,
-        total: repository::count_broadcasts(&db, station_id, query.streamer_id).await?,
+        broadcasts: repository::find_broadcasts(&db, station_id, query.streamer_id, query.kind, per_page, (page - 1) * per_page).await?,
+        total: repository::count_broadcasts(&db, station_id, query.streamer_id, query.kind).await?,
         page,
         per_page,
     }))

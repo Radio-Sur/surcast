@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::auth::permissions::Access;
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::validity::{air_date, Validity};
+use crate::songs::artists::{artists_sql, split_artists, ArtistNames};
 use crate::songs::details;
 use crate::songs::models::Song;
 
@@ -43,6 +44,7 @@ struct Entry {
     id: Uuid,
     title: String,
     artist: String,
+    artists: Vec<String>,
     duration: i32,
     content_hash: Option<String>,
 }
@@ -65,6 +67,7 @@ pub struct DuplicateCandidate {
     pub id: Uuid,
     pub title: String,
     pub artist: String,
+    pub artists: Vec<String>,
     pub album: String,
     pub duration: i32,
     pub file_path: String,
@@ -103,10 +106,14 @@ pub struct DuplicatePage {
 }
 
 pub(super) async fn list(db: &PgPool, music_dir: &str, access: &Access, page: i64, per_page: i64) -> Result<DuplicatePage, AppError> {
-    let songs: Vec<Entry> = sqlx::query_as("SELECT id, title, artist, duration, content_hash FROM songs ORDER BY created_at, id")
-        .fetch_all(db)
-        .await
-        .db_error("failed to load songs to compare")?;
+    let songs: Vec<Entry> = sqlx::query_as(&format!(
+        "SELECT id, title, artist, {} AS artists, duration, content_hash FROM songs ORDER BY created_at, id",
+        artists_sql("songs")
+    ))
+    .fetch_all(db)
+    .await
+    .db_error("failed to load songs to compare")?;
+    let names = ArtistNames::load(db).await?;
     let dismissals: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT dismissal_id, song_id FROM duplicate_dismissals")
         .fetch_all(db)
         .await
@@ -115,7 +122,7 @@ pub(super) async fn list(db: &PgPool, music_dir: &str, access: &Access, page: i6
         .fetch_one(db)
         .await
         .db_error("failed to count unexamined songs")?;
-    let groups = tokio::task::spawn_blocking(move || find_groups(&songs, &dismissals))
+    let groups = tokio::task::spawn_blocking(move || find_groups(&songs, &dismissals, &names))
         .await
         .map_err(|error| AppError::internal(format!("Comparing songs failed: {error}")))?;
 
@@ -157,7 +164,7 @@ pub(super) async fn dismiss(db: &PgPool, song_ids: &[Uuid]) -> Result<(), AppErr
 
 /// Puts every song into one group at most. Songs are compared through keys and
 /// neighbours in a sorted list only, never each with each.
-fn find_groups(songs: &[Entry], dismissals: &[(Uuid, Uuid)]) -> Vec<Group> {
+fn find_groups(songs: &[Entry], dismissals: &[(Uuid, Uuid)], names: &ArtistNames) -> Vec<Group> {
     let mut dismissed: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for (dismissal, song) in dismissals {
         dismissed.entry(*song).or_default().push(*dismissal);
@@ -185,16 +192,24 @@ fn find_groups(songs: &[Entry], dismissals: &[(Uuid, Uuid)]) -> Vec<Group> {
         collect(DuplicateKind::SameAudio, same, &mut grouped);
     }
 
-    let mut by_name: HashMap<(String, String), Vec<usize>> = HashMap::new();
+    // Songs with a key in common have the same name, also through a third one.
+    let mut first_with: HashMap<(String, String), usize> = HashMap::new();
+    let mut parents: Vec<usize> = (0..songs.len()).collect();
     for (index, song) in songs.iter().enumerate() {
         if grouped[index] || song.duration <= UNKNOWN_LENGTH {
             continue;
         }
-        if let Some(key) = name_key(&song.artist, &song.title) {
-            by_name.entry(key).or_default().push(index);
+        for key in name_keys(song, names) {
+            let first = *first_with.entry(key).or_insert(index);
+            let (first, this) = (root(&mut parents, first), root(&mut parents, index));
+            parents[first.max(this)] = first.min(this);
         }
     }
-    for same in by_name.into_values() {
+    let mut by_name: HashMap<usize, Vec<usize>> = HashMap::new();
+    for index in 0..songs.len() {
+        by_name.entry(root(&mut parents, index)).or_default().push(index);
+    }
+    for same in by_name.into_values().filter(|same| same.len() > 1) {
         for close in by_length(same, songs) {
             collect(DuplicateKind::Similar, close, &mut grouped);
         }
@@ -251,10 +266,39 @@ fn split_dismissed(candidates: Vec<usize>, songs: &[Entry], dismissed: &HashMap<
     parts
 }
 
-/// Artist and title as they are compared. `None` when one of them says nothing.
-fn name_key(artist: &str, title: &str) -> Option<(String, String)> {
-    let key = (simplify(&without_guests(artist)), simplify(&without_guests(title)));
-    (!key.0.is_empty() && !key.1.is_empty()).then_some(key)
+/// The song that stands for all with the same name so far.
+fn root(parents: &mut [usize], mut index: usize) -> usize {
+    while parents[index] != index {
+        parents[index] = parents[parents[index]];
+        index = parents[index];
+    }
+    index
+}
+
+/// Artist and title as they are compared, in up to three ways: the credit
+/// without guests as it is, its artists in any order, and those of the whole
+/// credit. None when artist or title say nothing.
+fn name_keys(song: &Entry, names: &ArtistNames) -> Vec<(String, String)> {
+    let title = simplify(&without_guests(&song.title));
+    if title.is_empty() {
+        return Vec::new();
+    }
+    let without_order = |artists: &[String]| {
+        let simple = artists.iter().map(|artist| simplify(artist));
+        let mut artists: Vec<String> = simple.filter(|artist| !artist.is_empty()).collect();
+        artists.sort_unstable();
+        artists.join("/")
+    };
+    let hosts = without_guests(&song.artist);
+    let mut keys = vec![
+        simplify(&hosts),
+        without_order(&split_artists(&hosts, names)),
+        without_order(&song.artists),
+    ];
+    keys.retain(|artist| !artist.is_empty());
+    keys.sort_unstable();
+    keys.dedup();
+    keys.into_iter().map(|artist| (artist, title.clone())).collect()
 }
 
 /// Letters and digits only, without case and accents.
@@ -404,6 +448,7 @@ async fn describe(db: &PgPool, music_dir: &str, access: &Access, groups: Vec<Gro
             stations.retain(|station| access.sees(station.id));
             candidates.push(DuplicateCandidate {
                 plays: count_plays(song.id, false),
+                artists: song.artist_list(),
                 id: song.id,
                 title: song.title,
                 artist: song.artist,
@@ -469,6 +514,7 @@ mod tests {
             id: Uuid::from_u128(number),
             title: title.into(),
             artist: artist.into(),
+            artists: split_artists(artist, &ArtistNames::default()),
             duration,
             content_hash: audio.map(str::to_owned),
         }
@@ -480,16 +526,54 @@ mod tests {
             .iter()
             .map(|(dismissal, song)| (Uuid::from_u128(*dismissal), Uuid::from_u128(*song)))
             .collect();
-        find_groups(songs, &dismissals)
+        find_groups(songs, &dismissals, &ArtistNames::default())
             .into_iter()
             .map(|group| (group.kind, group.songs.iter().map(|id| id.as_u128()).collect()))
             .collect()
     }
 
     fn are_same(first: (&str, &str), second: (&str, &str)) -> bool {
-        let (first, second) = (name_key(first.0, first.1), name_key(second.0, second.1));
-        assert!(first.is_some() && second.is_some());
-        first == second
+        let keys = |(artist, title): (&str, &str)| name_keys(&entry(1, artist, title, 200, None), &ArtistNames::default());
+        let (first, second) = (keys(first), keys(second));
+        assert!(!first.is_empty() && !second.is_empty());
+        first.iter().any(|key| second.contains(key))
+    }
+
+    #[test]
+    fn the_order_of_artists_and_what_separates_them_do_not_matter() {
+        let first = ("Oliver Heldens / Hi-Lo", "Turn Me On");
+        for artist in [
+            "Hi-Lo, Oliver Heldens",
+            "OLIVER HELDENS & HI-LO",
+            "Oliver Heldens; Hi Lo",
+            "Oliver Heldens feat. Hi-Lo",
+            "Oliver Heldens x Hi-Lo ft. Somebody",
+        ] {
+            assert!(are_same(first, (artist, "Turn me on")), "{artist}");
+        }
+        for artist in [
+            "Oliver Heldens",
+            "Hi-Lo",
+            "Oliver Heldens / Somebody",
+            "Oliver Heldens / Hi-Lo / Somebody",
+        ] {
+            assert!(!are_same(first, (artist, "Turn me on")), "{artist}");
+        }
+        // Known names are compared as a whole.
+        assert!(!are_same(("Earth, Wind & Fire", "Fantasy"), ("Wind, Fire & Earth", "Fantasy")));
+        // The list counts, too, not only the credit.
+        let mut by_hand = entry(1, "Heldens and friends", "Turn Me On", 200, None);
+        by_hand.artists = vec!["Hi-Lo".into(), "Oliver Heldens".into()];
+        let others = [by_hand, entry(2, "Oliver Heldens / Hi-Lo", "Turn Me On", 201, None)];
+        assert_eq!(groups(&others, &[]), [(DuplicateKind::Similar, vec![1, 2])]);
+        // Two that only a third one connects.
+        let three = [
+            entry(1, "Hi-Lo", "Turn Me On", 200, None),
+            entry(2, "Hi-Lo & Oliver Heldens", "Turn Me On", 200, None),
+            entry(3, "Hi-Lo feat. Oliver Heldens", "Turn Me On", 200, None),
+        ];
+        assert!(groups(&three[..2], &[]).is_empty());
+        assert_eq!(groups(&three, &[]), [(DuplicateKind::Similar, vec![1, 2, 3])]);
     }
 
     #[test]
@@ -556,8 +640,10 @@ mod tests {
 
     #[test]
     fn songs_without_a_name_are_not_compared() {
-        assert_eq!(name_key("", "Track 01"), None);
-        assert_eq!(name_key("Artist", "???"), None);
+        for (artist, title) in [("", "Track 01"), ("Artist", "???"), ("???", "Track 01")] {
+            let keys = name_keys(&entry(1, artist, title, 200, None), &ArtistNames::default());
+            assert!(keys.is_empty(), "{artist} {title}");
+        }
         let nameless = [entry(1, "", "Track 01", 200, None), entry(2, "", "Track 01", 200, None)];
         assert!(groups(&nameless, &[]).is_empty());
     }
@@ -621,7 +707,8 @@ mod tests {
             })
             .collect();
         let started = std::time::Instant::now();
-        assert_eq!(find_groups(&songs, &[]).len(), 25_000);
+        let names = ArtistNames::default();
+        assert_eq!(find_groups(&songs, &[], &names).len(), 25_000);
         let similar: Vec<Entry> = songs
             .into_iter()
             .map(|song| Entry {
@@ -629,7 +716,7 @@ mod tests {
                 ..song
             })
             .collect();
-        assert!(!find_groups(&similar, &[]).is_empty());
+        assert!(!find_groups(&similar, &[], &names).is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
     }
 

@@ -14,6 +14,7 @@ import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SwitchField } from "@/components/switch-field";
 import { useSaveStreamer } from "@/hooks/use-streamers";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
@@ -28,12 +29,24 @@ const NEW_STREAMER = {
   is_active: true,
   enforce_schedule: false,
   schedule: [] as SaveStreamer["schedule"],
+  record_clean: true,
+  tracklist: false,
 };
 
 function toForm(streamer: Streamer | null) {
   if (!streamer) return NEW_STREAMER;
-  const { username, display_name, comments, is_active, enforce_schedule, schedule } = streamer;
-  return { username, password: "", display_name, comments, is_active, enforce_schedule, schedule };
+  const { username, display_name, comments, is_active, enforce_schedule, schedule, record_clean, tracklist } = streamer;
+  return {
+    username,
+    password: "",
+    display_name,
+    comments,
+    is_active,
+    enforce_schedule,
+    schedule,
+    record_clean,
+    tracklist,
+  };
 }
 
 export function StreamerDialog({
@@ -154,6 +167,18 @@ export function StreamerDialog({
               {form.schedule.length === 0 && <FormHelperText error>{t("live:schedule_required")}</FormHelperText>}
             </Box>
           )}
+          <SwitchField
+            label={t("shows:dj_clean")}
+            hint={t("shows:dj_clean_hint")}
+            checked={form.record_clean}
+            onChange={(record_clean) => change({ record_clean })}
+          />
+          <SwitchField
+            label={t("shows:dj_titles")}
+            hint={t("shows:dj_titles_hint")}
+            checked={form.tracklist}
+            onChange={(tracklist) => change({ tracklist })}
+          />
         </Box>
       </DialogContent>
       <DialogActions>

@@ -2,6 +2,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::broadcast::format::AudioFormat;
+use crate::errors::AppError;
+use crate::live::models::recording_spec;
 use crate::scheduling::validity::Validity;
 pub use crate::util::slugify;
 
@@ -16,6 +19,62 @@ pub enum PlaylistMode {
     Chart,
 }
 
+/// What is kept of a show, which is one run of the playlist.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow, Serialize)]
+pub struct ShowSettings {
+    pub record: bool,
+    /// Without jingles, speech and ads.
+    pub record_clean: bool,
+    pub record_format: AudioFormat,
+    pub record_bitrate_kbps: i32,
+    pub tracklist: bool,
+}
+
+impl ShowSettings {
+    pub fn validate(&self) -> Result<(), AppError> {
+        // Lossless formats ignore it, but it is stored for a later switch.
+        if !(8..=512).contains(&self.record_bitrate_kbps) {
+            return Err(AppError::bad_request("record_bitrate_kbps must be 8-512".into()).with_code("AUDIO_FORMAT_UNSUPPORTED"));
+        }
+        recording_spec(self.record_format, self.record_bitrate_kbps).validate()
+    }
+}
+
+/// Fields left out keep their value, or get the default of a new playlist.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SaveShowSettings {
+    pub record: Option<bool>,
+    pub record_clean: Option<bool>,
+    pub record_format: Option<AudioFormat>,
+    pub record_bitrate_kbps: Option<i32>,
+    pub tracklist: Option<bool>,
+}
+
+impl SaveShowSettings {
+    pub fn apply(&self, saved: &ShowSettings) -> ShowSettings {
+        ShowSettings {
+            record: self.record.unwrap_or(saved.record),
+            record_clean: self.record_clean.unwrap_or(saved.record_clean),
+            record_format: self.record_format.unwrap_or(saved.record_format),
+            record_bitrate_kbps: self.record_bitrate_kbps.unwrap_or(saved.record_bitrate_kbps),
+            tracklist: self.tracklist.unwrap_or(saved.tracklist),
+        }
+    }
+}
+
+impl Default for ShowSettings {
+    /// The column defaults of `playlists`.
+    fn default() -> Self {
+        Self {
+            record: false,
+            record_clean: false,
+            record_format: AudioFormat::Mp3,
+            record_bitrate_kbps: 192,
+            tracklist: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
 pub struct Playlist {
     pub id: Uuid,
@@ -27,6 +86,9 @@ pub struct Playlist {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub show: ShowSettings,
 }
 
 /// What plays a playlist, or waits for it.
@@ -77,6 +139,8 @@ pub struct PlaylistResponse {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(flatten)]
+    pub show: ShowSettings,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +149,8 @@ pub struct CreatePlaylistRequest {
     pub description: Option<String>,
     #[serde(default)]
     pub mode: PlaylistMode,
+    #[serde(flatten)]
+    pub show: SaveShowSettings,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,6 +158,8 @@ pub struct UpdatePlaylistRequest {
     pub name: Option<String>,
     pub description: Option<String>,
     pub mode: Option<PlaylistMode>,
+    #[serde(flatten)]
+    pub show: SaveShowSettings,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +170,7 @@ pub struct PlaylistSongResponse {
     pub position: i32,
     pub title: String,
     pub artist: String,
+    pub artists: Vec<String>,
     pub album: String,
     pub duration: i32,
     pub has_cover: bool,

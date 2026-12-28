@@ -25,10 +25,19 @@ struct Rule {
 }
 
 /// What is still going on is never deleted.
-const RULES: [Rule; 4] = [
+const RULES: [Rule; 5] = [
     Rule {
         table: "play_history",
         expired: "started_at < NOW() - $1 * INTERVAL '1 day' AND ended_at IS NOT NULL",
+        age: "started_at",
+        days: |settings| settings.play_history_days,
+    },
+    // A recording is worth less without its track list. The tracks of a show go
+    // together, by its end.
+    Rule {
+        table: "broadcast_tracks",
+        expired: "broadcast_id IN (SELECT id FROM live_broadcasts \
+                                   WHERE recording_path IS NULL AND ended_at < NOW() - $1 * INTERVAL '1 day')",
         age: "started_at",
         days: |settings| settings.play_history_days,
     },
@@ -160,6 +169,28 @@ mod tests {
                 sqlx::query(query).bind(station).execute(db).await.unwrap();
             }
 
+            // Every show has a track 20 days ago and one later.
+            sqlx::query(
+                "WITH show AS ( \
+                     INSERT INTO live_broadcasts (station_id, streamer_name, started_at, ended_at, recording_path) \
+                     SELECT $1, name, NOW() - INTERVAL '20 days', NOW() - days * INTERVAL '1 day', path \
+                     FROM (VALUES ('recorded', 8, 'show.mp3'), ('old', 8, NULL), ('recent', 6, NULL), ('running', NULL, NULL)) shows (name, days, path) \
+                     RETURNING id, streamer_name) \
+                 INSERT INTO broadcast_tracks (broadcast_id, title, started_at, ended_at) \
+                 SELECT show.id, show.streamer_name, NOW() - n * INTERVAL '1 day', NOW() - n * INTERVAL '1 day' \
+                 FROM show, unnest(ARRAY[20, 9]) n",
+            )
+            .bind(station)
+            .execute(db)
+            .await
+            .unwrap();
+            let tracks = async || -> Vec<String> {
+                sqlx::query_scalar("SELECT title FROM broadcast_tracks ORDER BY title")
+                    .fetch_all(db)
+                    .await
+                    .unwrap()
+            };
+
             sqlx::query(
                 "INSERT INTO audit_log (created_at, username, method, route, path, status) \
                  SELECT NOW() - n * INTERVAL '1 day', 'keep', 'PUT', '/', '/', 200 FROM unnest(ARRAY[364, 366]) n",
@@ -170,10 +201,14 @@ mod tests {
 
             keep(db, 0, 0).await;
             prune(db, &LogStore::detached()).await;
-            assert_eq!(counts(db).await, (11, 10, 11));
+            assert_eq!((counts(db).await, tracks().await.len()), ((11, 10, 11), 8));
             keep(db, 7, 0).await;
             prune(db, &LogStore::detached()).await;
             assert_eq!(counts(db).await, (8, 10, 11));
+            assert_eq!(tracks().await, ["recent", "recent", "recorded", "recorded", "running", "running"]);
+            sqlx::query("UPDATE live_broadcasts SET recording_path = NULL").execute(db).await.unwrap();
+            prune(db, &LogStore::detached()).await;
+            assert_eq!(tracks().await, ["recent", "recent", "running", "running"], "the recording is gone, too");
             keep(db, 0, 4).await;
             for rule in &RULES {
                 prune_table(db, rule, 2).await.unwrap();

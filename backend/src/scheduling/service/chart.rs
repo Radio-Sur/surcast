@@ -8,7 +8,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::picks::Undo;
-use super::selection::{key_columns, Candidate};
+use super::selection::{key_columns, Airings, Candidate, SongRow};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::validity::valid_on;
 
@@ -45,18 +45,20 @@ pub(super) struct ChartSong {
 #[derive(sqlx::FromRow)]
 struct PlacedSong {
     #[sqlx(flatten)]
-    song: Candidate,
+    song: SongRow,
     position: i32,
 }
 
 /// The next song of the chart that can be played on this date, or `None` when
-/// the run is over or there is none.
+/// the run is over or there is none. `airings` are those it will be compared
+/// with.
 pub(super) async fn next_song(
     connection: &mut PgConnection,
     station_id: Uuid,
     playlist_id: Uuid,
     run: ChartRun<'_>,
     airs_on: NaiveDate,
+    airings: &mut Airings,
 ) -> Result<Option<ChartSong>, AppError> {
     let previous = sqlx::query_as::<_, Progress>(
         "SELECT run_key, last_song_id, last_position FROM station_chart_progress WHERE station_id = $1 AND playlist_id = $2",
@@ -80,7 +82,7 @@ pub(super) async fn next_song(
     }
 
     Ok(songs.first().map(|placed| ChartSong {
-        song: placed.song,
+        song: airings.candidate(placed.song.id, &placed.song.keys, placed.song.seconds),
         playlist_id,
         first,
         last: songs.len() == 1,

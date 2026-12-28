@@ -62,6 +62,16 @@ impl Api {
             .unwrap()
     }
 
+    /// Lists the artists behind the credit of the plays with this title.
+    async fn credit(&self, title: &str, artists: &[&str]) {
+        sqlx::query("UPDATE play_history SET artists = $2 WHERE title = $1")
+            .bind(title)
+            .bind(artists)
+            .execute(&self.db)
+            .await
+            .unwrap();
+    }
+
     async fn play(&self, station: Uuid, play: Play<'_>) {
         sqlx::query(
             "INSERT INTO play_history (station_id, kind, song_id, title, artist, album, started_at, ended_at, listeners_start, listeners_end) \
@@ -189,9 +199,92 @@ async fn the_export_is_a_safe_table_of_the_chosen_time(pool: PgPool) {
     assert!(response.header("content-disposition").to_str().unwrap().starts_with("attachment"));
     assert_eq!(
         std::str::from_utf8(response.as_bytes()).unwrap(),
-        "\u{feff}started_at,ended_at,kind,title,artist,album,playlist,listeners_start,listeners_end\r\n\
-         2026-05-01T01:00:00Z,,live,\"\",\"DJ\",\"Album\",\"\",1,\r\n\
-         2026-05-01T00:00:00Z,2026-05-01T00:03:00Z,song,\"'=1+1\",\"Żółć, \"\"Ł\"\"\",\"Album\",\"\",1,1\r\n"
+        "\u{feff}started_at,ended_at,kind,title,artist,album,playlist,listeners_start,listeners_end,artists\r\n\
+         2026-05-01T01:00:00Z,,live,\"\",\"DJ\",\"Album\",\"\",1,,\"\"\r\n\
+         2026-05-01T00:00:00Z,2026-05-01T00:03:00Z,song,\"'=1+1\",\"Żółć, \"\"Ł\"\"\",\"Album\",\"\",1,1,\"Żółć, \"\"Ł\"\"\"\r\n"
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_export_lists_artists_unless_there_are_none(pool: PgPool) {
+    let api = Api::new(pool).await;
+    api.play(api.station, play("song", "Nameless", "", time("2026-05-01T00:00:00Z")))
+        .await;
+    api.play(api.station, play("live", "", "DJ", time("2026-05-01T01:00:00Z"))).await;
+    api.play(api.station, play("song", "Duet", "A & B", time("2026-05-02T00:00:00Z")))
+        .await;
+    api.credit("Duet", &["A", "B"]).await;
+
+    let export = async |range: &str| api.raw(&format!("/api/stations/radio/history/export{range}")).await.text();
+    let without = export("?to=2026-05-02T00:00:00Z").await;
+    assert!(
+        without.starts_with("\u{feff}started_at,") && without.contains(",listeners_end\r\n"),
+        "{without}"
+    );
+    assert!(without.contains(",song,\"Nameless\",\"\",\"Album\",\"\",1,1\r\n"), "{without}");
+    let with = export("").await;
+    assert!(with.contains(",listeners_end,artists\r\n"), "{with}");
+    assert!(with.contains(",song,\"Duet\",\"A & B\",\"Album\",\"\",1,1,\"A; B\"\r\n"), "{with}");
+    assert!(with.contains(",song,\"Nameless\",\"\",\"Album\",\"\",1,1,\"\"\r\n"), "{with}");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_song_counts_for_every_one_of_its_artists(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let at = |minutes| Utc::now() - TimeDelta::minutes(minutes);
+    for (kind, title, artist, minutes) in [
+        ("song", "Duet", "Oliver Heldens / Hi-Lo", 50),
+        ("song", "Duet", "Oliver Heldens / Hi-Lo", 40),
+        // From before there were lists.
+        ("song", "Solo", "Hi-Lo", 30),
+        ("song", "Nameless", "", 20),
+        ("live", "Set", "DJ", 10),
+    ] {
+        api.play(api.station, play(kind, title, artist, at(minutes))).await;
+    }
+    api.credit("Duet", &["Oliver Heldens", "Hi-Lo", "Guest"]).await;
+
+    let report = api.get("/api/stations/radio/reports/top?range=24h").await;
+    assert_eq!(
+        report["artists"],
+        json!([{"artist": "Hi-Lo", "plays": 3}, {"artist": "Guest", "plays": 2}, {"artist": "Oliver Heldens", "plays": 2}])
+    );
+    assert_eq!(report["songs"][0]["artists"], json!(["Oliver Heldens", "Hi-Lo", "Guest"]));
+
+    let history = api.get("/api/stations/radio/history").await;
+    let artists: Vec<&Value> = history["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["artists"])
+        .collect();
+    let duet = json!(["Oliver Heldens", "Hi-Lo", "Guest"]);
+    assert_eq!(artists, [&json!([]), &json!([]), &json!(["Hi-Lo"]), &duet, &duet]);
+    // Not a part of the credit.
+    let found = api.get("/api/stations/radio/history?q=guest").await;
+    assert_eq!((titles(&found), &found["total"]), (vec!["Duet", "Duet"], &json!(2)));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn spellings_of_an_artist_are_ranked_as_one(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let at = |minutes| Utc::now() - TimeDelta::minutes(minutes);
+    for (title, artist, minutes) in [
+        ("Solo", "HI-LO", 50),
+        ("Solo", "HI-LO", 40),
+        ("Duet", "Oliver Heldens / Hi-Lo", 30),
+        ("Duet", "Oliver Heldens / Hi-Lo", 20),
+        ("Twice", "Hi-Lo & hi-lo", 10),
+    ] {
+        api.play(api.station, play("song", title, artist, at(minutes))).await;
+    }
+    api.credit("Duet", &["Oliver Heldens", "Hi-Lo"]).await;
+    api.credit("Twice", &["Hi-Lo", "hi-lo"]).await;
+
+    let report = api.get("/api/stations/radio/reports/top?range=24h").await;
+    assert_eq!(
+        report["artists"],
+        json!([{"artist": "Hi-Lo", "plays": 5}, {"artist": "Oliver Heldens", "plays": 2}])
     );
 }
 
@@ -240,9 +333,17 @@ async fn songs_are_ranked_by_plays_with_their_effect_on_listeners(pool: PgPool) 
     assert_eq!(
         report["songs"],
         json!([
-            {"song_id": hit, "title": "Hit", "artist": "Anna", "plays": 3, "avg_listeners": 24.0, "avg_change": 2.0},
-            {"song_id": null, "title": "Gone", "artist": "Anna", "plays": 2, "avg_listeners": 5.0, "avg_change": 0.0},
-            {"song_id": null, "title": "Single", "artist": "Bob", "plays": 1, "avg_listeners": 1.0, "avg_change": 0.0},
+            {
+                "song_id": hit, "title": "Hit", "artist": "Anna", "artists": ["Anna"], "plays": 3, "avg_listeners": 24.0, "avg_change": 2.0
+            },
+            {
+                "song_id": null, "title": "Gone", "artist": "Anna", "artists": ["Anna"], "plays": 2, "avg_listeners": 5.0,
+                "avg_change": 0.0
+            },
+            {
+                "song_id": null, "title": "Single", "artist": "Bob", "artists": ["Bob"], "plays": 1, "avg_listeners": 1.0,
+                "avg_change": 0.0
+            },
         ])
     );
     assert_eq!(

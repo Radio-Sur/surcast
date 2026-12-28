@@ -14,9 +14,9 @@ use uuid::Uuid;
 
 use super::{EventBus, EventData, OnAirKind};
 use crate::broadcast::emergency::EmergencyTrack;
-use crate::errors::{AppError, DbResult};
 use crate::listeners::ListenersState;
 use crate::live::LiveStatus;
+use crate::songs::artists::artists_sql;
 use crate::stations::models::QueueItemKind;
 use crate::streamer::queue_manager::QueueManager;
 use crate::streamer::SongInfo;
@@ -110,17 +110,22 @@ impl Announcer {
         }
         let started_at = Utc::now();
         let (kind, details) = match item.kind {
-            QueueItemKind::Song => (OnAirKind::Song, self.details(item).await.unwrap_or_default()),
+            QueueItemKind::Song => (OnAirKind::Song, self.details(item).await),
             QueueItemKind::Tts => (OnAirKind::Tts, Default::default()),
             QueueItemKind::Jingle => (OnAirKind::Jingle, Default::default()),
         };
-        let (album, playlist_name) = details;
+        let Details {
+            album,
+            playlist_name,
+            artists,
+        } = details;
         let event = EventData::SongChanged {
             kind,
             queue_item_id: Some(item.queue_item_id),
             song_id: item.kind.is_song().then_some(item.song_id),
             title: item.title.clone(),
             artist: item.artist.clone(),
+            artists,
             album,
             playlist_name,
             duration: item.duration,
@@ -141,6 +146,7 @@ impl Announcer {
             song_id: None,
             title: live.title.clone(),
             artist: live.streamer_name.clone(),
+            artists: Vec::new(),
             album: String::new(),
             playlist_name: String::new(),
             duration: 0,
@@ -157,6 +163,7 @@ impl Announcer {
             song_id: Some(track.song_id),
             title: track.title.clone(),
             artist: track.artist.clone(),
+            artists: track.artists.clone(),
             album: track.album.clone(),
             playlist_name: String::new(),
             duration: track.duration,
@@ -199,18 +206,36 @@ impl Announcer {
         *self.on_air.lock().unwrap_or_else(|error| error.into_inner()) = event;
     }
 
-    /// Album and playlist. The queue row or the song may be gone by now.
-    async fn details(&self, item: &SongInfo) -> Result<(String, String), AppError> {
-        sqlx::query_as(
-            "SELECT COALESCE((SELECT album FROM songs WHERE id = $1), ''), \
-                    COALESCE((SELECT p.name FROM station_queue q JOIN playlists p ON p.id = q.origin_playlist_id WHERE q.id = $2), '')",
-        )
+    /// What the library says now. The queue row or the song may be gone.
+    async fn details(&self, item: &SongInfo) -> Details {
+        let details = sqlx::query_as(&format!(
+            "SELECT COALESCE(s.album, '') AS album, \
+                    COALESCE((SELECT p.name FROM station_queue q JOIN playlists p ON p.id = q.origin_playlist_id WHERE q.id = $2), '') \
+                        AS playlist_name, \
+                    CASE WHEN s.id IS NULL THEN $3::text[] ELSE {} END AS artists \
+             FROM (VALUES (1)) entry LEFT JOIN songs s ON s.id = $1",
+            artists_sql("s")
+        ))
         .bind(item.song_id)
         .bind(item.queue_item_id)
+        .bind(&item.artists)
         .fetch_one(&self.db)
-        .await
-        .db_error("failed to look up the album of a song")
+        .await;
+        details.unwrap_or_else(|error| {
+            tracing::warn!(%error, "failed to look up the details of a song");
+            Details {
+                artists: item.artists.clone(),
+                ..Details::default()
+            }
+        })
     }
+}
+
+#[derive(Default, sqlx::FromRow)]
+struct Details {
+    album: String,
+    playlist_name: String,
+    artists: Vec<String>,
 }
 
 /// Publishes every change of what is still to come. `updates` reports each

@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 use super::auto_fill::sequence_from;
 use super::picks::{AutoPick, Undo};
-use super::selection::{key_columns, Candidate};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::models::AutoDjMode;
 use crate::scheduling::validity::{air_date, valid_on};
@@ -35,7 +34,7 @@ pub(crate) struct ProgressMerge {
     /// Places by playlist and song.
     positions: HashMap<(Uuid, Uuid), i32>,
     /// The songs of a source in its order, by station and source.
-    sources: HashMap<(Uuid, String), Vec<Candidate>>,
+    sources: HashMap<(Uuid, String), Vec<Uuid>>,
 }
 
 impl ProgressMerge {
@@ -173,7 +172,7 @@ impl ProgressMerge {
     /// A place with the same song coming next as before.
     fn in_sequence(
         &self,
-        after: &HashMap<(Uuid, String), Vec<Candidate>>,
+        after: &HashMap<(Uuid, String), Vec<Uuid>>,
         station_id: Uuid,
         source: &str,
         mode: AutoDjMode,
@@ -184,19 +183,19 @@ impl ProgressMerge {
             return (self.keep, last.1);
         };
         let reverse = mode == AutoDjMode::Reverse;
-        let due = sequence_from(before, Some(last), reverse)
+        let due = sequence_from(before.iter().copied(), Some(last), reverse)
             .into_iter()
-            .map(|index| before[index].id)
+            .map(|index| before[index])
             .find(|song_id| !self.concerns(*song_id));
-        let Some(due) = due.and_then(|due| after.iter().position(|song| song.id == due)) else {
+        let Some(due) = due.and_then(|due| after.iter().position(|song_id| *song_id == due)) else {
             return (self.keep, 0);
         };
         let count = after.len();
         let index = if reverse { due + 1 } else { due + count - 1 } % count;
-        (after[index].id, index as i32)
+        (after[index], index as i32)
     }
 
-    async fn load_sources(&self, connection: &mut PgConnection) -> Result<HashMap<(Uuid, String), Vec<Candidate>>, AppError> {
+    async fn load_sources(&self, connection: &mut PgConnection) -> Result<HashMap<(Uuid, String), Vec<Uuid>>, AppError> {
         let stored = self.sequences.iter().map(|(station_id, source, ..)| (*station_id, source));
         let undone = self.picks.iter().flat_map(|(_, station_id, pick)| {
             pick.undo.iter().filter_map(move |undo| match undo {
@@ -239,12 +238,7 @@ async fn positions(connection: &mut PgConnection, song_ids: &[Uuid]) -> Result<H
 }
 
 /// The playable songs of a source in the order AutoDJ follows.
-async fn songs_in_order(
-    connection: &mut PgConnection,
-    station_id: Uuid,
-    source: &str,
-    without: &[Uuid],
-) -> Result<Vec<Candidate>, AppError> {
+async fn songs_in_order(connection: &mut PgConnection, station_id: Uuid, source: &str, without: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
     let (from, owner, order) = match source {
         "station_library" => (
             "station_songs place JOIN songs s ON s.id = place.song_id AND place.station_id = $1",
@@ -263,10 +257,9 @@ async fn songs_in_order(
             )
         }
     };
-    sqlx::query_as(&format!(
-        "SELECT s.id, {}, s.duration AS seconds FROM {from}
+    sqlx::query_scalar(&format!(
+        "SELECT s.id FROM {from}
          WHERE $1::uuid IS NOT NULL AND s.id <> ALL($2) AND s.missing_since IS NULL AND {} ORDER BY {order}",
-        key_columns("s"),
         valid_on("s", "$3")
     ))
     .bind(owner)

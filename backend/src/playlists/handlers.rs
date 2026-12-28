@@ -10,13 +10,14 @@ use uuid::Uuid;
 
 use crate::api::StreamersMap;
 use crate::auth::middleware::AuthUser;
-use crate::auth::permissions::Access;
+use crate::auth::permissions::{forbidden, Access, Requirement, StationPermission};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 use crate::playlists::models::*;
 use crate::playlists::repository;
 use crate::playlists::sort::file_name;
 use crate::scheduling::validity::Validity;
+use crate::songs::artists::by_artist_sql;
 use crate::stations::handlers::stream::StationLifecycleLocks;
 use crate::stations::queue_repo;
 
@@ -32,6 +33,38 @@ fn build_response(p: &Playlist, count: i64, total_dur: i64) -> PlaylistResponse 
         created_by: p.created_by,
         created_at: p.created_at,
         updated_at: p.updated_at,
+        show: p.show.clone(),
+    }
+}
+
+/// Any station may play it. Those of demo accounts are never recorded.
+fn refresh_shows(streamers: &StreamersMap) {
+    let streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
+    streamers.values().for_each(|streamer| streamer.refresh_shows());
+}
+
+/// Recordings are files on every station that plays the playlist, so all of them
+/// must be within reach. One that nobody plays yet needs a single station.
+async fn require_recordings(db: &PgPool, access: &Access, playlist: Option<Uuid>) -> Result<(), AppError> {
+    if access.unrestricted {
+        return Ok(());
+    }
+    let stations = match playlist {
+        Some(id) => repository::find_stations_playing(db, id).await?,
+        None => HashSet::new(),
+    };
+    let allowed = if stations.is_empty() {
+        access.meets_somewhere(Requirement::Station(StationPermission::Recordings))
+    } else {
+        stations
+            .iter()
+            .all(|station| access.allows_station(*station, StationPermission::Recordings))
+    };
+    // The same answer for stations the account must not know about.
+    if allowed {
+        Ok(())
+    } else {
+        Err(forbidden())
     }
 }
 
@@ -64,14 +97,23 @@ pub async fn list_playlists(
 
 pub async fn create_playlist(
     Extension(user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
+    State(streamers): State<StreamersMap>,
     Json(req): Json<CreatePlaylistRequest>,
 ) -> Result<(StatusCode, Json<PlaylistResponse>), AppError> {
     let id = Uuid::new_v4();
     let description = req.description.unwrap_or_default();
     let slug = slugify(&req.name);
+    let show = req.show.apply(&ShowSettings::default());
+    show.validate()?;
+    if show.record || show.tracklist {
+        require_recordings(&db, &access, None).await?;
+    }
 
     repository::insert_playlist(&db, id, &req.name, &description, &slug, user.id, req.mode).await?;
+    repository::update_show_settings(&db, id, &show).await?;
+    refresh_shows(&streamers);
 
     let playlist = repository::find_playlist_by_id(&db, id).await?.ok_or_else(|| {
         tracing::error!("Insert succeeded but fetch returned None");
@@ -98,8 +140,9 @@ pub async fn get_playlist(
 }
 
 pub async fn update_playlist(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
+    State(streamers): State<StreamersMap>,
     Path(id_or_slug): Path<String>,
     Json(req): Json<UpdatePlaylistRequest>,
 ) -> Result<Json<PlaylistResponse>, AppError> {
@@ -112,8 +155,19 @@ pub async fn update_playlist(
     let name = req.name.unwrap_or(playlist.name);
     let description = req.description.unwrap_or(playlist.description);
     let slug = slugify(&name);
+    let show = req.show.apply(&playlist.show);
+    show.validate()?;
+    let show_changed = show != playlist.show;
+    if show_changed {
+        require_recordings(&db, &access, Some(id)).await?;
+    }
 
     repository::update_playlist_fields(&db, id, &name, &description, &slug, req.mode.unwrap_or(playlist.mode)).await?;
+    // Otherwise a change somebody else made meanwhile would be taken back.
+    if show_changed {
+        repository::update_show_settings(&db, id, &show).await?;
+    }
+    refresh_shows(&streamers);
 
     let updated = repository::find_playlist_by_id(&db, id).await?.ok_or_else(|| {
         tracing::error!("Update succeeded but fetch returned None");
@@ -146,6 +200,7 @@ pub async fn get_playlist_usage(
 pub async fn delete_playlist(
     Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
+    State(streamers): State<StreamersMap>,
     Path(id_or_slug): Path<String>,
 ) -> Result<StatusCode, AppError> {
     let id = repository::resolve_playlist_id(&db, &id_or_slug).await?;
@@ -155,6 +210,7 @@ pub async fn delete_playlist(
     if affected == 0 {
         return Err(AppError::not_found("Playlist not found".into()));
     }
+    refresh_shows(&streamers);
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -167,6 +223,7 @@ fn build_playlist_song(r: repository::PlaylistSongRow) -> PlaylistSongResponse {
         position: r.3,
         title: r.4,
         artist: r.5,
+        artists: r.12,
         album: r.6,
         duration: r.7,
         has_cover: r.8,
@@ -225,8 +282,9 @@ pub async fn add_playlist_songs(
 
     if let Some(Extension(workspace)) = workspace {
         // Artist/album shortcuts must expand only within the demo's copied library.
+        let by_artist = by_artist_sql("songs", "$1");
         for artist in req.artist_names.drain(..) {
-            let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM songs WHERE artist=$1 ORDER BY album,title")
+            let ids: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT id FROM songs WHERE {by_artist} ORDER BY album,title"))
                 .bind(artist)
                 .fetch_all(&workspace.db)
                 .await
@@ -234,7 +292,7 @@ pub async fn add_playlist_songs(
             req.song_ids.extend(ids);
         }
         for album in req.album_selectors.drain(..) {
-            let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM songs WHERE artist=$1 AND album=$2 ORDER BY title")
+            let ids: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT id FROM songs WHERE {by_artist} AND album=$2 ORDER BY title"))
                 .bind(album.artist)
                 .bind(album.album)
                 .fetch_all(&workspace.db)

@@ -65,6 +65,7 @@
   "top_songs": "Utwory",
   "top_songs_hint": "Zmiana to średnia liczba słuchaczy, którzy przybyli lub odeszli w trakcie utworu.",
   "top_artists": "Wykonawcy",
+  "top_artists_hint": "Utwór kilku wykonawców liczy się każdemu z nich, więc suma może być większa niż liczba odtworzeń.",
   "top_empty": "W tym okresie nie zagrano żadnego utworu.",
   "plays_count_one": "{{count, number}} odtworzenie",
   "plays_count_few": "{{count, number}} odtworzenia",

@@ -2,8 +2,10 @@ import { httpClient } from "@/lib/api";
 import type { HttpClient } from "@/lib/http-client";
 import type {
   AlbumSelector,
+  ArtistNames,
   PaginatedArtists,
   PaginatedSongs,
+  SavedArtistNames,
   ScanReport,
   Song,
   SongDetails,
@@ -77,6 +79,11 @@ export function createSongsService(client: HttpClient) {
       const qs = query.toString();
       return client.get<PaginatedArtists>(`/songs/artists${qs ? `?${qs}` : ""}`);
     },
+    /** What becomes of a credit when it is split automatically. */
+    splitArtists: (credit: string) =>
+      client.get<{ artists: string[] }>(`/songs/artists/split?${new URLSearchParams({ credit })}`),
+    artistNames: () => client.get<ArtistNames>("/admin/artist-names"),
+    saveArtistNames: (names: string[]) => client.put<SavedArtistNames>("/admin/artist-names", { names }),
     countSongs: (data: { artist_names: string[]; album_selectors: AlbumSelector[]; exclude_ids?: string[] }) =>
       client.post<{ count: number }>("/songs/count", data),
   };

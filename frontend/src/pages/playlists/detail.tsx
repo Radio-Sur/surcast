@@ -601,25 +601,21 @@ export function PlaylistDetailPage() {
         </>
       )}
 
-      <PlaylistEditDialog
-        open={editOpen}
-        initialName={playlist.name}
-        initialDescription={playlist.description}
-        initialMode={playlist.mode}
-        isPending={updatePlaylist.isPending}
-        onSave={(name, description, mode) => {
-          updatePlaylist.mutate(
-            { name, description: description.trim() || undefined, mode },
-            {
+      {editOpen && (
+        <PlaylistEditDialog
+          playlist={playlist}
+          isPending={updatePlaylist.isPending}
+          onSave={(data) =>
+            updatePlaylist.mutate(data, {
+              onSuccess: () => setEditOpen(false),
               onError: (err) => {
                 reportHttpError(showError, err, "Failed to update playlist");
               },
-            },
-          );
-          setEditOpen(false);
-        }}
-        onClose={() => setEditOpen(false)}
-      />
+            })
+          }
+          onClose={() => setEditOpen(false)}
+        />
+      )}
 
       <AddSongsToPlaylistDialog open={addOpen} playlistId={id} onClose={() => setAddOpen(false)} />
 

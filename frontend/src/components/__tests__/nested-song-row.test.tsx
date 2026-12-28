@@ -21,6 +21,7 @@ const mockSong = {
   position: 0,
   title: "Nested Song",
   artist: "Nested Artist",
+  artists: ["Nested Artist"],
   album: "Nested Album",
   duration: 250,
   has_cover: false,

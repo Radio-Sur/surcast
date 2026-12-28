@@ -33,11 +33,42 @@ impl SongOrigin {
     }
 }
 
+/// Who made the list of artists of a song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ArtistsSource {
+    /// Nobody yet. The credit counts as one artist until then.
+    #[serde(rename = "text")]
+    Pending,
+    /// Split from the credit.
+    Text,
+    /// The file names them one by one.
+    Tags,
+    /// A user.
+    Manual,
+}
+
+impl ArtistsSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Text => "text",
+            Self::Tags => "tags",
+            Self::Manual => "manual",
+        }
+    }
+}
+
 #[derive(Debug, sqlx::FromRow, Serialize)]
 pub struct Song {
     pub id: Uuid,
     pub title: String,
+    /// The credit as it is written.
     pub artist: String,
+    /// Empty while it is pending. Read it through [`Song::artist_list`].
+    pub artists: Vec<String>,
+    pub artists_source: ArtistsSource,
     pub album: String,
     pub duration: i32,
     pub file_path: String,
@@ -66,11 +97,25 @@ pub struct Song {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Song {
+    /// Like [`artists_sql`](crate::songs::artists::artists_sql).
+    pub fn artist_list(&self) -> Vec<String> {
+        if self.artists.is_empty() && !self.artist.trim().is_empty() {
+            vec![self.artist.clone()]
+        } else {
+            self.artists.clone()
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct SongResponse {
     pub id: Uuid,
     pub title: String,
     pub artist: String,
+    /// Everybody in the credit, the main artist first.
+    pub artists: Vec<String>,
+    pub artists_source: ArtistsSource,
     pub album: String,
     pub duration: i32,
     pub file_size: i64,
@@ -105,6 +150,8 @@ pub struct SongResponse {
 impl From<(Song, Vec<Uuid>)> for SongResponse {
     fn from((s, station_ids): (Song, Vec<Uuid>)) -> Self {
         Self {
+            artists: s.artist_list(),
+            artists_source: s.artists_source,
             id: s.id,
             title: s.title,
             artist: s.artist,
@@ -179,6 +226,8 @@ pub struct PaginatedArtists {
 pub struct UpdateSongRequest {
     pub title: Option<String>,
     pub artist: Option<String>,
+    /// The list as the user wants it. An empty one leaves it to the server.
+    pub artists: Option<Vec<String>>,
     pub album: Option<String>,
     pub duration: Option<i32>,
     /// When automatic programs may play the song.

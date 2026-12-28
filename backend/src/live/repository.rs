@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::models::{Broadcast, LiveSettings, Recording, SaveLiveSettings, ScheduleEntry, Streamer};
+use super::models::{Broadcast, LiveSettings, Recording, SaveLiveSettings, ScheduleEntry, ShowKind, Streamer};
 use crate::broadcast::format::AudioFormat;
 use crate::errors::{AppError, DbResult};
 
@@ -75,7 +75,7 @@ pub async fn station_exists(db: &PgPool, station_id: Uuid) -> Result<bool, AppEr
         .db_error("failed to look up a station")
 }
 
-const STREAMERS: &str = "SELECT id, username, display_name, comments, is_active, enforce_schedule, created_at, \
+const STREAMERS: &str = "SELECT id, username, display_name, comments, is_active, enforce_schedule, record_clean, tracklist, created_at, \
                          (SELECT MAX(started_at) FROM live_broadcasts b WHERE b.streamer_id = s.id) AS last_broadcast_at \
                          FROM station_streamers s";
 
@@ -142,6 +142,8 @@ pub struct StreamerChanges<'a> {
     pub comments: Option<&'a str>,
     pub is_active: Option<bool>,
     pub enforce_schedule: Option<bool>,
+    pub record_clean: Option<bool>,
+    pub tracklist: Option<bool>,
     pub schedule: Option<&'a [ScheduleEntry]>,
 }
 
@@ -158,8 +160,10 @@ fn username_taken(error: sqlx::Error) -> AppError {
 pub async fn insert_streamer(db: &PgPool, station_id: Uuid, changes: &StreamerChanges<'_>) -> Result<Uuid, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin saving a DJ account")?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO station_streamers (station_id, username, password_hash, display_name, comments, is_active, enforce_schedule) \
-         VALUES ($1, $2, $3, COALESCE($4, ''), COALESCE($5, ''), COALESCE($6, true), COALESCE($7, false)) RETURNING id",
+        "INSERT INTO station_streamers \
+             (station_id, username, password_hash, display_name, comments, is_active, enforce_schedule, record_clean, tracklist) \
+         VALUES ($1, $2, $3, COALESCE($4, ''), COALESCE($5, ''), COALESCE($6, true), COALESCE($7, false), COALESCE($8, true), \
+                 COALESCE($9, false)) RETURNING id",
     )
     .bind(station_id)
     .bind(changes.username)
@@ -168,6 +172,8 @@ pub async fn insert_streamer(db: &PgPool, station_id: Uuid, changes: &StreamerCh
     .bind(changes.comments)
     .bind(changes.is_active)
     .bind(changes.enforce_schedule)
+    .bind(changes.record_clean)
+    .bind(changes.tracklist)
     .fetch_one(&mut *tx)
     .await
     .map_err(username_taken)?;
@@ -182,7 +188,8 @@ pub async fn update_streamer(db: &PgPool, station_id: Uuid, id: Uuid, changes: &
     let updated = sqlx::query(
         "UPDATE station_streamers SET username = COALESCE($3, username), password_hash = COALESCE($4, password_hash), \
          display_name = COALESCE($5, display_name), comments = COALESCE($6, comments), is_active = COALESCE($7, is_active), \
-         enforce_schedule = COALESCE($8, enforce_schedule), updated_at = NOW() \
+         enforce_schedule = COALESCE($8, enforce_schedule), record_clean = COALESCE($9, record_clean), \
+         tracklist = COALESCE($10, tracklist), updated_at = NOW() \
          WHERE station_id = $1 AND id = $2",
     )
     .bind(station_id)
@@ -193,6 +200,8 @@ pub async fn update_streamer(db: &PgPool, station_id: Uuid, id: Uuid, changes: &
     .bind(changes.comments)
     .bind(changes.is_active)
     .bind(changes.enforce_schedule)
+    .bind(changes.record_clean)
+    .bind(changes.tracklist)
     .execute(&mut *tx)
     .await
     .map_err(username_taken)?;
@@ -417,7 +426,7 @@ pub(super) async fn cancel_broadcast(db: &PgPool, id: Uuid) -> Result<(), AppErr
 }
 
 /// Sets the end of a broadcast that has none yet.
-pub(super) async fn end_broadcast(db: &PgPool, id: Uuid, at: DateTime<Utc>) -> Result<(), AppError> {
+pub(crate) async fn end_broadcast(db: &PgPool, id: Uuid, at: DateTime<Utc>) -> Result<(), AppError> {
     sqlx::query("UPDATE live_broadcasts SET ended_at = GREATEST(started_at, $2) WHERE id = $1 AND ended_at IS NULL")
         .bind(id)
         .bind(at)
@@ -435,17 +444,21 @@ pub(crate) struct StoredRecording {
     pub format: AudioFormat,
     pub bytes: i64,
     pub error: Option<String>,
+    /// Length of a finished file.
+    pub duration_ms: Option<i64>,
 }
 
-pub(super) async fn save_recording(db: &PgPool, broadcast_id: Uuid, recording: &StoredRecording) -> Result<(), AppError> {
+pub(crate) async fn save_recording(db: &PgPool, broadcast_id: Uuid, recording: &StoredRecording) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE live_broadcasts SET recording_path = $2, recording_format = $3, recording_bytes = $4, recording_error = $5 WHERE id = $1",
+        "UPDATE live_broadcasts SET recording_path = $2, recording_format = $3, recording_bytes = $4, recording_error = $5, \
+                recording_ms = $6 WHERE id = $1",
     )
     .bind(broadcast_id)
     .bind(&recording.path)
     .bind(recording.format)
     .bind(recording.bytes)
     .bind(&recording.error)
+    .bind(recording.duration_ms)
     .execute(db)
     .await
     .db_error("failed to save the state of a recording")?;
@@ -471,9 +484,46 @@ pub(super) async fn find_unfinished(db: &PgPool) -> Result<Vec<Unfinished>, AppE
     .db_error("failed to list unfinished broadcasts")
 }
 
+/// When something of this broadcast was last known to be on air: the DJ, or
+/// for a playlist whatever its station played before the next show began. The
+/// history of the previous run must be closed already.
+pub(super) async fn last_heard(db: &PgPool, broadcast_id: Uuid) -> Result<Option<DateTime<Utc>>, AppError> {
+    sqlx::query_scalar(
+        "SELECT MAX(h.ended_at) FROM live_broadcasts b \
+         JOIN play_history h ON h.station_id = b.station_id AND h.ended_at >= b.started_at \
+              AND CASE b.kind WHEN 'live' THEN h.broadcast_id = b.id \
+                  ELSE h.started_at < COALESCE((SELECT MIN(n.started_at) FROM live_broadcasts n \
+                                                WHERE n.station_id = b.station_id AND n.started_at > b.started_at), 'infinity') END \
+         WHERE b.id = $1",
+    )
+    .bind(broadcast_id)
+    .fetch_one(db)
+    .await
+    .db_error("failed to find the end of a broadcast")
+}
+
+/// Ends the tracks of broadcasts that are over.
+pub(super) async fn end_abandoned_tracks(db: &PgPool) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE broadcast_tracks t SET ended_at = GREATEST(t.started_at, b.ended_at) \
+         FROM live_broadcasts b WHERE b.id = t.broadcast_id AND t.ended_at IS NULL AND b.ended_at IS NOT NULL",
+    )
+    .execute(db)
+    .await
+    .db_error("failed to close abandoned tracks")?;
+    Ok(())
+}
+
+/// Shows with the number of their tracks.
+const BROADCASTS: &str = "SELECT b.*, CASE WHEN b.tracklist \
+                              THEN (SELECT COUNT(*) FROM broadcast_tracks t WHERE t.broadcast_id = b.id) END AS track_count \
+                          FROM live_broadcasts b";
+
 #[derive(sqlx::FromRow)]
 struct BroadcastRow {
     id: Uuid,
+    kind: ShowKind,
+    playlist_id: Option<Uuid>,
     streamer_id: Option<Uuid>,
     streamer_name: String,
     started_at: DateTime<Utc>,
@@ -482,6 +532,9 @@ struct BroadcastRow {
     recording_format: Option<AudioFormat>,
     recording_bytes: i64,
     recording_error: Option<String>,
+    recording_ms: Option<i64>,
+    recording_clean: bool,
+    track_count: Option<i64>,
 }
 
 impl From<BroadcastRow> for Broadcast {
@@ -489,15 +542,20 @@ impl From<BroadcastRow> for Broadcast {
         let available = row.recording_path.is_some_and(|path| !path.ends_with(PARTIAL_SUFFIX));
         Self {
             id: row.id,
+            kind: row.kind,
+            playlist_id: row.playlist_id,
             streamer_id: row.streamer_id,
             streamer_name: row.streamer_name,
             started_at: row.started_at,
             ended_at: row.ended_at,
+            recording_clean: row.recording_clean,
+            track_count: row.track_count,
             recording: row.recording_format.map(|format| Recording {
                 format,
                 bytes: row.recording_bytes,
                 error: row.recording_error,
                 available,
+                duration_ms: row.recording_ms,
             }),
         }
     }
@@ -507,15 +565,17 @@ pub async fn find_broadcasts(
     db: &PgPool,
     station_id: Uuid,
     streamer_id: Option<Uuid>,
+    kind: Option<ShowKind>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<Broadcast>, AppError> {
-    let rows: Vec<BroadcastRow> = sqlx::query_as(
-        "SELECT * FROM live_broadcasts WHERE station_id = $1 AND ($2::uuid IS NULL OR streamer_id = $2) \
-         ORDER BY started_at DESC, id LIMIT $3 OFFSET $4",
-    )
+    let rows: Vec<BroadcastRow> = sqlx::query_as(&format!(
+        "{BROADCASTS} WHERE b.station_id = $1 AND ($2::uuid IS NULL OR b.streamer_id = $2) AND ($3::text IS NULL OR b.kind = $3) \
+         ORDER BY b.started_at DESC, b.id LIMIT $4 OFFSET $5"
+    ))
     .bind(station_id)
     .bind(streamer_id)
+    .bind(kind)
     .bind(limit)
     .bind(offset)
     .fetch_all(db)
@@ -524,21 +584,25 @@ pub async fn find_broadcasts(
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
-pub async fn count_broadcasts(db: &PgPool, station_id: Uuid, streamer_id: Option<Uuid>) -> Result<i64, AppError> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM live_broadcasts WHERE station_id = $1 AND ($2::uuid IS NULL OR streamer_id = $2)")
-        .bind(station_id)
-        .bind(streamer_id)
-        .fetch_one(db)
-        .await
-        .db_error("failed to count broadcasts")
+pub async fn count_broadcasts(db: &PgPool, station_id: Uuid, streamer_id: Option<Uuid>, kind: Option<ShowKind>) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM live_broadcasts \
+         WHERE station_id = $1 AND ($2::uuid IS NULL OR streamer_id = $2) AND ($3::text IS NULL OR kind = $3)",
+    )
+    .bind(station_id)
+    .bind(streamer_id)
+    .bind(kind)
+    .fetch_one(db)
+    .await
+    .db_error("failed to count broadcasts")
 }
 
 /// Recordings of one DJ that exist or are being made, newest first.
 pub(super) async fn find_own_recordings(db: &PgPool, streamer_id: Uuid, limit: i64, offset: i64) -> Result<Vec<Broadcast>, AppError> {
-    let rows: Vec<BroadcastRow> = sqlx::query_as(
-        "SELECT * FROM live_broadcasts WHERE streamer_id = $1 AND recording_path IS NOT NULL \
-         ORDER BY started_at DESC, id LIMIT $2 OFFSET $3",
-    )
+    let rows: Vec<BroadcastRow> = sqlx::query_as(&format!(
+        "{BROADCASTS} WHERE b.streamer_id = $1 AND b.recording_path IS NOT NULL \
+         ORDER BY b.started_at DESC, b.id LIMIT $2 OFFSET $3"
+    ))
     .bind(streamer_id)
     .bind(limit)
     .bind(offset)

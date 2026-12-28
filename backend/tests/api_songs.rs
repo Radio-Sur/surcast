@@ -620,3 +620,214 @@ async fn edited_titles_reach_the_file_only_when_asked(pool: PgPool) {
     assert_eq!(tag.artist().as_deref(), Some("Artist"));
     assert_eq!(tag.album().as_deref(), Some("Album"));
 }
+
+/// Uploads a song of its own and returns it.
+async fn add_song(server: &TestServer, token: &str, title: &str, artist: &str, album: &str) -> serde_json::Value {
+    let file = Part::bytes(title.as_bytes().to_vec())
+        .file_name(format!("{title}.mp3"))
+        .mime_type("audio/mpeg");
+    let form = MultipartForm::new()
+        .add_text("title", title.to_string())
+        .add_text("artist", artist.to_string())
+        .add_text("album", album.to_string())
+        .add_part("file", file);
+    let added = server
+        .post("/api/songs")
+        .add_header("Authorization", &format!("Bearer {token}"))
+        .multipart(form)
+        .await;
+    assert_eq!(added.status_code(), 201, "{}", added.text());
+    added.json::<serde_json::Value>()["song"].clone()
+}
+
+async fn get_json(server: &TestServer, token: &str, path: &str) -> serde_json::Value {
+    let answer = server.get(path).add_header("Authorization", &format!("Bearer {token}")).await;
+    assert_eq!(answer.status_code(), 200, "{path}: {}", answer.text());
+    answer.json()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn artists_of_a_song_are_split_and_edited_by_hand(pool: PgPool) {
+    let (server, token, _music_dir, _db) = setup_auth_with_music(pool).await;
+    let auth = format!("Bearer {token}");
+    let song = add_song(&server, &token, "Turn Me On", "Oliver Heldens / Hi-Lo", "").await;
+    assert_eq!(song["artist"], "Oliver Heldens / Hi-Lo");
+    assert_eq!(
+        (&song["artists"], &song["artists_source"]),
+        (&json!(["Oliver Heldens", "Hi-Lo"]), &json!("text"))
+    );
+    let url = format!("/api/songs/{}", song["id"].as_str().unwrap());
+
+    for (change, artists, source) in [
+        (
+            json!({"artists": [" Hi-Lo ", "", "Oliver Heldens", "HI-LO"]}),
+            json!(["Hi-Lo", "Oliver Heldens"]),
+            "manual",
+        ),
+        (json!({"title": "Other"}), json!(["Hi-Lo", "Oliver Heldens"]), "manual"),
+        (
+            json!({"artist": "Oliver Heldens / Hi-Lo"}),
+            json!(["Hi-Lo", "Oliver Heldens"]),
+            "manual",
+        ),
+        (json!({"artists": null}), json!(["Hi-Lo", "Oliver Heldens"]), "manual"),
+        (
+            json!({"artist": "\t Oliver Heldens / Hi-Lo\u{a0} "}),
+            json!(["Hi-Lo", "Oliver Heldens"]),
+            "manual",
+        ),
+        // Back to automatic
+        (json!({"artists": []}), json!(["Oliver Heldens", "Hi-Lo"]), "text"),
+        (json!({"artist": "Moby feat. Sia"}), json!(["Moby", "Sia"]), "text"),
+        (json!({"artist": "A & B", "artists": ["A & B"]}), json!(["A & B"]), "manual"),
+        // Another credit makes the list by hand worthless.
+        (json!({"artist": "C & D"}), json!(["C", "D"]), "text"),
+        (json!({"artist": ""}), json!([]), "text"),
+    ] {
+        let edited = server.put(&url).add_header("Authorization", &auth).json(&change).await;
+        assert_eq!(edited.status_code(), 200, "{change}: {}", edited.text());
+        let edited: serde_json::Value = edited.json();
+        assert_eq!(
+            (&edited["artists"], &edited["artists_source"]),
+            (&artists, &json!(source)),
+            "{change}"
+        );
+        let details = get_json(&server, &token, &format!("{url}/details")).await;
+        assert_eq!(details["artists"], artists, "{change}");
+    }
+
+    let many: Vec<String> = (0..101).map(|number| format!("Artist {number}")).collect();
+    for wrong in [json!({"artists": ["x".repeat(256)]}), json!({"artists": many})] {
+        let refused = server.put(&url).add_header("Authorization", &auth).json(&wrong).await;
+        assert_eq!(refused.status_code(), 400);
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn songs_are_found_by_everybody_who_takes_part(pool: PgPool) {
+    let (server, token, _music_dir, db) = setup_auth_with_music(pool).await;
+    add_song(&server, &token, "One", "Oliver Heldens / Hi-Lo", "First").await;
+    add_song(&server, &token, "Two", "HI-LO", "Second").await;
+    add_song(&server, &token, "Three", "Moby feat. Hi-Lo", "Second").await;
+    add_song(&server, &token, "Four", "Moby", "Second").await;
+    // The names of the files have no artist either.
+    add_song(&server, &token, "Five", "", "").await;
+    // Not split yet: the credit is one artist until then.
+    sqlx::query("INSERT INTO songs (title, artist, file_path) VALUES ('Six', 'Sia & Zedd', 'six.mp3')")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let page = get_json(&server, &token, "/api/songs/artists").await;
+    let entry = |name: &str, albums: i64, songs: i64| json!({"name": name, "album_count": albums, "song_count": songs});
+    let expected = json!([
+        entry("", 1, 1),
+        entry("Hi-Lo", 2, 3),
+        entry("Moby", 1, 2),
+        entry("Oliver Heldens", 1, 1),
+        entry("Sia & Zedd", 1, 1),
+    ]);
+    assert_eq!((&page["artists"], &page["total"]), (&expected, &json!(5)));
+    let page = get_json(&server, &token, "/api/songs/artists?q=o&per_page=1&page=2").await;
+    assert_eq!((&page["artists"][0]["name"], &page["total"]), (&json!("Moby"), &json!(3)));
+
+    for (artist, songs) in [
+        ("hi-lo", 3),
+        ("Moby", 2),
+        ("moby%20feat.%20hi-lo", 1),
+        ("Oliver%20Heldens%20%2F%20Hi-Lo", 1),
+        ("Sia%20%26%20Zedd", 1),
+        ("Sia", 0),
+        ("Hi", 0),
+        ("", 1),
+    ] {
+        let page = get_json(&server, &token, &format!("/api/songs/search?artist={artist}")).await;
+        assert_eq!(page["total"], songs, "{artist}");
+        assert_eq!(page["songs"].as_array().unwrap().len(), songs, "{artist}");
+    }
+    let page = get_json(&server, &token, "/api/songs/search?artist=Hi-Lo&album=second").await;
+    assert_eq!(page["total"], 2);
+
+    let count = async |body: serde_json::Value| {
+        let counted = server
+            .post("/api/songs/count")
+            .add_header("Authorization", &format!("Bearer {token}"))
+            .json(&body)
+            .await;
+        assert_eq!(counted.status_code(), 200, "{}", counted.text());
+        counted.json::<serde_json::Value>()["count"].clone()
+    };
+    assert_eq!(count(json!({"artist_names": ["Hi-Lo", "Moby"]})).await, 4, "each song once");
+    assert_eq!(count(json!({"artist_names": ["Moby feat. Hi-Lo", ""]})).await, 2);
+    let album = json!([{"artist": "hi-lo", "album": "Second"}]);
+    assert_eq!(count(json!({"album_selectors": album})).await, 2);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn administrators_say_which_names_are_never_split(pool: PgPool) {
+    let (server, token, _music_dir, _db) = setup_auth_with_music(pool).await;
+    let auth = format!("Bearer {token}");
+    let song = add_song(&server, &token, "Song", "Kasia & Basia feat. Sia", "").await;
+    assert_eq!(song["artists"], json!(["Kasia", "Basia", "Sia"]));
+    let split = "/api/songs/artists/split?credit=Moby%20%2F%20Kasia%20%26%20Basia";
+    assert_eq!(
+        get_json(&server, &token, split).await,
+        json!({"artists": ["Moby", "Kasia", "Basia"]})
+    );
+    assert_eq!(get_json(&server, &token, "/api/admin/artist-names").await, json!({"names": []}));
+
+    let save = async |names: serde_json::Value| {
+        server
+            .put("/api/admin/artist-names")
+            .add_header("Authorization", &auth)
+            .json(&json!({ "names": names }))
+            .await
+    };
+    let saved = save(json!([" Kasia & Basia ", "kasia & basia", "Żar, The"])).await;
+    assert_eq!(saved.status_code(), 200, "{}", saved.text());
+    let names = json!(["Kasia & Basia", "Żar, The"]);
+    assert_eq!(saved.json::<serde_json::Value>(), json!({"names": names, "changed_songs": 1}));
+    assert_eq!(
+        get_json(&server, &token, "/api/admin/artist-names").await,
+        json!({ "names": names })
+    );
+    let url = format!("/api/songs/{}", song["id"].as_str().unwrap());
+    assert_eq!(get_json(&server, &token, &url).await["artists"], json!(["Kasia & Basia", "Sia"]));
+    assert_eq!(
+        get_json(&server, &token, split).await,
+        json!({"artists": ["Moby", "Kasia & Basia"]})
+    );
+
+    let refused = save(json!(["x".repeat(256)])).await;
+    assert_eq!(refused.status_code(), 400);
+    assert_eq!(refused.json::<serde_json::Value>()["code"], "ARTIST_NAMES_INVALID");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_list_that_was_given_up_does_not_come_back_from_the_file(pool: PgPool) {
+    let (server, token, _music_dir, db) = setup_auth_with_music(pool).await;
+    let auth = format!("Bearer {token}");
+    let (_, uploaded) = upload_named(&server, &token, "tone.wav", api_common::wav(0.0, 2.0, 0.0), false).await;
+    let url = format!("/api/songs/{}", uploaded["song"]["id"].as_str().unwrap());
+    let edit = async |change: serde_json::Value| {
+        let edited = server.put(&url).add_header("Authorization", &auth).json(&change).await;
+        assert_eq!(edited.status_code(), 200, "{}", edited.text());
+        edited.json::<serde_json::Value>()
+    };
+    edit(json!({"artist": "Kora & Kayah", "artists": ["Kayah", "Kora"]})).await;
+    let written = server.post(&format!("{url}/tags")).add_header("Authorization", &auth).await;
+    assert_eq!(written.status_code(), 200, "{}", written.text());
+
+    let list = |song: &serde_json::Value| (song["artists"].clone(), song["artists_source"].clone());
+    let split = (json!(["Kora", "Kayah"]), json!("text"));
+    assert_eq!(list(&edit(json!({"artists": []})).await), split, "it was made by hand");
+
+    // The file still has the list, and is asked for songs nobody has split.
+    sqlx::query("UPDATE songs SET artists = '{}', artists_source = 'pending'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let tagged = edit(json!({"title": "Other"})).await;
+    assert_eq!(list(&tagged), (json!(["Kayah", "Kora"]), json!("tags")));
+    assert_eq!(list(&edit(json!({"artists": []})).await), split, "it came from the file");
+}

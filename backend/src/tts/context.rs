@@ -15,6 +15,7 @@ use crate::blocks::models::Placement;
 use crate::blocks::plan::{future_anchors, Item, Queue, Rule, Song};
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::validity::{air_date, valid_on};
+use crate::songs::artists::artists_sql;
 
 /// How many following songs `upcoming` lists.
 const UPCOMING_SONGS: usize = 10;
@@ -42,6 +43,7 @@ fn song_context(song: &Song, rank: Option<Rank>) -> SongContext {
     SongContext {
         title: song.title.clone(),
         artist: song.artist.clone(),
+        artists: song.artists.clone(),
         album: song.album.clone(),
         duration: song.duration,
         file_name: Path::new(&song.file_path)
@@ -93,6 +95,7 @@ struct PlaylistSongRow {
     id: Uuid,
     title: String,
     artist: String,
+    artists: Vec<String>,
     album: String,
     duration: i32,
     file_path: String,
@@ -124,7 +127,7 @@ async fn load_playlists(
         })
         .collect();
     let songs: Vec<PlaylistSongRow> = sqlx::query_as(&format!(
-        "SELECT ps.playlist_id, ps.rank, ps.count, s.id, s.title, s.artist, s.album, s.duration, s.file_path,
+        "SELECT ps.playlist_id, ps.rank, ps.count, s.id, s.title, s.artist, {} AS artists, s.album, s.duration, s.file_path,
                 (s.missing_since IS NOT NULL OR NOT {}) AS missing
          FROM (SELECT playlist_id, song_id,
                       ROW_NUMBER() OVER (PARTITION BY playlist_id ORDER BY position, id) AS rank,
@@ -133,6 +136,7 @@ async fn load_playlists(
          JOIN songs s ON s.id = ps.song_id
          WHERE $2::bigint IS NULL OR ps.rank <= $2
          ORDER BY ps.playlist_id, ps.rank",
+        artists_sql("s"),
         valid_on("s", "$3")
     ))
     .bind(ids)
@@ -149,6 +153,7 @@ async fn load_playlists(
             id: row.id,
             title: row.title,
             artist: row.artist,
+            artists: row.artists,
             album: row.album,
             duration: row.duration,
             file_path: row.file_path,

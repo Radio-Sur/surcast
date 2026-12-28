@@ -1156,11 +1156,12 @@ impl PlaybackPipelineFactory for GStreamerPipelineFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::broadcast::capture::{self, Source};
     use crate::broadcast::clip::ClipSource;
     use crate::broadcast::engine::ProgramEngine;
     use crate::broadcast::mixer::PcmSource;
     use crate::broadcast::overlay::Cue;
-    use crate::broadcast::{samples_in_ms, BLOCK_SAMPLES, CHANNELS, SAMPLE_RATE};
+    use crate::broadcast::{samples_in_ms, PcmBlock, BLOCK_SAMPLES, CHANNELS, SAMPLE_RATE};
     use crate::streamer::controller::StationController;
     use crate::streamer::pipeline::{LoudnessConfig, PipelineTrack, PlannedNext, TransitionPlan};
     use crate::streamer::runtime::StationRuntime;
@@ -3412,7 +3413,7 @@ mod tests {
             let record = recorded.clone();
             let process = move |block: &mut [i16; BLOCK_SAMPLES]| record.lock().unwrap().extend(block.iter().step_by(CHANNELS));
             Self {
-                engine: ProgramEngine::start(program, process, |_| {}).unwrap().0,
+                engine: ProgramEngine::start(program, capture::channel().0, process, |_| {}).unwrap().0,
                 clip: ClipSource {
                     path: harness.wav(Duration::from_secs(2), Self::CLIP),
                     start: Duration::from_millis(500),
@@ -3424,7 +3425,8 @@ mod tests {
         }
 
         fn overlay(&self, cue: Cue) {
-            self.engine.add_overlay(uuid::Uuid::new_v4(), self.clip.clone(), cue, Self::DUCK);
+            self.engine
+                .add_overlay(uuid::Uuid::new_v4(), self.clip.clone(), cue, Self::DUCK, false);
         }
 
         /// Waits for `seconds` that are not silent.
@@ -4085,6 +4087,114 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore]
+    async fn a_skip_changes_the_label_with_the_first_sample_of_the_new_song() {
+        let mut harness = ReadHarness::with_prebuffer(DEFAULT_PREBUFFER);
+        let old = harness.inner.track(Duration::from_secs(20), -8_000, 0);
+        let new = staircase(&mut harness.inner, 300, 1);
+        let items = [&old, &new].map(|track| track.key.queue_item_id);
+        let pipeline = harness.inner.pipeline.clone();
+        pipeline
+            .replace(initial_plan(1, old.clone(), None, TransitionPlan::Cut))
+            .await
+            .unwrap();
+        harness.read(samples_in_ms(1_000)).await;
+        harness.settle().await;
+        pipeline.replace(skip_plan(&old, new, None)).await.unwrap();
+
+        let mut heard = [Vec::new(), Vec::new()];
+        let read = tokio::time::timeout(Duration::from_secs(5), async {
+            while heard[1].len() < samples_in_ms(1_000) {
+                let label = harness.program.label().expect("one of both is heard");
+                let mut audio = vec![0; label.frames.min(617) * CHANNELS];
+                let count = harness.program.read(&mut audio);
+                let index = items.iter().position(|item| *item == label.item).expect("no other item");
+                heard[index].extend_from_slice(&audio[..count]);
+                if count == 0 {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            }
+        })
+        .await;
+        read.expect("the program ran dry");
+        assert!(heard[0].len() > samples_in_ms(200), "the mixer was ahead of the skip");
+        assert!(heard[0].iter().all(|sample| (-8_010..=-7_990).contains(sample)));
+        assert_staircase(&heard[1], 0, "the new song");
+        pipeline.stop().await.unwrap();
+    }
+
+    fn samples(block: &PcmBlock) -> Vec<i16> {
+        let bytes = block.map_readable().unwrap();
+        bytes
+            .chunks_exact(2)
+            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
+            .collect()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn the_clean_pieces_of_a_show_are_its_songs_without_the_block_between_them() {
+        let ReadHarness { mut inner, program, .. } = ReadHarness::new().await;
+        let pipeline = inner.pipeline.clone();
+        let first = staircase(&mut inner, 200, 0);
+        let block = PipelineTrack {
+            keep: false,
+            ..inner.track(Duration::from_secs(2), -8_000, 1)
+        };
+        let last = staircase(&mut inner, 200, 2);
+        let items = [&first, &block, &last].map(|track| track.key.queue_item_id);
+        let on_air = Arc::<Mutex<Vec<i16>>>::default();
+        let record = on_air.clone();
+        let process = move |block: &mut [i16; BLOCK_SAMPLES]| record.lock().unwrap().extend_from_slice(block);
+        let (tap, mut pieces) = capture::channel();
+        pieces.want_audio(true);
+        let (engine, _events) = ProgramEngine::start(program, tap, process, |_| {}).unwrap();
+
+        let crossfade = TransitionPlan::NaiveCrossfade {
+            requested_fade: Duration::from_millis(200),
+        };
+        pipeline
+            .replace(initial_plan(1, first, Some(block.clone()), crossfade))
+            .await
+            .unwrap();
+        assert!(matches!(inner.next_event().await, PipelineEvent::Handover { .. }));
+        pipeline.roll(roll_plan(&block, None, last, 200)).await.unwrap();
+
+        let (mut heard, mut full, mut clean) = (Vec::new(), Vec::new(), Vec::new());
+        let read = tokio::time::timeout(Duration::from_secs(15), async {
+            while let Some(piece) = pieces.next().await {
+                match piece.source {
+                    Source::Item(item) => heard.push(item),
+                    _ if heard.last() == Some(&items[2]) => break,
+                    _ => continue,
+                }
+                assert_eq!(piece.missed_frames, 0);
+                let audio = piece.audio.expect("it is wanted");
+                full.extend(samples(&audio.full));
+                clean.extend(audio.clean.iter().flat_map(samples));
+            }
+        })
+        .await;
+        read.expect("the show does not end");
+        engine.stop();
+        while pieces.next().await.is_some() {}
+        pipeline.stop().await.unwrap();
+
+        heard.dedup();
+        assert_eq!(heard, items);
+        let on_air = on_air.lock().unwrap();
+        let start = on_air.iter().position(|sample| *sample != 0).unwrap();
+        assert!(on_air[start..].starts_with(&full), "not what was on air");
+
+        // The first song up to where the block begins, and all of the last
+        // one, which fades in over the end of the block.
+        assert_eq!(clean.len(), samples_in_ms(1_800 + 2_000));
+        let (first, last) = clean.split_at(samples_in_ms(1_800));
+        assert_staircase(first, 0, "the first song");
+        assert_staircase(&last[samples_in_ms(210)..], 21, "the last song");
+    }
+
     /// Reads `seconds` of audio in which the old song at 8000 fades out over
     /// `fade_ms` and the staircase follows.
     async fn assert_faded_skip(harness: &mut ReadHarness, new: PipelineTrack, plan: PairPlan, fade_ms: usize, context: &str) {
@@ -4534,6 +4644,7 @@ mod tests {
                     kind: crate::stations::models::QueueItemKind::Song,
                     gain: 1.0,
                     wait: Duration::ZERO,
+                    keep: true,
                 },
                 None,
                 TransitionPlan::Cut,
@@ -4842,6 +4953,7 @@ mod tests {
                 kind: crate::stations::models::QueueItemKind::Song,
                 gain: 1.0,
                 wait: Duration::ZERO,
+                keep: true,
             },
             next: None,
         };

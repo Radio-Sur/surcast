@@ -7,27 +7,36 @@ import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AudioPlayer } from "./audio-player";
+import { AudioPlayer, type Seek } from "./audio-player";
 
 /** An entry of a list of recordings. Without a `file` it can be neither played, downloaded nor deleted. */
 export function RecordingRow({
   title,
   running,
+  marks,
   details,
   problems = [],
   file,
+  actions,
   playing,
+  seek,
   onPlayingChange,
   onDelete,
 }: {
   title: string;
   /** Label of a recording that is still going on. */
   running?: string;
+  /** Chips beside the title. */
+  marks?: ReactNode;
   details: (string | null | false | undefined)[];
   problems?: string[];
   file?: { url: string; downloadUrl: string };
+  /** Buttons that do not need the file. */
+  actions?: ReactNode;
   playing: boolean;
+  seek?: Seek;
   onPlayingChange: (playing: boolean) => void;
   onDelete: () => void;
 }) {
@@ -41,6 +50,7 @@ export function RecordingRow({
               {title}
             </Typography>
             {running && <Chip size="small" color="error" label={running} />}
+            {marks}
           </Box>
           <Typography variant="body2" color="text.secondary">
             {details.filter(Boolean).join(" · ")}
@@ -51,29 +61,34 @@ export function RecordingRow({
             </Typography>
           ))}
         </Box>
-        {file && (
+        {(file || actions) && (
           <Box sx={{ display: "flex", ml: "auto" }}>
-            <Tooltip title={playing ? t("hide_player") : t("play")}>
-              <IconButton color="primary" onClick={() => onPlayingChange(!playing)}>
-                {playing ? <Close /> : <PlayArrow />}
-              </IconButton>
-            </Tooltip>
-            <Tooltip title={t("download")}>
-              <IconButton component="a" href={file.downloadUrl} download>
-                <Download />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title={t("delete_recording")}>
-              <IconButton color="error" onClick={onDelete}>
-                <Delete />
-              </IconButton>
-            </Tooltip>
+            {actions}
+            {file && (
+              <>
+                <Tooltip title={playing ? t("hide_player") : t("play")}>
+                  <IconButton color="primary" onClick={() => onPlayingChange(!playing)}>
+                    {playing ? <Close /> : <PlayArrow />}
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t("download")}>
+                  <IconButton component="a" href={file.downloadUrl} download>
+                    <Download />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t("delete_recording")}>
+                  <IconButton color="error" onClick={onDelete}>
+                    <Delete />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
           </Box>
         )}
       </Box>
       {file && playing && (
         <Box sx={{ mt: 1 }}>
-          <AudioPlayer url={file.url} failedMessage={t("playback_failed")} />
+          <AudioPlayer url={file.url} failedMessage={t("playback_failed")} seek={seek} />
         </Box>
       )}
     </Box>

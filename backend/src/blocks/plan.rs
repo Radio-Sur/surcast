@@ -28,6 +28,8 @@ pub(crate) struct Song {
     pub id: Uuid,
     pub title: String,
     pub artist: String,
+    /// The names behind `artist`.
+    pub artists: Vec<String>,
     pub album: String,
     /// Seconds.
     pub duration: i32,
@@ -952,7 +954,12 @@ fn count(counter: &mut i32, every_n: i32) -> bool {
 }
 
 fn matches_song(rule: &RuleSettings, song: &Song) -> bool {
-    contains(&song.title, &rule.match_title) && contains(&song.artist, &rule.match_artist) && contains(&song.album, &rule.match_album)
+    contains(&song.title, &rule.match_title) && matches_artist(rule, song) && contains(&song.album, &rule.match_album)
+}
+
+/// By the credit as written, or by any of its artists.
+fn matches_artist(rule: &RuleSettings, song: &Song) -> bool {
+    contains(&song.artist, &rule.match_artist) || song.artists.iter().any(|artist| contains(artist, &rule.match_artist))
 }
 
 fn contains(text: &str, pattern: &str) -> bool {
@@ -1270,6 +1277,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 title: title.into(),
                 artist: String::new(),
+                artists: Vec::new(),
                 album: String::new(),
                 duration: 180,
                 file_path: String::new(),
@@ -1370,6 +1378,29 @@ mod tests {
         let mut rules = [rule(Trigger::Song, Placement::After).with(|rule| rule.match_title = "zaułek".into())];
         tick(&mut queue, &mut rules);
         assert_eq!(layout(&queue, &rules), "aŚlepy ZAUŁEK1");
+    }
+
+    #[test]
+    fn an_artist_matches_by_the_credit_or_by_any_of_the_names() {
+        let performed_by = |title: &str, position, artist: &str, artists: &[&str]| {
+            let mut item = song(title, position);
+            if let Kind::Song(song) = &mut item.kind {
+                song.artist = artist.into();
+                song.artists = artists.iter().map(|&name| name.into()).collect();
+            }
+            item
+        };
+        let mut queue = queue("a");
+        queue.items.extend([
+            performed_by("b", 1, "Oliver Heldens / Hi-Lo", &["Oliver Heldens", "Hi-Lo"]),
+            performed_by("c", 2, "Oliver Heldens", &["Oliver Heldens"]),
+            // The names were corrected by hand.
+            performed_by("d", 3, "O. Heldens as HL", &["Oliver Heldens", "Hi-Lo"]),
+        ]);
+        let about = |artist: &str| rule(Trigger::Song, Placement::After).with(|rule| rule.match_artist = artist.into());
+        let mut rules = [about("hi-lo"), about("heldens / hi"), about("Nobody")];
+        tick(&mut queue, &mut rules);
+        assert_eq!(layout(&queue, &rules), "ab12cd1");
     }
 
     #[test]

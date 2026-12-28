@@ -1055,7 +1055,7 @@
           "message": {
             "type": "string",
             "maxLength": 2000,
-            "description": "Handlebars template for discord, slack and telegram, e.g. `{{artist}} – {{title}}`. Tags without a value in the event are empty: `event`, `station`, `time`, `date`, `kind`, `title`, `artist`, `album`, `playlist`, `duration`, `dj`, `listeners`, `unique_listeners`, `listeners_before`, `songs_ahead`, `mount`, `file_name`, `size`, `format`, `error`. Helpers: `if`, `unless`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`, `not`, `upper`, `lower`, `len`."
+            "description": "Handlebars template for discord, slack and telegram, e.g. `{{artist}} – {{title}}`. Tags without a value in the event are empty: `event`, `station`, `time`, `date`, `kind`, `title`, `artist`, `artists` (every artist of a song, joined with `, `), `album`, `playlist`, `duration`, `dj`, `listeners`, `unique_listeners`, `listeners_before`, `songs_ahead`, `mount`, `file_name`, `size`, `format`, `error`. Helpers: `if`, `unless`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`, `not`, `upper`, `lower`, `len`."
           }
         },
         "example": {

@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -169,7 +168,6 @@ impl LiveServer {
         listener: TcpListener,
         db: PgPool,
         stations: Arc<dyn Stations>,
-        recordings_dir: PathBuf,
         tls: Arc<TlsService>,
         events: Arc<EventBus>,
     ) -> Self {
@@ -177,7 +175,6 @@ impl LiveServer {
         let harbor = Arc::new(Harbor {
             db,
             stations,
-            recordings_dir,
             tls,
             events,
             gate: Arc::default(),
@@ -191,11 +188,11 @@ impl LiveServer {
         }
     }
 
-    /// Disconnects every DJ and waits until their recordings are complete.
+    /// Disconnects every DJ and waits until they are gone.
     pub async fn shutdown(self) {
         let _ = self.stop.send(true);
         if tokio::time::timeout(SHUTDOWN_TIMEOUT, self.task).await.is_err() {
-            tracing::warn!("live broadcasts did not end in time; their recordings are completed on the next start");
+            tracing::warn!("live broadcasts did not end in time; they are closed on the next start");
         }
     }
 }
@@ -236,7 +233,6 @@ struct Current {
 pub(super) struct Harbor {
     pub db: PgPool,
     pub stations: Arc<dyn Stations>,
-    pub recordings_dir: PathBuf,
     tls: Arc<TlsService>,
     pub events: Arc<EventBus>,
     gate: Arc<Gate>,

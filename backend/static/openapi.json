@@ -1232,6 +1232,34 @@
             ],
             "description": "`chart` forces playback in playlist order"
           },
+          "record": {
+            "type": "boolean",
+            "description": "Every run of the playlist becomes a recording, on any station; see `/stations/{id}/broadcasts`. Changes apply to the next run, but turning it off ends a recording at once"
+          },
+          "record_clean": {
+            "type": "boolean",
+            "description": "Leave jingles, speech and ads out of the recording"
+          },
+          "record_format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "record_bitrate_kbps": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512,
+            "description": "Ignored for flac"
+          },
+          "tracklist": {
+            "type": "boolean",
+            "description": "Keep a list of the songs of every run, with or without a recording"
+          },
           "song_count": {
             "type": "integer"
           },
@@ -1257,6 +1285,11 @@
           "description",
           "slug",
           "mode",
+          "record",
+          "record_clean",
+          "record_format",
+          "record_bitrate_kbps",
+          "tracklist",
           "song_count",
           "total_duration_seconds",
           "created_by",
@@ -1283,6 +1316,39 @@
               "chart"
             ],
             "description": "`chart` forces playback in playlist order"
+          },
+          "record": {
+            "type": "boolean",
+            "default": false,
+            "description": "Every run of the playlist becomes a recording, on any station; see `/stations/{id}/broadcasts`. Changes apply to the next run, but turning it off ends a recording at once"
+          },
+          "record_clean": {
+            "type": "boolean",
+            "default": false,
+            "description": "Leave jingles, speech and ads out of the recording"
+          },
+          "record_format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ],
+            "default": "mp3"
+          },
+          "record_bitrate_kbps": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512,
+            "default": 192,
+            "description": "Ignored for flac"
+          },
+          "tracklist": {
+            "type": "boolean",
+            "default": false,
+            "description": "Keep a list of the songs of every run, with or without a recording"
           }
         }
       },
@@ -1302,6 +1368,34 @@
               "chart"
             ],
             "description": "`chart` forces playback in playlist order"
+          },
+          "record": {
+            "type": "boolean",
+            "description": "Every run of the playlist becomes a recording, on any station; see `/stations/{id}/broadcasts`. Changes apply to the next run, but turning it off ends a recording at once"
+          },
+          "record_clean": {
+            "type": "boolean",
+            "description": "Leave jingles, speech and ads out of the recording"
+          },
+          "record_format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "aac",
+              "vorbis",
+              "opus",
+              "flac"
+            ]
+          },
+          "record_bitrate_kbps": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512,
+            "description": "Ignored for flac"
+          },
+          "tracklist": {
+            "type": "boolean",
+            "description": "Keep a list of the songs of every run, with or without a recording"
           }
         }
       },
@@ -1335,6 +1429,13 @@
           "artist": {
             "type": "string"
           },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everybody in the credit, the main artist first"
+          },
           "album": {
             "type": "string"
           },
@@ -1360,6 +1461,7 @@
           "position",
           "title",
           "artist",
+          "artists",
           "album",
           "duration",
           "has_cover",
@@ -1429,6 +1531,13 @@
           "artist": {
             "type": "string"
           },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The artists behind `artist`, the main one first. Empty for blocks"
+          },
           "album": {
             "type": "string"
           },
@@ -1489,6 +1598,7 @@
           "position",
           "title",
           "artist",
+          "artists",
           "album",
           "duration",
           "has_cover",
@@ -1608,6 +1718,14 @@
             "minimum": 0,
             "maximum": 60000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech"
+          },
+          "ad_break": {
+            "type": "boolean",
+            "description": "Opens or closes an ad break, whose rows stay together"
           }
         },
         "required": [
@@ -1618,7 +1736,8 @@
           "status",
           "text",
           "provider",
-          "error"
+          "error",
+          "ad_break"
         ]
       },
       "TtsSettingsResponse": {
@@ -1842,7 +1961,7 @@
           },
           "content": {
             "type": "string",
-            "description": "Handlebars template or Python script, at most 100 kB"
+            "description": "Handlebars template or Python script, at most 100 kB. Every song has its artists as a text (`artist`) and as a list (`artists`): `{{#each next.artists}}{{this}} {{/each}}`, `{{next.artists.[0]}}`, or `{{join next.artists \", \" \" and \"}}` for \"A, B and C\""
           },
           "language": {
             "type": "string",
@@ -2368,6 +2487,14 @@
           "enforce_schedule": {
             "type": "boolean"
           },
+          "record_clean": {
+            "type": "boolean",
+            "description": "Recordings of their shows have no jingles and speech"
+          },
+          "tracklist": {
+            "type": "boolean",
+            "description": "The titles of their shows are kept as a track list"
+          },
           "schedule": {
             "type": "array",
             "items": {
@@ -2393,6 +2520,8 @@
           "comments",
           "is_active",
           "enforce_schedule",
+          "record_clean",
+          "tracklist",
           "schedule",
           "last_broadcast_at",
           "created_at"
@@ -2426,6 +2555,14 @@
             "type": "boolean",
             "description": "Accept connections only within `schedule`"
           },
+          "record_clean": {
+            "type": "boolean",
+            "description": "Leave jingles and speech out of the recordings of their shows. True for new accounts. Whether shows are recorded at all is a setting of the station"
+          },
+          "tracklist": {
+            "type": "boolean",
+            "description": "Keep the titles their software sends as a track list, with or without a recording. False for new accounts"
+          },
           "schedule": {
             "type": "array",
             "items": {
@@ -2441,16 +2578,33 @@
             "type": "string",
             "format": "uuid"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "live",
+              "playlist"
+            ],
+            "description": "The show of a DJ, or one run of a playlist"
+          },
+          "playlist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null for a DJ, and once the playlist was deleted"
+          },
           "streamer_id": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid",
-            "description": "Null once the account was deleted"
+            "description": "Null for a playlist, and once the account was deleted"
           },
           "streamer_name": {
-            "type": "string"
+            "type": "string",
+            "description": "The name of the DJ or of the playlist"
           },
           "started_at": {
             "type": "string",
@@ -2463,6 +2617,17 @@
             ],
             "format": "date-time",
             "description": "Null while on air"
+          },
+          "recording_clean": {
+            "type": "boolean",
+            "description": "The recording has no jingles, speech and ads"
+          },
+          "track_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Entries of the track list; null when none is kept"
           },
           "recording": {
             "type": [
@@ -2494,22 +2659,35 @@
               "available": {
                 "type": "boolean",
                 "description": "False while the recording is running and after it was deleted"
+              },
+              "duration_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Null while the recording is running, and when it was interrupted"
               }
             },
             "required": [
               "format",
               "bytes",
               "error",
-              "available"
+              "available",
+              "duration_ms"
             ]
           }
         },
         "required": [
           "id",
+          "kind",
+          "playlist_id",
           "streamer_id",
           "streamer_name",
           "started_at",
           "ended_at",
+          "recording_clean",
+          "track_count",
           "recording"
         ]
       },
@@ -2775,7 +2953,7 @@
           "match_artist": {
             "type": "string",
             "maxLength": 255,
-            "description": "Like `match_title`, for the artist"
+            "description": "Like `match_title`, for the artist as written or any single one of the artists"
           },
           "match_album": {
             "type": "string",
@@ -2911,6 +3089,10 @@
             "minimum": 0,
             "maximum": 60000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech"
           }
         }
       },
@@ -2973,7 +3155,7 @@
             "type": "string",
             "maxLength": 255,
             "default": "",
-            "description": "Like `match_title`, for the artist"
+            "description": "Like `match_title`, for the artist as written or any single one of the artists"
           },
           "match_album": {
             "type": "string",
@@ -3120,6 +3302,11 @@
             "maximum": 60000,
             "default": 10000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech"
           }
         }
       },
@@ -3203,6 +3390,11 @@
             "maximum": 60000,
             "default": 10000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech"
           }
         }
       },
@@ -3226,7 +3418,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 36500,
-            "description": "Days, 0 keeps the data forever"
+            "description": "Also for the track lists of shows, which stay as long as there is a recording. Days, 0 keeps the data forever"
           },
           "listener_stats_days": {
             "type": "integer",
@@ -3382,6 +3574,13 @@
             "type": "string",
             "description": "For `live` the name of the DJ, for `ad` the advertiser"
           },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The artists behind `artist`, the main one first. Empty unless `kind` is `song`"
+          },
           "album": {
             "type": "string"
           },
@@ -3417,6 +3616,7 @@
           "broadcast_id",
           "title",
           "artist",
+          "artists",
           "album",
           "playlist_name",
           "started_at",
@@ -3447,6 +3647,13 @@
                 "artist": {
                   "type": "string"
                 },
+                "artists": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The artists behind `artist`, the main one first"
+                },
                 "plays": {
                   "type": "integer"
                 },
@@ -3462,6 +3669,7 @@
                 "song_id",
                 "title",
                 "artist",
+                "artists",
                 "plays",
                 "avg_listeners",
                 "avg_change"
@@ -3470,11 +3678,13 @@
           },
           "artists": {
             "type": "array",
+            "description": "A song counts for every one of its artists, so the plays of all artists together can be more than the songs that were played",
             "items": {
               "type": "object",
               "properties": {
                 "artist": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "A single artist"
                 },
                 "plays": {
                   "type": "integer"
@@ -3989,6 +4199,7 @@
                   "art",
                   "text",
                   "artist",
+                  "artists",
                   "title",
                   "album",
                   "genre",
@@ -4018,6 +4229,13 @@
                   },
                   "artist": {
                     "type": "string"
+                  },
+                  "artists": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The artists behind `artist`, the main one first. Empty for DJs, speech and jingles"
                   },
                   "title": {
                     "type": "string"
@@ -4119,6 +4337,7 @@
                     "art",
                     "text",
                     "artist",
+                    "artists",
                     "title",
                     "album",
                     "genre",
@@ -4148,6 +4367,13 @@
                     },
                     "artist": {
                       "type": "string"
+                    },
+                    "artists": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The artists behind `artist`, the main one first"
                     },
                     "title": {
                       "type": "string"
@@ -4190,7 +4416,7 @@
       },
       "AlbumSelector": {
         "type": "object",
-        "description": "All songs of one album",
+        "description": "All songs of one album in which the artist takes part",
         "required": [
           "artist",
           "album"
@@ -4211,6 +4437,7 @@
           "song_id",
           "title",
           "artist",
+          "artists",
           "album",
           "duration",
           "has_cover",
@@ -4233,6 +4460,13 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The artists behind `artist`, the main one first"
           },
           "album": {
             "type": "string"
@@ -4271,7 +4505,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Every song of these artists"
+            "description": "Every song in which one of these artists takes part. A whole credit works, too"
           },
           "album_selectors": {
             "type": "array",
@@ -4287,6 +4521,8 @@
           "id",
           "title",
           "artist",
+          "artists",
+          "artists_source",
           "album",
           "duration",
           "file_size",
@@ -4323,6 +4559,22 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everybody in the credit, the main artist first"
+          },
+          "artists_source": {
+            "type": "string",
+            "enum": [
+              "text",
+              "tags",
+              "manual"
+            ],
+            "description": "Where `artists` comes from: `text` splits the credit in `artist`, `tags` were several values in the file, `manual` was set by a user and stays"
           },
           "album": {
             "type": "string"
@@ -4464,6 +4716,18 @@
           "artist": {
             "type": "string"
           },
+          "artists": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "maxItems": 100,
+            "description": "Sets the list of artists by hand. An empty list gives that up, and the credit is split again. Without this field, another `artist` is split again"
+          },
           "album": {
             "type": "string"
           },
@@ -4503,6 +4767,22 @@
           },
           "per_page": {
             "type": "integer"
+          }
+        }
+      },
+      "ArtistNames": {
+        "type": "object",
+        "required": [
+          "names"
+        ],
+        "properties": {
+          "names": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         }
       },
@@ -4728,6 +5008,7 @@
           "song_id",
           "title",
           "artist",
+          "artists",
           "file_path"
         ],
         "properties": {
@@ -4741,6 +5022,13 @@
           "artist": {
             "type": "string"
           },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everybody in the credit, the main artist first"
+          },
           "file_path": {
             "type": "string"
           }
@@ -4753,6 +5041,7 @@
           "song_id",
           "title",
           "artist",
+          "artists",
           "file_path",
           "file_index",
           "zip_entry"
@@ -4767,6 +5056,13 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everybody in the credit, the main artist first"
           },
           "file_path": {
             "type": "string",
@@ -4902,6 +5198,8 @@
           "id",
           "title",
           "artist",
+          "artists",
+          "artists_source",
           "album",
           "duration",
           "file_size",
@@ -4940,6 +5238,22 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everybody in the credit, the main artist first"
+          },
+          "artists_source": {
+            "type": "string",
+            "enum": [
+              "text",
+              "tags",
+              "manual"
+            ],
+            "description": "Where `artists` comes from: `text` splits the credit in `artist`, `tags` were several values in the file, `manual` was set by a user and stays"
           },
           "album": {
             "type": "string"
@@ -5317,6 +5631,7 @@
                     "id",
                     "title",
                     "artist",
+                    "artists",
                     "album",
                     "duration",
                     "has_cover",
@@ -5333,6 +5648,13 @@
                     },
                     "artist": {
                       "type": "string"
+                    },
+                    "artists": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Everybody in the credit, the main artist first"
                     },
                     "album": {
                       "type": "string"
@@ -5387,6 +5709,7 @@
           "elapsed",
           "title",
           "artist",
+          "artists",
           "duration",
           "live",
           "recovering",
@@ -5421,6 +5744,13 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The artists behind `artist`, the main one first. Empty unless a song of the queue is on air"
           },
           "duration": {
             "type": "integer",
@@ -7320,6 +7650,7 @@
         ],
         "operationId": "createPlaylist",
         "summary": "Create a playlist",
+        "description": "`record` and `tracklist` also need `station.recordings` on at least one station.",
         "security": [
           {
             "BearerAuth": []
@@ -7351,7 +7682,10 @@
             }
           },
           "400": {
-            "description": "Invalid input"
+            "description": "Invalid input, or `AUDIO_FORMAT_UNSUPPORTED`"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`, also when only `station.recordings` is missing, or `TOKEN_SCOPE_MISSING`"
           }
         }
       }
@@ -7427,13 +7761,16 @@
             }
           },
           "400": {
-            "description": "Invalid body"
+            "description": "Invalid body, or `AUDIO_FORMAT_UNSUPPORTED`"
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`, also when only `station.recordings` is missing, or `TOKEN_SCOPE_MISSING`"
           },
           "404": {
             "description": "Not found"
           }
         },
-        "description": "Fields that are not sent keep their values. A new name also changes the `slug`."
+        "description": "Fields that are not sent keep their values. A new name also changes the `slug`.\n\nChanging `record`, `record_clean`, `record_format`, `record_bitrate_kbps` or `tracklist` also needs `station.recordings` on every station that uses the playlist or has songs from it in its queue, because the files are kept there. For a playlist no station uses, one station is enough. Sending the values it has already is always allowed."
       },
       "delete": {
         "tags": [
@@ -7973,7 +8310,8 @@
           "Live"
         ],
         "operationId": "listBroadcasts",
-        "summary": "List live broadcasts, newest first",
+        "summary": "List shows, newest first",
+        "description": "Broadcasts of DJs, and runs of playlists that are recorded or have a track list.",
         "security": [
           {
             "BearerAuth": []
@@ -7997,6 +8335,18 @@
               "format": "uuid"
             },
             "description": "Only broadcasts of this DJ"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "playlist"
+              ]
+            },
+            "description": "Only shows of DJs, or only runs of playlists"
           }
         ],
         "responses": {
@@ -8743,6 +9093,7 @@
         ],
         "operationId": "deleteTtsTemplate",
         "summary": "Delete a TTS template and its queued blocks",
+        "description": "Ad breaks that use it stay and air without this speech.",
         "x-internal": true,
         "security": [
           {
@@ -8769,7 +9120,7 @@
             "description": "Not found"
           },
           "409": {
-            "description": "`TTS_TEMPLATE_IN_USE`"
+            "description": "`TTS_TEMPLATE_IN_USE`: a TTS rule uses it"
           }
         }
       }
@@ -9152,7 +9503,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Part of the title, artist, album or playlist"
+            "description": "Part of the title, artist, album or playlist, or of any single one of the artists"
           },
           {
             "name": "from",
@@ -9260,7 +9611,7 @@
         ],
         "responses": {
           "200": {
-            "description": "CSV in UTF-8 with a byte order mark, newest first",
+            "description": "CSV in UTF-8 with a byte order mark, newest first. The last column, `artists`, has the artists of a song joined with `; `; it is left out when no exported song has an artist",
             "content": {
               "text/csv": {
                 "schema": {
@@ -9285,6 +9636,7 @@
         ],
         "operationId": "getTopReport",
         "summary": "Most played songs and artists",
+        "description": "A song counts for every one of its artists.",
         "security": [
           {
             "BearerAuth": []
@@ -9811,7 +10163,7 @@
           {
             "name": "artist",
             "in": "query",
-            "description": "The whole name; case does not matter",
+            "description": "The whole name of one of the artists, or the whole credit; case does not matter",
             "schema": {
               "type": "string"
             }
@@ -9852,6 +10204,7 @@
         ],
         "operationId": "listArtists",
         "summary": "List artists",
+        "description": "Everybody in the credits, with all songs they take part in. A song with several artists counts for each of them. The name is empty for songs without an artist.",
         "parameters": [
           {
             "name": "q",
@@ -9878,6 +10231,138 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/songs/artists/split": {
+      "get": {
+        "tags": [
+          "Songs"
+        ],
+        "operationId": "splitCredit",
+        "summary": "Take a credit apart",
+        "description": "Shows which artists the server finds in a credit such as `A, B & C feat. D`. Well-known names with separators in them, and those an administrator has entered, stay whole.",
+        "parameters": [
+          {
+            "name": "credit",
+            "in": "query",
+            "description": "The credit as it is written",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artists, the main one first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "artists"
+                  ],
+                  "properties": {
+                    "artists": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "artists": [
+                    "Oliver Heldens",
+                    "Hi-Lo"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/artist-names": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "operationId": "listArtistNames",
+        "summary": "List names that are never split",
+        "description": "Administrators only. The well-known names that the server brings along are not in the list.",
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistNames"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Administration"
+        ],
+        "operationId": "saveArtistNames",
+        "summary": "Save names that are never split",
+        "description": "Administrators only. Replaces the whole list. Artists of songs that were split with other names are corrected right away; lists made by hand and those from the tags of a file stay.",
+        "x-internal": true,
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtistNames"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The names as saved: trimmed, without repetitions and in alphabetical order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "names",
+                    "changed_songs"
+                  ],
+                  "properties": {
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "changed_songs": {
+                      "type": "integer",
+                      "description": "Songs with another list of artists now"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`ARTIST_NAMES_INVALID`: more than 1000 names, or one with more than 255 characters"
           }
         }
       }
@@ -10043,7 +10528,7 @@
           "Songs"
         ],
         "operationId": "updateSong",
-        "summary": "Change title, artist, album or dates",
+        "summary": "Change title, artists, album or dates",
         "description": "Outside its dates `valid_from` and `valid_until`, AutoDJ, clocks, rotations, charts and schedules pass over a song, and take it out of the queue again if they put it there. Songs queued by hand always play.",
         "parameters": [
           {
@@ -10403,8 +10888,8 @@
           "Songs"
         ],
         "operationId": "writeSongTags",
-        "summary": "Write title, artist and album into the audio file",
-        "description": "Takes them from the library. An empty one is removed from the file. All other tags and pictures are kept.",
+        "summary": "Write title, artists and album into the audio file",
+        "description": "Takes them from the library. An empty one is removed from the file. A list of artists that a user made, or that came from the file, is also written one by one, in the field `ARTISTS`; one that was split from the credit is not. All other tags and pictures are kept.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Song"

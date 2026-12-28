@@ -27,12 +27,14 @@ pub async fn insert_manual_block(db: &PgPool, station_id: Uuid, request: &Insert
     Ok(id)
 }
 
-/// Locks the queue of every station holding a block of the template. The
-/// fixed order keeps two such callers from deadlocking.
+/// Locks the queue of every station holding a block of the template, or about
+/// to get one from an ad break. The fixed order keeps two such callers from
+/// deadlocking.
 async fn lock_template_stations(conn: &mut PgConnection, template_id: Uuid) -> Result<Vec<Uuid>, AppError> {
     let station_ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT sq.station_id FROM tts_blocks b JOIN station_queue sq ON sq.id = b.queue_item_id
-         WHERE b.template_id = $1 ORDER BY sq.station_id",
+        "SELECT sq.station_id FROM tts_blocks b JOIN station_queue sq ON sq.id = b.queue_item_id WHERE b.template_id = $1
+         UNION SELECT station_id FROM station_ad_breaks WHERE $1 IN (opening_template_id, closing_template_id)
+         ORDER BY station_id",
     )
     .bind(template_id)
     .fetch_all(&mut *conn)

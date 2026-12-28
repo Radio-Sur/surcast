@@ -7,6 +7,7 @@ use sqlx::query::QueryScalar;
 use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
+use super::breaks::AD_ROWS;
 use super::models::*;
 use super::pacing::{self, Contender};
 use crate::blocks::queue::NOT_STARTED;
@@ -345,9 +346,10 @@ pub(super) async fn delete_spot(conn: &mut PgConnection, station_id: Uuid, campa
 // Breaks
 // ---------------------------------------------------------------
 
-const BREAK_COLUMNS: &str = "name, enabled, times, every_minutes, days, max_seconds, opening_set_id, closing_set_id";
+const BREAK_COLUMNS: &str =
+    "name, enabled, times, every_minutes, days, max_seconds, opening_set_id, closing_set_id, opening_template_id, closing_template_id";
 
-/// Fills `$2` to `$9`.
+/// Fills `$2` to `$11`.
 fn bind_break<'q>(query: SaveQuery<'q>, settings: &'q BreakSettings) -> SaveQuery<'q> {
     query
         .bind(&settings.name)
@@ -358,6 +360,8 @@ fn bind_break<'q>(query: SaveQuery<'q>, settings: &'q BreakSettings) -> SaveQuer
         .bind(settings.max_seconds)
         .bind(settings.opening_set_id)
         .bind(settings.closing_set_id)
+        .bind(settings.opening_template_id)
+        .bind(settings.closing_template_id)
 }
 
 /// Oldest first.
@@ -400,9 +404,38 @@ pub(super) async fn are_jingle_sets(db: &PgPool, station_id: Uuid, set_ids: &[Uu
     .db_error("failed to check the jingle sets of an ad break")
 }
 
+/// Whether these are TTS templates. They belong to the server, not to a
+/// station.
+pub(super) async fn are_templates(db: &PgPool, template_ids: &[Uuid]) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS wanted(id)
+                            WHERE NOT EXISTS (SELECT 1 FROM tts_templates t WHERE t.id = wanted.id))",
+    )
+    .bind(template_ids)
+    .fetch_one(db)
+    .await
+    .db_error("failed to check the TTS templates of an ad break")
+}
+
+/// How long the last speech of each template was, in milliseconds. Templates
+/// that never spoke are missing.
+pub(super) async fn speech_lengths(conn: &mut PgConnection, template_ids: &[Uuid]) -> Result<HashMap<Uuid, i32>, AppError> {
+    if template_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let lengths: Vec<(Uuid, i32)> =
+        sqlx::query_as("SELECT id, last_clip_ms FROM tts_templates WHERE id = ANY($1) AND last_clip_ms IS NOT NULL")
+            .bind(template_ids)
+            .fetch_all(conn)
+            .await
+            .db_error("failed to load the length of speech")?;
+    Ok(lengths.into_iter().collect())
+}
+
 pub(super) async fn insert_break(db: &PgPool, station_id: Uuid, settings: &BreakSettings) -> Result<Uuid, AppError> {
-    let query =
-        format!("INSERT INTO station_ad_breaks (station_id, {BREAK_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id");
+    let query = format!(
+        "INSERT INTO station_ad_breaks (station_id, {BREAK_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id"
+    );
     bind_break(sqlx::query_scalar(&query).bind(station_id), settings)
         .fetch_one(db)
         .await
@@ -419,8 +452,9 @@ pub(super) async fn update_break(
 ) -> Result<(), AppError> {
     drop_waiting_break(&mut *conn, station_id, break_id).await?;
     let query = format!(
-        "UPDATE station_ad_breaks SET ({BREAK_COLUMNS}) = ($2, $3, $4, $5, $6, $7, $8, $9), last_fired_at = NOW(), updated_at = NOW()
-         WHERE id = $1 AND station_id = $10 RETURNING id"
+        "UPDATE station_ad_breaks
+         SET ({BREAK_COLUMNS}) = ($2, $3, $4, $5, $6, $7, $8, $9, $10, $11), last_fired_at = NOW(), updated_at = NOW()
+         WHERE id = $1 AND station_id = $12 RETURNING id"
     );
     bind_break(sqlx::query_scalar(&query).bind(break_id), settings)
         .bind(station_id)
@@ -449,9 +483,10 @@ pub(super) async fn delete_break(conn: &mut PgConnection, station_id: Uuid, brea
 /// Takes a break out of the queue unless it is on air already.
 async fn drop_waiting_break(conn: &mut PgConnection, station_id: Uuid, break_id: Uuid) -> Result<(), AppError> {
     sqlx::query(&format!(
-        "DELETE FROM station_queue sq USING jingle_blocks b, stations st
+        "DELETE FROM station_queue sq USING ({AD_ROWS}) b, stations st
          WHERE b.queue_item_id = sq.id AND st.id = sq.station_id AND sq.station_id = $1 AND b.ad_break_id = $2 AND {NOT_STARTED}
-           AND b.ad_group IS DISTINCT FROM (SELECT ad_group FROM jingle_blocks WHERE queue_item_id = st.current_queue_item_id)"
+           AND b.ad_group IS DISTINCT FROM (SELECT on_air.ad_group FROM ({AD_ROWS}) on_air
+                                            WHERE on_air.queue_item_id = st.current_queue_item_id)"
     ))
     .bind(station_id)
     .bind(break_id)

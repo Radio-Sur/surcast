@@ -1,10 +1,15 @@
+import FormatListNumbered from "@mui/icons-material/FormatListNumbered";
 import Mic from "@mui/icons-material/Mic";
+import QueueMusic from "@mui/icons-material/QueueMusic";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
+import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Skeleton from "@mui/material/Skeleton";
 import TablePagination from "@mui/material/TablePagination";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,12 +26,19 @@ import { reportHttpError } from "@/lib/report-error";
 import { recordingUrl } from "@/lib/services/live";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import type { Broadcast } from "@/types/live";
+import type { Broadcast, ShowKind } from "@/types/live";
+import type { Seek } from "./audio-player";
 import { ProgramRecordingCard } from "./program-recording-card";
 import { RecordingRow } from "./recording-row";
 import { TabCard } from "./tab-card";
+import { TracklistDialog } from "./tracklist-dialog";
 
 const PER_PAGE = 20;
+
+/** Whether the recording is finished and its file still there. */
+function isPlayable({ ended_at, recording }: Broadcast) {
+  return ended_at && recording?.available;
+}
 
 export function RecordingsTab({ stationId }: { stationId: string }) {
   return (
@@ -43,20 +55,31 @@ function ShowRecordings({ stationId }: { stationId: string }) {
   const { can } = usePermissions();
   const { showError } = useSnackbar();
   const [page, setPage] = useState(0);
+  const [kind, setKind] = useState<ShowKind | "">("");
   const [streamerId, setStreamerId] = useState("");
-  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<{ id: string; seek?: Seek } | null>(null);
   const [deleting, setDeleting] = useState<Broadcast | null>(null);
+  const [listed, setListed] = useState<Broadcast | null>(null);
   const { data, isError, error } = useBroadcasts(stationId, {
     page: page + 1,
     per_page: PER_PAGE,
     streamer_id: streamerId || undefined,
+    kind: kind || undefined,
   });
   // The list of DJs belongs to those who manage them.
   const { data: streamers } = useStreamers(stationId, can("station.streamers", stationId));
   const deleteRecording = useDeleteRecording(stationId);
+  // The show may end while its track list is open.
+  const listedNow = listed && (data?.broadcasts.find(({ id }) => id === listed.id) ?? listed);
+
+  const showKind = (next: ShowKind | "") => {
+    setKind(next);
+    setPage(0);
+    if (next === "playlist") setStreamerId("");
+  };
 
   const handleDelete = (broadcast: Broadcast) => {
-    if (playingId === broadcast.id) setPlayingId(null);
+    if (playing?.id === broadcast.id) setPlaying(null);
     deleteRecording.mutate(broadcast.id, {
       onSuccess: () => setDeleting(null),
       onError: (err) => reportHttpError(showError, err, "Failed to delete the recording"),
@@ -64,28 +87,61 @@ function ShowRecordings({ stationId }: { stationId: string }) {
   };
 
   const describeRecording = ({ ended_at, recording }: Broadcast) => {
-    if (!recording) return t("live:recording_none");
-    if (ended_at && !recording.available) return recording.error ? null : t("live:recording_missing");
-    return [FORMAT_NAMES[recording.format], formatBytes(recording.bytes)].join(" · ");
+    if (!recording) return [t("live:recording_none")];
+    if (ended_at && !recording.available) return recording.error ? [] : [t("live:recording_missing")];
+    const { duration_ms, format, bytes } = recording;
+    return [
+      duration_ms !== null && t("shows:recording_length", { length: fmt(Math.round(duration_ms / 1000)) }),
+      FORMAT_NAMES[format],
+      formatBytes(bytes),
+    ];
   };
 
   const renderBroadcast = (broadcast: Broadcast) => {
-    const { id, streamer_name, started_at, ended_at, recording } = broadcast;
+    const { id, kind, streamer_name, started_at, ended_at, recording, recording_clean, track_count } = broadcast;
     const seconds = ended_at ? Math.round((Date.parse(ended_at) - Date.parse(started_at)) / 1000) : 0;
+    // The entry of a deleted file stays.
+    const isClean = recording_clean && recording !== null && (ended_at === null || recording.available);
     return (
       <RecordingRow
         key={id}
         title={streamer_name}
         running={ended_at ? undefined : t("live:in_progress")}
-        details={[formatDateTime(started_at, i18n.language), ended_at && fmt(seconds), describeRecording(broadcast)]}
+        marks={
+          <>
+            <Chip
+              size="small"
+              variant="outlined"
+              icon={kind === "live" ? <Mic /> : <QueueMusic />}
+              label={t(`shows:kind_${kind}`)}
+            />
+            {isClean && <Chip size="small" variant="outlined" label={t("shows:clean_mark")} />}
+          </>
+        }
+        details={[
+          formatDateTime(started_at, i18n.language),
+          ended_at && fmt(seconds),
+          track_count !== null && t("shows:track_count", { count: track_count }),
+          ...describeRecording(broadcast),
+        ]}
         problems={recording?.error ? [t("live:recording_error", { error: recording.error })] : []}
         file={
-          ended_at && recording?.available
+          isPlayable(broadcast)
             ? { url: recordingUrl(stationId, id, token), downloadUrl: recordingUrl(stationId, id, token, true) }
             : undefined
         }
-        playing={playingId === id}
-        onPlayingChange={(playing) => setPlayingId(playing ? id : null)}
+        actions={
+          track_count !== null && (
+            <Tooltip title={t("shows:tracklist")}>
+              <IconButton onClick={() => setListed(broadcast)}>
+                <FormatListNumbered />
+              </IconButton>
+            </Tooltip>
+          )
+        }
+        playing={playing?.id === id}
+        seek={playing?.id === id ? playing.seek : undefined}
+        onPlayingChange={(next) => setPlaying(next ? { id } : null)}
         onDelete={() => setDeleting(broadcast)}
       />
     );
@@ -95,28 +151,42 @@ function ShowRecordings({ stationId }: { stationId: string }) {
     <TabCard
       title={t("live:recordings_title")}
       action={
-        streamers &&
-        streamers.length > 0 && (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5 }}>
           <TextField
             select
             size="small"
-            label={t("live:filter_dj")}
-            value={streamerId}
-            onChange={(e) => {
-              setStreamerId(e.target.value);
-              setPage(0);
-            }}
+            label={t("shows:filter_kind")}
+            value={kind}
+            onChange={(e) => showKind(e.target.value as ShowKind | "")}
             slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
             sx={{ minWidth: 180 }}
           >
-            <MenuItem value="">{t("live:filter_all")}</MenuItem>
-            {streamers.map((streamer) => (
-              <MenuItem key={streamer.id} value={streamer.id}>
-                {streamer.display_name || streamer.username}
-              </MenuItem>
-            ))}
+            <MenuItem value="">{t("shows:filter_all")}</MenuItem>
+            <MenuItem value="live">{t("shows:filter_live")}</MenuItem>
+            <MenuItem value="playlist">{t("shows:filter_playlist")}</MenuItem>
           </TextField>
-        )
+          {kind !== "playlist" && streamers && streamers.length > 0 && (
+            <TextField
+              select
+              size="small"
+              label={t("live:filter_dj")}
+              value={streamerId}
+              onChange={(e) => {
+                setStreamerId(e.target.value);
+                setPage(0);
+              }}
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+              sx={{ minWidth: 180 }}
+            >
+              <MenuItem value="">{t("live:filter_all")}</MenuItem>
+              {streamers.map((streamer) => (
+                <MenuItem key={streamer.id} value={streamer.id}>
+                  {streamer.display_name || streamer.username}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+        </Box>
       }
     >
       {!data ? (
@@ -128,7 +198,13 @@ function ShowRecordings({ stationId }: { stationId: string }) {
       ) : data.total === 0 ? (
         <Box sx={{ py: 6, textAlign: "center", color: "text.secondary" }}>
           <Mic sx={{ fontSize: 48, mb: 1, opacity: 0.3 }} />
-          <Typography>{streamerId ? t("live:recordings_empty_filter") : t("live:recordings_empty")}</Typography>
+          <Typography>
+            {streamerId
+              ? t("live:recordings_empty_filter")
+              : kind
+                ? t(`shows:empty_${kind}`)
+                : t("live:recordings_empty")}
+          </Typography>
         </Box>
       ) : (
         <>
@@ -160,6 +236,16 @@ function ShowRecordings({ stationId }: { stationId: string }) {
           pending={deleteRecording.isPending}
           onConfirm={() => handleDelete(deleting)}
           onClose={() => setDeleting(null)}
+        />
+      )}
+      {listedNow && (
+        <TracklistDialog
+          stationId={stationId}
+          broadcast={listedNow}
+          playing={playing?.id === listedNow.id}
+          onSeek={isPlayable(listedNow) ? (seconds) => setPlaying({ id: listedNow.id, seek: { seconds } }) : undefined}
+          onStop={() => setPlaying(null)}
+          onClose={() => setListed(null)}
         />
       )}
     </TabCard>

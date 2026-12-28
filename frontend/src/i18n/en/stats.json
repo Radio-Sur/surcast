@@ -61,6 +61,7 @@
   "top_songs": "Songs",
   "top_songs_hint": "Change is the average number of listeners gained or lost while the song was playing.",
   "top_artists": "Artists",
+  "top_artists_hint": "A song by several artists counts for each of them, so the sum can be higher than the number of plays.",
   "top_empty": "No songs were played in this period.",
   "plays_count_one": "{{count, number}} play",
   "plays_count_other": "{{count, number}} plays",

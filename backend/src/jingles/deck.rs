@@ -87,7 +87,7 @@ pub(crate) async fn play(state: &AppState, station_id: Uuid, request: PlayJingle
         ..standard
     };
     settings.check().map_err(AppError::bad_request)?;
-    let (title, source) = find(&state.db, station_id, request.jingle_id).await?;
+    let (title, source, keep) = find(&state.db, station_id, request.jingle_id).await?;
     // Otherwise the decoder would fail later, when nobody is told.
     let is_file = tokio::fs::metadata(&source.path).await.is_ok_and(|file| file.is_file());
     if !is_file {
@@ -95,7 +95,7 @@ pub(crate) async fn play(state: &AppState, station_id: Uuid, request: PlayJingle
         return Err(jingle_not_found());
     }
     running(state, station_id)?
-        .play_on_deck(title, source, settings.duck_gain())
+        .play_on_deck(title, source, settings.duck_gain(), keep)
         .map_err(|error| AppError::internal(format!("cannot start to decode a jingle: {error}")))
 }
 
@@ -110,9 +110,9 @@ fn running(state: &AppState, station_id: Uuid) -> Result<Arc<StationStreamer>, A
         .ok_or_else(|| AppError::conflict("The station is not started".into()).with_code("STREAM_NOT_PLAYING"))
 }
 
-/// The name of a jingle and what to play of its file, as loud as everything
-/// else on the station.
-async fn find(db: &PgPool, station_id: Uuid, jingle_id: Uuid) -> Result<(String, ClipSource), AppError> {
+/// The name of a jingle, what to play of its file, as loud as everything else
+/// on the station, and whether it stays in recordings without jingles.
+async fn find(db: &PgPool, station_id: Uuid, jingle_id: Uuid) -> Result<(String, ClipSource, bool), AppError> {
     #[derive(sqlx::FromRow)]
     struct Row {
         name: String,
@@ -123,10 +123,11 @@ async fn find(db: &PgPool, station_id: Uuid, jingle_id: Uuid) -> Result<(String,
         true_peak_db: Option<f32>,
         loudness_enabled: bool,
         loudness_target: f32,
+        keep_in_recordings: bool,
     }
     let row: Row = sqlx::query_as(&format!(
         "SELECT j.name, j.file_path, j.cue_in, COALESCE(NULLIF(j.cue_out, 0), j.duration_ms / 1000.0::float8) AS ends_at,
-                j.loudness, j.true_peak_db, st.loudness_enabled, st.loudness_target
+                j.loudness, j.true_peak_db, st.loudness_enabled, st.loudness_target, s.keep_in_recordings
          FROM station_jingles j JOIN station_jingle_sets s ON s.id = j.set_id JOIN stations st ON st.id = s.station_id
          WHERE j.id = $1 AND s.station_id = $2 AND s.campaign_id IS NULL AND j.enabled AND {}",
         valid_on("j", "$3")
@@ -148,7 +149,7 @@ async fn find(db: &PgPool, station_id: Uuid, jingle_id: Uuid) -> Result<(String,
         length: Duration::from_secs_f64((row.ends_at - row.cue_in).max(0.0)),
         gain: loudness.gain(row.loudness, row.true_peak_db),
     };
-    Ok((row.name, source))
+    Ok((row.name, source, row.keep_in_recordings))
 }
 
 #[cfg(test)]
@@ -258,11 +259,12 @@ mod tests {
             let station = station(db).await;
             let set = set(db, station, "Idents").await;
             let id = jingle(db, set, "Morning", 0, true).await;
-            let (title, source) = find(db, station, id).await.unwrap();
+            let (title, source, keep) = find(db, station, id).await.unwrap();
             assert_eq!((title.as_str(), source.path.to_str()), ("Morning", Some("/jingles/Morning")));
             assert_eq!((source.start, source.length), (Duration::ZERO, Duration::from_millis(4_200)));
             // 6 dB, from -22 to -16 LUFS.
             assert!((source.gain - 1.995).abs() < 0.001, "{}", source.gain);
+            assert!(!keep);
 
             sqlx::query("UPDATE station_jingles SET cue_in = 0.5, cue_out = 3")
                 .execute(db)
@@ -272,12 +274,17 @@ mod tests {
                 .execute(db)
                 .await
                 .unwrap();
-            let (_, source) = find(db, station, id).await.unwrap();
+            sqlx::query("UPDATE station_jingle_sets SET keep_in_recordings = true")
+                .execute(db)
+                .await
+                .unwrap();
+            let (_, source, keep) = find(db, station, id).await.unwrap();
             assert_eq!(
                 (source.start, source.length),
                 (Duration::from_millis(500), Duration::from_millis(2_500))
             );
             assert_eq!(source.gain, 1.0);
+            assert!(keep, "the mark of its set counts");
         })
         .await;
     }

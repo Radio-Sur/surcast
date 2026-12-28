@@ -188,4 +188,22 @@ describe("TtsRulesTab", () => {
       window_start: "06:00:00",
     });
   });
+
+  it("shows that speech stays in recordings, and takes the mark back", async () => {
+    const marked = { ...rule, keep_in_recordings: true };
+    server.use(http.get("/api/stations/s1/tts/rules", () => HttpResponse.json([marked])));
+    render(<TtsRulesTab stationId="s1" playlists={playlists} />);
+    const user = userEvent.setup();
+    expect(
+      await screen.findByText(
+        "Before every 3rd song from the playlist Hits, on weekdays 6:00-10:00, stays in recordings",
+      ),
+    ).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Edit rule: Announcement" }));
+    const keep = screen.getByRole("checkbox", { name: "Keep in recordings" });
+    expect(keep).toBeChecked();
+    await user.click(keep);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved).toMatchObject({ keep_in_recordings: false, every_n: 3 }));
+  });
 });

@@ -38,6 +38,8 @@ pub(crate) struct PipelineTrack {
     /// How long after the end of the track before it this one starts, because
     /// a voice is still heard alone. Zero follows the transition.
     pub wait: Duration,
+    /// Whether it is part of a recording without jingles and speech.
+    pub keep: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,6 +475,7 @@ mod tests {
             kind: QueueItemKind::Song,
             gain: 1.0,
             wait: Duration::ZERO,
+            keep: true,
         }
     }
 

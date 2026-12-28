@@ -83,6 +83,22 @@ describe("QueueAddDialog", () => {
     expect(onAdd).toHaveBeenCalledWith(["s-1", "s-2", "s-3"]);
   });
 
+  it("lists a song under each of its artists and adds it once when both are chosen", () => {
+    const { onAdd } = makeDialog([
+      fakeStationSong({ song_id: "s-1", title: "One", artist: "Artist A / B, C", artists: ["Artist A", "B, C"] }),
+      fakeStationSong({ song_id: "s-2", title: "Two", artist: "ARTIST A" }),
+    ]);
+
+    // "B, C" is one name.
+    const [artistA, artistBC] = screen.getAllByRole("checkbox");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    fireEvent.click(artistA);
+    fireEvent.click(artistBC);
+    expect(screen.getByText("Selected: 2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 song" }));
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith(["s-1", "s-2"]);
+  });
+
   it("selects all songs of an album via the album checkbox", async () => {
     const songs = [
       fakeStationSong({ song_id: "s-1", title: "One", artist: "Artist A", album: "Album One" }),

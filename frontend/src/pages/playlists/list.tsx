@@ -38,11 +38,13 @@ import { useSnackbar } from "@/providers/snackbar-provider";
 import type { PlaylistMode } from "@/types";
 import { ChartChip, PlaylistModeField } from "./playlist-mode";
 import { PlaylistUsageWarning } from "./playlist-usage";
+import { changedRecording, NO_RECORDING, PlaylistRecordingFields } from "./recording-fields";
 
 export function PlaylistsListPage() {
   const { t } = useTranslation();
   const { showError } = useSnackbar();
-  const canEdit = usePermissions().can("playlists.edit");
+  const { can } = usePermissions();
+  const canEdit = can("playlists.edit");
   const { data: playlists, isLoading, isError, error } = usePlaylists();
   const createPlaylist = useCreatePlaylist();
   const deletePlaylist = useDeletePlaylist();
@@ -52,6 +54,7 @@ export function PlaylistsListPage() {
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [newMode, setNewMode] = useState<PlaylistMode>("standard");
+  const [newRecording, setNewRecording] = useState(NO_RECORDING);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const usage = usePlaylistUsage(deleteId);
 
@@ -64,11 +67,13 @@ export function PlaylistsListPage() {
         name: newName.trim(),
         description: newDesc.trim() || undefined,
         mode: newMode,
+        ...changedRecording(newRecording, NO_RECORDING),
       });
       setCreateOpen(false);
       setNewName("");
       setNewDesc("");
       setNewMode("standard");
+      setNewRecording(NO_RECORDING);
     } catch (err) {
       reportHttpError(showError, err, "Failed to create playlist");
     }
@@ -291,6 +296,7 @@ export function PlaylistsListPage() {
             rows={2}
           />
           <PlaylistModeField value={newMode} onChange={setNewMode} />
+          {can("station.recordings") && <PlaylistRecordingFields value={newRecording} onChange={setNewRecording} />}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreateOpen(false)}>{t("common:cancel")}</Button>

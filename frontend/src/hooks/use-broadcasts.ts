@@ -13,6 +13,15 @@ export function useBroadcasts(stationId: string, query: BroadcastsQuery) {
   });
 }
 
+/** What was played in a show. Polled until the show ends. */
+export function useTracklist(stationId: string, broadcastId: string) {
+  return useQuery({
+    queryKey: ["broadcasts", stationId, "tracklist", broadcastId],
+    queryFn: () => liveService.tracklist(stationId, broadcastId),
+    refetchInterval: ({ state }) => (state.data?.show.ended_at === null ? POLL_MS : false),
+  });
+}
+
 export function useDeleteRecording(stationId: string) {
   const queryClient = useQueryClient();
 

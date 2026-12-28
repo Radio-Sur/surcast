@@ -133,6 +133,8 @@ pub(crate) struct Overlay {
     pub cue: Cue,
     /// Linear volume of the program underneath.
     pub duck: f32,
+    /// Whether it is part of a clean recording.
+    pub keep: bool,
     pub clip: Clip,
 }
 
@@ -170,8 +172,9 @@ pub(super) struct Overlays {
     is_held: bool,
     /// The last one that began, which must not begin again.
     begun: Option<Uuid>,
-    program: Volume,
-    limiter: Limiter,
+    program: Layer,
+    /// The program with only the clips that are kept.
+    clean: Layer,
 }
 
 impl Overlays {
@@ -181,8 +184,8 @@ impl Overlays {
             playing: None,
             is_held: false,
             begun: None,
-            program: Volume::FULL,
-            limiter: Limiter::OPEN,
+            program: Layer::CLEAR,
+            clean: Layer::CLEAR,
         }
     }
 
@@ -237,7 +240,8 @@ impl Overlays {
         if let Some(playing) = &mut self.playing {
             playing.release.get_or_insert(release);
         }
-        self.program = Volume::FULL;
+        self.program.volume = Volume::FULL;
+        self.clean.volume = Volume::FULL;
     }
 
     /// Applies every change that is due before the next frame, which `playout`
@@ -285,7 +289,8 @@ impl Overlays {
                 let Waiting { overlay, bridge, .. } = self.waiting.remove(index);
                 events.push(MixerEvent::OverlayBegun(overlay.id));
                 self.begun = Some(overlay.id);
-                self.program.fade_to(overlay.duck);
+                self.program.volume.fade_to(overlay.duck);
+                self.clean.turn_down_for(overlay.keep, overlay.duck);
                 let playing = self.playing.insert(Playing {
                     overlay,
                     bridge,
@@ -299,9 +304,8 @@ impl Overlays {
                 frames
             }
             _ => {
-                if self.program.target != 1.0 {
-                    self.program.fade_to(1.0);
-                }
+                self.program.volume.restore();
+                self.clean.volume.restore();
                 next.map_or(usize::MAX, |(frames, ..)| frames)
             }
         }
@@ -380,7 +384,7 @@ impl Overlays {
                 let until = usize::try_from(self.frames_until(index, playout)?).unwrap_or(0);
                 // A program that is down already stays there until then, and no
                 // fade makes a pause between two bridges.
-                let lead = if self.program.is_at(waiting.overlay.duck) || waiting.is_following_bridge() {
+                let lead = if self.program.volume.is_at(waiting.overlay.duck) || waiting.is_following_bridge() {
                     until.min(FADE)
                 } else {
                     FADE
@@ -426,9 +430,16 @@ impl Overlays {
         }
     }
 
+    /// Whether a clip that is kept is heard from the next frame on.
+    pub fn is_kept_heard(&self) -> bool {
+        let is_heard = |playing: &Playing| playing.overlay.keep && playing.lead == 0;
+        !self.is_held && self.playing.as_ref().is_some_and(is_heard)
+    }
+
     /// Lays the clips over the program. `out` holds whole frames, not more
-    /// than the last [`Self::advance`] allowed.
-    pub fn mix(&mut self, out: &mut [i16]) {
+    /// than the last [`Self::advance`] allowed. `clean` is the same part of the
+    /// program for a clean recording, if there is one.
+    pub fn mix(&mut self, out: &mut [i16], clean: Option<&mut [i16]>) {
         let frames = out.len() / CHANNELS;
         for waiting in &mut self.waiting {
             if self.is_held && waiting.bridge.is_some() {
@@ -444,12 +455,17 @@ impl Overlays {
         if self.is_held {
             return;
         }
-        let mut release = self.playing.as_ref().and_then(|playing| playing.release);
-        let voice = self.playing.as_mut().map_or(&[][..], |playing| playing.take(frames));
-        lay_over(out, voice, &mut release, &mut self.program, &mut self.limiter);
-        if let Some(playing) = &mut self.playing {
-            playing.release = release;
-        }
+        let (voice, release, keep) = match &mut self.playing {
+            Some(playing) => {
+                let release = playing.release;
+                playing.release = release.map(|left| left.saturating_sub(frames));
+                let keep = playing.overlay.keep;
+                (playing.take(frames), release, keep)
+            }
+            None => (&[][..], None, false),
+        };
+        self.program.mix(out, voice, release);
+        self.clean.mix_kept(clean, frames, keep.then_some((voice, release)));
     }
 }
 
@@ -467,21 +483,59 @@ impl Waiting {
     }
 }
 
-/// Mixes a clip into `out`, whose volume follows `program`. `voice` may be
-/// shorter, or empty while the clip is not heard. `release` counts down to
-/// silence once the clip was cut off.
-pub(super) fn lay_over(out: &mut [i16], voice: &[i16], release: &mut Option<usize>, program: &mut Volume, limiter: &mut Limiter) {
-    if voice.is_empty() && release.is_none() && program.is_full() && limiter.gain == 1.0 {
-        return;
+/// Mixes a clip into one signal, which is turned down meanwhile.
+#[derive(Clone, Copy)]
+pub(super) struct Layer {
+    pub volume: Volume,
+    limiter: Limiter,
+}
+
+impl Layer {
+    /// Leaves everything as it is.
+    pub const CLEAR: Self = Self {
+        volume: Volume::FULL,
+        limiter: Limiter::OPEN,
+    };
+
+    /// `voice` may be shorter than `out`, or empty while the clip is not heard.
+    /// `release` is what is left of the clip once it was cut off.
+    pub fn mix(&mut self, out: &mut [i16], voice: &[i16], release: Option<usize>) {
+        if voice.is_empty() && release.is_none() && self.volume.is_full() && self.limiter.gain == 1.0 {
+            return;
+        }
+        let mut voice = voice.chunks_exact(CHANNELS);
+        for (index, frame) in out.chunks_exact_mut(CHANNELS).enumerate() {
+            let volume = self.volume.next();
+            let voice = voice.next().unwrap_or(&[0; CHANNELS]);
+            let fade = release.map_or(1.0, |left| left.saturating_sub(index) as f32 / RELEASE as f32);
+            let sum = [0, 1].map(|channel| f32::from(frame[channel]) * volume + f32::from(voice[channel]) * fade);
+            frame.copy_from_slice(&self.limiter.limit(sum));
+        }
     }
-    let mut voice = voice.chunks_exact(CHANNELS);
-    for frame in out.chunks_exact_mut(CHANNELS) {
-        let volume = program.next();
-        let voice = voice.next().unwrap_or(&[0; CHANNELS]);
-        let fade = release.map_or(1.0, |left| left as f32 / RELEASE as f32);
-        *release = release.map(|left| left.saturating_sub(1));
-        let sum = [0, 1].map(|channel| f32::from(frame[channel]) * volume + f32::from(voice[channel]) * fade);
-        frame.copy_from_slice(&limiter.limit(sum));
+
+    /// The same for a clean recording: `clip` is the voice and its release when
+    /// it is kept. Without `out` only the time passes.
+    pub fn mix_kept(&mut self, out: Option<&mut [i16]>, frames: usize, clip: Option<(&[i16], Option<usize>)>) {
+        match out {
+            Some(out) => {
+                let (voice, release) = clip.unwrap_or((&[], None));
+                self.mix(out, voice, release);
+            }
+            None => {
+                self.volume.left = self.volume.left.saturating_sub(frames);
+                self.limiter.gain = (self.limiter.gain + Limiter::RECOVERY * frames as f32).min(1.0);
+            }
+        }
+    }
+
+    /// For a clean recording: a clip that begins turns it down only when it is
+    /// kept.
+    pub fn turn_down_for(&mut self, keep: bool, duck: f32) {
+        if keep {
+            self.volume.fade_to(duck);
+        } else {
+            self.volume.restore();
+        }
     }
 }
 
@@ -519,8 +573,9 @@ impl Playing {
 }
 
 /// Volume of the program, changed in a straight line.
+#[derive(Clone, Copy)]
 pub(super) struct Volume {
-    pub target: f32,
+    target: f32,
     /// Frames until the target is reached.
     left: usize,
     step: f32,
@@ -548,6 +603,13 @@ impl Volume {
         self.target = target;
     }
 
+    /// Turns the program up again.
+    pub fn restore(&mut self) {
+        if self.target != 1.0 {
+            self.fade_to(1.0);
+        }
+    }
+
     fn now(&self) -> f32 {
         // Counted from the target, so rounding does not add up.
         self.target - self.step * self.left as f32
@@ -561,13 +623,14 @@ impl Volume {
 
 /// Keeps the sum of program and clip within what a sample can hold. Turns
 /// everything down at once when it would not fit, and slowly up again.
-pub(super) struct Limiter {
+#[derive(Clone, Copy)]
+struct Limiter {
     gain: f32,
 }
 
 impl Limiter {
     /// Leaves everything as it is.
-    pub const OPEN: Self = Self { gain: 1.0 };
+    const OPEN: Self = Self { gain: 1.0 };
     const MAX: f32 = i16::MAX as f32;
     /// Per frame; from silence to full volume in a second.
     const RECOVERY: f32 = 1.0 / super::SAMPLE_RATE as f32;
@@ -585,6 +648,7 @@ impl Limiter {
 
 #[cfg(test)]
 mod tests {
+    use super::super::capture::Parts;
     use super::super::mixer::{LiveTransition, ProgramMixer};
     use super::*;
 
@@ -692,6 +756,7 @@ mod tests {
                 id,
                 cue,
                 duck,
+                keep: false,
                 clip: Clip::new(receiver, Arc::new(AtomicU64::new((blocks * BLOCK_FRAMES) as u64))),
             });
             (id, sender)
@@ -701,7 +766,7 @@ mod tests {
         fn render(&mut self, frames: usize) -> Vec<i16> {
             let mut out = vec![0; frames * CHANNELS];
             for block in out.chunks_mut(BLOCK_SAMPLES) {
-                self.mixer.render(&mut self.playout, block, &mut self.events);
+                self.mixer.render(&mut self.playout, block, &mut Parts::new(), &mut self.events);
             }
             out.chunks_exact(CHANNELS).map(|frame| frame[0]).collect()
         }
@@ -1236,6 +1301,7 @@ mod tests {
             id,
             cue: Cue::After(0),
             duck: 1.0,
+            keep: false,
             clip: Clip::new(receiver, Arc::default()),
         });
         assert!(studio.mixer.remove_overlay(id).is_none());

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::super::pipeline::PipelineError;
 use crate::broadcast::clip::frames;
-use crate::broadcast::mixer::PcmSource;
+use crate::broadcast::mixer::{Label, PcmSource};
 use crate::broadcast::overlay::Place;
 use crate::broadcast::{samples_in_ms, CHANNELS, SAMPLE_RATE};
 
@@ -65,6 +65,9 @@ struct Reading {
     /// something was read.
     position: Option<u64>,
     schedule: Vec<Slot>,
+    /// The items from the one that is read next on. Unlike in `schedule`, one
+    /// that was skipped stays until the last of its audio was read.
+    heard: Vec<Slot>,
 }
 
 struct Chunk {
@@ -74,9 +77,19 @@ struct Chunk {
     starts_at: u64,
 }
 
+impl Chunk {
+    /// Running time of its next frame, in frames.
+    fn position(&self) -> u64 {
+        self.starts_at + (self.offset / (CHANNELS * 2)) as u64
+    }
+}
+
 /// When an item is in the mixed audio, as running time of the pipeline.
+#[derive(Clone)]
 pub(super) struct Slot {
     pub item: Uuid,
+    /// See `PipelineTrack::keep`.
+    pub keep: bool,
     pub start: Duration,
     /// The start of the next item, whether both overlap or it waits.
     pub end: Option<Duration>,
@@ -109,13 +122,16 @@ impl Output {
 
     /// Replaces what is known about the items in the audio.
     pub(super) fn set_schedule(&self, schedule: Vec<Slot>) {
-        self.reading().schedule = schedule;
+        let mut reading = self.reading();
+        reading.follow(&schedule);
+        reading.schedule = schedule;
     }
 
     /// The same after an item was `removed` or another one attached. What is
     /// still being read of the items before stays known.
     pub(super) fn update_schedule(&self, schedule: Vec<Slot>, removed: Option<Uuid>) {
         let mut reading = self.reading();
+        reading.follow(&schedule);
         let position = reading.running_time();
         let is_known = |item: Uuid| schedule.iter().any(|slot| slot.item == item);
         reading.schedule.retain(|slot| {
@@ -151,6 +167,33 @@ impl Reading {
     fn running_time(&self) -> Duration {
         Duration::from_nanos(self.position.unwrap_or_default() * 1_000_000_000 / u64::from(SAMPLE_RATE))
     }
+
+    /// From the first item of `schedule` on, that is what will be read.
+    fn follow(&mut self, schedule: &[Slot]) {
+        let Some(first) = schedule.iter().map(|slot| slot.start).min() else {
+            return;
+        };
+        self.heard.retain(|slot| slot.start < first);
+        self.heard.extend_from_slice(schedule);
+        let position = self.position.unwrap_or_default();
+        let current = self.heard.iter().rposition(|slot| frames(slot.start) <= position);
+        self.heard.drain(..current.unwrap_or_default());
+    }
+}
+
+/// What is read at `position` of the `items`, which are in play order.
+fn label_at(items: &[Slot], position: u64) -> Option<Label> {
+    let current = items.iter().rfind(|slot| frames(slot.start) <= position)?;
+    let next = items.iter().map(|slot| frames(slot.start)).find(|start| *start > position);
+    // The next one waits. Nobody knows that before it is staged.
+    let over = current.over.map(frames).filter(|over| next.is_some_and(|next| *over < next));
+    let is_waiting = over.is_some_and(|over| over <= position);
+    let changes_at = if is_waiting { next } else { over.or(next) };
+    Some(Label {
+        item: current.item,
+        keep: current.keep && !is_waiting,
+        frames: changes_at.map_or(usize::MAX, |at| (at - position) as usize),
+    })
 }
 
 pub(super) struct Program(pub(super) Arc<Output>);
@@ -174,7 +217,7 @@ impl PcmSource for Program {
             }
             written += count;
             chunk.offset += count * 2;
-            reading.position = Some(chunk.starts_at + (chunk.offset / (CHANNELS * 2)) as u64);
+            reading.position = Some(chunk.position());
             if chunk.offset < chunk.buffer.len() {
                 reading.rest = Some(chunk);
             }
@@ -202,5 +245,104 @@ impl PcmSource for Program {
             end: slot.end.map(relative),
             over: slot.over.map(relative),
         })
+    }
+
+    fn label(&mut self) -> Option<Label> {
+        let mut reading = self.0.reading();
+        if !reading.open {
+            return None;
+        }
+        // Only the audio itself tells where the first frame, or the one after
+        // a skip, lies.
+        if reading.rest.is_none() {
+            reading.rest = self.0.pull();
+        }
+        let position = reading.rest.as_ref().map(Chunk::position).or(reading.position);
+        label_at(&reading.heard, position.unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECOND: u64 = SAMPLE_RATE as u64;
+
+    fn slot(item: Uuid, keep: bool, start_ms: u64, over_ms: u64) -> Slot {
+        let over = Some(Duration::from_millis(over_ms));
+        Slot {
+            item,
+            keep,
+            start: Duration::from_millis(start_ms),
+            end: over,
+            over,
+        }
+    }
+
+    /// Every label from the position on, and for how long it holds.
+    fn labels(reading: &Reading) -> Vec<(Uuid, bool, usize)> {
+        let mut position = reading.position.unwrap_or_default();
+        let mut labels = Vec::new();
+        while let Some(Label { item, keep, frames }) = label_at(&reading.heard, position) {
+            labels.push((item, keep, frames));
+            if frames == usize::MAX {
+                break;
+            }
+            position += frames as u64;
+        }
+        labels
+    }
+
+    const FOREVER: usize = usize::MAX;
+
+    #[test]
+    fn an_item_lasts_until_the_next_one_begins_whether_they_overlap_or_it_waits() {
+        let [a, b, c] = [(); 3].map(|()| Uuid::new_v4());
+        let mut reading = Reading::default();
+        assert_eq!(label_at(&reading.heard, 0), None);
+
+        // The second one overlaps the first by 250 ms, the third one waits.
+        reading.follow(&[slot(a, true, 0, 2_000), slot(b, false, 1_750, 3_000), slot(c, true, 4_000, 9_000)]);
+        let ms = |ms: u64| (ms * SECOND / 1_000) as usize;
+        assert_eq!(
+            labels(&reading),
+            [
+                (a, true, ms(1_750)),
+                (b, false, ms(1_250)),
+                (b, false, ms(1_000)),
+                (c, true, FOREVER)
+            ]
+        );
+
+        // The silence behind a song that is kept is not kept.
+        let mut reading = Reading::default();
+        reading.follow(&[slot(a, true, 0, 2_000), slot(b, true, 2_500, 3_000)]);
+        assert_eq!(labels(&reading), [(a, true, ms(2_000)), (a, false, ms(500)), (b, true, FOREVER)]);
+    }
+
+    #[test]
+    fn a_skipped_item_is_known_until_its_last_sample_was_read() {
+        let [before, old, staged, new, next] = [(); 5].map(|()| Uuid::new_v4());
+        let mut reading = Reading::default();
+        reading.follow(&[slot(before, true, 0, 1_000), slot(old, false, 1_000, 9_000)]);
+        reading.follow(&[slot(old, false, 1_000, 9_000), slot(staged, true, 9_000, 12_000)]);
+        reading.position = Some(SECOND / 2);
+
+        // It was mixed up to 3 s when the skip came.
+        reading.follow(&[slot(new, true, 3_000, 6_000)]);
+        let second = SECOND as usize;
+        assert_eq!(
+            labels(&reading),
+            [(before, true, second / 2), (old, false, 2 * second), (new, true, FOREVER)]
+        );
+
+        // Skipped again before anything of it was mixed.
+        reading.follow(&[slot(next, true, 3_000, 6_000)]);
+        assert_eq!(labels(&reading).last(), Some(&(next, true, FOREVER)));
+        assert!(labels(&reading).iter().all(|(item, ..)| *item != new));
+
+        reading.position = Some(2 * SECOND);
+        reading.follow(&[slot(next, true, 3_000, 6_000)]);
+        assert_eq!(reading.heard.len(), 2, "what was read is forgotten");
     }
 }

@@ -40,6 +40,8 @@ impl std::error::Error for TemplateError {}
 pub struct SongContext {
     pub title: String,
     pub artist: String,
+    /// The names behind `artist`, the main one first.
+    pub artists: Vec<String>,
     pub album: String,
     /// Seconds.
     pub duration: i32,
@@ -233,6 +235,27 @@ pub fn usage(kind: TemplateKind, content: &str) -> Result<Usage, TemplateError> 
 
 handlebars_helper!(upper: |text: Json| text.render().to_uppercase());
 handlebars_helper!(lower: |text: Json| text.render().to_lowercase());
+// The analysis has checked the parameters.
+handlebars_helper!(join_helper: |*args| join_names(&args));
+
+/// `args`: the names, what goes between them, and optionally what goes before
+/// the last one instead.
+fn join_names(args: &[&serde_json::Value]) -> String {
+    let names: Vec<String> = args
+        .first()
+        .and_then(|names| names.as_array())
+        .into_iter()
+        .flatten()
+        .map(|name| name.render())
+        .collect();
+    let separator = |index: usize| args.get(index).map(|text| text.render());
+    let between = separator(1).unwrap_or_default();
+    match names.split_last() {
+        None => String::new(),
+        Some((only, [])) => only.clone(),
+        Some((last, rest)) => format!("{}{}{last}", rest.join(&between), separator(2).as_ref().unwrap_or(&between)),
+    }
+}
 
 pub(crate) static REGISTRY: LazyLock<Handlebars<'static>> = LazyLock::new(|| {
     let mut registry = Handlebars::new();
@@ -244,13 +267,15 @@ pub(crate) static REGISTRY: LazyLock<Handlebars<'static>> = LazyLock::new(|| {
     registry.register_escape_fn(no_escape);
     registry.register_helper("upper", Box::new(upper));
     registry.register_helper("lower", Box::new(lower));
+    registry.register_helper("join", Box::new(join_helper));
     registry
 });
 
 /// Renders a Handlebars template to whitespace-normalized speech text.
 pub fn render(content: &str, context: &RenderContext, language: &str) -> Result<String, TemplateError> {
     let template = parse(content)?;
-    // Also what keeps rendering bounded: no partials, nested loops or deep nesting.
+    // Also what keeps rendering bounded: no partials, no loops over songs in
+    // one another, no separators that grow, no deep nesting.
     used_tags(&template)?;
     let data = handlebars::Context::from(context_json(context, language));
     let text = template
@@ -308,22 +333,23 @@ fn neighbour_known(scope: PregenerateScope, side: Placement) -> bool {
 
 /// Made-up songs for the editor preview.
 pub fn sample_context() -> RenderContext {
-    const SONGS: [(&str, &str, &str, i32); 5] = [
-        ("Midnight Signal", "Paper Lanterns", "City Lights", 214),
-        ("Slow Tide", "Marta Wolna", "Coastline", 187),
-        ("Glass & Gold", "The Northern Line", "Departures", 243),
-        ("Echo Park", "Velvet Static", "Afterglow", 201),
-        ("First Train Home", "Oskar Lind", "Postcards", 176),
+    const SONGS: [(&str, &[&str], &str, i32); 5] = [
+        ("Midnight Signal", &["Paper Lanterns"], "City Lights", 214),
+        ("Slow Tide", &["Marta Wolna"], "Coastline", 187),
+        ("Glass & Gold", &["The Northern Line", "Ada Blum"], "Departures", 243),
+        ("Echo Park", &["Velvet Static"], "Afterglow", 201),
+        ("First Train Home", &["Oskar Lind"], "Postcards", 176),
     ];
     let count = SONGS.len() as i64;
     let songs: Vec<SongContext> = (1..)
         .zip(SONGS)
-        .map(|(position, (title, artist, album, duration))| SongContext {
+        .map(|(position, (title, artists, album, duration))| SongContext {
             title: title.into(),
-            artist: artist.into(),
+            artist: artists.join(" & "),
+            artists: artists.iter().map(|&name| name.into()).collect(),
             album: album.into(),
             duration,
-            file_name: format!("{artist} - {title}"),
+            file_name: format!("{} - {title}", artists.join(" & ")),
             position: Some(position),
             countdown: Some(count - position + 1),
         })
@@ -381,7 +407,7 @@ fn used_tags(template: &Template) -> Result<BTreeSet<String>, TemplateError> {
                 tag: String::new(),
             },
             params: Vec::new(),
-            in_loop: false,
+            looped: None,
         }],
         position: (1, 1),
         depth: 0,
@@ -399,6 +425,8 @@ enum Shape {
     Songs,
     /// An element of `Songs`.
     ListedSong,
+    /// The artists of a song.
+    Names,
     Station,
     Playlist,
     /// Anything that can be spoken.
@@ -431,15 +459,17 @@ impl Value {
             (Shape::Neighbour | Shape::ListedSong, "title" | "artist" | "album" | "duration" | "file_name" | "position" | "countdown") => {
                 Shape::Text
             }
+            (Shape::Neighbour | Shape::ListedSong, "artists") => Shape::Names,
             (Shape::Station, "name" | "description") => Shape::Text,
             (Shape::Playlist, "name" | "description" | "count") => Shape::Text,
             (Shape::Playlist, "songs") => Shape::Songs,
             (Shape::Songs, _) if name.parse::<usize>().is_ok() => Shape::ListedSong,
+            (Shape::Names, _) if name.parse::<usize>().is_ok() => Shape::Text,
             _ => return None,
         };
         let tag = match self.shape {
             Shape::Root => name.to_owned(),
-            Shape::Songs | Shape::ListedSong => self.tag.clone(),
+            Shape::Songs | Shape::ListedSong | Shape::Names => self.tag.clone(),
             _ => format!("{}.{name}", self.tag),
         };
         Some(Self { shape, tag })
@@ -450,7 +480,8 @@ impl Value {
 struct Scope<'t> {
     value: Value,
     params: Vec<(&'t str, Value)>,
-    in_loop: bool,
+    /// The kind of list that the innermost loop here goes through.
+    looped: Option<Shape>,
 }
 
 struct Analysis<'t> {
@@ -507,40 +538,46 @@ impl<'t> Analysis<'t> {
     fn block(&mut self, block: &'t HelperTemplate) -> Result<(), TemplateError> {
         let position = self.position;
         let subject = self.call(block)?;
-        let in_loop = self.scopes.last().is_some_and(|scope| scope.in_loop);
+        let looped = self.scopes.last().and_then(|scope| scope.looped);
         let scope = match block.name.as_name() {
             Some("each") => {
-                let Some(song) = subject.field("0").filter(|_| subject.shape == Shape::Songs) else {
-                    return Err(self.error("\"each\" needs a list: upcoming or playlist.songs"));
+                let Some(item) = subject.field("0").filter(|_| matches!(subject.shape, Shape::Songs | Shape::Names)) else {
+                    return Err(self.error("\"each\" needs a list: upcoming, playlist.songs or the artists of a song"));
                 };
-                // Bounds rendering time: playlists have thousands of songs.
-                if self.scopes.iter().any(|scope| scope.in_loop) {
-                    return Err(self.error("loops cannot be nested"));
+                // Bounds rendering time: playlists have many songs, songs only
+                // a few artists.
+                let is_nested = self.scopes.iter().any(|scope| match scope.looped {
+                    Some(Shape::Names) => true,
+                    Some(_) => subject.shape == Shape::Songs,
+                    None => false,
+                });
+                if is_nested {
+                    return Err(self.error("loops cannot be nested, except one over the artists of a song in one over songs"));
                 }
                 let params = match &block.block_param {
-                    Some(BlockParam::Single(name)) => vec![(name, song.clone())],
-                    Some(BlockParam::Pair((name, index))) => vec![(name, song.clone()), (index, Value::computed())],
+                    Some(BlockParam::Single(name)) => vec![(name, item.clone())],
+                    Some(BlockParam::Pair((name, index))) => vec![(name, item.clone()), (index, Value::computed())],
                     _ => Vec::new(),
                 };
-                Some((song, params, true))
+                Some((item, params, Some(subject.shape)))
             }
             Some("with") => {
                 let params = match &block.block_param {
                     Some(BlockParam::Single(name)) => vec![(name, subject.clone())],
                     _ => Vec::new(),
                 };
-                Some((subject, params, in_loop))
+                Some((subject, params, looped))
             }
             _ => None,
         };
 
         let scoped = scope.is_some();
-        if let Some((value, params, in_loop)) = scope {
+        if let Some((value, params, looped)) = scope {
             let params = params
                 .into_iter()
                 .filter_map(|(name, value)| Some((name.as_name()?, value)))
                 .collect();
-            self.scopes.push(Scope { value, params, in_loop });
+            self.scopes.push(Scope { value, params, looped });
         }
         if let Some(body) = &block.template {
             self.template(body)?;
@@ -565,6 +602,11 @@ impl<'t> Analysis<'t> {
             Form::Inline if call.block => return Err(self.error(format_args!("\"{name}\" cannot be a block"))),
             _ => {}
         }
+        if name == "join" {
+            self.join(call)?;
+            self.depth -= 1;
+            return Ok(Value::computed());
+        }
         if !arity.contains(&call.params.len()) {
             return Err(self.error(format_args!("wrong number of parameters for \"{name}\"")));
         }
@@ -584,6 +626,33 @@ impl<'t> Analysis<'t> {
         Ok(first.unwrap_or_else(Value::computed))
     }
 
+    fn join(&mut self, call: &'t HelperTemplate) -> Result<(), TemplateError> {
+        let Some(list) = call.params.first() else {
+            return Err(self.error(JOIN_USAGE));
+        };
+        if self.parameter(list)?.shape != Shape::Names {
+            let list = list
+                .as_name()
+                .map_or_else(|| "its first parameter".to_owned(), |name| format!("\"{name}\""));
+            return Err(self.error(format_args!(
+                "\"join\" needs a list of names such as next.artists, but {list} is not one"
+            )));
+        }
+        if let Some(name) = call.hash.keys().min() {
+            return Err(self.error(format_args!("\"join\" does not know \"{name}\". {JOIN_USAGE}")));
+        }
+        if !(2..=3).contains(&call.params.len()) {
+            return Err(self.error(JOIN_USAGE));
+        }
+        // A separator that was joined itself would multiply the text with
+        // every level of nesting.
+        let is_quoted = |separator: &Parameter| matches!(separator, Parameter::Literal(serde_json::Value::String(_)));
+        if !call.params[1..].iter().all(is_quoted) {
+            return Err(self.error("the separators of \"join\" must be texts in quotes, such as \", \""));
+        }
+        Ok(())
+    }
+
     fn parameter(&mut self, parameter: &'t Parameter) -> Result<Value, TemplateError> {
         match parameter {
             Parameter::Path(path) => self.path(path),
@@ -598,29 +667,43 @@ impl<'t> Analysis<'t> {
     }
 
     fn require_text(&self, value: &Value, name: &str) -> Result<(), TemplateError> {
-        if value.shape == Shape::Text {
-            return Ok(());
+        match value.shape {
+            Shape::Text => Ok(()),
+            Shape::Names => Err(self.error(format_args!("\"{name}\" is not text but a list of names, use \"join\" or \"each\""))),
+            _ => Err(self.error(format_args!("\"{name}\" is not text, use one of its fields"))),
         }
-        Err(self.error(format_args!("\"{name}\" is not text, use one of its fields")))
     }
 
     /// Resolves a path the way the renderer does and records what it reads.
     fn path(&mut self, path: &Path) -> Result<Value, TemplateError> {
-        let value = self
-            .resolve(path)
-            .ok_or_else(|| self.error(format_args!("unknown tag \"{}\"", raw(path))))?;
+        let value = self.resolve(path).map_err(|parent| self.unknown(raw(path), parent))?;
         if !value.tag.is_empty() {
             self.tags.insert(value.tag.clone());
         }
         Ok(value)
     }
 
-    fn resolve(&self, path: &Path) -> Option<Value> {
+    /// `parent` is what was found to have no such field.
+    fn unknown(&self, tag: &str, parent: Option<Shape>) -> TemplateError {
+        let in_names = self.scopes.last().is_some_and(|scope| scope.looped == Some(Shape::Names));
+        let hint = match parent {
+            Some(Shape::Names) => ": a list of names has no fields, use \"each\", \"join\", \"len\" or a number such as [0]",
+            Some(Shape::Text) if in_names && !tag.starts_with(['.', '@']) => {
+                ": inside \"each\" over artists \"this\" is a text and has no fields, \"../\" leads out of the list"
+            }
+            _ => "",
+        };
+        self.error(format_args!("unknown tag \"{tag}\"{hint}"))
+    }
+
+    /// Fails with the value that lacks the rest of the path, if one does.
+    fn resolve(&self, path: &Path) -> Result<Value, Option<Shape>> {
         let (segments, raw) = match path {
             Path::Relative((segments, raw)) => (segments, raw),
             Path::Local((level, name, _)) => {
-                let scope = self.scopes.iter().rev().nth(*level)?;
-                return (scope.in_loop && matches!(name.as_str(), "index" | "first" | "last")).then(Value::computed);
+                let in_loop = self.scopes.iter().rev().nth(*level).is_some_and(|scope| scope.looped.is_some());
+                let is_known = in_loop && matches!(name.as_str(), "index" | "first" | "last");
+                return is_known.then(Value::computed).ok_or(None);
             }
         };
         // The rule inside `Ruled` is private to the crate. Apart from `@root`
@@ -633,14 +716,15 @@ impl<'t> Analysis<'t> {
 
         let param = names.clone().next().and_then(|name| self.block_param(name));
         let base = if raw.contains('@') {
-            self.scopes.first().filter(|_| raw.contains("@root")).map(|scope| &scope.value)?
+            let root = self.scopes.first().filter(|_| raw.contains("@root"));
+            &root.ok_or(None::<Shape>)?.value
         } else if let Some(value) = param {
             names.next();
             value
         } else {
-            &self.scopes.iter().rev().nth(ups)?.value
+            &self.scopes.iter().rev().nth(ups).ok_or(None::<Shape>)?.value
         };
-        names.try_fold(base.clone(), |value, name| value.field(name))
+        names.try_fold(base.clone(), |value, name| value.field(name).ok_or(Some(value.shape)))
     }
 
     /// Block parameters stay visible in nested scopes, whatever the `../` depth.
@@ -649,6 +733,9 @@ impl<'t> Analysis<'t> {
         params.find(|(param, _)| *param == name).map(|(_, value)| value)
     }
 }
+
+const JOIN_USAGE: &str = "\"join\" takes a list, a separator and optionally another one before the last name: \
+     {{join next.artists \", \" \" and \"}}";
 
 pub(crate) enum Form {
     Block,
@@ -661,6 +748,7 @@ pub(crate) fn helper(name: &str) -> Option<(Form, RangeInclusive<usize>)> {
     Some(match name {
         "if" | "unless" | "each" | "with" => (Form::Block, 1..=1),
         "upper" | "lower" | "len" => (Form::Inline, 1..=1),
+        "join" => (Form::Inline, 2..=3),
         "not" => (Form::Any, 1..=1),
         "eq" | "ne" | "gt" | "gte" | "lt" | "lte" => (Form::Any, 2..=2),
         "and" | "or" => (Form::Any, 1..=usize::MAX),
@@ -1019,5 +1107,156 @@ mod tests {
         assert_eq!(usage(TemplateKind::Python, "print(1)").unwrap(), all);
         let content = "{{prev.title}}{{next.title}}{{#each upcoming}}{{/each}}{{playlist.name}}{{hour}}{{listeners}}";
         assert_eq!(usage(HBS, content).unwrap(), all);
+    }
+
+    /// The context with these artists of the next song.
+    fn performed_by(artists: &[&str]) -> RenderContext {
+        let mut context = context();
+        context.next.as_mut().unwrap().artists = artists.iter().map(|&name| name.into()).collect();
+        context
+    }
+
+    #[test]
+    fn artists_are_read_one_by_one() {
+        for (content, expected) in [
+            (
+                "{{#each next.artists}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}",
+                "The Northern Line, Ada Blum",
+            ),
+            (
+                "{{#each next.artists}}{{@index}}{{#if @first}}!{{/if}} {{this}} {{../day}} {{/each}}",
+                "0! The Northern Line 26 1 Ada Blum 26",
+            ),
+            (
+                "{{#each next.artists as |name i|}}{{i}} {{name}} {{/each}}",
+                "0 The Northern Line 1 Ada Blum",
+            ),
+            (
+                "{{#with next}}{{#each artists}}{{upper this}} {{/each}}{{/with}}",
+                "THE NORTHERN LINE ADA BLUM",
+            ),
+            (
+                "{{#each upcoming}}{{title}}: {{#each artists}}{{this}}{{#unless @last}} i {{/unless}}{{/each}}. {{/each}}",
+                "Glass & Gold: The Northern Line i Ada Blum. Echo Park: Velvet Static. First Train Home: Oskar Lind.",
+            ),
+            (
+                "{{#each upcoming}}{{#each this.artists}}{{../title}} {{/each}}{{@index}} {{/each}}",
+                "Glass & Gold Glass & Gold 0 Echo Park 1 First Train Home 2",
+            ),
+            (
+                "{{#each playlist.songs as |song|}}{{join song.artists \"+\"}} {{/each}}",
+                "Paper Lanterns Marta Wolna The Northern Line+Ada Blum Velvet Static Oskar Lind",
+            ),
+            ("{{next.artists.[0]}} / {{next.artists.1}}", "The Northern Line / Ada Blum"),
+            ("{{upcoming.[1].artists.[0]}}{{next.artists.[7]}}", "Velvet Static"),
+            ("{{#if next.artists}}{{len next.artists}}{{/if}}", "2"),
+        ] {
+            assert_eq!(say(content), expected, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_song_without_artists_has_an_empty_list() {
+        let mut nothing_follows = context();
+        nothing_follows.next = None;
+        for context in [performed_by(&[]), nothing_follows] {
+            let content = "{{#each next.artists}}{{this}}{{else}}nikt{{/each}} {{#if next.artists}}x{{else}}nikt{{/if}} \
+                           {{join next.artists \", \" \" i \"}}{{next.artists.[0]}}.";
+            assert_eq!(render(content, &context, "pl-PL").unwrap(), "nikt nikt .");
+        }
+    }
+
+    #[test]
+    fn names_are_joined_like_in_speech() {
+        for (names, commas, speech) in [
+            (&["A"][..], "A", "A"),
+            (&[], "", ""),
+            (&["A", "B"], "A, B", "A and B"),
+            (&["A", "B", "C"], "A, B, C", "A, B and C"),
+        ] {
+            let context = performed_by(names);
+            let say = |content| render(content, &context, "en").unwrap();
+            assert_eq!(say("{{join next.artists \", \"}}"), commas);
+            assert_eq!(say("{{join next.artists ', ' ' and '}}"), speech);
+            assert_eq!(say("{{lower (join next.artists \", \" \" and \")}}"), speech.to_lowercase());
+        }
+    }
+
+    #[test]
+    fn mistakes_with_artists_are_explained() {
+        for (content, reasons) in [
+            ("{{next.artists}}", &["\"next.artists\"", "not text", "join"][..]),
+            ("{{upper next.artists}}", &["not text", "each"]),
+            ("{{next.artists.name}}", &["\"next.artists.name\"", "list of names", "no fields"]),
+            ("{{next.artists.length}}", &["\"next.artists.length\"", "\"len\""]),
+            (
+                "{{#each next.artists}}{{this.title}}{{/each}}",
+                &["\"this.title\"", "is a text", "no fields"],
+            ),
+            ("{{#each next.artists}}{{title}}{{/each}}", &["\"title\"", "is a text", "no fields"]),
+            (
+                "{{#each upcoming}}{{#each artists as |name|}}{{name.title}}{{/each}}{{/each}}",
+                &["\"name.title\"", "no fields"],
+            ),
+            (
+                "{{#each next.artists}}{{else}}{{this.nope}}{{/each}}",
+                &["unknown tag \"this.nope\""],
+            ),
+            ("{{#each next.artist}}{{/each}}", &["\"each\" needs a list"]),
+            ("{{#each next.artists}}{{#each ../upcoming}}{{/each}}{{/each}}", &["nested"]),
+            ("{{#each next.artists}}{{#each @root.prev.artists}}{{/each}}{{/each}}", &["nested"]),
+            (
+                "{{join next.title \", \"}}",
+                &["\"join\" needs a list", "\"next.title\" is not one"],
+            ),
+            ("{{join next.title}}", &["\"join\" needs a list", "\"next.title\" is not one"]),
+            ("{{join upcoming \", \"}}", &["\"upcoming\" is not one"]),
+            ("{{join \"A\" \", \"}}", &["its first parameter is not one"]),
+            ("{{join next.artits \", \"}}", &["unknown tag \"next.artits\""]),
+            ("{{join}}", &["\"join\" takes a list, a separator"]),
+            ("{{join next.artists}}", &["\"join\" takes a list, a separator"]),
+            ("{{join next.artists \",\" \"&\" \"!\"}}", &["\"join\" takes a list, a separator"]),
+            (
+                "{{join next.artists \",\" last=\"&\"}}",
+                &["does not know \"last\"", "takes a list"],
+            ),
+            ("{{join next.artists 5}}", &["texts in quotes"]),
+            ("{{#join next.artists \",\"}}{{/join}}", &["cannot be a block"]),
+        ] {
+            let message = problem(content);
+            for reason in reasons {
+                assert!(message.contains(reason), "{content}: {message}");
+            }
+        }
+    }
+
+    /// It would double the text with every level.
+    #[test]
+    fn a_joined_text_cannot_separate_names() {
+        for content in [
+            "{{join next.artists (join next.artists \",\")}}",
+            "{{#with (join next.artists \",\")}}{{join @root.next.artists this}}{{/with}}",
+        ] {
+            assert!(problem(content).contains("texts in quotes"), "{content}");
+        }
+    }
+
+    #[test]
+    fn artists_count_as_their_song() {
+        for content in [
+            "{{join next.artists \", \"}}",
+            "{{next.artists.[0]}}",
+            "{{#each next.artists}}{{this}}{{/each}}",
+        ] {
+            assert_eq!(tags(content), ["next.artists"], "{content}");
+            let expected = Usage {
+                next: true,
+                ..Usage::default()
+            };
+            assert_eq!(usage(HBS, content).unwrap(), expected, "{content}");
+        }
+        assert_eq!(tags("{{#each upcoming}}{{#each artists}}{{this}}{{/each}}{{/each}}"), ["upcoming"]);
+        let playlist = scope(Pregenerate::Playlist, Trigger::Song, Placement::After, false);
+        assert_eq!(conflicts("{{join next.artists \", \"}}", playlist), ["next.artists"]);
     }
 }

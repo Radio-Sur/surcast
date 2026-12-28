@@ -1,5 +1,6 @@
 //! What a running station publishes, from its start to its end.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
@@ -10,7 +11,8 @@ use uuid::Uuid;
 use super::testsupport::{collect, is_documented, Radio};
 use super::{Event, EventBus, EventData, OnAirKind};
 use crate::live::repository::find_broadcasts;
-use crate::stations::handlers::stream::{restore_started_stations, sync_streamer_songs, StationCommand};
+use crate::stations::handlers::stream::{restore_started_stations, stop_stations, sync_streamer_songs, StationCommand};
+use crate::streamer::testsupport::wait_for_async_timeout;
 use crate::test_db::run_with_test_db;
 
 fn types(events: &[std::sync::Arc<Event>]) -> Vec<&'static str> {
@@ -102,6 +104,7 @@ async fn everything_a_station_does_is_published_once_and_in_order() {
         let song = data(&started, "song.changed");
         assert_eq!((&song["title"], &song["song_id"]), (&json!("First"), &json!(radio.songs[0])));
         assert_eq!((&song["album"], &song["playlist_name"]), (&json!("Album"), &json!("Hits")));
+        assert_eq!((&song["artist"], &song["artists"]), (&json!("Band"), &json!(["Band"])));
         assert_eq!((&song["kind"], &song["duration"]), (&json!("song"), &json!(30)));
 
         // Playing already.
@@ -244,6 +247,8 @@ async fn a_show_is_announced_before_its_dj_and_over_before_the_next_song() {
         .fetch_one(db)
         .await
         .unwrap();
+        let recordings = PathBuf::from(&radio.state.config.recordings_dir);
+        radio.state.lifecycle.recordings_dir.set(recordings).unwrap();
         let mut config = radio.state.config.clone();
         config.live_port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let bus = radio.state.services.events.clone();
@@ -279,8 +284,9 @@ async fn a_show_is_announced_before_its_dj_and_over_before_the_next_song() {
             (&on_air["kind"], &on_air["artist"], &on_air["title"]),
             (&json!("live"), &json!("Ana"), &json!(""))
         );
+        assert_eq!(on_air["artists"], json!([]), "a DJ is no artist");
 
-        let broadcast = find_broadcasts(db, radio.station, None, 1, 0).await.unwrap().remove(0);
+        let broadcast = find_broadcasts(db, radio.station, None, None, 1, 0).await.unwrap().remove(0);
         let streamer = radio.state.streamers.lock().unwrap()[&radio.station].clone();
         streamer.set_live_title(broadcast.id, "Morning show".into());
         streamer.set_live_title(broadcast.id, "Morning show".into());
@@ -296,7 +302,7 @@ async fn a_show_is_announced_before_its_dj_and_over_before_the_next_song() {
         assert_eq!(data(&over, "song.changed")["title"], "Second");
 
         // The events say what the API says.
-        let broadcast = find_broadcasts(db, radio.station, None, 1, 0).await.unwrap().remove(0);
+        let broadcast = find_broadcasts(db, radio.station, None, None, 1, 0).await.unwrap().remove(0);
         let show = |rest: Value| {
             let mut show =
                 json!({ "broadcast_id": broadcast.id, "streamer_id": dj, "streamer_name": "Ana", "started_at": broadcast.started_at });
@@ -318,6 +324,48 @@ async fn a_show_is_announced_before_its_dj_and_over_before_the_next_song() {
     .await;
 }
 
+/// The show ends with the server, and its recording is the last news.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_recording_that_the_end_of_the_server_completes_is_announced() {
+    run_with_test_db(async |db| {
+        let db = &db.pool;
+        let radio = Radio::new(db).await;
+        let recordings = PathBuf::from(&radio.state.config.recordings_dir);
+        radio.state.lifecycle.recordings_dir.set(recordings).unwrap();
+        sqlx::query("UPDATE playlists SET record = true").execute(db).await.unwrap();
+        let bus = radio.state.services.events.clone();
+        command(&radio, StationCommand::Start).await;
+        let is_recorded = || async {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM live_broadcasts WHERE recording_path IS NOT NULL)")
+                .fetch_one(db)
+                .await
+                .unwrap()
+        };
+        wait_for_async_timeout(Duration::from_secs(15), "the recording to begin", is_recorded).await;
+
+        let (_, mut events) = bus.subscribe();
+        stop_stations(&radio.state.streamers, &bus).await;
+        let mut last = Vec::new();
+        loop {
+            match events.recv().await {
+                Ok(event) => last.push(event),
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        let types = types(&last);
+        assert_eq!(types.last(), Some(&"recording.ready"), "{types:?}");
+        for silenced in ["mount.disconnected", "station.stopped"] {
+            assert!(!types.contains(&silenced), "{types:?}");
+        }
+        let broadcast = find_broadcasts(db, radio.station, None, None, 1, 0).await.unwrap().remove(0);
+        assert_eq!(data(&last, "recording.ready")["broadcast_id"], json!(broadcast.id));
+        assert!(broadcast.recording.unwrap().available);
+        assert!(radio.state.streamers.lock().unwrap().is_empty());
+    })
+    .await;
+}
+
 #[test]
 fn every_event_is_documented_as_it_is_sent() {
     let (id, now) = (Uuid::new_v4(), chrono::Utc::now());
@@ -328,6 +376,7 @@ fn every_event_is_documented_as_it_is_sent() {
         song_id: id,
         title: text(),
         artist: text(),
+        artists: vec![text(), text()],
         album: text(),
         playlist_name: text(),
         duration: 1,
@@ -357,6 +406,7 @@ fn every_event_is_documented_as_it_is_sent() {
             song_id: id,
             title: text(),
             artist: text(),
+            artists: vec![text()],
         },
         EventData::EmergencyEnded {},
         EventData::LiveStarted {

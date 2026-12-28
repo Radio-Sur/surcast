@@ -17,6 +17,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useSaveSystemSettings, useStorageUsage, useSystemSettings } from "@/hooks/use-system-settings";
 import { formatBytes } from "@/lib/format-bytes";
 import { reportHttpError } from "@/lib/report-error";
+import { ArtistNamesCard } from "@/pages/admin/artist-names-card";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
 import { LoadError } from "@/pages/admin/tts/load-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
@@ -221,7 +222,7 @@ function RetentionForm({ settings }: { settings: SystemSettings }) {
 export function AdminSettingsPage() {
   const { t } = useTranslation("system");
   const { user } = useAuth();
-  const { can } = usePermissions();
+  const { can, isAdmin } = usePermissions();
 
   if (!user) return null;
   if (!can("system.settings")) return <Navigate to="/" replace />;
@@ -230,6 +231,7 @@ export function AdminSettingsPage() {
     <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />
       <Retention />
+      {isAdmin && <ArtistNamesCard />}
     </Box>
   );
 }

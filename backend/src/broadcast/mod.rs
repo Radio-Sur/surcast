@@ -4,10 +4,12 @@
 //! PCM. [`engine`] mixes them into one program at real-time pace, lays clips
 //! over it ([`overlay`], [`deck`]), and [`output`] encodes that program once
 //! per mount and sends it to Icecast.
-//! In between, [`processing`] can pass it through an external program.
+//! In between, [`processing`] can pass it through an external program, and
+//! [`capture`] hands it to the recordings of shows before that.
 //! A broken mount, a stalled song or a lost DJ never stops the others, and
 //! when no song comes at all, [`emergency`] fills the gap.
 
+pub(crate) mod capture;
 pub(crate) mod clip;
 pub(crate) mod deck;
 pub(crate) mod emergency;
@@ -32,6 +34,19 @@ pub const BLOCK_SAMPLES: usize = BLOCK_FRAMES * CHANNELS;
 
 /// A piece of the program without timestamps. Cloning shares the memory.
 pub type PcmBlock = gst::Buffer;
+
+/// Copies interleaved samples.
+pub(crate) fn pcm_block(samples: &[i16]) -> PcmBlock {
+    let mut buffer = gst::Buffer::with_size(size_of_val(samples)).expect("a few kilobytes of memory");
+    {
+        let buffer = buffer.get_mut().expect("not shared yet");
+        let mut bytes = buffer.map_writable().expect("system memory is writable");
+        for (bytes, sample) in bytes.chunks_exact_mut(2).zip(samples) {
+            bytes.copy_from_slice(&sample.to_le_bytes());
+        }
+    }
+    buffer
+}
 
 /// Interleaved samples in `ms` milliseconds.
 pub const fn samples_in_ms(ms: u64) -> usize {

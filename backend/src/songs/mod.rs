@@ -1,4 +1,6 @@
 pub mod analysis;
+pub mod artist_lists;
+pub(crate) mod artists;
 pub mod cover;
 pub mod details;
 pub mod duplicates;

@@ -62,7 +62,7 @@ export function InsertDialog({
   const handleInsert = () => {
     const position: BlockPosition = {
       ...(item && { queue_item_id: item.id, placement: playback.placement }),
-      ...(mode !== "insert" && formToPlayback(playback)),
+      ...(mode !== "insert" ? formToPlayback(playback) : playback.keep_in_recordings && { keep_in_recordings: true }),
     };
     const callbacks = {
       onSuccess: onClose,

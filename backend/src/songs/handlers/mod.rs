@@ -1,3 +1,4 @@
+pub mod artists;
 pub mod assign;
 pub mod create;
 pub mod crud;

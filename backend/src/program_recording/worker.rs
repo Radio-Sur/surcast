@@ -4,9 +4,8 @@
 //! Every block carries the time at which it was on air, so files are cut at
 //! the right place even while the disk is behind.
 
-use std::fmt;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,13 +21,11 @@ use super::models::{ProgramFile, ProgramSettings, ProgramState};
 use super::{files, repository};
 use crate::broadcast::output::Backoff;
 use crate::broadcast::PcmBlock;
-use crate::live::recorder::Recorder;
+use crate::live::recorder::{check_space, free_bytes, FreeBytes, Problem, Recorder};
 
 const BLOCK_MS: i64 = 20;
 /// 10 s: how far the disk may be behind before blocks are dropped.
 const QUEUE_BLOCKS: usize = 500;
-/// PostgreSQL and the broadcast itself may need the same disk.
-const MIN_FREE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How often the disk is checked, while recording and while it is too full.
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// The longest wait before another attempt after a failure.
@@ -87,23 +84,6 @@ pub(crate) struct Report {
     pub(super) error: Option<String>,
 }
 
-/// Why nothing is recorded.
-enum Problem {
-    LowSpace,
-    Failed(String),
-}
-
-impl fmt::Display for Problem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::LowSpace => f.write_str("low_space: less than 1 GB is free on the disk of the recordings"),
-            Self::Failed(reason) => write!(f, "failed: {reason}"),
-        }
-    }
-}
-
-type FreeBytes = Arc<dyn Fn(&Path) -> Result<u64, String> + Send + Sync>;
-
 struct Disk {
     free_bytes: FreeBytes,
     check_interval: Duration,
@@ -112,7 +92,7 @@ struct Disk {
 impl Default for Disk {
     fn default() -> Self {
         Self {
-            free_bytes: Arc::new(|path: &Path| crate::backups::free_bytes(path).map_err(|error| error.to_string())),
+            free_bytes: free_bytes(),
             check_interval: CHECK_INTERVAL,
         }
     }
@@ -440,19 +420,6 @@ impl Worker {
     }
 }
 
-async fn check_space(free_bytes: FreeBytes, root: PathBuf) -> Result<(), Problem> {
-    let checked = tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(&root).map_err(|error| format!("cannot create the recordings folder: {error}"))?;
-        free_bytes(root.as_path())
-    })
-    .await;
-    match checked.unwrap_or_else(|error| Err(error.to_string())) {
-        Ok(free) if free < MIN_FREE_BYTES => Err(Problem::LowSpace),
-        Ok(_) => Ok(()),
-        Err(reason) => Err(Problem::Failed(reason)),
-    }
-}
-
 fn local(moment: DateTime<Utc>) -> DateTime<FixedOffset> {
     moment.with_timezone(&Local).fixed_offset()
 }
@@ -476,6 +443,7 @@ fn crosses_cut(before: DateTime<FixedOffset>, now: DateTime<FixedOffset>, minute
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::sync::atomic::AtomicU64;
 
     use chrono::TimeZone;
@@ -484,6 +452,7 @@ mod tests {
     use crate::broadcast::format::AudioFormat;
     use crate::broadcast::BLOCK_SAMPLES;
     use crate::events::testsupport::{station, user};
+    use crate::live::recorder::MIN_FREE_BYTES;
     use crate::live::testsupport::{duration_of, tone};
 
     fn at(text: &str) -> DateTime<FixedOffset> {

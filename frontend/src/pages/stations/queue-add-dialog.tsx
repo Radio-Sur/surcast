@@ -27,6 +27,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fmt } from "@/components/queue";
 import { SongCover } from "@/components/song-cover";
+import { artistEntries, artistKey } from "@/lib/artists";
 import type { AlbumSelector, StationSong } from "@/types";
 
 const PER_PAGE = 15;
@@ -42,23 +43,26 @@ interface ArtistGroup {
   albums: AlbumGroup[];
 }
 
+/** A song by several artists is in the group of each. */
 function buildArtistGroups(songs: StationSong[]): ArtistGroup[] {
   const map = new Map<string, ArtistGroup>();
   for (const song of songs) {
-    const artist = song.artist || "";
-    let group = map.get(artist);
-    if (!group) {
-      group = { name: artist, songs: [], albums: [] };
-      map.set(artist, group);
-    }
-    group.songs.push(song);
     const album = song.album || "";
-    let albumGroup = group.albums.find((a) => a.album === album);
-    if (!albumGroup) {
-      albumGroup = { album, songs: [] };
-      group.albums.push(albumGroup);
+    for (const name of artistEntries(song)) {
+      const key = artistKey(name);
+      let group = map.get(key);
+      if (!group) {
+        group = { name, songs: [], albums: [] };
+        map.set(key, group);
+      }
+      group.songs.push(song);
+      let albumGroup = group.albums.find((a) => a.album === album);
+      if (!albumGroup) {
+        albumGroup = { album, songs: [] };
+        group.albums.push(albumGroup);
+      }
+      albumGroup.songs.push(song);
     }
-    albumGroup.songs.push(song);
   }
   return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -102,31 +106,9 @@ export function QueueAddDialog({
     return librarySongs.filter((s) => s.title.toLowerCase().includes(query) || s.album.toLowerCase().includes(query));
   }, [librarySongs, query]);
 
-  const artistSongCount = useCallback(
-    (name: string) => {
-      const g = artistGroups.find((x) => x.name === name);
-      return g ? g.songs.length : 0;
-    },
-    [artistGroups],
-  );
-
-  const albumSongCount = useCallback(
-    (artist: string, album: string) => {
-      const g = artistGroups.find((x) => x.name === artist);
-      return g ? (g.albums.find((a) => a.album === album)?.songs.length ?? 0) : 0;
-    },
-    [artistGroups],
-  );
-
-  const totalSongCount = useMemo(() => {
-    let n = selectedIds.size;
-    for (const name of selectedArtists) n += artistSongCount(name);
-    for (const sel of selectedAlbums) n += albumSongCount(sel.artist, sel.album);
-    return n;
-  }, [selectedIds, selectedArtists, selectedAlbums, artistSongCount, albumSongCount]);
-
   const totalSelectedCount = selectedIds.size + selectedArtists.size + selectedAlbums.size;
 
+  /** Each song once, also when it was chosen through several of its artists. */
   const selectedSongIds = useMemo(() => {
     const ids = new Set(selectedIds);
     for (const name of selectedArtists) {
@@ -140,8 +122,9 @@ export function QueueAddDialog({
         if (ag) for (const s of ag.songs) ids.add(s.song_id);
       }
     }
-    return Array.from(ids);
+    return ids;
   }, [selectedIds, selectedArtists, selectedAlbums, artistGroups]);
+  const totalSongCount = selectedSongIds.size;
 
   const selectedSongs = useMemo(
     () => librarySongs.filter((s) => selectedIds.has(s.song_id)),
@@ -190,26 +173,6 @@ export function QueueAddDialog({
     return false;
   };
 
-  const isArtistIndeterminate = (name: string) => {
-    if (isArtistSelected(name)) return false;
-    const g = artistGroups.find((x) => x.name === name);
-    if (!g) return false;
-    if (g.albums.some((ag) => isAlbumSelected(name, ag.album))) return true;
-    const anySelected = g.songs.some((s) => selectedIds.has(s.song_id));
-    const allSelected = g.songs.every((s) => selectedIds.has(s.song_id));
-    return anySelected && !allSelected;
-  };
-
-  const isAlbumIndeterminate = (artist: string, album: string) => {
-    if (isAlbumSelected(artist, album)) return false;
-    const g = artistGroups.find((x) => x.name === artist);
-    const ag = g?.albums.find((a) => a.album === album);
-    if (!ag || ag.songs.length === 0) return false;
-    const anySelected = ag.songs.some((s) => selectedIds.has(s.song_id));
-    const allSelected = ag.songs.every((s) => selectedIds.has(s.song_id));
-    return anySelected && !allSelected;
-  };
-
   const toggleAlbumExpanded = (artistAndAlbum: string) => {
     setExpandedAlbums((prev) => {
       const next = new Set(prev);
@@ -247,9 +210,9 @@ export function QueueAddDialog({
   };
 
   const handleAdd = async () => {
-    if (selectedSongIds.length === 0) return;
+    if (selectedSongIds.size === 0) return;
     try {
-      await onAdd(selectedSongIds);
+      await onAdd(Array.from(selectedSongIds));
       resetState();
     } catch {
       // error handled by parent
@@ -304,7 +267,9 @@ export function QueueAddDialog({
                       <Checkbox
                         edge="start"
                         checked={isArtistSelected(artist.name)}
-                        indeterminate={isArtistIndeterminate(artist.name)}
+                        indeterminate={
+                          !isArtistSelected(artist.name) && artist.songs.some((s) => selectedSongIds.has(s.song_id))
+                        }
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleArtist(artist.name);
@@ -353,7 +318,11 @@ export function QueueAddDialog({
                                   size="small"
                                   edge="start"
                                   checked={isArtistSelected(artist.name) || isAlbumSelected(artist.name, album.album)}
-                                  indeterminate={isAlbumIndeterminate(artist.name, album.album)}
+                                  indeterminate={
+                                    !isArtistSelected(artist.name) &&
+                                    !isAlbumSelected(artist.name, album.album) &&
+                                    album.songs.some((s) => selectedSongIds.has(s.song_id))
+                                  }
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     toggleAlbumSelector({ artist: artist.name, album: album.album });
@@ -405,11 +374,7 @@ export function QueueAddDialog({
                                         <Checkbox
                                           size="small"
                                           edge="start"
-                                          checked={
-                                            selectedIds.has(song.song_id) ||
-                                            isArtistSelected(song.artist) ||
-                                            isAlbumSelected(song.artist, song.album)
-                                          }
+                                          checked={selectedSongIds.has(song.song_id)}
                                           tabIndex={-1}
                                           disableRipple
                                         />
@@ -471,7 +436,7 @@ export function QueueAddDialog({
                         <Checkbox
                           size="small"
                           edge="start"
-                          checked={selectedIds.has(song.song_id)}
+                          checked={selectedSongIds.has(song.song_id)}
                           tabIndex={-1}
                           disableRipple
                         />
@@ -589,7 +554,7 @@ export function QueueAddDialog({
         <Button onClick={handleClose} disabled={isPending}>
           {t("common:cancel")}
         </Button>
-        <Button variant="contained" onClick={handleAdd} disabled={selectedSongIds.length === 0 || isPending}>
+        <Button variant="contained" onClick={handleAdd} disabled={totalSongCount === 0 || isPending}>
           {isPending && <CircularProgress size={16} sx={{ mr: 1 }} />}
           {isPending ? t("common:adding") : t("stations:queue_add_dialog_button", { count: totalSongCount })}
         </Button>

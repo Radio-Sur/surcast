@@ -10,6 +10,7 @@ const mockSong: QueueItem = {
   position: 0,
   title: "Test Song",
   artist: "Test Artist",
+  artists: ["Test Artist"],
   album: "Test Album",
   duration: 200,
   has_cover: false,

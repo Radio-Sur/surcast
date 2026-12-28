@@ -49,6 +49,22 @@ impl Station {
             .unwrap()
     }
 
+    /// A song of the library with a list of artists.
+    async fn credited(&self, title: &str, artists: &[&str]) {
+        sqlx::query(
+            "WITH song AS (
+                 INSERT INTO songs (title, artist, artists, artists_source, duration, file_path)
+                 VALUES ($1, array_to_string($2::text[], ' / '), $2::text[], 'manual', 600, $1) RETURNING id)
+             INSERT INTO station_songs (station_id, song_id) SELECT $3, id FROM song",
+        )
+        .bind(title)
+        .bind(artists)
+        .bind(self.id)
+        .execute(&self.db)
+        .await
+        .unwrap();
+    }
+
     async fn library(&self, titles: &str) {
         for title in titles.split_whitespace() {
             let song = self.song(title, "").await;
@@ -307,6 +323,114 @@ async fn artists_are_kept_apart_in_the_queue(db: PgPool) {
     // Impossible to keep, but the station plays on.
     station.set("artist_separation_minutes = 600, song_separation_minutes = 600").await;
     station.play(20).await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn neighbours_never_share_an_artist_while_another_song_is_left(db: PgPool) {
+    let station = Station::new(db.clone(), 2).await;
+    // Next to each of them fit at least two others.
+    let songs: [(&str, &[&str]); 7] = [
+        ("1", &["Oliver Heldens", "Hi-Lo"]),
+        ("2", &["Hi-Lo"]),
+        ("3", &["HI-LO", "Reinier Zonneveld"]),
+        ("4", &["Oliver Heldens"]),
+        ("5", &["Becky Hill", "oliver heldens "]),
+        ("6", &["Reinier Zonneveld"]),
+        ("7", &["Becky Hill"]),
+    ];
+    for (title, artists) in songs {
+        station.credited(title, artists).await;
+    }
+    let artists = |title: &str| -> Vec<String> {
+        let (_, artists) = songs.iter().find(|(other, _)| *other == title).unwrap();
+        artists.iter().map(|artist| artist.trim().to_lowercase()).collect()
+    };
+    for rule in [
+        // Longer than one song, shorter than two.
+        "artist_separation_minutes = 15, avoid_artist_repeat = false",
+        "artist_separation_minutes = 0, avoid_artist_repeat = true, min_song_gap = 1",
+    ] {
+        for mode in ["random", "oldest", "sequential", "reverse"] {
+            sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+            station.set(&format!("{rule}, mode = '{mode}'")).await;
+            let played = station.play(12).await;
+            for pair in played.windows(2) {
+                let before = artists(&pair[0]);
+                let shared = artists(&pair[1]).into_iter().any(|artist| before.contains(&artist));
+                assert!(!shared, "{rule} {mode}: {played:?}");
+            }
+        }
+
+        // A round comes first: they only meet when nothing else is left of it.
+        sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+        sqlx::query("DELETE FROM station_shuffle_played").execute(&db).await.unwrap();
+        station.set(&format!("{rule}, mode = 'shuffle'")).await;
+        let played = station.play(songs.len()).await;
+        assert_eq!(sorted(&played), ["1", "2", "3", "4", "5", "6", "7"]);
+        for turn in 1..played.len() {
+            let before = artists(&played[turn - 1]);
+            let shares = |title: &String| artists(title).iter().any(|artist| before.contains(artist));
+            assert!(
+                !shares(&played[turn]) || played[turn..].iter().all(shares),
+                "{rule}, turn {turn}: {played:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_main_artist_is_kept_apart_longest_also_from_old_history(db: PgPool) {
+    let station = Station::new(db.clone(), 1).await;
+    station.credited("first", &["Ana", "Zed"]).await;
+    station.credited("second", &["Zed", "Ana"]).await;
+    station.credited("third", &["Zed", "Bob", "Ana"]).await;
+    // From before there were lists.
+    sqlx::query(
+        "INSERT INTO play_history (station_id, kind, title, artist, started_at, ended_at)
+         VALUES ($1, 'song', 'Old', 'ANA', NOW() - INTERVAL '50 minutes', NOW())",
+    )
+    .bind(station.id)
+    .execute(&db)
+    .await
+    .unwrap();
+    station.set("artist_separation_minutes = 600").await;
+    for expected in ["third", "second", "first"] {
+        for mode in ["random", "shuffle", "oldest", "sequential", "reverse"] {
+            sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+            sqlx::query("DELETE FROM station_shuffle_played").execute(&db).await.unwrap();
+            station.set(&format!("mode = '{mode}'")).await;
+            assert_eq!(station.play(1).await, [expected], "{mode}");
+        }
+        sqlx::query("DELETE FROM station_songs WHERE song_id = (SELECT id FROM songs WHERE title = $1)")
+            .bind(expected)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn the_play_history_counts_with_all_artists_in_any_order(db: PgPool) {
+    let station = Station::new(db.clone(), 1).await;
+    station.credited("hello ", &["BOB", "Ana"]).await;
+    station.credited("z", &["Cid"]).await;
+    sqlx::query(
+        "INSERT INTO play_history (station_id, kind, title, artist, artists, started_at, ended_at)
+         VALUES ($1, 'song', 'Hello', 'Ana / Bob', ARRAY['Ana', 'Bob'], NOW() - INTERVAL '50 minutes', NOW())",
+    )
+    .bind(station.id)
+    .execute(&db)
+    .await
+    .unwrap();
+    // It is the same song.
+    station.set("song_separation_minutes = 55, mode = 'sequential'").await;
+    assert_eq!(station.play(1).await, ["z"]);
+
+    // Another one, by the second artist alone.
+    station.credited("a", &["Bob"]).await;
+    station.set("song_separation_minutes = 0, artist_separation_minutes = 55").await;
+    sqlx::query("DELETE FROM station_queue").execute(&db).await.unwrap();
+    assert_eq!(station.play(1).await, ["z"]);
 }
 
 #[sqlx::test(migrations = "./migrations")]

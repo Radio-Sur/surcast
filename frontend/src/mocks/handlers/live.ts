@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { fakeStreamer } from "@/mocks/data";
-import type { Broadcast, LiveSettings, SaveLiveSettings, SaveStreamer, Streamer } from "@/types/live";
+import type { Broadcast, LiveSettings, SaveLiveSettings, SaveStreamer, Streamer, Tracklist } from "@/types/live";
 
 const initialSettings: LiveSettings = {
   enabled: false,
@@ -19,11 +19,13 @@ const initialSettings: LiveSettings = {
 let settings = initialSettings;
 let streamers: Streamer[] = [];
 let broadcasts: Broadcast[] = [];
+let tracklists: Record<string, Tracklist> = {};
 
 export function resetLiveState() {
   settings = initialSettings;
   streamers = [];
   broadcasts = [];
+  tracklists = {};
 }
 
 export function seedStreamers(...seeded: Streamer[]) {
@@ -32,6 +34,10 @@ export function seedStreamers(...seeded: Streamer[]) {
 
 export function seedBroadcasts(...seeded: Broadcast[]) {
   broadcasts = seeded;
+}
+
+export function seedTracklist(broadcastId: string, tracklist: Tracklist) {
+  tracklists[broadcastId] = tracklist;
 }
 
 const taken = () => HttpResponse.json({ code: "STREAMER_USERNAME_TAKEN", error: "taken" }, { status: 409 });
@@ -76,13 +82,21 @@ export const liveHandlers = [
     const page = Number(query.get("page") ?? 1);
     const perPage = Number(query.get("per_page") ?? 20);
     const streamer = query.get("streamer_id");
-    const found = broadcasts.filter((b) => !streamer || b.streamer_id === streamer);
+    const kind = query.get("kind");
+    const found = broadcasts.filter((b) => (!streamer || b.streamer_id === streamer) && (!kind || b.kind === kind));
     return HttpResponse.json({
       broadcasts: found.slice((page - 1) * perPage, page * perPage),
       total: found.length,
       page,
       per_page: perPage,
     });
+  }),
+
+  http.get("/api/stations/:id/broadcasts/:broadcastId/tracklist", ({ params }) => {
+    const tracklist = tracklists[params.broadcastId as string];
+    return tracklist
+      ? HttpResponse.json(tracklist)
+      : HttpResponse.json({ code: "TRACKLIST_NOT_KEPT", error: "No track list" }, { status: 404 });
   }),
 
   http.delete("/api/stations/:id/broadcasts/:broadcastId/recording", ({ params }) => {

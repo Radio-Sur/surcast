@@ -211,13 +211,23 @@ pub struct BreakSettings {
     /// 0 = Monday; empty = every day.
     #[serde(default)]
     pub days: Vec<i16>,
-    /// With the opening and the closing.
+    /// With the opening and the closing. Speech counts with its expected
+    /// length.
     pub max_seconds: i32,
+    /// The jingle and the speech of each side; either can be alone. The
+    /// jingles are the outer rows.
     pub opening_set_id: Option<Uuid>,
+    pub opening_template_id: Option<Uuid>,
+    pub closing_template_id: Option<Uuid>,
     pub closing_set_id: Option<Uuid>,
 }
 
 impl BreakSettings {
+    /// The templates of the opening and the closing.
+    pub(super) fn template_ids(&self) -> impl Iterator<Item = Uuid> {
+        self.opening_template_id.into_iter().chain(self.closing_template_id)
+    }
+
     pub(super) fn normalize(&mut self) -> Result<(), String> {
         trim(&mut self.name);
         if self.name.chars().count() > MAX_NAME_CHARS {

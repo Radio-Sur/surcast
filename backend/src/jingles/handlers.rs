@@ -61,7 +61,7 @@ pub async fn update_set(
     let mut tx = begin_queue_change(&state.db, station_id).await?;
     repository::update_set(&mut tx, station_id, set_id, &request).await?;
     tx.commit().await.db_error("failed to commit a jingle set")?;
-    // Queued jingles show the name of the set and follow `show_title`.
+    // Queued jingles show the name of the set and follow its other settings.
     sync_station(&state, station_id).await?;
     Ok(Json(repository::find_set(&state.db, station_id, set_id).await?))
 }
@@ -279,4 +279,67 @@ pub async fn delete_rule(State(state): State<AppState>, Path((station, rule_id))
     tx.commit().await.db_error("failed to commit the deletion of a jingle rule")?;
     sync_station(&state, station_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::blocks::models::PlaySettings;
+    use crate::events::testsupport::{state, station, user};
+    use crate::stations::handlers::stream::tests::recording_streamer;
+    use crate::streamer::testsupport::RecordingPipeline;
+    use crate::test_db::run_with_test_db;
+
+    #[tokio::test]
+    async fn what_a_running_station_has_queued_follows_the_mark_of_its_set() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let state = state(db, "/tmp");
+            let station_id = station(db, "Radio", user(db, "owner", "user").await).await;
+            let set_id: Uuid = sqlx::query_scalar(
+                "WITH jingles AS (INSERT INTO station_jingle_sets (station_id, name) VALUES ($1, 'Idents') RETURNING id)
+                 INSERT INTO station_jingles (set_id, name, file_path, duration_ms) SELECT id, 'J', '/dev/null', 4000 FROM jingles
+                 RETURNING set_id",
+            )
+            .bind(station_id)
+            .fetch_one(db)
+            .await
+            .unwrap();
+            let (streamer, _keepalive) = recording_streamer(db, station_id, Arc::new(RecordingPipeline::new())).await;
+            state.streamers.lock().unwrap().insert(station_id, streamer.clone());
+            let mut queued = Vec::new();
+            for _ in 0..2 {
+                let request = QueueJingleRequest {
+                    jingle_id: None,
+                    set_id: Some(set_id),
+                    queue_item_id: None,
+                    placement: None,
+                    play: PlaySettings::default(),
+                };
+                let (_, Json(block)) = queue_jingle(State(state.clone()), Path(station_id.to_string()), Json(request))
+                    .await
+                    .unwrap();
+                queued.push(block.id);
+            }
+            streamer.play().await.unwrap();
+            let is_kept = || streamer.song_info(queued[1]).unwrap().keep_in_recordings;
+            assert!(!is_kept());
+
+            let request = SaveSetRequest {
+                name: "Idents".into(),
+                playback_order: PlaybackOrder::Shuffle,
+                show_title: false,
+                keep_in_recordings: true,
+            };
+            let Json(saved) = update_set(State(state.clone()), Path((station_id.to_string(), set_id)), Json(request))
+                .await
+                .unwrap();
+            assert!(saved.keep_in_recordings);
+            assert!(is_kept());
+            streamer.shutdown().await;
+        })
+        .await;
+    }
 }

@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::service::auto_fill::lock_station_queue;
 use crate::scheduling::validity::Validity;
+use crate::songs::artists::{artists_sql, by_artist_sql};
 use crate::songs::models::*;
 use crate::stations::queue_repo;
 use crate::util::{contains_pattern, escape_like};
@@ -15,6 +16,19 @@ pub async fn find_all_songs(db: &PgPool) -> Result<Vec<Song>, AppError> {
         .db_error("failed to list songs")
 }
 
+/// Part of any text in `$1`, an artist in `$2` and an album in `$3`.
+fn search_condition(artist: Option<&str>) -> String {
+    // On its own instead of `$2 IS NULL OR`, so that every plan has an index.
+    let by_artist = match artist {
+        Some(_) => by_artist_sql("songs", "$2"),
+        None => "$2::text IS NULL".into(),
+    };
+    format!(
+        "($1::text IS NULL OR title ILIKE $1 OR artist ILIKE $1 OR album ILIKE $1 OR array_to_string(artists, ' / ') ILIKE $1)
+         AND {by_artist} AND ($3::text IS NULL OR album ILIKE $3)"
+    )
+}
+
 pub async fn find_songs_search(
     db: &PgPool,
     q: Option<&str>,
@@ -23,16 +37,12 @@ pub async fn find_songs_search(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<Song>, AppError> {
-    sqlx::query_as::<_, Song>(
-        r#"SELECT * FROM songs
-           WHERE ($1::text IS NULL OR title ILIKE $1 OR artist ILIKE $1 OR album ILIKE $1)
-             AND ($2::text IS NULL OR artist ILIKE $2)
-             AND ($3::text IS NULL OR album ILIKE $3)
-           ORDER BY artist, album, title
-           LIMIT $4 OFFSET $5"#,
-    )
+    sqlx::query_as::<_, Song>(&format!(
+        "SELECT * FROM songs WHERE {} ORDER BY artist, album, title LIMIT $4 OFFSET $5",
+        search_condition(artist)
+    ))
     .bind(contains_pattern(q))
-    .bind(artist.map(escape_like))
+    .bind(artist)
     .bind(album.map(escape_like))
     .bind(limit)
     .bind(offset)
@@ -42,32 +52,37 @@ pub async fn find_songs_search(
 }
 
 pub async fn count_songs_search(db: &PgPool, q: Option<&str>, artist: Option<&str>, album: Option<&str>) -> Result<i64, AppError> {
-    let count: (i64,) = sqlx::query_as(
-        r#"SELECT COUNT(*) FROM songs
-           WHERE ($1::text IS NULL OR title ILIKE $1 OR artist ILIKE $1 OR album ILIKE $1)
-             AND ($2::text IS NULL OR artist ILIKE $2)
-             AND ($3::text IS NULL OR album ILIKE $3)"#,
-    )
-    .bind(contains_pattern(q))
-    .bind(artist.map(escape_like))
-    .bind(album.map(escape_like))
-    .fetch_one(db)
-    .await
-    .db_error("failed to count songs")?;
+    let count: (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM songs WHERE {}", search_condition(artist)))
+        .bind(contains_pattern(q))
+        .bind(artist)
+        .bind(album.map(escape_like))
+        .fetch_one(db)
+        .await
+        .db_error("failed to count songs")?;
     Ok(count.0)
 }
 
-pub async fn find_artists(db: &PgPool, q: Option<&str>, limit: i64, offset: i64) -> Result<Vec<ArtistEntry>, AppError> {
-    sqlx::query_as::<_, (String, i64, i64)>(
-        r#"SELECT artist,
-                  COUNT(DISTINCT album) as album_count,
-                  COUNT(*) as song_count
-           FROM songs
-           WHERE ($1::text IS NULL OR artist ILIKE $1)
-           GROUP BY artist
-           ORDER BY artist
-           LIMIT $2 OFFSET $3"#,
+/// Every song `s` once for each of its artists, whose name is `entry.name`.
+/// Songs without any have an empty one.
+fn artist_entries() -> String {
+    format!(
+        "songs s CROSS JOIN LATERAL unnest(COALESCE(NULLIF({}, '{{}}'), ARRAY[''])) AS entry(name)",
+        artists_sql("s")
     )
+}
+
+/// One entry for each artist, in the most common spelling, with every song
+/// they take part in.
+pub async fn find_artists(db: &PgPool, q: Option<&str>, limit: i64, offset: i64) -> Result<Vec<ArtistEntry>, AppError> {
+    sqlx::query_as::<_, (String, i64, i64)>(&format!(
+        "SELECT mode() WITHIN GROUP (ORDER BY entry.name), COUNT(DISTINCT s.album), COUNT(*)
+         FROM {entries}
+         WHERE ($1::text IS NULL OR entry.name ILIKE $1)
+         GROUP BY lower(entry.name)
+         ORDER BY lower(entry.name)
+         LIMIT $2 OFFSET $3",
+        entries = artist_entries(),
+    ))
     .bind(contains_pattern(q))
     .bind(limit)
     .bind(offset)
@@ -86,10 +101,10 @@ pub async fn find_artists(db: &PgPool, q: Option<&str>, limit: i64, offset: i64)
 }
 
 pub async fn count_artists(db: &PgPool, q: Option<&str>) -> Result<i64, AppError> {
-    let count: (i64,) = sqlx::query_as(
-        r#"SELECT COUNT(DISTINCT artist) FROM songs
-           WHERE ($1::text IS NULL OR artist ILIKE $1)"#,
-    )
+    let count: (i64,) = sqlx::query_as(&format!(
+        "SELECT COUNT(DISTINCT lower(entry.name)) FROM {} WHERE ($1::text IS NULL OR entry.name ILIKE $1)",
+        artist_entries()
+    ))
     .bind(contains_pattern(q))
     .fetch_one(db)
     .await
@@ -103,17 +118,18 @@ pub async fn find_song_ids_by_artist_album(
     artist: Option<&str>,
     album: Option<&str>,
 ) -> Result<Vec<Uuid>, AppError> {
-    let rows: Vec<(Uuid,)> = sqlx::query_as(
+    let rows: Vec<(Uuid,)> = sqlx::query_as(&format!(
         r#"SELECT s.id FROM songs s
            WHERE s.id NOT IN (
                SELECT song_id FROM playlist_songs WHERE playlist_id = $1
            )
-           AND ($2::text IS NULL OR s.artist ILIKE $2)
+           AND ($2::text IS NULL OR {})
            AND ($3::text IS NULL OR s.album ILIKE $3)
            ORDER BY s.artist, s.album, s.title"#,
-    )
+        by_artist_sql("s", "$2")
+    ))
     .bind(playlist_id)
-    .bind(artist.map(escape_like))
+    .bind(artist)
     .bind(album.map(escape_like))
     .fetch_all(db)
     .await
@@ -129,6 +145,12 @@ pub async fn find_song_by_id(db: &PgPool, id: Uuid) -> Result<Option<Song>, AppE
         .db_error("failed to find song")
 }
 
+/// Whether `$2` is the credit a song has already. Spaces around it do not make
+/// it another one.
+const SAME_CREDIT: &str = r"btrim(artist, E' \t\r\n\u00a0\u3000') = btrim($2::text, E' \t\r\n\u00a0\u3000')";
+
+/// With another credit the list of artists becomes pending, see
+/// [`crate::songs::artist_lists`].
 pub async fn update_song_fields(
     db: &PgPool,
     id: Uuid,
@@ -138,10 +160,12 @@ pub async fn update_song_fields(
     duration: i32,
     validity: Validity,
 ) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE songs SET title = $1, artist = $2, album = $3, duration = $4, valid_from = $6, valid_until = $7, updated_at = NOW()
+    sqlx::query(&format!(
+        "UPDATE songs SET title = $1, artist = $2, album = $3, duration = $4, valid_from = $6, valid_until = $7, updated_at = NOW(),
+             artists = CASE WHEN {SAME_CREDIT} THEN artists ELSE '{{}}' END,
+             artists_source = CASE WHEN {SAME_CREDIT} THEN artists_source ELSE 'pending' END
          WHERE id = $5",
-    )
+    ))
     .bind(title)
     .bind(artist)
     .bind(album)
@@ -391,15 +415,15 @@ pub async fn count_songs_by_selectors(
     album_names: &[String],
     exclude_ids: &[Uuid],
 ) -> Result<i64, AppError> {
-    let result: (i64,) = sqlx::query_as(
+    let result: (i64,) = sqlx::query_as(&format!(
         r#"SELECT COUNT(*) FROM (
-            SELECT id FROM songs WHERE artist = ANY($1::text[])
+            SELECT s.id FROM unnest($1::text[]) AS a(artist) JOIN songs s ON {by_artist}
             UNION
-            SELECT s.id FROM songs s
-            JOIN unnest($2::text[], $3::text[]) AS a(artist, album) ON s.artist = a.artist AND s.album = a.album
+            SELECT s.id FROM unnest($2::text[], $3::text[]) AS a(artist, album) JOIN songs s ON s.album = a.album AND {by_artist}
         ) sub
         WHERE id <> ALL($4::uuid[])"#,
-    )
+        by_artist = by_artist_sql("s", "a.artist"),
+    ))
     .bind(artist_names)
     .bind(album_artists)
     .bind(album_names)
@@ -451,7 +475,8 @@ pub async fn update_song_path(db: &PgPool, id: Uuid, file_path: &str, file_size:
 
 /// Re-imports a file that changed in place: fresh metadata, new hash and a
 /// cleared analysis (recomputed when the song reaches a queue). Also clears
-/// the missing flag — the file is back.
+/// the missing flag — the file is back. The list of artists becomes pending,
+/// unless it was made by hand for the same credit.
 #[allow(clippy::too_many_arguments)]
 pub async fn refresh_song_file(
     db: &PgPool,
@@ -465,14 +490,16 @@ pub async fn refresh_song_file(
     audio_hash: Option<String>,
     has_cover: bool,
 ) -> Result<(), AppError> {
-    sqlx::query(
+    sqlx::query(&format!(
         "UPDATE songs SET title = $1, artist = $2, album = $3, duration = $4, file_size = $5, mime_type = $6,
          audio_hash = $7, has_cover = $8,
          cue_in = 0, cue_out = 0, cross_start_next = 0,
          loudness = NULL, loudness_range = NULL, true_peak = NULL, true_peak_db = NULL, amplify = NULL,
          sustained_ending = false, longtail = false, analyzed_at = NULL,
+         artists = CASE WHEN artists_source = 'manual' AND {SAME_CREDIT} THEN artists ELSE '{{}}' END,
+         artists_source = CASE WHEN artists_source = 'manual' AND {SAME_CREDIT} THEN 'manual' ELSE 'pending' END,
          missing_since = NULL, updated_at = NOW() WHERE id = $9",
-    )
+    ))
     .bind(title)
     .bind(artist)
     .bind(album)

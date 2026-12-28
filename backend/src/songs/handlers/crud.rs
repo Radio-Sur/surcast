@@ -21,6 +21,7 @@ use crate::config::Config;
 use crate::errors::AppError;
 use crate::errors::DbResult;
 use crate::scheduling::validity;
+use crate::songs::artist_lists;
 use crate::songs::models::*;
 use crate::songs::repository;
 use crate::stations::handlers::{sync_station_queues, StationLifecycleLocks};
@@ -145,6 +146,7 @@ pub async fn get_song(
 pub async fn update_song(
     Extension(access): Extension<Arc<Access>>,
     State(db): State<PgPool>,
+    State(config): State<Config>,
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateSongRequest>,
 ) -> Result<Json<SongResponse>, AppError> {
@@ -152,6 +154,8 @@ pub async fn update_song(
         .await?
         .ok_or_else(|| AppError::not_found("Song not found".into()))?;
 
+    let artists = req.artists.as_deref().map(artist_lists::check_list).transpose()?;
+    let is_same_credit = req.artist.as_ref().is_none_or(|artist| artist.trim() == song.artist.trim());
     let title = req.title.unwrap_or(song.title);
     let artist = req.artist.unwrap_or(song.artist);
     let album = req.album.unwrap_or(song.album);
@@ -161,6 +165,16 @@ pub async fn update_song(
     dates.check().map_err(validity::invalid)?;
 
     repository::update_song_fields(&db, id, &title, &artist, &album, duration, dates).await?;
+    match artists {
+        Some(artists) if !artists.is_empty() => artist_lists::set_by_hand(&db, id, &artists).await?,
+        // Not from the file, which may still have the list that is given up.
+        Some(_) => artist_lists::split_credit(&db, id).await?,
+        None => {
+            // Of a credit somebody just wrote, the file knows nothing.
+            let music_dir = is_same_credit.then_some(config.music_dir.as_str());
+            artist_lists::settle(&db, music_dir, id).await?;
+        }
+    }
 
     let updated = repository::find_song_by_id(&db, id).await?.ok_or_else(|| {
         tracing::error!("Update succeeded but fetch returned None");

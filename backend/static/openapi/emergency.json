@@ -120,6 +120,7 @@
           "song_id",
           "title",
           "artist",
+          "artists",
           "album",
           "duration",
           "has_cover",
@@ -135,6 +136,13 @@
           },
           "artist": {
             "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The artists behind `artist`, the main one first"
           },
           "album": {
             "type": "string"

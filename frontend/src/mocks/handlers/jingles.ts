@@ -62,6 +62,7 @@ export function seedJingleSet(overrides?: Partial<JingleSet>): JingleSet {
     name: "Test Set",
     playback_order: "shuffle",
     show_title: false,
+    keep_in_recordings: false,
     created_at: CREATED_AT,
     updated_at: CREATED_AT,
     ...overrides,

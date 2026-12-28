@@ -24,6 +24,8 @@ export interface PlaySettings {
   lead_in_ms: number;
   /** Of a `bridge`: how long before its end the second item starts, when it is long enough. */
   lead_out_ms: number;
+  /** Whether it stays in recordings of shows made without jingles and speech. */
+  keep_in_recordings: boolean;
 }
 
 /** What the rules of both kinds have in common. */
@@ -54,6 +56,8 @@ export interface QueueBlock extends PlaySettings {
   rule_id: string | null;
   anchor_item_id: string | null;
   placement: Placement;
+  /** Part of an ad break: a spot, or a jingle or speech around the spots. */
+  ad_break: boolean;
 }
 
 /** Where a block added by hand goes. Without `queue_item_id`: to the end of the queue, or on air at once. */

@@ -42,6 +42,10 @@ export interface SaveStreamer {
   is_active: boolean;
   enforce_schedule: boolean;
   schedule: StreamerScheduleItem[];
+  /** Recordings of their shows leave jingles out. */
+  record_clean: boolean;
+  /** Whether the titles their software sends are listed. */
+  tracklist: boolean;
 }
 
 export interface Streamer extends Omit<SaveStreamer, "password"> {
@@ -55,15 +59,26 @@ export interface Recording {
   bytes: number;
   error: string | null;
   available: boolean;
+  /** `null` while it is running, or when it is unknown. */
+  duration_ms: number | null;
 }
+
+/** A DJ on air, or a run of a playlist. */
+export type ShowKind = "live" | "playlist";
 
 export interface Broadcast {
   id: string;
+  kind: ShowKind;
   streamer_id: string | null;
+  /** Name of the DJ or of the playlist. */
   streamer_name: string;
+  playlist_id: string | null;
   started_at: string;
   ended_at: string | null;
   recording: Recording | null;
+  recording_clean: boolean;
+  /** `null` when no track list is kept. */
+  track_count: number | null;
 }
 
 export interface PaginatedBroadcasts {
@@ -71,4 +86,43 @@ export interface PaginatedBroadcasts {
   total: number;
   page: number;
   per_page: number;
+}
+
+export interface TracklistTrack {
+  title: string;
+  /** The credit as written. */
+  artist: string;
+  artists: string[];
+  album: string;
+  duration_ms: number | null;
+  cover: string | null;
+  song_id: string | null;
+}
+
+export interface TracklistMoment {
+  at: string;
+  /** `null` while the song is on air. */
+  until: string | null;
+  /** Place in the recording. */
+  offset_ms: number | null;
+  end_offset_ms: number | null;
+  /** Key in `tracks`. */
+  track: string;
+}
+
+/** What was played in a show, and when. */
+export interface Tracklist {
+  format: "surcast-tracklist";
+  version: number;
+  station: { id: string; name: string; slug: string };
+  show: {
+    id: string;
+    kind: ShowKind;
+    name: string;
+    started_at: string;
+    ended_at: string | null;
+    recording: { format: AudioFormat; duration_ms: number | null; clean: boolean } | null;
+  };
+  tracks: Record<string, TracklistTrack>;
+  timeline: TracklistMoment[];
 }

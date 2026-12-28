@@ -156,6 +156,10 @@ async fn check_break(db: &PgPool, station_id: Uuid, settings: &mut BreakSettings
     if !repository::are_jingle_sets(db, station_id, &sets).await? {
         return Err(break_invalid("opening_set_id or closing_set_id does not exist"));
     }
+    let templates: Vec<Uuid> = settings.template_ids().collect();
+    if !repository::are_templates(db, &templates).await? {
+        return Err(break_invalid("opening_template_id or closing_template_id does not exist"));
+    }
     Ok(())
 }
 

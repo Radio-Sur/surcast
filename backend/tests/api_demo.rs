@@ -1075,3 +1075,95 @@ async fn turning_a_demo_account_into_a_user_retires_its_sandbox(pool: PgPool) {
     let stations: Vec<Value> = server.get("/api/stations").add_header("Authorization", &demo).await.json();
     assert!(stations.is_empty());
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sandboxes_split_the_credits_of_their_songs(pool: PgPool) {
+    let config = api_common::test_config();
+    tokio::fs::create_dir_all(&config.music_dir).await.unwrap();
+    for file in ["one.mp3", "two.mp3"] {
+        tokio::fs::write(std::path::Path::new(&config.music_dir).join(file), file)
+            .await
+            .unwrap();
+    }
+    let server = TestServer::new(api_common::create_test_app_with_config(pool.clone(), config));
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username":"admin","password":"password123"}))
+        .await;
+    let login = async |username: &str| {
+        let login: Value = server
+            .post("/api/auth/login")
+            .json(&json!({"username":username,"password":"password123"}))
+            .await
+            .json();
+        format!("Bearer {}", login["access_token"].as_str().unwrap())
+    };
+    let admin = login("admin").await;
+    let station: Value = server
+        .post("/api/stations")
+        .add_header("Authorization", &admin)
+        .json(&json!({"name":"Shared"}))
+        .await
+        .json();
+    sqlx::query(
+        "WITH s AS (INSERT INTO songs (title, file_path, artist, artists, artists_source) VALUES
+             ('One', 'one.mp3', 'Oliver Heldens / Hi-Lo', '{}', 'pending'),
+             ('Two', 'two.mp3', 'Kasia & Basia', '{Kasia,Basia}', 'text') RETURNING id)
+         INSERT INTO station_songs (station_id, song_id) SELECT $1::uuid, id FROM s",
+    )
+    .bind(station["id"].as_str().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let user: Value = server
+        .post("/api/users")
+        .add_header("Authorization", &admin)
+        .json(&json!({"username":"demo","password":"password123","role":"demo"}))
+        .await
+        .json();
+    let user = user["id"].as_str().unwrap();
+    let sandbox = format!("/api/users/{user}/sandbox");
+    server
+        .post(&sandbox)
+        .add_header("Authorization", &admin)
+        .json(&json!({"station_id":station["id"]}))
+        .await
+        .assert_status_ok();
+    let demo = login("demo").await;
+    let artists = async || {
+        let page = server.get("/api/songs/artists").add_header("Authorization", &demo).await;
+        assert_eq!(page.status_code(), 200, "{}", page.text());
+        let page: Value = page.json();
+        let names = page["artists"].as_array().unwrap().iter();
+        names.map(|artist| artist["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(artists().await, ["Basia", "Hi-Lo", "Kasia", "Oliver Heldens"]);
+
+    let saved = server
+        .put("/api/admin/artist-names")
+        .add_header("Authorization", &admin)
+        .json(&json!({"names":["Kasia & Basia"]}))
+        .await;
+    assert_eq!(saved.status_code(), 200, "{}", saved.text());
+    assert_eq!(saved.json::<Value>()["changed_songs"], 1, "songs of sandboxes are not counted");
+    let corrected = ["Hi-Lo", "Kasia & Basia", "Oliver Heldens"];
+    assert_eq!(artists().await, corrected);
+
+    // The seed still has the lists of before.
+    server
+        .post(&format!("{sandbox}/reset"))
+        .add_header("Authorization", &admin)
+        .await
+        .assert_status_ok();
+    assert_eq!(artists().await, corrected);
+
+    // One from before there were any.
+    sqlx::query(
+        "UPDATE demo_sandboxes SET seed = jsonb_set(seed - 'schema_version', '{songs}',
+             (SELECT jsonb_agg(s - '{artists,artists_source}'::text[]) FROM jsonb_array_elements(seed->'songs') s))",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(artists().await, corrected);
+}

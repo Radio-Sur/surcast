@@ -25,8 +25,8 @@ const MAX_VALUE_CHARS: usize = 300;
 const MAX_MESSAGE_CHARS: usize = 4000;
 
 /// Values a template can read. The ones an event does not have are empty.
-/// The panel lists them in `lib/webhook-tags.ts`.
-const TAGS: [&str; 20] = [
+/// The panel lists them in `lib/webhook-events.ts`.
+const TAGS: [&str; 21] = [
     "event",
     "station",
     "time",
@@ -34,6 +34,7 @@ const TAGS: [&str; 20] = [
     "kind",
     "title",
     "artist",
+    "artists",
     "album",
     "playlist",
     "duration",
@@ -168,6 +169,11 @@ fn context(payload: &Value) -> Value {
         let clean = |c: char| if c.is_control() { ' ' } else { c };
         text.chars().take(MAX_VALUE_CHARS).map(clean).collect::<String>().into()
     };
+    // A list reads as a text, so that templates need no loops.
+    let names = |value: &Value| -> Value {
+        let names: Vec<&str> = value.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        text(&names.join(", ").into())
+    };
     let at = |value: &Value| value.as_str().and_then(|time| time.parse::<DateTime<Utc>>().ok());
     let time = at(&payload["time"]).map(|time| time.with_timezone(&Local));
     let duration = match (at(&data["started_at"]), at(&data["ended_at"])) {
@@ -183,6 +189,7 @@ fn context(payload: &Value) -> Value {
         "kind": data["kind"],
         "title": text(&data["title"]),
         "artist": text(&data["artist"]),
+        "artists": names(&data["artists"]),
         "album": text(&data["album"]),
         "playlist": text(&data["playlist_name"]),
         "duration": duration.map(clock),
@@ -257,8 +264,8 @@ fn check(template: &Template) -> Result<(), TemplateError> {
 
 fn check_call(call: &HelperTemplate) -> Result<(), TemplateError> {
     let name = call.name.as_name().unwrap_or_default();
-    // Every tag is a plain value, so these two have nothing to work with.
-    let Some((form, arity)) = helper(name).filter(|_| !matches!(name, "each" | "with")) else {
+    // Every tag is a plain value, so these have nothing to work with.
+    let Some((form, arity)) = helper(name).filter(|_| !matches!(name, "each" | "with" | "join")) else {
         return Err(TemplateError(format!("unknown helper \"{name}\"")));
     };
     let misplaced = match form {
@@ -298,6 +305,7 @@ pub fn sample(event_type: &str, station_id: Option<Uuid>, station: Option<(Strin
             song_id: Some(Uuid::new_v4()),
             title: "Midnight Signal".into(),
             artist: "Paper Lanterns".into(),
+            artists: vec!["Paper Lanterns".into(), "Marta Wolna".into()],
             album: "City Lights".into(),
             playlist_name: "Evening".into(),
             duration: 214,
@@ -317,6 +325,7 @@ pub fn sample(event_type: &str, station_id: Option<Uuid>, station: Option<(Strin
             song_id: Uuid::new_v4(),
             title: "Open Window".into(),
             artist: "Paper Lanterns".into(),
+            artists: vec!["Paper Lanterns".into()],
         },
         "emergency.ended" => EventData::EmergencyEnded {},
         "live.started" => EventData::LiveStarted {
@@ -426,6 +435,16 @@ mod tests {
         );
         assert_eq!(text("a{{title}}b", "station.started"), "ab");
         assert_eq!(text("{{#if (gt listeners 100)}}many{{/if}}", "listeners.changed"), "many");
+    }
+
+    #[test]
+    fn artists_read_as_a_text() {
+        assert_eq!(text("{{artists}}", "song.changed"), "Paper Lanterns, Marta Wolna");
+        assert_eq!(text("{{#if artists}}x{{else}}nobody{{/if}}", "live.started"), "nobody");
+        let mut payload = sample("song.changed", None, None).unwrap();
+        payload["data"]["artists"] = json!(["*A*", "<B>"]);
+        assert_eq!(render("{{artists}}", &payload, Escape::Discord).unwrap(), "\\*A\\*, \\<B\\>");
+        assert_eq!(problem("{{join artists \" & \"}}"), "unknown helper \"join\"");
     }
 
     #[test]

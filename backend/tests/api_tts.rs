@@ -4,6 +4,7 @@ use axum::http::Method;
 use axum_test::TestServer;
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use surcast_backend::tts::repository;
 use uuid::Uuid;
 
 struct Api {
@@ -203,6 +204,37 @@ async fn templates_can_be_created_edited_and_deleted(pool: PgPool) {
     assert_eq!(api.delete(&format!("{PATH}/{id}")).await.0, 404);
     assert_eq!(api.put(&format!("{PATH}/{id}"), template("handlebars", "x")).await.0, 404);
     assert_eq!(api.get(PATH).await.1, json!([]));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_changed_template_forgets_how_long_its_speech_was(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let id = api.template("handlebars", "Hello").await;
+    let path = format!("/api/admin/tts/templates/{id}");
+    let id: Uuid = id.parse().unwrap();
+    let length = async || -> Option<i32> {
+        sqlx::query_scalar("SELECT last_clip_ms FROM tts_templates")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let mut saved = template("handlebars", "Hello");
+    for (change, expected) in [
+        (json!({"name": "Renamed"}), Some(35_000)),
+        (json!({"content": "Hi"}), None),
+        (json!({"language": "en-US"}), None),
+        (json!({"voices": {"edge": "en-US-EmmaNeural"}}), None),
+    ] {
+        let before = repository::find_template(&pool, id).await.unwrap().unwrap();
+        repository::save_clip_length(&pool, &before, 35_000).await.unwrap();
+        assert_eq!(length().await, Some(35_000));
+        saved = with(saved, change.clone());
+        assert_eq!(api.put(&path, saved.clone()).await.0, 200);
+        assert_eq!(length().await, expected, "{change}");
+        // Speech that was in the making is about the old template.
+        repository::save_clip_length(&pool, &before, 34_000).await.unwrap();
+        assert_eq!(length().await, expected, "{change}");
+    }
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -474,4 +506,47 @@ async fn speech_can_lie_over_the_program(pool: PgPool) {
     let block = &queue[1]["tts"];
     assert_eq!(play_settings(block), json!(["overlay", 1000, -6.0, "song"]));
     assert_eq!((&block["anchor_item_id"], &block["placement"]), (&json!(anchor), &json!("after")));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn speech_can_be_marked_to_stay_in_recordings(pool: PgPool) {
+    let api = Api::new(pool.clone()).await;
+    let template_id = api.template("handlebars", "Hello").await;
+    let (status, created) = api.post(&api.rules_path(), rule(&template_id, json!({}))).await;
+    assert_eq!((status, &created["keep_in_recordings"]), (201, &json!(false)));
+    let path = format!("{}/{}", api.rules_path(), created["id"].as_str().unwrap());
+    for (change, expected) in [(json!({"keep_in_recordings": true}), true), (json!({}), false)] {
+        let (status, updated) = api.put(&path, rule(&template_id, change)).await;
+        assert_eq!((status, &updated["keep_in_recordings"]), (200, &json!(expected)));
+        assert_eq!(api.get(&api.rules_path()).await.1, json!([updated]));
+    }
+
+    let blocks = format!("/api/stations/{}/tts/blocks", api.station_id);
+    let first = api.create(&blocks, json!({ "template_id": template_id })).await;
+    let marked = json!({"template_id": template_id, "keep_in_recordings": true});
+    api.create(&blocks, marked).await;
+    let over = json!({"template_id": template_id, "queue_item_id": first, "mode": "overlay", "keep_in_recordings": true});
+    api.create(&blocks, over).await;
+    let (_, queue) = api.get(&format!("/api/stations/{}/queue", api.station_id)).await;
+    // The overlay stands in front of what it lies over.
+    let marks = [0, 1, 2].map(|index: usize| {
+        let block = &queue[index]["tts"];
+        json!([block["mode"], block["keep_in_recordings"]])
+    });
+    assert_eq!(marks, [json!(["overlay", true]), json!(["insert", false]), json!(["insert", true])]);
+
+    let kept = async || {
+        let station = api.station_id.parse().unwrap();
+        let rows = surcast_backend::stations::repository::find_station_song_info(&pool, station, "/music")
+            .await
+            .unwrap();
+        rows.iter().map(|row| row.keep_in_recordings).collect::<Vec<bool>>()
+    };
+    assert_eq!(kept().await, [true, false, true]);
+    // The speech of an ad break is advertising.
+    sqlx::query("UPDATE tts_blocks SET ad_group = gen_random_uuid()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept().await, [false, false, false]);
 }

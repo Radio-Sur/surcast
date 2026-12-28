@@ -1,7 +1,9 @@
-//! Writes audio to a file while it is on air: the shows of DJs, and the whole
+//! Writes audio to a file while it is on air: shows (`shows`), and the whole
 //! program (`program_recording`).
 
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use chrono::{DateTime, Local};
 use tokio::fs::{self, File, OpenOptions};
@@ -12,10 +14,60 @@ use uuid::Uuid;
 use super::repository::{StoredRecording, PARTIAL_SUFFIX};
 use crate::broadcast::encoder::{EncodedStream, Encoder};
 use crate::broadcast::format::{AudioFormat, EncoderSpec};
-use crate::broadcast::{PcmBlock, CHANNELS};
+use crate::broadcast::{PcmBlock, CHANNELS, SAMPLE_RATE};
 
 /// Lost at most in a crash.
 const WRITE_BUFFER: usize = 32 * 1024;
+/// PostgreSQL and the broadcast itself may need the same disk.
+pub(crate) const MIN_FREE_BYTES: u64 = 1024 * 1024 * 1024;
+const LOW_SPACE: &str = "less than 1 GB is free on the disk of the recordings";
+
+/// Looks up how much space is left for a path.
+pub(crate) type FreeBytes = Arc<dyn Fn(&Path) -> Result<u64, String> + Send + Sync>;
+
+pub(crate) fn free_bytes() -> FreeBytes {
+    Arc::new(|path: &Path| crate::backups::free_bytes(path).map_err(|error| error.to_string()))
+}
+
+/// Why nothing is recorded. Displayed as `<code>: <detail>`.
+pub(crate) enum Problem {
+    LowSpace,
+    Failed(String),
+}
+
+impl Problem {
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::LowSpace => LOW_SPACE,
+            Self::Failed(reason) => reason,
+        }
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let code = match self {
+            Self::LowSpace => "low_space",
+            Self::Failed(_) => "failed",
+        };
+        write!(f, "{code}: {}", self.detail())
+    }
+}
+
+/// Whether there is room for a recording below `root`, which is created when
+/// it is missing.
+pub(crate) async fn check_space(free_bytes: FreeBytes, root: PathBuf) -> Result<(), Problem> {
+    let checked = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&root).map_err(|error| format!("cannot create the recordings folder: {error}"))?;
+        free_bytes(root.as_path())
+    })
+    .await;
+    match checked.unwrap_or_else(|error| Err(error.to_string())) {
+        Ok(free) if free < MIN_FREE_BYTES => Err(Problem::LowSpace),
+        Ok(_) => Ok(()),
+        Err(reason) => Err(Problem::Failed(reason)),
+    }
+}
 
 pub(crate) struct Recorder {
     /// `None` once the recording failed.
@@ -31,8 +83,8 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    pub async fn start(root: &Path, station_id: Uuid, dj: &str, started_at: DateTime<Local>, spec: EncoderSpec) -> Result<Self, String> {
-        let base = format!("{station_id}/{}_{}", started_at.format("%Y-%m-%d_%H-%M-%S"), file_name_part(dj));
+    pub async fn start(root: &Path, station_id: Uuid, show: &str, started_at: DateTime<Local>, spec: EncoderSpec) -> Result<Self, String> {
+        let base = format!("{station_id}/{}_{}", started_at.format("%Y-%m-%d_%H-%M-%S"), file_name_part(show));
         Self::create(root, &base, spec).await
     }
 
@@ -69,6 +121,7 @@ impl Recorder {
             format: self.format,
             bytes: 0,
             error: None,
+            duration_ms: None,
         }
     }
 
@@ -117,11 +170,14 @@ impl Recorder {
                 (Some(self.partial), 0)
             }
         };
+        // What a failure cut off is unknown.
+        let is_whole = error.is_none() && path.is_some();
         StoredRecording {
             path,
             format: self.format,
             bytes,
             error,
+            duration_ms: is_whole.then(|| (self.frames * 1000 / u64::from(SAMPLE_RATE)) as i64),
         }
     }
 }
@@ -203,8 +259,8 @@ async fn write_flac_length(path: &Path, frames: u64) -> std::io::Result<()> {
     file.flush().await
 }
 
-/// A DJ name reduced to what every file system and URL takes.
-fn file_name_part(name: &str) -> String {
+/// The name of a show reduced to what every file system and URL takes.
+pub(crate) fn file_name_part(name: &str) -> String {
     name.chars()
         .take(60)
         .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' })
@@ -215,7 +271,7 @@ fn file_name_part(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::broadcast::format::Container;
-    use crate::broadcast::{BLOCK_SAMPLES, SAMPLE_RATE};
+    use crate::broadcast::BLOCK_SAMPLES;
     use crate::live::testsupport::{duration_of, tone};
 
     fn spec(format: AudioFormat) -> EncoderSpec {
@@ -243,7 +299,7 @@ mod tests {
             }
             assert!(partial.exists());
             let stored = recorder.finish().await;
-            assert_eq!(stored.error, None);
+            assert_eq!((stored.error, stored.duration_ms), (None, Some(3_000)));
             assert!(!partial.exists());
             let relative = stored.path.unwrap();
             assert!(relative.ends_with(&format!("_Żaneta___co___.{}", format.extension())), "{relative}");
@@ -303,7 +359,7 @@ mod tests {
         assert!(!recorder.push(&block));
         let stored = recorder.finish().await;
         assert!(stored.error.unwrap().contains("No space left"));
-        assert_eq!((stored.path, stored.bytes), (None, 0));
+        assert_eq!((stored.path, stored.bytes, stored.duration_ms), (None, 0, None));
     }
 
     #[tokio::test]

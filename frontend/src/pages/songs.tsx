@@ -4,6 +4,7 @@ import Delete from "@mui/icons-material/Delete";
 import Edit from "@mui/icons-material/Edit";
 import FilterAlt from "@mui/icons-material/FilterAlt";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
+import Person from "@mui/icons-material/Person";
 import Search from "@mui/icons-material/Search";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -38,6 +39,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
+import { ArtistChips } from "@/components/artists/artist-chips";
 import { DuplicatesView } from "@/components/duplicates/duplicates-view";
 import { type EditSongData, EditSongDialog } from "@/components/edit-song-dialog";
 import { ErrorDetails } from "@/components/error-details";
@@ -62,6 +64,7 @@ import {
   useUpdateSong,
 } from "@/hooks/use-songs";
 import { useStations } from "@/hooks/use-stations";
+import { artistKey } from "@/lib/artists";
 import { isHttpError, serverMessage } from "@/lib/is-http-error";
 import { reportHttpError } from "@/lib/report-error";
 import { ConfirmDialog } from "@/pages/admin/tts/confirm-dialog";
@@ -122,6 +125,13 @@ function SongList({ tabs }: { tabs: ReactNode }) {
   const { data: folders } = useFolders();
 
   const [search, setSearch] = useState("");
+  const [params, setParams] = useSearchParams();
+  const artistFilter = params.get("artist") ?? "";
+  const clearArtistFilter = () => setParams({}, { replace: true });
+  // Whoever follows an artist wants all their songs, not those that were searched for.
+  useEffect(() => {
+    if (artistFilter) setSearch("");
+  }, [artistFilter]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -146,15 +156,18 @@ function SongList({ tabs }: { tabs: ReactNode }) {
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
+    const wantedArtist = artistKey(artistFilter);
     const result = (songs ?? []).filter((song) => {
       if (
         term &&
         !song.title.toLowerCase().includes(term) &&
         !song.artist.toLowerCase().includes(term) &&
-        !song.album.toLowerCase().includes(term)
+        !song.album.toLowerCase().includes(term) &&
+        !song.artists.some((name) => name.toLowerCase().includes(term))
       ) {
         return false;
       }
+      if (wantedArtist && !song.artists.some((name) => artistKey(name) === wantedArtist)) return false;
       if (missingOnly && !song.missing_since) return false;
       if (folderFilter && !matchesFolder(song, folderFilter)) return false;
       return true;
@@ -166,7 +179,7 @@ function SongList({ tabs }: { tabs: ReactNode }) {
       else cmp = a[sortKey].localeCompare(b[sortKey]);
       return cmp * direction;
     });
-  }, [songs, search, missingOnly, folderFilter, sortKey, sortOrder]);
+  }, [songs, search, artistFilter, missingOnly, folderFilter, sortKey, sortOrder]);
   // What a search or a filter hides must not be deleted.
   const selected = useMemo(() => filtered.filter((song) => selectedIds.has(song.id)), [filtered, selectedIds]);
   const allSelected = filtered.length > 0 && selected.length === filtered.length;
@@ -266,7 +279,7 @@ function SongList({ tabs }: { tabs: ReactNode }) {
 
   const emptyText = missingOnly
     ? t("songs:empty_missing")
-    : search
+    : search || artistFilter
       ? t("songs:empty_search")
       : t("songs:empty_library");
 
@@ -372,6 +385,17 @@ function SongList({ tabs }: { tabs: ReactNode }) {
             </MenuItem>
           ))}
         </TextField>
+        {artistFilter && (
+          <Chip
+            icon={<Person />}
+            color="primary"
+            label={t("artists:filter", { name: artistFilter })}
+            aria-label={t("artists:filter_clear", { name: artistFilter })}
+            onClick={clearArtistFilter}
+            onDelete={clearArtistFilter}
+            sx={{ alignSelf: { xs: "flex-start", sm: "auto" }, maxWidth: "100%" }}
+          />
+        )}
       </Stack>
       {isMobile && (
         <MobileSort
@@ -424,9 +448,13 @@ function SongList({ tabs }: { tabs: ReactNode }) {
                       )}
                       <ValidityChip dates={song} />
                     </Box>
+                    {song.artists.length > 0 && (
+                      <Box sx={{ my: 0.25 }}>
+                        <ArtistChips artists={song.artists} max={2} />
+                      </Box>
+                    )}
                     <Typography variant="caption" color="text.secondary" component="div" noWrap>
-                      {song.artist || "\u2014"}
-                      {song.album ? ` · ${song.album}` : ""}
+                      {[song.artists.length === 0 && (song.artist || "\u2014"), song.album].filter(Boolean).join(" · ")}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       {song.duration > 0 ? fmt(song.duration) : t("common:duration_unknown")}
@@ -576,7 +604,13 @@ function SongList({ tabs }: { tabs: ReactNode }) {
                         <ValidityChip dates={song} />
                       </Box>
                     </TableCell>
-                    <TableCell color="text.secondary">{song.artist || "\u2014"}</TableCell>
+                    <TableCell sx={{ minWidth: 140 }} title={song.artist || undefined}>
+                      {song.artists.length > 0 ? (
+                        <ArtistChips artists={song.artists} max={3} />
+                      ) : (
+                        song.artist || "\u2014"
+                      )}
+                    </TableCell>
                     <TableCell color="text.secondary">{song.album || "\u2014"}</TableCell>
                     <TableCell>
                       <Typography variant="body2" color="text.secondary">
@@ -673,19 +707,9 @@ function SongList({ tabs }: { tabs: ReactNode }) {
         song={editSong}
         hasCover={songs?.find((song) => song.id === editSong?.id)?.has_cover ?? false}
         isPending={updateSong.isPending}
-        onSave={(data, writeToFile) =>
+        onSave={(id, data, writeToFile) =>
           updateSong.mutate(
-            {
-              id: data.id,
-              data: {
-                title: data.title,
-                artist: data.artist,
-                album: data.album,
-                valid_from: data.valid_from,
-                valid_until: data.valid_until,
-              },
-              writeToFile,
-            },
+            { id, data, writeToFile },
             {
               onSuccess: () => {
                 if (writeToFile) showSnackbar(t("songs:written_to_file"), "success");

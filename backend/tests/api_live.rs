@@ -219,6 +219,8 @@ async fn dj_accounts_are_managed(db: PgPool) {
     let route = format!("streamers/{}", created["id"].as_str().unwrap());
     assert_eq!(created["is_active"], true);
     assert_eq!(created["enforce_schedule"], false);
+    // As it always was: the show without jingles, and no track list.
+    assert_eq!((&created["record_clean"], &created["tracklist"]), (&json!(true), &json!(false)));
     assert_eq!(created["schedule"], json!([]));
     assert_eq!(created["last_broadcast_at"], Value::Null);
     assert!(created.get("password_hash").is_none());
@@ -227,7 +229,8 @@ async fn dj_accounts_are_managed(db: PgPool) {
         {"day_of_week": 0, "start_time": "08:00", "end_time": "10:30"},
         {"day_of_week": 6, "start_time": "22:00", "end_time": "02:00"},
     ]);
-    let update = json!({"display_name": "Żaneta", "comments": "Rock", "enforce_schedule": true, "schedule": schedule});
+    let update = json!({"display_name": "Żaneta", "comments": "Rock", "enforce_schedule": true, "schedule": schedule,
+        "record_clean": false, "tracklist": true});
     let updated = api.station("PUT", &route, Some(update)).await.json::<Value>();
     assert_eq!(updated["username"], "żaneta");
     assert_eq!(updated["schedule"], schedule);
@@ -236,6 +239,7 @@ async fn dj_accounts_are_managed(db: PgPool) {
     assert_eq!(updated["display_name"], "Żaneta");
     assert_eq!(updated["schedule"], schedule);
     assert_eq!(updated["is_active"], false);
+    assert_eq!((&updated["record_clean"], &updated["tracklist"]), (&json!(false), &json!(true)));
     assert_eq!(api.station("GET", "streamers", None).await.json::<Value>(), json!([updated]));
 
     let hash = async || -> String {
@@ -409,6 +413,65 @@ async fn broadcasts_are_listed_page_by_page(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn shows_of_playlists_are_in_the_same_list(db: PgPool) {
+    let api = Api::new(db).await;
+    let playlist = api
+        .request("POST", "/api/playlists", &api.admin, Some(json!({"name": "Evening"})))
+        .await
+        .json::<Value>();
+    let playlist = playlist["id"].as_str().unwrap();
+    let live = api.broadcast(None, 0).await;
+    let show: Uuid = sqlx::query_scalar(
+        "INSERT INTO live_broadcasts (station_id, kind, playlist_id, streamer_name, started_at, ended_at, recording_path, \
+                                      recording_format, recording_bytes, recording_ms, recording_clean, tracklist) \
+         VALUES ($1::uuid, 'playlist', $2::uuid, 'Evening', NOW() - INTERVAL '1 hour', NOW(), 'evening.mp3', 'mp3', 5, 3600000, false, true) \
+         RETURNING id",
+    )
+    .bind(&api.station)
+    .bind(playlist)
+    .fetch_one(&api.db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO broadcast_tracks (broadcast_id, title, started_at) SELECT $1, 'T' || n, NOW() FROM generate_series(1, 3) n")
+        .bind(show)
+        .execute(&api.db)
+        .await
+        .unwrap();
+    let list = async |filter: &str| -> (Vec<Value>, i64) {
+        let page = api.station("GET", &format!("broadcasts{filter}"), None).await.json::<Value>();
+        (page["broadcasts"].as_array().unwrap().clone(), page["total"].as_i64().unwrap())
+    };
+
+    let (both, total) = list("").await;
+    assert_eq!((both.len(), total), (2, 2));
+    let (djs, total) = list("?kind=live").await;
+    assert_eq!((djs.len(), total), (1, 1));
+    assert_eq!((&djs[0]["id"], &djs[0]["kind"]), (&json!(live), &json!("live")));
+    assert_eq!((&djs[0]["playlist_id"], &djs[0]["track_count"]), (&Value::Null, &Value::Null));
+    assert_eq!(djs[0]["recording_clean"], true);
+    let (runs, total) = list("?kind=playlist").await;
+    assert_eq!((runs.len(), total), (1, 1));
+    assert_eq!(
+        (&runs[0]["id"], &runs[0]["kind"], &runs[0]["playlist_id"], &runs[0]["streamer_name"]),
+        (&json!(show), &json!("playlist"), &json!(playlist), &json!("Evening"))
+    );
+    assert_eq!((&runs[0]["recording_clean"], &runs[0]["track_count"]), (&json!(false), &json!(3)));
+    assert_eq!(runs[0]["recording"]["duration_ms"], 3_600_000);
+    assert_eq!(api.station("GET", "broadcasts?kind=other", None).await.status_code(), 400);
+
+    // The show outlives its playlist, and the track list the recording.
+    let gone = api.request("DELETE", &format!("/api/playlists/{playlist}"), &api.admin, None).await;
+    assert_eq!(gone.status_code(), 204);
+    std::fs::create_dir_all(&api.recordings).unwrap();
+    std::fs::write(api.recordings.join("evening.mp3"), b"audio").unwrap();
+    let deleted = api.station("DELETE", &format!("broadcasts/{show}/recording"), None).await;
+    assert_eq!(deleted.status_code(), 204, "{}", deleted.text());
+    let (runs, _) = list("?kind=playlist").await;
+    assert_eq!((&runs[0]["playlist_id"], &runs[0]["track_count"]), (&Value::Null, &json!(3)));
+    assert_eq!(runs[0]["recording"]["available"], false);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn recordings_can_be_played_in_parts_downloaded_and_deleted(db: PgPool) {
     let api = Api::new(db).await;
     let id = api.recorded("2024-01-01_20-00-00_Żaneta.mp3", b"0123456789").await;
@@ -452,7 +515,7 @@ async fn recordings_can_be_played_in_parts_downloaded_and_deleted(db: PgPool) {
     let list = api.station("GET", "broadcasts", None).await.json::<Value>();
     assert_eq!(
         list["broadcasts"][0]["recording"],
-        json!({"format": "mp3", "bytes": 0, "error": null, "available": false})
+        json!({"format": "mp3", "bytes": 0, "error": null, "available": false, "duration_ms": null})
     );
 }
 

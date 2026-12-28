@@ -7,7 +7,7 @@ import { fakeJingle, seedJingleRule, seedJingleSet, seedJingleUploads } from "@/
 import { server } from "@/mocks/server";
 import { JinglesTab } from "@/pages/stations/jingles-tab";
 import { render, screen, setupAuth, userEvent, waitFor, within } from "@/test/test-utils";
-import type { JingleRule, SaveJingleRule } from "@/types/jingles";
+import type { JingleRule, SaveJingleRule, SaveJingleSet } from "@/types/jingles";
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -83,6 +83,31 @@ describe("jingle sets", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await openMenu(user, await setItem("Idents"), "Delete");
     expect(await screen.findByText(/1 rule that uses it will be deleted as well/)).toBeInTheDocument();
+  });
+
+  it("marks a set to stay in recordings", async () => {
+    const set = seedJingleSet({ id: "a", station_id: "s1", name: "Openings", show_title: true });
+    let body: SaveJingleSet | undefined;
+    server.use(
+      http.put("/api/stations/s1/jingles/sets/a", async ({ request }) => {
+        body = (await request.json()) as SaveJingleSet;
+        return HttpResponse.json({ ...set, ...body });
+      }),
+    );
+    const user = open();
+    await openMenu(user, await setItem("Openings"), "Edit");
+    const keep = screen.getByRole("switch", { name: "Keep in recordings" });
+    expect(keep).not.toBeChecked();
+    await user.click(keep);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        name: "Openings",
+        playback_order: "shuffle",
+        show_title: true,
+        keep_in_recordings: true,
+      }),
+    );
   });
 
   it("uploads the good file of two and explains why the other one was refused", async () => {
@@ -347,6 +372,17 @@ describe("jingle rules", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     const { id: _id, station_id: _station, created_at: _created, updated_at: _updated, ...data } = rule;
     await waitFor(() => expect(saved).toEqual({ ...data, match_artist: "Queen" }));
+  });
+
+  it("keeps the jingles of a rule in recordings, and says so in the list", async () => {
+    seedJingleRule({ station_id: "s1", set_id: "a", name: "Opening" });
+    const user = open();
+    expect(await screen.findByText("Before every song")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit rule: Opening" }));
+    await user.click(screen.getByRole("checkbox", { name: "Keep in recordings" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Before every song, stays in recordings")).toBeInTheDocument();
+    expect(saved).toMatchObject({ mode: "insert", keep_in_recordings: true });
   });
 
   it("saves the holiday rule and the dates of a rule, and names them in the list", async () => {

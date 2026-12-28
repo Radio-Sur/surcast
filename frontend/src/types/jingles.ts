@@ -25,13 +25,15 @@ export interface JingleSet {
   playback_order: JinglePlaybackOrder;
   /** Whether listeners see the names of its jingles. */
   show_title: boolean;
+  /** Whether its jingles stay in recordings of shows made without jingles and speech. */
+  keep_in_recordings: boolean;
   /** By position. */
   jingles: Jingle[];
   created_at: string;
   updated_at: string;
 }
 
-export type SaveJingleSet = Pick<JingleSet, "name" | "playback_order" | "show_title">;
+export type SaveJingleSet = Pick<JingleSet, "name" | "playback_order" | "show_title" | "keep_in_recordings">;
 
 export type UpdateJingle = Partial<Pick<Jingle, "name" | "enabled" | "set_id" | keyof Validity>>;
 
@@ -68,8 +70,6 @@ export interface QueueJingle extends QueueBlock {
   set_id: string;
   /** The name of the campaign for a spot. */
   set_name: string;
-  /** Part of an ad break: a spot, or the opening or closing. */
-  ad_break: boolean;
   /** Set for spots. */
   campaign: { id: string; advertiser: string } | null;
 }

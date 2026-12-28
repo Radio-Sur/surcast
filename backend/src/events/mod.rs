@@ -68,6 +68,8 @@ events! {
         title: String,
         /// The DJ for `live`.
         artist: String,
+        /// Empty for whatever is not a song.
+        artists: Vec<String>,
         album: String,
         playlist_name: String,
         /// Seconds; 0 for a DJ.
@@ -89,7 +91,7 @@ events! {
     PlaybackRecovered = "playback.recovered" {}
     /// The queue delivers nothing, and songs of the emergency playlist are
     /// heard instead, beginning with this one.
-    EmergencyStarted = "emergency.started" { song_id: Uuid, title: String, artist: String }
+    EmergencyStarted = "emergency.started" { song_id: Uuid, title: String, artist: String, artists: Vec<String> }
     EmergencyEnded = "emergency.ended" {}
     LiveStarted = "live.started" {
         broadcast_id: Uuid,
@@ -161,6 +163,8 @@ pub struct Event {
 struct Recent {
     seq: u64,
     events: VecDeque<Arc<Event>>,
+    /// The server is about to stop.
+    is_ending: bool,
     /// `None` once the server stops.
     sender: Option<broadcast::Sender<Arc<Event>>>,
 }
@@ -187,6 +191,7 @@ impl EventBus {
             recent: Mutex::new(Recent {
                 seq: 0,
                 events: VecDeque::new(),
+                is_ending: false,
                 sender: Some(broadcast::channel(1024).0),
             }),
         })
@@ -208,11 +213,15 @@ impl EventBus {
         let Recent {
             seq,
             events,
+            is_ending,
             sender: Some(sender),
         } = &mut *recent
         else {
             return;
         };
+        if *is_ending && !matches!(data, EventData::RecordingReady { .. }) {
+            return;
+        }
         *seq += 1;
         let event = Arc::new(Event {
             id: Uuid::new_v4(),
@@ -228,10 +237,15 @@ impl EventBus {
         let _ = sender.send(event);
     }
 
-    /// Ends the stream because the server stops: what follows (stations going
-    /// silent, mounts disconnecting) is not news, as everything is restored
-    /// with the next start. Readers receive what was published before, then
-    /// `RecvError::Closed`.
+    /// The server stops: what follows (stations going silent, mounts
+    /// disconnecting) is not news, as everything is restored with the next
+    /// start. Only recordings that are completed now still are.
+    pub fn wind_down(&self) {
+        self.recent().is_ending = true;
+    }
+
+    /// Ends the stream because the server stops. Readers receive what was
+    /// published before, then `RecvError::Closed`.
     pub fn close(&self) {
         self.recent().sender = None;
     }
@@ -308,12 +322,22 @@ mod bus_tests {
     async fn readers_get_what_was_published_before_the_end() {
         let bus = EventBus::new();
         let (_, mut events) = bus.subscribe();
+        let recorded = || EventData::RecordingReady {
+            broadcast_id: Uuid::new_v4(),
+            streamer_name: String::new(),
+            format: "mp3".into(),
+            bytes: 1,
+        };
         bus.publish(None, EventData::StationStarted {});
-        bus.close();
+        bus.wind_down();
         bus.publish(None, EventData::StationStopped {});
+        bus.publish(None, recorded());
+        bus.close();
+        bus.publish(None, recorded());
         assert_eq!(events.recv().await.unwrap().data.event_type(), "station.started");
+        assert_eq!(events.recv().await.unwrap().data.event_type(), "recording.ready");
         assert!(matches!(events.recv().await, Err(RecvError::Closed)));
         bus.closed().await;
-        assert_eq!(bus.subscribe().0, 1);
+        assert_eq!(bus.subscribe().0, 2);
     }
 }

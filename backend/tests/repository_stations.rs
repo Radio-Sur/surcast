@@ -39,6 +39,40 @@ async fn make_song(db: &PgPool, user_id: Uuid) -> Uuid {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn songs_are_added_by_any_of_their_artists(db: PgPool) {
+    let user_id = make_user(&db).await;
+    let station_id: Uuid = sqlx::query_scalar("INSERT INTO stations (name, slug, created_by) VALUES ('Radio', 'radio', $1) RETURNING id")
+        .bind(user_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO songs (title, artist, artists, artists_source, album, file_path) VALUES
+         ('Duet', 'Oliver Heldens / Hi-Lo', '{Oliver Heldens,Hi-Lo}', 'text', 'Club', 'duet.mp3'),
+         ('Solo', 'Oliver Heldens', '{Oliver Heldens}', 'text', 'Club', 'solo.mp3'),
+         ('Single', 'Hi-Lo', '{Hi-Lo}', 'text', 'Other', 'single.mp3'),
+         ('Unsplit', 'Hi-Lo', '{}', 'pending', 'Club', 'unsplit.mp3')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let mut conn = db.acquire().await.unwrap();
+    let added = repository::insert_station_songs_by_album(&mut conn, station_id, "Hi-Lo", "Club").await;
+    assert_eq!(added.unwrap(), 2);
+    let titles = async |conn: &mut sqlx::PgConnection| -> Vec<String> {
+        let songs = repository::find_station_songs_joined(conn, station_id).await.unwrap();
+        songs.into_iter().map(|song| song.title).collect()
+    };
+    assert_eq!(titles(&mut conn).await, ["Duet", "Unsplit"]);
+
+    // Only what is not there yet.
+    let added = repository::insert_station_songs_by_artist(&mut conn, station_id, "Hi-Lo").await;
+    assert_eq!(added.unwrap(), 1);
+    assert_eq!(titles(&mut conn).await, ["Duet", "Single", "Unsplit"]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn test_insert_and_find_station(db: PgPool) {
     let user_id = make_user(&db).await;
     let id = Uuid::new_v4();

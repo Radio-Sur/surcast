@@ -33,11 +33,13 @@ export function JingleSetDialog({
   const { t } = useTranslation(["jingles", "common"]);
   const { showError } = useSnackbar();
   const titleId = useId();
+  const keepHintId = useId();
   const saveSet = useSaveJingleSet(stationId);
   const [form, setForm] = useState<SaveJingleSet>({
     name: set?.name ?? "",
     playback_order: set?.playback_order ?? "shuffle",
     show_title: set?.show_title ?? false,
+    keep_in_recordings: set?.keep_in_recordings ?? false,
   });
   const change = (patch: Partial<SaveJingleSet>) => setForm((previous) => ({ ...previous, ...patch }));
   const name = form.name.trim();
@@ -86,6 +88,19 @@ export function JingleSetDialog({
               label={t("show_title")}
             />
             <FormHelperText>{t(form.show_title ? "show_title_on_hint" : "show_title_off_hint")}</FormHelperText>
+          </Box>
+          <Box>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={form.keep_in_recordings}
+                  onChange={(e) => change({ keep_in_recordings: e.target.checked })}
+                  slotProps={{ input: { "aria-describedby": keepHintId } }}
+                />
+              }
+              label={t("keep_in_recordings")}
+            />
+            <FormHelperText id={keepHintId}>{t("keep_in_recordings_hint")}</FormHelperText>
           </Box>
         </Box>
       </DialogContent>

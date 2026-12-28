@@ -41,9 +41,12 @@ export function StreamersCard({
   const [deleting, setDeleting] = useState<Streamer | null>(null);
 
   const setActive = (streamer: Streamer, is_active: boolean) => {
-    const { id, username, display_name, comments, enforce_schedule, schedule } = streamer;
+    const { id, username, display_name, comments, enforce_schedule, schedule, record_clean, tracklist } = streamer;
     saveStreamer.mutate(
-      { id, data: { username, display_name, comments, enforce_schedule, schedule, is_active } },
+      {
+        id,
+        data: { username, display_name, comments, enforce_schedule, schedule, record_clean, tracklist, is_active },
+      },
       { onError: (err) => reportHttpError(showError, err, "Failed to save the DJ account") },
     );
   };

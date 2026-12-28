@@ -55,19 +55,21 @@ export function useSongSearch(
   });
 }
 
+/** How many songs a choice adds, each one counted once, besides `songIds`, which are chosen one by one. */
 export function useSongCount(
-  params: { artistNames: string[]; albumSelectors: AlbumSelector[] },
+  params: { artistNames: string[]; albumSelectors: AlbumSelector[]; songIds: string[] },
+  existing: Set<string>,
   options?: { enabled?: boolean },
-  existingSet?: Set<string>,
 ) {
   return useQuery({
-    queryKey: ["songs", "count", params],
+    queryKey: ["songs", "count", params, existing.size],
     queryFn: () =>
       songsService.countSongs({
         artist_names: params.artistNames,
         album_selectors: params.albumSelectors,
-        exclude_ids: existingSet && existingSet.size > 0 ? Array.from(existingSet) : undefined,
+        exclude_ids: [...existing, ...params.songIds],
       }),
+    placeholderData: (prev) => prev,
     enabled: options?.enabled,
   });
 }
@@ -78,6 +80,18 @@ export function useArtists(params: { q?: string; page?: number; per_page?: numbe
     queryFn: () => songsService.listArtists(params),
     placeholderData: (prev) => prev,
     ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
+  });
+}
+
+/** What becomes of a credit. While it is asked for, the answer before stays as placeholder. */
+export function useArtistSplit(credit: string, options: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["songs", "artists", "split", credit],
+    queryFn: () => songsService.splitArtists(credit),
+    select: (split) => split.artists,
+    placeholderData: (prev) => prev,
+    retry: false,
+    enabled: options.enabled && credit !== "",
   });
 }
 

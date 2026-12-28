@@ -29,6 +29,7 @@ pub struct EmergencyTrack {
     pub song_id: Uuid,
     pub title: String,
     pub artist: String,
+    pub artists: Vec<String>,
     pub album: String,
     /// Seconds.
     pub duration: i32,
@@ -224,6 +225,7 @@ mod tests {
 
     use tokio::sync::mpsc;
 
+    use super::super::capture::Parts;
     use super::super::mixer::{LiveTransition, PcmSource, ProgramMixer};
     use super::super::overlay::DECODED_BLOCKS;
     use super::super::processing::Samples;
@@ -274,7 +276,7 @@ mod tests {
         fn render(&mut self, frames: usize) -> Vec<i16> {
             let mut out = vec![i16::MAX; frames * CHANNELS];
             for block in out.chunks_mut(BLOCK_SAMPLES) {
-                self.mixer.render(&mut self.playout, block, &mut self.events);
+                self.mixer.render(&mut self.playout, block, &mut Parts::new(), &mut self.events);
             }
             out.chunks_exact(CHANNELS).map(|frame| frame[0]).collect()
         }
@@ -299,6 +301,7 @@ mod tests {
                 song_id: Uuid::nil(),
                 title: title.into(),
                 artist: String::new(),
+                artists: Vec::new(),
                 album: String::new(),
                 duration: 0,
                 has_cover: false,

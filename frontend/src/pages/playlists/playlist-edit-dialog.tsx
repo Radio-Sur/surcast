@@ -6,33 +6,47 @@ import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PlaylistMode } from "@/types";
+import { usePermissions } from "@/hooks/use-permissions";
+import type { Playlist, PlaylistRecording, SavePlaylist } from "@/types";
 import { PlaylistModeField } from "./playlist-mode";
+import { changedRecording, PlaylistRecordingFields } from "./recording-fields";
 
+function recordingOf(playlist: Playlist): PlaylistRecording {
+  const { record, record_clean, record_format, record_bitrate_kbps, tracklist } = playlist;
+  return { record, record_clean, record_format, record_bitrate_kbps, tracklist };
+}
+
+/** Mount it to open it. */
 export function PlaylistEditDialog({
-  open,
-  initialName,
-  initialDescription,
-  initialMode,
+  playlist,
   isPending,
   onSave,
   onClose,
 }: {
-  open: boolean;
-  initialName: string;
-  initialDescription: string;
-  initialMode: PlaylistMode;
+  playlist: Playlist;
   isPending: boolean;
-  onSave: (name: string, description: string, mode: PlaylistMode) => void;
+  onSave: (data: SavePlaylist) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(initialName);
-  const [desc, setDesc] = useState(initialDescription);
-  const [mode, setMode] = useState(initialMode);
+  const { can, isDemo } = usePermissions();
+  const [name, setName] = useState(playlist.name);
+  const [desc, setDesc] = useState(playlist.description);
+  const [mode, setMode] = useState(playlist.mode);
+  // As it was when the dialog opened, because the playlist may be loaded again meanwhile.
+  const [savedRecording] = useState(() => recordingOf(playlist));
+  const [recording, setRecording] = useState(savedRecording);
+
+  const handleSave = () =>
+    onSave({
+      name,
+      description: desc.trim() || undefined,
+      mode,
+      ...changedRecording(recording, savedRecording),
+    });
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t("playlists:edit_title")}</DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "16px !important" }}>
         <TextField
@@ -51,10 +65,13 @@ export function PlaylistEditDialog({
           rows={2}
         />
         <PlaylistModeField value={mode} onChange={setMode} />
+        {!isDemo && (
+          <PlaylistRecordingFields value={recording} readOnly={!can("station.recordings")} onChange={setRecording} />
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t("common:cancel")}</Button>
-        <Button variant="contained" onClick={() => onSave(name, desc, mode)} disabled={!name.trim() || isPending}>
+        <Button variant="contained" onClick={handleSave} disabled={!name.trim() || isPending}>
           {isPending ? t("common:saving") : t("common:save")}
         </Button>
       </DialogActions>

@@ -9,11 +9,13 @@ export function FormatFields({
   options,
   format,
   bitrate,
+  disabled = false,
   onChange,
 }: {
   options: FormatOption[];
   format: AudioFormat;
   bitrate: number;
+  disabled?: boolean;
   onChange: (format: AudioFormat, bitrate: number) => void;
 }) {
   const { t } = useTranslation("mounts");
@@ -27,6 +29,7 @@ export function FormatFields({
         size="small"
         label={t("format")}
         value={format}
+        disabled={disabled}
         onChange={(e) => {
           const next = e.target.value as AudioFormat;
           onChange(next, closest(bitrates(next), bitrate));
@@ -45,6 +48,7 @@ export function FormatFields({
           size="small"
           label={t("bitrate")}
           value={bitrate}
+          disabled={disabled}
           onChange={(e) => onChange(format, Number(e.target.value))}
         >
           {bitrates(format).map((rate) => (

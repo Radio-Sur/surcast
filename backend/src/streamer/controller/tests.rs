@@ -7773,6 +7773,7 @@ async fn a_dj_on_air_is_the_status_until_the_show_ends() {
                 elapsed: 90..=95,
                 title,
                 artist,
+                artists,
                 duration: 0,
                 live: Some(status),
                 recovering: false,
@@ -7782,6 +7783,7 @@ async fn a_dj_on_air_is_the_status_until_the_show_ends() {
                 panic!("{event:?}");
             };
             assert_eq!((title.as_str(), artist.as_str(), status), ("Set", "DJ", live.clone()));
+            assert!(artists.is_empty(), "{artists:?}");
         }
 
         *fixture.live.write().unwrap() = None;
@@ -7890,7 +7892,7 @@ async fn overlays_reach_the_engine_without_coming_between_the_songs() {
         let offset = 88_200;
         let grace = None;
         assert_eq!(overlays[0].2, Cue::Beginning { item, offset, grace });
-        let (_, source, cue, duck) = &overlays[1];
+        let (_, source, cue, duck, _) = &overlays[1];
         assert_eq!(*cue, Cue::End { item, offset });
         assert_eq!(
             (source.start, source.length),
@@ -7925,6 +7927,31 @@ async fn overlays_reach_the_engine_without_coming_between_the_songs() {
         );
         let calls = fixture.pipeline.calls();
         assert_eq!(calls, [Call::Replace, Call::Roll], "the songs keep their transition");
+        fixture.runtime.shutdown().await.unwrap();
+    })
+    .await;
+}
+
+/// Whether a recording without jingles gets an overlay is up to its mark.
+#[tokio::test]
+async fn the_engine_learns_which_overlays_stay_in_recordings() {
+    crate::test_db::run_with_test_db(async |db| {
+        let db = &db.pool;
+        let fixture = HoldFixture::playing(db, &["A", "B"]).await;
+        let mut marks = Vec::new();
+        for keep in [true, false] {
+            let play = PlaySettings {
+                mode: Mode::Overlay,
+                keep_in_recordings: keep,
+                ..PlaySettings::default()
+            };
+            marks.push((fixture.insert_over(db, Some(0), Placement::After, play).await, keep));
+        }
+        fixture.reload_from(db).await;
+        let mut handed_over: Vec<_> = fixture.deck.overlays().iter().map(|(id, .., keep)| (*id, *keep)).collect();
+        handed_over.sort_unstable();
+        marks.sort_unstable();
+        assert_eq!(handed_over, marks);
         fixture.runtime.shutdown().await.unwrap();
     })
     .await;

@@ -25,6 +25,7 @@ use crate::icecast::models::public_url;
 use crate::listeners::MountCount;
 use crate::live::LiveStatus;
 use crate::mounts::models::Mount;
+use crate::songs::artists::artists_sql;
 use crate::stations::handlers::stream::StationEvent;
 use crate::stations::models::Station;
 use crate::stations::repository;
@@ -219,6 +220,7 @@ async fn snapshots(state: &AppState, on_air: Vec<OnAir>) -> Result<Vec<Value>, A
 struct SongDetails {
     queue_item_id: Uuid,
     song_id: Uuid,
+    artists: Vec<String>,
     album: String,
     has_cover: bool,
     playlist: Option<String>,
@@ -231,6 +233,7 @@ struct PlayedSong {
     song_id: Option<Uuid>,
     title: String,
     artist: String,
+    artists: Vec<String>,
     album: String,
     playlist_name: String,
     started_at: DateTime<Utc>,
@@ -378,19 +381,21 @@ impl Context {
                 elapsed,
                 title,
                 artist,
+                artists,
                 duration,
                 ..
-            }) => (playing, (elapsed, title, artist, duration)),
+            }) => (playing, (elapsed, title, artist, artists, duration)),
             Some(StatusEvent::SongChange {
                 elapsed,
                 title,
                 artist,
+                artists,
                 duration,
                 ..
-            }) => (true, (elapsed, title, artist, duration)),
-            None => (true, (0, String::new(), String::new(), 0)),
+            }) => (true, (elapsed, title, artist, artists, duration)),
+            None => (true, (0, String::new(), String::new(), Vec::new(), 0)),
         };
-        let (mut elapsed, mut title, mut artist, mut duration) = status;
+        let (mut elapsed, mut title, mut artist, mut artists, mut duration) = status;
         // A station that ran out of songs reports neither, although the last
         // item may still be its current one.
         if title.is_empty() && !(playing && song.is_some()) {
@@ -406,6 +411,9 @@ impl Context {
             }
             if artist.is_empty() {
                 artist = song.artist;
+            }
+            if artists.is_empty() {
+                artists = song.artists;
             }
             if duration <= 0 {
                 duration = song.duration;
@@ -430,6 +438,7 @@ impl Context {
                 song_id,
                 details.is_some_and(|song| song.has_cover),
                 &artist,
+                details.map_or(&artists, |song| &song.artists),
                 &title,
                 details.map_or("", |song| song.album.as_str()),
             ),
@@ -458,7 +467,7 @@ fn live_entry(live: &LiveStatus, status: Option<StatusEvent>) -> Value {
         "playlist_source": "live",
         "streamer": live.streamer_name,
         "is_request": false,
-        "song": song_fields(None, false, &live.streamer_name, &live.title, ""),
+        "song": song_fields(None, false, &live.streamer_name, &[], &live.title, ""),
         "elapsed": elapsed,
         "remaining": 0,
         "raw_artist": live.streamer_name,
@@ -483,7 +492,7 @@ fn emergency_entry(emergency: &EmergencyStatus) -> Value {
         "playlist_source": "emergency",
         "streamer": "",
         "is_request": false,
-        "song": song_fields(Some(track.song_id), track.has_cover, &track.artist, &track.title, &track.album),
+        "song": song_fields(Some(track.song_id), track.has_cover, &track.artist, &track.artists, &track.title, &track.album),
         "elapsed": elapsed,
         "remaining": i64::from(track.duration.max(0)) - elapsed,
         "raw_artist": track.artist,
@@ -501,11 +510,12 @@ fn history_entry(played: &PlayedSong) -> Value {
         "playlist": played.playlist_name,
         "streamer": "",
         "is_request": false,
-        "song": song_fields(played.song_id, played.has_cover, &played.artist, &played.title, &played.album)
+        "song": song_fields(played.song_id, played.has_cover, &played.artist, &played.artists, &played.title, &played.album)
     })
 }
 
-fn song_fields(id: Option<Uuid>, has_cover: bool, artist: &str, title: &str, album: &str) -> Value {
+/// `artists` is empty for whatever is not a song.
+fn song_fields(id: Option<Uuid>, has_cover: bool, artist: &str, artists: &[String], title: &str, album: &str) -> Value {
     let separator = if artist.is_empty() || title.is_empty() { "" } else { " - " };
     json!({
         "id": id,
@@ -513,6 +523,7 @@ fn song_fields(id: Option<Uuid>, has_cover: bool, artist: &str, title: &str, alb
         "custom_fields": [],
         "text": format!("{artist}{separator}{title}"),
         "artist": artist,
+        "artists": artists,
         "title": title,
         "album": album,
         "genre": "",
@@ -543,13 +554,14 @@ async fn find_songs(db: &PgPool, on_air: &[OnAir]) -> Result<Vec<SongDetails>, A
     if items.is_empty() {
         return Ok(Vec::new());
     }
-    sqlx::query_as(
-        "SELECT c.queue_item_id, s.id AS song_id, s.album, s.has_cover, p.name AS playlist \
+    sqlx::query_as(&format!(
+        "SELECT c.queue_item_id, s.id AS song_id, {} AS artists, s.album, s.has_cover, p.name AS playlist \
          FROM UNNEST($1::uuid[], $2::uuid[]) AS c(queue_item_id, song_id) \
          JOIN songs s ON s.id = c.song_id \
          LEFT JOIN station_queue q ON q.id = c.queue_item_id \
          LEFT JOIN playlists p ON p.id = q.origin_playlist_id",
-    )
+        artists_sql("s")
+    ))
     .bind(items)
     .bind(songs)
     .fetch_all(db)
@@ -559,8 +571,8 @@ async fn find_songs(db: &PgPool, on_air: &[OnAir]) -> Result<Vec<SongDetails>, A
 
 /// The last finished songs of every station, newest first.
 async fn find_history(db: &PgPool, stations: &[Uuid]) -> Result<Vec<PlayedSong>, AppError> {
-    sqlx::query_as(
-        "SELECT h.id, h.station_id, h.song_id, h.title, h.artist, h.album, h.playlist_name, h.started_at, \
+    sqlx::query_as(&format!(
+        "SELECT h.id, h.station_id, h.song_id, h.title, h.artist, {} AS artists, h.album, h.playlist_name, h.started_at, \
                 COALESCE(NULLIF(s.duration, 0), EXTRACT(epoch FROM h.ended_at - h.started_at)::int) AS duration, \
                 COALESCE(s.has_cover, false) AS has_cover \
          FROM UNNEST($1::uuid[]) AS station(id) \
@@ -569,7 +581,8 @@ async fn find_history(db: &PgPool, stations: &[Uuid]) -> Result<Vec<PlayedSong>,
                              ORDER BY started_at DESC, id DESC LIMIT $2) h \
          LEFT JOIN songs s ON s.id = h.song_id \
          ORDER BY h.started_at DESC, h.id DESC",
-    )
+        artists_sql("h")
+    ))
     .bind(stations)
     // One more, because the newest may be shown as playing.
     .bind(HISTORY_LENGTH as i64 + 1)
@@ -680,6 +693,7 @@ mod tests {
             elapsed,
             title: title.into(),
             artist: artist.into(),
+            artists: Vec::new(),
             duration,
             live,
             recovering: false,
@@ -693,6 +707,7 @@ mod tests {
             song_id: song,
             title: title.into(),
             artist: artist.into(),
+            artists: Vec::new(),
             duration,
             file_path: "track.mp3".into(),
             position: 0,
@@ -703,6 +718,7 @@ mod tests {
             kind: if is_tts { QueueItemKind::Tts } else { QueueItemKind::Song },
             is_spoken: is_tts,
             show_title: true,
+            keep_in_recordings: !is_tts,
             loudness: None,
             true_peak_db: None,
             playable: true,
@@ -750,6 +766,62 @@ mod tests {
         .await;
     }
 
+    /// Players in the wild read these fields.
+    #[tokio::test]
+    async fn the_list_of_artists_changes_no_other_field() {
+        crate::test_db::run_with_test_db(async |db| {
+            let Fixture { station, song, item } = fixture(&db.pool).await;
+            sqlx::query("UPDATE songs SET artist = 'Oliver Heldens / Hi-Lo', artists = '{Oliver Heldens,Hi-Lo}', artists_source = 'tags'")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO play_history (station_id, kind, title, artist, artists, started_at, ended_at) VALUES \
+                 ($1, 'song', 'Duet', 'A & B', '{A,B}', to_timestamp(900), to_timestamp(990)), \
+                 ($1, 'song', 'Old', 'A & B', '{}', to_timestamp(800), to_timestamp(890)), \
+                 ($1, 'song', 'Nameless', '', '{}', to_timestamp(700), to_timestamp(790))",
+            )
+            .bind(station)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+            let state = app_state(&db.pool, "");
+            let credit = "Oliver Heldens / Hi-Lo";
+            let program = on_air(
+                playing(item, "Turn Me On", credit, 17, 241, None),
+                queued(item, song, "Turn Me On", credit, 241, false),
+            );
+            let mut payload = snapshot(&state, station, program).await.unwrap().unwrap();
+
+            let mut take_artists = |pointer: &str| {
+                let song = payload.pointer_mut(pointer).unwrap().as_object_mut().unwrap();
+                song.remove("artists").unwrap()
+            };
+            assert_eq!(take_artists("/now_playing/song"), json!(["Oliver Heldens", "Hi-Lo"]));
+            assert_eq!(take_artists("/song_history/0/song"), json!(["A", "B"]));
+            assert_eq!(take_artists("/song_history/1/song"), json!(["A & B"]), "written before there were lists");
+            assert_eq!(take_artists("/song_history/2/song"), json!([]));
+
+            let now = &payload["now_playing"];
+            let expected = json!({
+                "sh_id": song, "played_at": now["played_at"], "duration": 241, "playlist": "Hits", "playlist_chain": null,
+                "playlist_source": "station_queue", "streamer": "", "is_request": false,
+                "song": {
+                    "id": song, "art": format!("/api/songs/{song}/cover"), "custom_fields": [], "text": "Oliver Heldens / Hi-Lo - Turn Me On",
+                    "artist": credit, "title": "Turn Me On", "album": "Album", "genre": "", "isrc": "", "lyrics": ""
+                },
+                "elapsed": 17, "remaining": 224, "raw_artist": credit, "raw_title": "Turn Me On", "raw_art": null, "is_live": false
+            });
+            assert_eq!(now.to_string(), expected.to_string());
+            let expected = json!({
+                "id": null, "art": null, "custom_fields": [], "text": "A & B - Duet", "artist": "A & B", "title": "Duet", "album": "",
+                "genre": "", "isrc": "", "lyrics": ""
+            });
+            assert_eq!(payload["song_history"][0]["song"].to_string(), expected.to_string());
+        })
+        .await;
+    }
+
     #[tokio::test]
     async fn a_tts_block_has_a_title_but_no_song() {
         crate::test_db::run_with_test_db(async |db| {
@@ -772,6 +844,7 @@ mod tests {
             assert_eq!(now["song"]["text"], "Station ident");
             assert!(now["song"]["id"].is_null());
             assert!(now["song"]["art"].is_null());
+            assert_eq!(now["song"]["artists"], json!([]));
             assert_eq!(now["elapsed"], 2);
             assert_eq!(now["remaining"], 3);
         })
@@ -872,6 +945,7 @@ mod tests {
                 assert_eq!(now["streamer"], "DJ Anna");
                 assert_eq!(now["song"]["title"], title);
                 assert_eq!(now["song"]["text"], text);
+                assert_eq!(now["song"]["artists"], json!([]), "a DJ is no artist");
                 assert!(now["song"]["id"].is_null());
                 assert_eq!(now["played_at"], 1_800_000_000);
                 assert_eq!(
@@ -897,6 +971,7 @@ mod tests {
                         song_id: stand_in,
                         title: "Calm".into(),
                         artist: "Reserve".into(),
+                        artists: vec!["Reserve".into(), "Guest".into()],
                         album: "Loops".into(),
                         duration: 200,
                         has_cover: true,
@@ -918,6 +993,7 @@ mod tests {
                 (&now["song"]["text"], &now["song"]["album"]),
                 (&json!("Reserve - Calm"), &json!("Loops"))
             );
+            assert_eq!(now["song"]["artists"], json!(["Reserve", "Guest"]));
             assert!((50..=55).contains(&now["elapsed"].as_i64().unwrap()));
             assert_eq!(now["elapsed"].as_i64().unwrap() + now["remaining"].as_i64().unwrap(), 200);
             assert_eq!(payload["live"]["is_live"], false);

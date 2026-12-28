@@ -144,6 +144,8 @@ describe("LiveTab DJ accounts", () => {
           { day_of_week: 0, start_time: "18:00", end_time: "20:00" },
           { day_of_week: 6, start_time: "22:00", end_time: "02:00" },
         ],
+        record_clean: true,
+        tracklist: false,
       },
     ]);
   });
@@ -156,7 +158,14 @@ describe("LiveTab DJ accounts", () => {
     const row = await screen.findByRole("listitem", { name: "DJ Nova" });
     expect(within(row).getByText("LIVE")).toBeInTheDocument();
     await user.click(within(row).getByRole("switch", { name: "Account active: DJ Nova" }));
-    const unchanged = { username: "nova", comments: "", enforce_schedule: false, schedule };
+    const unchanged = {
+      username: "nova",
+      comments: "",
+      enforce_schedule: false,
+      schedule,
+      record_clean: true,
+      tracklist: false,
+    };
     await waitFor(() => expect(sent).toEqual([{ ...unchanged, display_name: "DJ Nova", is_active: false }]));
 
     await waitFor(() => expect(within(row).getByRole("switch")).toBeEnabled());
@@ -166,5 +175,30 @@ describe("LiveTab DJ accounts", () => {
     expect(screen.getByText(/A new password disconnects a running show\./)).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent[1]).toEqual({ ...unchanged, display_name: "Nova", is_active: false }));
+  });
+
+  it("keeps how the shows of a DJ are recorded, and changes it in the dialog", async () => {
+    seedStreamers(fakeStreamer({ id: "d1", display_name: "DJ Nova", record_clean: false, tracklist: true }));
+    const user = await openEditor();
+    const row = await screen.findByRole("listitem", { name: "DJ Nova" });
+    await user.click(within(row).getByRole("switch", { name: "Account active: DJ Nova" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ is_active: false, record_clean: false, tracklist: true });
+
+    await waitFor(() => expect(within(row).getByRole("switch")).toBeEnabled());
+    await user.click(within(row).getByRole("button", { name: "Actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog");
+    const clean = within(dialog).getByRole("switch", { name: "Record without jingles" });
+    const titles = within(dialog).getByRole("switch", { name: "Keep a list of the titles played" });
+    expect(clean).not.toBeChecked();
+    expect(titles).toBeChecked();
+    expect(clean).toHaveAccessibleDescription(/turned on in the show settings of the station/);
+    expect(titles).toHaveAccessibleDescription(/DJ software that sends titles/);
+    await user.click(clean);
+    await user.click(titles);
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ record_clean: true, tracklist: false });
   });
 });

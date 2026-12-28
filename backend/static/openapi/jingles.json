@@ -783,6 +783,7 @@
           "name",
           "playback_order",
           "show_title",
+          "keep_in_recordings",
           "jingles",
           "created_at",
           "updated_at"
@@ -812,6 +813,10 @@
           "show_title": {
             "type": "boolean",
             "description": "Whether listeners see the name of the jingle. Otherwise the title of the song before it stays"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "description": "Whether its jingles stay in recordings of shows that are made without jingles and speech, however they are played. In an ad break they never do"
           },
           "jingles": {
             "type": "array",
@@ -855,6 +860,11 @@
             "type": "boolean",
             "default": false,
             "description": "Whether listeners see the name of the jingle. Otherwise the title of the song before it stays"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether its jingles stay in recordings of shows that are made without jingles and speech, however they are played. In an ad break they never do"
           }
         }
       },
@@ -1093,7 +1103,7 @@
           "match_artist": {
             "type": "string",
             "maxLength": 255,
-            "description": "Like `match_title`, for the artist"
+            "description": "Like `match_title`, for the artist as written or any single one of the artists"
           },
           "match_album": {
             "type": "string",
@@ -1207,6 +1217,10 @@
             "minimum": 0,
             "maximum": 60000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech. It also does when its set is marked"
           }
         }
       },
@@ -1269,7 +1283,7 @@
             "type": "string",
             "maxLength": 255,
             "default": "",
-            "description": "Like `match_title`, for the artist"
+            "description": "Like `match_title`, for the artist as written or any single one of the artists"
           },
           "match_album": {
             "type": "string",
@@ -1392,6 +1406,11 @@
             "maximum": 60000,
             "default": 10000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech. It also does when its set is marked"
           }
         },
         "example": {
@@ -1492,6 +1511,11 @@
             "maximum": 60000,
             "default": 10000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech. It also does when its set is marked"
           }
         }
       },
@@ -1635,6 +1659,10 @@
             "minimum": 0,
             "maximum": 60000,
             "description": "Bridge: how long before its own end the second item starts. That item waits when the block is longer than both times together; when it is shorter, the items follow each other as usual. Speech and ads only start when the block is over"
+          },
+          "keep_in_recordings": {
+            "type": "boolean",
+            "description": "Whether it stays in recordings of shows that are made without jingles and speech. It also does when its set is marked, but never in an ad break"
           },
           "ad_break": {
             "type": "boolean",

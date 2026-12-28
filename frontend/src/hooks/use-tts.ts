@@ -70,8 +70,9 @@ export function useDeleteTtsTemplate() {
   return useMutation({
     mutationFn: (id: string) => ttsService.deleteTemplate(id),
     onSuccess: () => {
-      // The template's blocks leave every queue with it.
+      // The template's blocks leave every queue with it, and ad breaks lose their speech.
       queryClient.invalidateQueries({ queryKey: ["station-queue"] });
+      queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       queryClient.invalidateQueries({ queryKey: ["tts", "templates"] });
       queryClient.invalidateQueries({ queryKey: ["tts", "template-options"] });
     },

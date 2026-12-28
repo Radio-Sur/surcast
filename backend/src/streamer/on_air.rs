@@ -3,9 +3,10 @@
 //! holds and releases the playout around a DJ.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use tokio::sync::{broadcast, mpsc, watch, Notify};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -19,6 +20,7 @@ use crate::broadcast::engine::{EngineEvent, ProgramEngine};
 use crate::campaigns::plays::AdLog;
 use crate::events::{Announcer, EventData, StationEvents};
 use crate::live::LiveStatus;
+use crate::shows::{News, Notice};
 use crate::stats::history::PlayHistory;
 
 /// The part of [`StationRuntime`] needed here.
@@ -157,6 +159,8 @@ pub(super) struct OnAir<P> {
     pub status: broadcast::Sender<StatusEvent>,
     pub title: watch::Sender<Option<TrackMetadata>>,
     pub history: mpsc::UnboundedSender<HistoryEntry>,
+    /// Keeps the titles of DJs.
+    pub shows: mpsc::UnboundedSender<Notice>,
     pub logged: Logged,
     /// The overlays the engine took, and since when each is heard. Their rows
     /// may leave the queue before they are.
@@ -176,7 +180,7 @@ impl<P: Playback> OnAir<P> {
                 event = self.events.recv() => match event {
                     Some(EngineEvent::OnAir(live)) => self.take_over(live).await,
                     Some(EngineEvent::PlayoutNeeded) => self.release(),
-                    Some(EngineEvent::Title { broadcast_id, title }) => self.set_title(broadcast_id, title).await,
+                    Some(EngineEvent::Title { broadcast_id, title, ahead }) => self.set_title(broadcast_id, title, ahead).await,
                     Some(EngineEvent::Over(broadcast_id)) => self.hand_back(broadcast_id).await,
                     Some(EngineEvent::OverlayTaken(id)) => self.take_overlay(id).await,
                     Some(EngineEvent::OverlayBegun(id)) => {
@@ -237,6 +241,7 @@ impl<P: Playback> OnAir<P> {
     }
 
     async fn take_over(&mut self, live: LiveStatus) {
+        self.tell_shows(live.started_at, News::title(&live));
         self.set_live(Some(live.clone()));
         self.set_announced(None);
         self.title.send_replace(Some(live_title(&live)));
@@ -261,6 +266,7 @@ impl<P: Playback> OnAir<P> {
                 song_id: track.song_id,
                 title: track.title.clone(),
                 artist: track.artist.clone(),
+                artists: track.artists.clone(),
             });
         }
         self.set_announced(None);
@@ -296,7 +302,12 @@ impl<P: Playback> OnAir<P> {
         }));
     }
 
+    fn tell_shows(&self, at: DateTime<Utc>, news: News) {
+        let _ = self.shows.send(Notice { at, news });
+    }
+
     async fn hand_back(&mut self, broadcast_id: Uuid) {
+        self.tell_shows(Utc::now(), News::Over(broadcast_id));
         let is_on_air = self.read_live(|live| live.is_some_and(|live| live.broadcast_id == broadcast_id));
         if is_on_air {
             self.set_live(None);
@@ -305,7 +316,9 @@ impl<P: Playback> OnAir<P> {
         }
     }
 
-    async fn set_title(&mut self, broadcast_id: Uuid, title: String) {
+    /// `ahead`: how long it takes until what has this title is heard. Listeners
+    /// and the panel see it at once, but it has its place in a recording.
+    async fn set_title(&mut self, broadcast_id: Uuid, title: String, ahead: Duration) {
         let live = {
             let mut live = self.live.write().unwrap_or_else(|error| error.into_inner());
             let Some(live) = live.as_mut().filter(|live| live.broadcast_id == broadcast_id) else {
@@ -314,6 +327,8 @@ impl<P: Playback> OnAir<P> {
             live.title = title;
             live.clone()
         };
+        let ahead = TimeDelta::from_std(ahead).unwrap_or_default();
+        self.tell_shows(Utc::now() + ahead, News::title(&live));
         self.title.send_replace(Some(live_title(&live)));
         self.publish().await;
         self.log(Logged::Live, HistoryEntry::Live(live));
@@ -549,11 +564,11 @@ fn live_title(live: &LiveStatus) -> TrackMetadata {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::time::Duration;
 
     use tokio::sync::Semaphore;
 
     use super::*;
+    use crate::broadcast::capture;
     use crate::broadcast::mixer::Silence;
     use crate::events::{Event, EventBus};
     use crate::stations::models::QueueItemKind;
@@ -605,6 +620,7 @@ mod tests {
             elapsed: 0,
             title: String::new(),
             artist: String::new(),
+            artists: Vec::new(),
             duration: 0,
             live,
             recovering: false,
@@ -620,6 +636,7 @@ mod tests {
             elapsed: 0,
             title: String::new(),
             artist: String::new(),
+            artists: Vec::new(),
             duration: 0,
             live: None,
         }
@@ -652,6 +669,7 @@ mod tests {
         status: broadcast::Receiver<StatusEvent>,
         title: watch::Receiver<Option<TrackMetadata>>,
         history: mpsc::UnboundedReceiver<HistoryEntry>,
+        shows: mpsc::UnboundedReceiver<Notice>,
         announced: SharedAnnounced,
         published: broadcast::Receiver<Arc<Event>>,
         queue: Arc<QueueManager>,
@@ -676,7 +694,7 @@ mod tests {
                 state: Arc::default(),
                 live: live.clone(),
             };
-            let (program, _) = ProgramEngine::start(Box::new(Silence), |_| {}, |_| {}).unwrap();
+            let (program, _) = ProgramEngine::start(Box::new(Silence), capture::channel().0, |_| {}, |_| {}).unwrap();
             program.stop();
             let (engine, events) = mpsc::unbounded_channel();
             let (playout_status, playout_status_rx) = broadcast::channel(4);
@@ -684,6 +702,7 @@ mod tests {
             let (status_tx, status) = broadcast::channel(64);
             let (title_tx, title) = watch::channel(metadata("Song", "Band"));
             let (history_tx, history) = mpsc::unbounded_channel();
+            let (shows_tx, shows) = mpsc::unbounded_channel();
             let refresh = Arc::new(Notify::new());
             let (pauses, pauses_rx) = mpsc::unbounded_channel();
             tokio::spawn(
@@ -704,6 +723,7 @@ mod tests {
                     status: status_tx,
                     title: title_tx,
                     history: history_tx,
+                    shows: shows_tx,
                     logged: Logged::Nothing,
                     overlays: Vec::new(),
                     deck: None,
@@ -721,6 +741,7 @@ mod tests {
                 status,
                 title,
                 history,
+                shows,
                 announced,
                 published,
                 queue,
@@ -867,6 +888,7 @@ mod tests {
             song_id: Uuid::new_v4(),
             title: title.into(),
             artist: "Reserve".into(),
+            artists: vec!["Reserve".into()],
             album: String::new(),
             duration: 200,
             has_cover: false,
@@ -1021,6 +1043,7 @@ mod tests {
         let title = |broadcast_id, title: &str| EngineEvent::Title {
             broadcast_id,
             title: title.into(),
+            ahead: Duration::from_secs(4),
         };
         station.engine.send(title(Uuid::new_v4(), "Somebody else")).unwrap();
         station.engine.send(title(ana.broadcast_id, "Morning show")).unwrap();
@@ -1031,6 +1054,22 @@ mod tests {
         assert!(matches!(station.next_entry().await, HistoryEntry::Live(live) if live.title == "Morning show"));
         station.settle().await;
         assert!(station.history.is_empty());
+
+        // The track list of the show learns the same, and when it is over.
+        station.engine.send(EngineEvent::Over(ana.broadcast_id)).unwrap();
+        station.settle().await;
+        let mut told = Vec::new();
+        while let Ok(Notice { at, news }) = station.shows.try_recv() {
+            if matches!(&news, News::Title { title, .. } if !title.is_empty()) {
+                assert!(at >= ana.started_at + TimeDelta::seconds(4), "it is still buffered");
+            }
+            told.push(match news {
+                News::Title { broadcast_id, title } if broadcast_id == ana.broadcast_id => title,
+                News::Over(broadcast_id) if broadcast_id == ana.broadcast_id => "over".into(),
+                other => panic!("{other:?}"),
+            });
+        }
+        assert_eq!(told, ["", "Morning show", "over"]);
     }
 
     #[tokio::test]

@@ -25,7 +25,7 @@ function accept(template: string, label: string) {
   return before.slice(0, before.length - item.replaceLength) + inserted + after;
 }
 
-const SONG_FIELDS = ["title", "artist", "album", "duration", "file_name", "position", "countdown"];
+const SONG_FIELDS = ["title", "artist", "artists", "album", "duration", "file_name", "position", "countdown"];
 
 describe("completeHandlebars", () => {
   it("stays silent outside tags, in comments and in strings", () => {
@@ -82,7 +82,7 @@ describe("completeHandlebars", () => {
     const inLoop = labels("{{#each playlist.songs}}{{^}}");
     expect(inLoop).toEqual(expect.arrayContaining([...SONG_FIELDS, "@index", "@first", "@last", "../"]));
     expect(inLoop).not.toContain("station");
-    expect(inLoop.some((label) => label.startsWith("#each"))).toBe(false);
+    expect(inLoop.filter((label) => label.startsWith("#each"))).toEqual(["#each artists"]);
     expect(labels("{{#each playlist.songs}}{{../^}}")).toContain("station");
 
     expect(labels("{{#with prev}}{{^}}")).toEqual(expect.arrayContaining(["title", "../"]));
@@ -99,7 +99,7 @@ describe("completeHandlebars", () => {
   });
 
   it("offers arguments that suit the helper", () => {
-    expect(labels("{{#each ^}}")).toEqual(["upcoming", "playlist"]);
+    expect(labels("{{#each ^}}")).toEqual(["next", "prev", "upcoming", "playlist"]);
     expect(labels("{{#each playlist.^}}")).toEqual(["songs"]);
     expect(labels("{{#with ^}}")).toEqual(["next", "prev", "playlist", "station"]);
     expect(labels("{{#if (^)}}")).toEqual(expect.arrayContaining(["eq", "not", "and", "upper"]));
@@ -107,6 +107,49 @@ describe("completeHandlebars", () => {
     expect(labels("{{#if (gt listeners 5 ^)}}")).toEqual([]);
     expect(labels("{{#if (gt (len upcoming) ^)}}")).toContain("listeners");
     expect(labels("{{next.title ^}}")).toEqual([]);
+  });
+
+  it("completes the artists of a song", () => {
+    expect(accept("{{next.arti^}}", "artists")).toBe("{{next.artists.}}");
+    expect(labels("{{next.artists.^}}")).toEqual(["[0]"]);
+    expect(accept("{{next.artists.^", "[0]")).toBe("{{next.artists.[0]}}");
+    expect(labels("{{#each next.^}}")).toEqual(["artists"]);
+    expect(accept("{{#each next.^}}", "artists")).toBe("{{#each next.artists}}");
+    expect(labels("{{#if next.^}}")).toContain("artists");
+    expect(labels("{{#each next.artists ^}}")).toEqual(["as |name|"]);
+    expect(accept("{{^}}", "#each next.artists")).toBe("{{#each next.artists}}$0{{/each}}");
+  });
+
+  it("knows that an artist in a loop is a text", () => {
+    const inArtists = labels("{{#each next.artists}}{{^}}");
+    expect(inArtists).toEqual(expect.arrayContaining(["this", "@index", "@first", "@last", "../"]));
+    for (const label of ["title", "next", "artists"]) expect(inArtists).not.toContain(label);
+    expect(inArtists.some((label) => label.startsWith("#each"))).toBe(false);
+    expect(labels("{{#each next.artists}}{{this.^}}")).toEqual([]);
+    expect(labels("{{#each next.artists}}{{#each ^}}")).not.toContain("this");
+    expect(labels("{{#each next.artists as |name|}}{{^}}")).toContain("name");
+    expect(labels("{{#each next.artists}}{{else}}{{^}}")).toContain("next");
+
+    const nested = "{{#each upcoming}}{{#each artists}}";
+    expect(complete(`${nested}{{^}}`).find((item) => item.label === "this")?.live).toBe(true);
+    expect(labels(`${nested}{{../^}}`)).toEqual(expect.arrayContaining(["title", "../"]));
+    expect(labels(`${nested}{{/each}}{{^}}`)).toEqual(expect.arrayContaining(["title", "#each artists"]));
+    expect(labels("{{#each upcoming}}{{#each ^}}")).toEqual(["artists", "../", "../next.artists"]);
+  });
+
+  it("completes a call of join", () => {
+    expect(complete("{{jo^}}").find((item) => item.label === "join")).toMatchObject({
+      kind: "helper",
+      description: "helper_join",
+      insertText: "join ",
+    });
+    expect(labels("{{join ^}}")).toEqual(["next", "prev"]);
+    expect(accept("{{join ne^}}", "next")).toBe("{{join next.}}");
+    expect(labels("{{join next.^}}")).toEqual(["artists"]);
+    expect(labels("{{join next.artists ^}}")).toEqual(['", "']);
+    expect(labels('{{join next.artists ", " ^}}')).toEqual(['" & "']);
+    expect(labels('{{join next.artists ", " " and " ^}}')).toEqual([]);
+    expect(labels("{{#each playlist.songs}}{{join ^}}")).toEqual(["artists", "../"]);
   });
 });
 
@@ -132,6 +175,13 @@ describe("hoverHandlebars", () => {
     expect(hover("{{#ea^ch upcoming}}")).toMatchObject({ label: "each", description: "block_each" });
     expect(hover("{{#if next}}{{/i^f}}")).toMatchObject({ label: "if" });
     expect(hover("the ti^me")).toBeNull();
+    expect(hover('{{jo^in next.artists ", "}}')).toMatchObject({ label: "join", description: "helper_join" });
+    expect(hover("{{#each next.arti^sts}}")).toMatchObject({
+      label: "next.artists",
+      description: "tag_song_artists",
+      sample: "The Northern Line, Ada Blum",
+    });
+    expect(hover("{{#each next.artists}}{{th^is}}")).toMatchObject({ description: "tag_listed_artist", live: false });
   });
 });
 

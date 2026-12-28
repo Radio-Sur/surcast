@@ -12,14 +12,18 @@ export function TtsTemplateSelect({
   stationId,
   value,
   onChange,
+  optional,
 }: {
   stationId: string;
   value: string;
   onChange: (templateId: string) => void;
+  /** Texts of a field that can stay empty. It is not there without any template. */
+  optional?: { label: string; none: string; hint: string };
 }) {
   const { t } = useTranslation();
   const { data: templates, isError, error } = useTtsTemplateOptions(stationId);
 
+  if (optional && !templates?.length) return null;
   if (isError) return <Alert severity="error">{serverMessage(error)}</Alert>;
   if (!templates) return <Skeleton variant="rounded" height={40} />;
   if (templates.length === 0) {
@@ -35,13 +39,16 @@ export function TtsTemplateSelect({
   return (
     <TextField
       select
-      required
+      required={!optional}
       fullWidth
       size="small"
-      label={t("tts-rules:template")}
+      label={optional?.label ?? t("tts-rules:template")}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      helperText={value ? optional?.hint : undefined}
+      slotProps={optional && { inputLabel: { shrink: true }, select: { displayEmpty: true } }}
     >
+      {optional && <MenuItem value="">{optional.none}</MenuItem>}
       {templates.map((template) => (
         <MenuItem key={template.id} value={template.id}>
           {template.name}

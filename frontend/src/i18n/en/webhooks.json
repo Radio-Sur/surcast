@@ -152,6 +152,7 @@
   "tag_station": "Name of the station",
   "tag_title": "Title of the song or show",
   "tag_artist": "Artist, or the name of the DJ",
+  "tag_artists": "All artists of the song, separated by commas",
   "tag_album": "Album",
   "tag_playlist": "Playlist the song comes from",
   "tag_kind": "What is on air: song or live",

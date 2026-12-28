@@ -237,11 +237,15 @@ impl Watcher {
             return Ok(());
         }
         memory.rehearsed = rehearsal;
-        let speaks: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM station_tts_rules WHERE station_id = $1 AND enabled)")
-            .bind(station_id)
-            .fetch_one(&self.db)
-            .await
-            .db_error("failed to look for announcements")?;
+        let speaks: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM station_tts_rules WHERE station_id = $1 AND enabled)
+                 OR EXISTS (SELECT 1 FROM station_ad_breaks
+                            WHERE station_id = $1 AND enabled AND COALESCE(opening_template_id, closing_template_id) IS NOT NULL)",
+        )
+        .bind(station_id)
+        .fetch_one(&self.db)
+        .await
+        .db_error("failed to look for announcements")?;
         if !speaks {
             return Ok(());
         }
@@ -647,7 +651,7 @@ mod tests {
     use super::*;
     use crate::blocks::worker::WorkerContext;
     use crate::broadcast::engine::LiveSession;
-    use crate::broadcast::mixer::{LiveTransition, PcmSource};
+    use crate::broadcast::mixer::{Label, LiveTransition, PcmSource};
     use crate::broadcast::overlay::Place;
     use crate::events::{EventBus, StationEvents};
     use crate::listeners::ListenersState;
@@ -1300,6 +1304,24 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn the_first_song_of_a_slot_fits_between_its_neighbours(db: PgPool) {
+        let station = Station::new(db, "next", 3).await;
+        sqlx::query("UPDATE station_schedule_events SET auto_dj_mode = 'sequential', auto_dj_avoid_repeat = true, auto_dj_min_gap = 1")
+            .execute(&station.db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE songs SET artist = CASE WHEN title IN ('c1', 'n1') THEN 'Ana' WHEN title IN ('wish', 'n2') THEN 'Bob' ELSE 'Cid' END",
+        )
+        .execute(&station.db)
+        .await
+        .unwrap();
+        station.check(at(12, 0, 0)).await;
+        // Not n1 behind Ana, nor n2 before Bob.
+        assert_eq!(station.queue().await, ["c1", "n3", "wish", "n1"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn a_cut_keeps_what_the_clock_announces(db: PgPool) {
         let station = Station::new(db, "exact", 5).await;
         // Placed for the natural end of the song, some minutes after noon.
@@ -1480,6 +1502,10 @@ mod tests {
 
         fn place(&self, item: Uuid) -> Option<Place> {
             self.program.place(item)
+        }
+
+        fn label(&mut self) -> Option<Label> {
+            self.program.label()
         }
     }
 

@@ -184,6 +184,7 @@ impl Setup {
                 song_id: None,
                 title: title.into(),
                 artist: "A & B".into(),
+                artists: vec!["A".into(), "B".into()],
                 album: String::new(),
                 playlist_name: String::new(),
                 duration: 61,

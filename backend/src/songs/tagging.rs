@@ -5,6 +5,7 @@
 //! scanner finds nothing new. A station that plays the file keeps reading the
 //! old one, which its pipeline has open (`streamer/gstreamer/branch.rs`).
 
+use std::borrow::Cow;
 use std::error::Error;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Seek};
@@ -18,7 +19,7 @@ use lofty::file::{AudioFile, FileType, TaggedFile};
 use lofty::flac::FlacFile;
 use lofty::id3::v2::{Id3v2Tag, Id3v2TagFlags, Id3v2Version};
 use lofty::iff::wav::WavFile;
-use lofty::mp4::{Ilst, Mp4File};
+use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::mpeg::MpegFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, SpeexFile, VorbisFile};
@@ -34,6 +35,7 @@ use crate::songs::analysis::audio_duration_seconds;
 use crate::songs::cover::{image_type, read_embedded_cover_blocking};
 use crate::songs::files::resolve_library_path;
 use crate::songs::import::sha256_blocking;
+use crate::songs::models::ArtistsSource;
 use crate::songs::repository::{self, RewrittenFile};
 use crate::songs::scan::unix_mtime;
 
@@ -80,12 +82,15 @@ pub(crate) fn cover_too_large() -> AppError {
 struct Names {
     title: String,
     artist: String,
+    /// Empty when the credit says it all. `None` when they are not known yet,
+    /// and those in the file stay.
+    artists: Option<Vec<String>>,
     album: String,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Change {
-    /// Title, artist and album as they are in the library.
+    /// Title, artist, the list of artists and album as they are in the library.
     Tags,
     /// Replaces the cover, or removes it.
     Cover(Option<Cover>),
@@ -115,6 +120,13 @@ async fn replace(db: &PgPool, music_dir: &str, song_id: Uuid, change: Change) ->
     let names = Names {
         title: song.title,
         artist: song.artist,
+        artists: match song.artists_source {
+            ArtistsSource::Pending => None,
+            // Found again in the credit. In the file it would outlive better
+            // names of artists.
+            ArtistsSource::Text => Some(Vec::new()),
+            ArtistsSource::Tags | ArtistsSource::Manual => Some(song.artists),
+        },
         album: song.album,
     };
     let path = original.clone();
@@ -490,8 +502,8 @@ fn replace_cover<T>(pictures: &mut Vec<T>, picture: fn(&T) -> &Picture, new: Opt
 
 /// Writes the fields that differ. Several artists in the file are one text in
 /// the library, which does not make them different.
-fn write_text(tag: &mut impl Accessor, names: &Names) {
-    fn differs(written: Option<std::borrow::Cow<'_, str>>, wanted: &str) -> bool {
+fn write_text(tag: &mut (impl Accessor + ArtistList), names: &Names) {
+    fn differs(written: Option<Cow<'_, str>>, wanted: &str) -> bool {
         written.unwrap_or_default().replace(" / ", "/") != wanted.replace(" / ", "/")
     }
     let filled = |text: &str| (!text.trim().is_empty()).then(|| text.to_owned());
@@ -511,6 +523,74 @@ fn write_text(tag: &mut impl Accessor, names: &Names) {
         match filled(&names.album) {
             Some(album) => tag.set_album(album),
             None => tag.remove_album(),
+        }
+    }
+    if let Some(artists) = &names.artists {
+        // One artist is the credit already.
+        let artists = if artists.len() > 1 { artists.as_slice() } else { &[] };
+        if tag.artist_list() != artists {
+            tag.set_artist_list(artists);
+        }
+    }
+}
+
+/// The field for artists one by one, as MusicBrainz Picard writes it.
+const ARTISTS: &str = "ARTISTS";
+
+const MP4_ARTISTS: AtomIdent<'static> = AtomIdent::Freeform {
+    mean: Cow::Borrowed("com.apple.iTunes"),
+    name: Cow::Borrowed(ARTISTS),
+};
+
+trait ArtistList {
+    fn artist_list(&self) -> Vec<String>;
+    /// Removes the field for an empty list.
+    fn set_artist_list(&mut self, artists: &[String]);
+}
+
+impl ArtistList for Id3v2Tag {
+    fn artist_list(&self) -> Vec<String> {
+        let text = self.get_user_text(ARTISTS);
+        text.map(|text| text.split('\0').map(str::to_owned).collect()).unwrap_or_default()
+    }
+
+    fn set_artist_list(&mut self, artists: &[String]) {
+        let _ = self.remove_user_text(ARTISTS);
+        if !artists.is_empty() {
+            let _ = self.insert_user_text(ARTISTS.into(), artists.join("\0"));
+        }
+    }
+}
+
+impl ArtistList for VorbisComments {
+    fn artist_list(&self) -> Vec<String> {
+        self.get_all(ARTISTS).map(str::to_owned).collect()
+    }
+
+    fn set_artist_list(&mut self, artists: &[String]) {
+        drop(self.remove(ARTISTS));
+        for artist in artists {
+            self.push(ARTISTS.into(), artist.clone());
+        }
+    }
+}
+
+impl ArtistList for Ilst {
+    fn artist_list(&self) -> Vec<String> {
+        let values = self.get(&MP4_ARTISTS).into_iter().flat_map(|atom| atom.data());
+        values
+            .filter_map(|value| match value {
+                AtomData::UTF8(text) | AtomData::UTF16(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn set_artist_list(&mut self, artists: &[String]) {
+        drop(self.remove(&MP4_ARTISTS));
+        let values = artists.iter().cloned().map(AtomData::UTF8).collect();
+        if let Some(atom) = Atom::from_collection(MP4_ARTISTS, values) {
+            self.insert(atom);
         }
     }
 }
@@ -573,6 +653,7 @@ mod tests {
     use lofty::tag::{ItemKey, Tag};
 
     use super::*;
+    use crate::songs::artist_lists::{self, read_artists};
     use crate::songs::models::Song;
     use crate::songs::scan::{scan_library, ScanReport};
     use crate::test_db::run_with_test_db;
@@ -664,6 +745,7 @@ mod tests {
         Names {
             title: title.into(),
             artist: artist.into(),
+            artists: None,
             album: album.into(),
         }
     }
@@ -809,6 +891,41 @@ mod tests {
         apply(&path, &named("Title", "One / Two", ""), Change::Tags);
         let new = id3::Tag::read_from_path(&path).unwrap();
         assert_eq!(new.get("TPE1").and_then(|frame| frame.content().text()), Some("One\0Two"));
+    }
+
+    #[test]
+    fn several_artists_are_written_one_by_one_and_read_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let list = |artists: &[&str]| Some(artists.iter().map(|artist| artist.to_string()).collect::<Vec<_>>());
+        let credit = "Sam & Dave Smith feat. Sia";
+        let both = list(&["Sam & Dave Smith", "Sia"]);
+        let check = |path: &Path| {
+            let mut names = named("Title", credit, "");
+            names.artists = both.clone();
+            apply(path, &names, Change::Tags);
+            assert_eq!(read_artists(path, credit), both, "{}", path.display());
+            assert_eq!(read_tag(path).artist().as_deref(), Some(credit), "{}", path.display());
+            // Not known yet: what the file says stays.
+            names.artists = None;
+            apply(path, &names, Change::Tags);
+            assert_eq!(read_artists(path, credit), both, "{}", path.display());
+            // One artist needs no list.
+            names.artists = list(&["Sam & Dave Smith"]);
+            apply(path, &names, Change::Tags);
+            assert_eq!(read_artists(path, credit), None, "{}", path.display());
+            assert!(read_tag(path).get_string(ItemKey::TrackArtists).is_none(), "{}", path.display());
+        };
+        for (extension, encoder) in FORMATS {
+            let path = folder.path().join(format!("song.{extension}"));
+            make_file(&path, encoder);
+            check(&path);
+        }
+        let older = folder.path().join("older.mp3");
+        encode(&older, FORMATS[0].1);
+        let mut tag = id3::Tag::new();
+        tag.set_title("Old title");
+        tag.write_to_path(&older, id3::Version::Id3v23).unwrap();
+        check(&older);
     }
 
     #[test]
@@ -992,6 +1109,112 @@ mod tests {
                     song.title
                 );
             }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_scanner_takes_the_artists_from_the_file() {
+        run_with_test_db(async |db| {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("song.mp3");
+            encode(&path, FORMATS[0].1);
+            // Every version of the file is of another time.
+            let mut minutes = 60;
+            let mut write = |artist: &str| {
+                let mut tag = id3::Tag::new();
+                tag.set_title(format!("Title {minutes}"));
+                tag.set_text("TPE1", artist);
+                tag.write_to_path(&path, id3::Version::Id3v24).unwrap();
+                minutes -= 1;
+                let file = OpenOptions::new().write(true).open(&path).unwrap();
+                file.set_modified(SystemTime::now() - Duration::from_secs(minutes * 60)).unwrap();
+            };
+            let only_song = async || repository::find_all_songs(&db.pool).await.unwrap().remove(0);
+
+            write("Kora & Kayah\0Hi, Lo");
+            assert_eq!(scan(&db.pool, folder.path()).await.added, 1);
+            let song = only_song().await;
+            assert_eq!(
+                (song.artists, song.artists_source),
+                (vec!["Kora & Kayah".into(), "Hi, Lo".into()], ArtistsSource::Tags)
+            );
+
+            write("Moby feat. Sia");
+            assert_eq!(scan(&db.pool, folder.path()).await.reimported, 1);
+            let song = only_song().await;
+            assert_eq!(
+                (song.artists, song.artists_source),
+                (vec!["Moby".into(), "Sia".into()], ArtistsSource::Text)
+            );
+
+            // A list made by hand stays as long as the credit does.
+            sqlx::query("UPDATE songs SET artist = ' Moby feat. Sia ', artists = '{Moby}', artists_source = 'manual'")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            write("Moby feat. Sia");
+            assert_eq!(scan(&db.pool, folder.path()).await.reimported, 1);
+            let song = only_song().await;
+            assert_eq!((song.artists, song.artists_source), (vec!["Moby".into()], ArtistsSource::Manual));
+            write("Moby / Zedd");
+            assert_eq!(scan(&db.pool, folder.path()).await.reimported, 1);
+            let song = only_song().await;
+            assert_eq!(
+                (song.artists, song.artists_source),
+                (vec!["Moby".into(), "Zedd".into()], ArtistsSource::Text)
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_split_credit_is_not_fixed_through_the_file() {
+        run_with_test_db(async |db| {
+            let folder = tempfile::tempdir().unwrap();
+            let music_dir = folder.path().to_str().unwrap();
+            let path = folder.path().join("song.mp3");
+            encode(&path, FORMATS[0].1);
+            let mut tag = id3::Tag::new();
+            tag.set_title("Title");
+            tag.set_artist("Kasia & Basia");
+            tag.write_to_path(&path, id3::Version::Id3v24).unwrap();
+            age(&path);
+            scan(&db.pool, folder.path()).await;
+            let song = repository::find_all_songs(&db.pool).await.unwrap().remove(0);
+            assert_eq!(song.artists, ["Kasia", "Basia"]);
+            let written = || {
+                read_tag(&path)
+                    .get_strings(ItemKey::TrackArtists)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            let write = async || rewrite(&db.pool, music_dir, song.id, Change::Tags).await.unwrap();
+
+            write().await;
+            assert!(written().is_empty(), "nobody has confirmed the list");
+
+            artist_lists::set_by_hand(&db.pool, song.id, &["Basia".into(), "Kasia".into()])
+                .await
+                .unwrap();
+            write().await;
+            assert_eq!(written(), ["Basia", "Kasia"]);
+
+            // Given up again, and with it the list in the file.
+            artist_lists::split_credit(&db.pool, song.id).await.unwrap();
+            write().await;
+            assert!(written().is_empty());
+
+            artist_lists::save_names(&db.pool, &["Kasia & Basia".into()]).await.unwrap();
+            let mut tag = id3::Tag::read_from_path(&path).unwrap();
+            tag.set_title("Changed outside");
+            tag.write_to_path(&path, id3::Version::Id3v24).unwrap();
+            let file = OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(600)).unwrap();
+            assert_eq!(scan(&db.pool, folder.path()).await.reimported, 1);
+            let song = find(&db.pool, song.id).await;
+            assert_eq!(song.title, "Changed outside");
+            assert_eq!(song.artists, ["Kasia & Basia"]);
         })
         .await;
     }

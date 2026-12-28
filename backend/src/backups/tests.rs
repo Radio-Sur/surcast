@@ -233,6 +233,11 @@ async fn a_restore_brings_back_every_value_and_file() {
             .await
             .unwrap();
         assert_eq!(song, format!("{}/Second.mp3", site.config.music_dir));
+        for (song, before) in after["songs"].iter().zip(&before["songs"]) {
+            for column in ["artist", "artists", "artists_source"] {
+                assert_eq!(song[column], before[column], "{column}");
+            }
+        }
         let jingle: String = sqlx::query_scalar("SELECT file_path FROM station_jingles")
             .fetch_one(&mut conn)
             .await

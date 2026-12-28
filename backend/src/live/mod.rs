@@ -1,5 +1,5 @@
-//! Live DJs: accounts, the server their software connects to, and
-//! recordings of their shows.
+//! Live DJs: accounts, the server their software connects to, and the list of
+//! shows with their recordings.
 
 mod credentials;
 mod decoder;
@@ -59,9 +59,17 @@ fn format_title(artist: &str, title: &str) -> String {
     format!("{artist}{separator}{title}").chars().take(MAX_TITLE).collect()
 }
 
-/// Starts everything live: repairs what a crash left behind, opens the port
-/// for DJ software and deletes old recordings from time to time. `None` when
-/// the port is not available; the stations work without it.
+/// Repairs what a crash left of shows. Must run before the first station
+/// starts, because playlists have shows, too.
+pub async fn recover(db: &PgPool, config: &Config) {
+    if let Err(error) = recordings::recover(db, &PathBuf::from(&config.recordings_dir)).await {
+        tracing::error!(%error, "failed to close interrupted shows");
+    }
+}
+
+/// Starts everything live: opens the port for DJ software and deletes old
+/// recordings from time to time. `None` when the port is not available; the
+/// stations work without it.
 pub async fn start(
     db: PgPool,
     streamers: StreamersMap,
@@ -69,17 +77,13 @@ pub async fn start(
     events: Arc<EventBus>,
     config: &Config,
 ) -> Option<LiveServer> {
-    let recordings_dir = PathBuf::from(&config.recordings_dir);
-    if let Err(error) = recordings::recover(&db, &recordings_dir).await {
-        tracing::error!(%error, "failed to close interrupted live broadcasts");
-    }
-    tokio::spawn(retention(db.clone(), recordings_dir.clone()));
+    tokio::spawn(retention(db.clone(), PathBuf::from(&config.recordings_dir)));
 
     let address = (config.server_host.as_str(), config.live_port);
     match tokio::net::TcpListener::bind(address).await {
         Ok(listener) => {
             tracing::info!(port = config.live_port, "waiting for DJ software");
-            Some(LiveServer::start(listener, db, Arc::new(streamers), recordings_dir, tls, events))
+            Some(LiveServer::start(listener, db, Arc::new(streamers), tls, events))
         }
         Err(error) => {
             tracing::error!(port = config.live_port, %error, "cannot open the port for DJ software; live broadcasts are unavailable");

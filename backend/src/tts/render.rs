@@ -439,10 +439,12 @@ impl Renderer {
             language: &template.row.language,
             voices: &template.row.voices,
         };
-        match synthesize(&self.tts, &self.db, &request).await {
-            Ok((clip, _)) => Ok(clip),
-            Err(error) => Err(error.to_string()),
+        let (clip, _) = synthesize(&self.tts, &self.db, &request).await.map_err(|error| error.to_string())?;
+        // The speech is there, whether its length can be written down or not.
+        if let Err(error) = repository::save_clip_length(&self.db, &template.row, clip.duration_ms).await {
+            tracing::warn!(template_id = %template.row.id, %error, "failed to remember how long speech is");
         }
+        Ok(clip)
     }
 
     /// Returns whether the block still waited for this outcome.

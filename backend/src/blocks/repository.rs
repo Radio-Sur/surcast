@@ -16,8 +16,9 @@ use crate::tts::models::Pregenerate;
 /// The columns of [`RuleSettings`] and the parameters [`bind`] fills.
 const COLUMNS: &str = "name, enabled, trigger, placement, playlist_id, match_title, match_artist, match_album, every_n, every_minutes, \
      days, times, window_start, window_end, mode, overlay_offset_ms, duck_db, overlay_target, duck, lead_in_ms, lead_out_ms, \
-     holiday_rule, valid_from, valid_until";
-const PARAMETERS: &str = "$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26";
+     holiday_rule, valid_from, valid_until, keep_in_recordings";
+const PARAMETERS: &str =
+    "$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27";
 
 type RuleQuery<'q> = QueryScalar<'q, Postgres, Uuid, PgArguments>;
 
@@ -47,6 +48,7 @@ fn bind<'q>(query: RuleQuery<'q>, settings: &'q RuleSettings) -> RuleQuery<'q> {
         .bind(settings.holiday_rule)
         .bind(settings.validity.valid_from)
         .bind(settings.validity.valid_until)
+        .bind(settings.play.keep_in_recordings)
 }
 
 /// Whether the playlist guarantees its order; `None` when it does not exist.

@@ -13,7 +13,7 @@ use surcast_backend::blocks::models::{BlockKind, Placement, PlaySettings};
 use surcast_backend::blocks::queue::{before_items_removed, normalize, reset_rule};
 use surcast_backend::blocks::worker::{Worker, WorkerContext};
 use surcast_backend::listeners::ListenersState;
-use surcast_backend::stations::queue_repo;
+use surcast_backend::stations::{queue_repo, repository};
 use surcast_backend::tts::models::InsertBlockRequest;
 use surcast_backend::tts::{cleanup, queue, TtsService};
 use uuid::Uuid;
@@ -295,6 +295,39 @@ async fn blocks_follow_reordered_songs_and_an_edited_rule_starts_over(db: PgPool
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn the_speech_of_a_marked_rule_stays_in_recordings_and_no_other(db: PgPool) {
+    let fixture = Fixture::new(db, false).await;
+    let items = fixture.queue_songs("abc").await;
+    fixture.play(items[0], &[]).await;
+    let template = fixture.template("{{next.title}}").await;
+    let next_song = fixture.rule(template, "song", "before", None).await;
+    fixture.rule(template, "song", "after", None).await;
+    sqlx::query("UPDATE station_tts_rules SET keep_in_recordings = true WHERE id = $1")
+        .bind(next_song)
+        .execute(&fixture.db)
+        .await
+        .unwrap();
+    fixture.tick().await;
+
+    let expected: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT sq.id FROM station_queue sq LEFT JOIN tts_blocks b ON b.queue_item_id = sq.id
+         WHERE sq.song_id IS NOT NULL OR b.rule_id = $1 ORDER BY sq.position",
+    )
+    .bind(next_song)
+    .fetch_all(&fixture.db)
+    .await
+    .unwrap();
+    let rows = repository::find_station_song_info(&fixture.db, fixture.station, "").await.unwrap();
+    let kept: Vec<Uuid> = rows
+        .iter()
+        .filter(|row| row.keep_in_recordings)
+        .map(|row| row.queue_item_id)
+        .collect();
+    assert_eq!(kept, expected);
+    assert!(items.len() < kept.len() && kept.len() < rows.len(), "both rules placed something");
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn removed_playlist_edges_pass_to_their_neighbours(db: PgPool) {
     let fixture = Fixture::new(db, false).await;
     let (playlist, items) = fixture.queue_playlist("abcd").await;
@@ -393,6 +426,95 @@ async fn block_is_rendered_again_when_its_neighbour_changes_and_leaves_after_pla
         .await
         .unwrap();
     assert_eq!(played, ["After a comes c"]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_text_about_artists_follows_the_next_song(db: PgPool) {
+    let fixture = Fixture::new(db, true).await;
+    let items = fixture.queue_songs("abc").await;
+    sqlx::query(
+        "UPDATE songs SET artists_source = 'manual', \
+                          artists = CASE title WHEN 'b' THEN '{Oliver Heldens,Hi-Lo}'::text[] ELSE '{Ada,Bo,Cy}'::text[] END",
+    )
+    .execute(&fixture.db)
+    .await
+    .unwrap();
+    fixture.play(items[0], &[]).await;
+    let template = fixture.template("{{join next.artists \", \" \" and \"}}").await;
+    let block = fixture.insert_block(template, Some(items[0]), Placement::After).await;
+    fixture.tick().await;
+    assert_eq!(fixture.wait_for(block, "ready").await.as_deref(), Some("Oliver Heldens and Hi-Lo"));
+
+    // The credit is the same for all songs, only the list differs.
+    fixture.remove(&[items[1]]).await;
+    fixture.tick().await;
+    assert_eq!(fixture.wait_for(block, "ready").await.as_deref(), Some("Ada, Bo and Cy"));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn speech_around_ads_is_about_the_songs_beside_the_break(db: PgPool) {
+    let fixture = Fixture::new(db, true).await;
+    let items = fixture.queue_songs("abc").await;
+    fixture.play(items[0], &[]).await;
+    sqlx::query("UPDATE station_queue SET position = position * 10")
+        .execute(&fixture.db)
+        .await
+        .unwrap();
+    let group = Uuid::new_v4();
+    sqlx::query(
+        "WITH campaign AS (INSERT INTO station_campaigns (station_id, name, advertiser, starts_on, ends_on, plays_per_day)
+                           VALUES ($1, 'Spring', 'Acme', '2026-01-01', '2126-01-01', 4) RETURNING id),
+              spots AS (INSERT INTO station_jingle_sets (station_id, name, campaign_id) SELECT $1, 'Spring', id FROM campaign RETURNING id),
+              spot AS (INSERT INTO station_jingles (set_id, name, file_path, duration_ms) SELECT id, 'Sale', 'sale', 30000 FROM spots
+                       RETURNING id),
+              item AS (INSERT INTO station_queue (station_id, position) VALUES ($1, 2) RETURNING id)
+         INSERT INTO jingle_blocks (queue_item_id, jingle_id, anchor_item_id, placement, ad_group, ad_order, ad_airs_at)
+         SELECT item.id, spot.id, $2::uuid, 'after', $3::uuid, 0, NOW() FROM item, spot",
+    )
+    .bind(fixture.station)
+    .bind(items[0])
+    .bind(group)
+    .execute(&fixture.db)
+    .await
+    .unwrap();
+    let mut speech = Vec::new();
+    for (content, position, order) in [("That was {{prev.title}}", 1, -1i16), ("Now {{next.title}}", 3, 1)] {
+        let template = fixture.template(content).await;
+        let item: Uuid = sqlx::query_scalar(
+            "WITH item AS (INSERT INTO station_queue (station_id, position) VALUES ($1, $2) RETURNING id)
+             INSERT INTO tts_blocks (queue_item_id, template_id, anchor_item_id, placement, ad_group, ad_order, ad_airs_at)
+             SELECT id, $3::uuid, $4::uuid, 'after', $5::uuid, $6::smallint, NOW() FROM item RETURNING queue_item_id",
+        )
+        .bind(fixture.station)
+        .bind(position)
+        .bind(template)
+        .bind(items[0])
+        .bind(group)
+        .bind(order)
+        .fetch_one(&fixture.db)
+        .await
+        .unwrap();
+        speech.push(item);
+    }
+
+    fixture.tick().await;
+    assert_eq!(fixture.layout().await, "a***bc");
+    assert_eq!(fixture.wait_for(speech[0], "ready").await.as_deref(), Some("That was a"));
+    assert_eq!(fixture.wait_for(speech[1], "ready").await.as_deref(), Some("Now b"));
+    // The next break knows how long they are.
+    let lengths: Vec<bool> = sqlx::query_scalar(
+        "SELECT t.last_clip_ms IS NOT DISTINCT FROM c.duration_ms FROM tts_blocks b
+         JOIN tts_templates t ON t.id = b.template_id JOIN tts_clips c ON c.id = b.clip_id",
+    )
+    .fetch_all(&fixture.db)
+    .await
+    .unwrap();
+    assert_eq!(lengths, [true, true]);
+
+    fixture.remove(&[items[1]]).await;
+    fixture.tick().await;
+    assert_eq!(fixture.wait_for(speech[1], "ready").await.as_deref(), Some("Now c"));
+    assert_eq!(fixture.layout().await, "a***c");
 }
 
 #[sqlx::test(migrations = "./migrations")]

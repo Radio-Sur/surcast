@@ -51,6 +51,8 @@ pub struct PlaySettings {
     pub lead_in_ms: i32,
     /// For bridges: how long before its end the second item starts.
     pub lead_out_ms: i32,
+    /// Whether it stays in recordings of shows without jingles and speech.
+    pub keep_in_recordings: bool,
 }
 
 impl Default for PlaySettings {
@@ -64,6 +66,7 @@ impl Default for PlaySettings {
             overlay_target: OverlayTarget::Song,
             lead_in_ms: 5_000,
             lead_out_ms: 10_000,
+            keep_in_recordings: false,
         }
     }
 }

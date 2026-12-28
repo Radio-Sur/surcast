@@ -68,7 +68,8 @@ pub struct StationLifecycleLocks {
     /// Where stations that start find the sound processing program. Set by
     /// the router; without it nothing is processed.
     pub(crate) stereo_tool: OnceLock<Installation>,
-    /// Where stations that start record their program. Set by the router, too.
+    /// Where stations that start record their program and shows. Set by the
+    /// router, too.
     pub(crate) recordings_dir: OnceLock<PathBuf>,
 }
 
@@ -607,6 +608,7 @@ async fn start_station_runtime(
     }
     if let Some(recordings_dir) = lifecycle.recordings_dir.get() {
         streamer.configure_recording(crate::program_recording::setup_for(db, recordings_dir, station_id).await?);
+        streamer.configure_shows(recordings_dir.clone());
     }
     streamer.play().await.map_err(|error| {
         tracing::error!(station_id = %station_id, %error, "stream playback failed");
@@ -1016,6 +1018,19 @@ pub async fn restore_started_stations(db: &PgPool, streamers: &StreamersMap, lif
     }
 }
 
+/// Stops all stations because the server stops. They stay `started`, so the
+/// next start restores them. Recordings that are completed by it are the last
+/// events.
+pub async fn stop_stations(streamers: &StreamersMap, events: &EventBus) {
+    events.wind_down();
+    let active: Vec<_> = {
+        let mut streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
+        streamers.drain().map(|(_, streamer)| streamer).collect()
+    };
+    futures::future::join_all(active.iter().map(|streamer| streamer.shutdown())).await;
+    events.close();
+}
+
 /// Restores one station: acquires the per-station lock, re-checks the
 /// CURRENT desired state from the database and only starts the runtime if
 /// the station still exists and is still started. The snapshot taken by
@@ -1297,8 +1312,8 @@ pub async fn stream_status(
         })?
     } else {
         serde_json::json!({
-            "playing": false, "queue_item_id": null, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "duration": 0, "live": null,
-            "recovering": false, "emergency": null,
+            "playing": false, "queue_item_id": null, "song_index": 0, "total": 0, "elapsed": 0, "title": "", "artist": "", "artists": [],
+            "duration": 0, "live": null, "recovering": false, "emergency": null,
         })
     };
     if query.verify_output {

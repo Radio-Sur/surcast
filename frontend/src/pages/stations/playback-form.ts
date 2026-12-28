@@ -14,6 +14,7 @@ export interface PlaybackForm {
   overlay_target: PlaySettings["overlay_target"];
   lead_in: string;
   lead_out: string;
+  keep_in_recordings: boolean;
 }
 
 /** What a clip belongs to: the song of a rule, a chosen queue row, or nothing but the moment. */
@@ -28,6 +29,7 @@ export const DEFAULT_PLAYBACK: PlaybackForm = {
   overlay_target: "song",
   lead_in: "5",
   lead_out: "10",
+  keep_in_recordings: false,
 };
 
 /** `null` when the clip starts at a moment, not beside a song. */
@@ -63,5 +65,6 @@ export function formToPlayback(form: PlaybackForm): PlaySettings {
     overlay_target: form.overlay_target,
     lead_in_ms: milliseconds("lead_in"),
     lead_out_ms: milliseconds("lead_out"),
+    keep_in_recordings: form.keep_in_recordings,
   };
 }

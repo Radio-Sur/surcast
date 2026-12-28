@@ -888,6 +888,7 @@ impl StationController {
             kind: song.kind,
             gain: 1.0,
             wait: Duration::ZERO,
+            keep: song.keep_in_recordings,
         }
     }
 
@@ -2269,6 +2270,7 @@ impl StationController {
                 elapsed: (chrono::Utc::now() - live.started_at).num_seconds().max(0) as u64,
                 title: live.title.clone(),
                 artist: live.streamer_name.clone(),
+                artists: Vec::new(),
                 duration: 0,
                 live: Some(live),
                 recovering: false,
@@ -2283,6 +2285,7 @@ impl StationController {
             elapsed,
             title: song.as_ref().map_or_else(String::new, |song| song.title.clone()),
             artist: song.as_ref().map_or_else(String::new, |song| song.artist.clone()),
+            artists: song.as_ref().map_or_else(Vec::new, |song| song.artists.clone()),
             duration: song.map_or(0, |song| song.duration),
             live: None,
             recovering: self.is_recovering(),
@@ -2300,6 +2303,7 @@ impl StationController {
                 elapsed: 0,
                 title: song.title,
                 artist: song.artist,
+                artists: song.artists,
                 duration: song.duration,
                 live: self.live_status(),
             });

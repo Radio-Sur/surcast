@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::models::AdBreak;
 use super::{pacing, repository};
-use crate::blocks::models::Placement;
-use crate::blocks::plan::{current_end, Block, Content, Item, Jingle, JinglePools, Kind, Playback, Queue};
+use crate::blocks::models::{BlockKind, Placement};
+use crate::blocks::plan::{current_end, Block, Content, Item, Jingle, JinglePools, Kind, Playback, Queue, Speech};
 use crate::blocks::queue::NOT_STARTED;
 use crate::errors::{AppError, DbResult};
 use crate::jingles::pool;
@@ -22,19 +22,60 @@ use crate::scheduling::validity::air_date;
 /// restart. After that it is taken out, and its spot goes into a later break.
 const LATE: TimeDelta = TimeDelta::minutes(15);
 
-/// What makes a jingle in the queue a part of a break.
+/// How long speech is expected to be before any was made from its template.
+const UNKNOWN_SPEECH_MS: i32 = 5_000;
+
+/// The rows of all breaks, whatever they play.
+pub(super) const AD_ROWS: &str = "SELECT queue_item_id, ad_break_id, ad_group FROM jingle_blocks WHERE ad_group IS NOT NULL
+     UNION ALL SELECT queue_item_id, ad_break_id, ad_group FROM tts_blocks WHERE ad_group IS NOT NULL";
+
+/// What makes a jingle or speech in the queue a part of a break.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AdRow {
     /// `None` once the break is deleted.
     pub break_id: Option<Uuid>,
     /// One occurrence of the break.
     pub group: Uuid,
-    /// The place in it.
+    /// The place in it: below 0 for the opening, then the spots and the
+    /// closing.
     pub order: i16,
     /// When it was expected on air.
     pub airs_at: DateTime<Utc>,
     /// `None` for the opening and the closing.
     pub campaign_id: Option<Uuid>,
+}
+
+impl AdRow {
+    fn is_closing(&self) -> bool {
+        self.campaign_id.is_none() && self.order >= 0
+    }
+}
+
+/// A row of a break that is not in the queue yet.
+struct NewRow {
+    content: Content,
+    /// Only expected for speech, which is not made yet.
+    duration_ms: i32,
+    campaign_id: Option<Uuid>,
+}
+
+impl NewRow {
+    fn jingle(jingle: Jingle) -> Self {
+        Self {
+            content: Content::Jingle(jingle),
+            duration_ms: jingle.duration_ms,
+            campaign_id: None,
+        }
+    }
+
+    /// `last_ms` is the length of what the template said last.
+    fn speech(template_id: Uuid, last_ms: Option<i32>) -> Self {
+        Self {
+            content: Content::Speech(Speech::new(template_id)),
+            duration_ms: last_ms.unwrap_or(UNKNOWN_SPEECH_MS),
+            campaign_id: None,
+        }
+    }
 }
 
 impl Item {
@@ -50,6 +91,8 @@ impl Queue {
 
     /// Puts the rows of every break back together, behind the first of them
     /// and in their order: others may have been moved or glued in between.
+    /// Speech that was not ready in time stays in front of what has begun, or
+    /// it would be heard later in the break.
     pub(crate) fn gather_breaks(&mut self) {
         let mut first_rows: HashMap<Uuid, usize> = HashMap::new();
         for (index, item) in self.items.iter().enumerate() {
@@ -60,15 +103,14 @@ impl Queue {
         if first_rows.is_empty() {
             return;
         }
-        let places: HashMap<Uuid, (usize, bool, i16)> = self
+        let places: HashMap<Uuid, (usize, i16)> = self
             .items
             .iter()
             .enumerate()
             .map(|(index, item)| {
                 let place = match item.ad() {
-                    // What has begun keeps its place in the history.
-                    Some(ad) => (first_rows[&ad.group], !self.has_begun(item), ad.order),
-                    None => (index, false, 0),
+                    Some(ad) => (first_rows[&ad.group], ad.order),
+                    None => (index, 0),
                 };
                 (item.id, place)
             })
@@ -77,21 +119,21 @@ impl Queue {
     }
 
     /// Takes out what is too late, and the opening and closing of a break that
-    /// has lost its spots.
+    /// has lost its spots. A closing that has begun is heard to its end.
     pub(crate) fn take_late_breaks(&mut self, now: DateTime<Local>) -> Vec<Item> {
         if self.items.iter().all(|item| item.ad().is_none()) {
             return Vec::new();
         }
         let is_late = |item: &Item| item.ad().is_some_and(|ad| ad.airs_at + LATE < now.to_utc());
         let mut removed = self.take_waiting(is_late);
-        let with_spots: HashSet<Uuid> = self
+        let needed: HashSet<Uuid> = self
             .items
             .iter()
-            .filter_map(Item::ad)
-            .filter(|ad| ad.campaign_id.is_some())
-            .map(|ad| ad.group)
+            .filter_map(|item| Some((item, item.ad()?)))
+            .filter(|(item, ad)| ad.campaign_id.is_some() || ad.is_closing() && self.has_begun(item))
+            .map(|(_, ad)| ad.group)
             .collect();
-        removed.extend(self.take_waiting(|item| item.ad().is_some_and(|ad| !with_spots.contains(&ad.group))));
+        removed.extend(self.take_waiting(|item| item.ad().is_some_and(|ad| !needed.contains(&ad.group))));
         removed
     }
 
@@ -149,7 +191,7 @@ impl Queue {
 
     /// Puts a break behind a row, on the side of its song like the block of a
     /// `schedule` rule. Expects [`Self::glue`] afterwards.
-    fn insert_break(&mut self, break_id: Uuid, rows: Vec<(Jingle, Option<Uuid>)>, behind: Option<usize>, airs_at: DateTime<Utc>) {
+    fn insert_break(&mut self, break_id: Uuid, rows: Vec<NewRow>, behind: Option<usize>, airs_at: DateTime<Utc>) {
         let at = behind.map_or_else(|| self.start(), |index| index + 1);
         let neighbour = behind
             .and_then(|index| self.items.get(index))
@@ -163,24 +205,25 @@ impl Queue {
             }
         });
         let group = Uuid::new_v4();
+        let opening = rows.iter().take_while(|row| row.campaign_id.is_none()).count() as i16;
         let mut starts_at = airs_at;
         let items: Vec<Item> = rows
             .into_iter()
-            .zip(0i16..)
-            .map(|((jingle, campaign_id), order)| {
+            .zip(-opening..)
+            .map(|(row, order)| {
                 let ad = AdRow {
                     break_id: Some(break_id),
                     group,
                     order,
                     airs_at: starts_at,
-                    campaign_id,
+                    campaign_id: row.campaign_id,
                 };
-                starts_at += TimeDelta::milliseconds(jingle.duration_ms.into());
+                starts_at += TimeDelta::milliseconds(row.duration_ms.into());
                 let block = Block {
                     anchor_item_id,
                     placement: Placement::After,
                     ad: Some(ad),
-                    ..Block::manual(Content::Jingle(jingle))
+                    ..Block::manual(row.content)
                 };
                 Item::new_block(block, neighbour)
             })
@@ -225,18 +268,33 @@ pub(crate) async fn plan(
     }
     let mut pools: JinglePools = set_ids.iter().filter_map(|id| Some((*id, jingles.get(id)?.clone()))).collect();
     let mut next = |set_id: Option<Uuid>| pools.get_mut(&set_id?)?.next(now.to_utc(), air_date(airs_at));
-    let opening = next(settings.opening_set_id);
-    let closing = next(settings.closing_set_id);
+    let templates: Vec<Uuid> = settings.template_ids().collect();
+    let lengths = repository::speech_lengths(&mut *conn, &templates).await?;
+    let speech = |template_id: Option<Uuid>| template_id.map(|id| NewRow::speech(id, lengths.get(&id).copied()));
+    let opening = [
+        next(settings.opening_set_id).map(NewRow::jingle),
+        speech(settings.opening_template_id),
+    ];
+    let closing = [
+        speech(settings.closing_template_id),
+        next(settings.closing_set_id).map(NewRow::jingle),
+    ];
 
-    let around: i64 = [opening, closing]
-        .iter()
-        .flatten()
-        .map(|jingle| i64::from(jingle.duration_ms))
-        .sum();
-    let budget_ms = i64::from(settings.max_seconds) * 1000 - around;
+    let length = |of_speech: bool| -> i64 {
+        let rows = opening.iter().chain(&closing).flatten();
+        rows.filter(|row| matches!(row.content, Content::Speech(_)) == of_speech)
+            .map(|row| i64::from(row.duration_ms))
+            .sum()
+    };
+    let (budget_ms, speech_ms) = (i64::from(settings.max_seconds) * 1000 - length(false), length(true));
     let later: Vec<_> = breaks.iter().flat_map(|ad_break| ad_break.later(airs_at)).collect();
     let contenders = repository::contenders(&mut *conn, station_id, airs_at, &queue.waiting_spots()).await?;
-    let picks = pacing::fill(&contenders, airs_at.time(), &later, budget_ms, |n| rand::rng().random_range(0..n));
+    let fill = |budget_ms| pacing::fill(&contenders, airs_at.time(), &later, budget_ms, |n| rand::rng().random_range(0..n));
+    let mut picks = fill(budget_ms - speech_ms);
+    if picks.is_empty() && speech_ms > 0 {
+        // Long speech makes the break longer, but never costs all of its spots.
+        picks = fill(budget_ms);
+    }
     if picks.is_empty() {
         return Ok(());
     }
@@ -244,34 +302,37 @@ pub(crate) async fn plan(
     jingles.extend(pools);
     let spot_ids: Vec<Uuid> = picks.iter().map(|pick| pick.spot_id).collect();
     repository::mark_queued(conn, station_id, &spot_ids).await?;
-    let spots = picks.iter().map(|pick| {
-        let spot = Jingle {
+    let spots = picks.iter().map(|pick| NewRow {
+        campaign_id: Some(pick.campaign_id),
+        ..NewRow::jingle(Jingle {
             id: pick.spot_id,
             duration_ms: pick.duration_ms,
-        };
-        (spot, Some(pick.campaign_id))
+        })
     });
     let rows = opening
-        .map(|jingle| (jingle, None))
         .into_iter()
+        .flatten()
         .chain(spots)
-        .chain(closing.map(|jingle| (jingle, None)))
+        .chain(closing.into_iter().flatten())
         .collect();
     queue.insert_break(chosen.id, rows, behind, airs_at.to_utc());
     Ok(())
 }
 
 /// Stores what makes a row a part of a break.
-pub(crate) async fn save_row(conn: &mut PgConnection, item_id: Uuid, ad: &AdRow) -> Result<(), AppError> {
-    sqlx::query("UPDATE jingle_blocks SET ad_break_id = $2, ad_group = $3, ad_order = $4, ad_airs_at = $5 WHERE queue_item_id = $1")
-        .bind(item_id)
-        .bind(ad.break_id)
-        .bind(ad.group)
-        .bind(ad.order)
-        .bind(ad.airs_at)
-        .execute(conn)
-        .await
-        .db_error("failed to queue a break")?;
+pub(crate) async fn save_row(conn: &mut PgConnection, item_id: Uuid, kind: BlockKind, ad: &AdRow) -> Result<(), AppError> {
+    sqlx::query(&format!(
+        "UPDATE {} SET ad_break_id = $2, ad_group = $3, ad_order = $4, ad_airs_at = $5 WHERE queue_item_id = $1",
+        kind.blocks_table()
+    ))
+    .bind(item_id)
+    .bind(ad.break_id)
+    .bind(ad.group)
+    .bind(ad.order)
+    .bind(ad.airs_at)
+    .execute(conn)
+    .await
+    .db_error("failed to queue a break")?;
     Ok(())
 }
 
@@ -282,7 +343,7 @@ pub(crate) async fn before_cut(conn: &mut PgConnection, station_id: Uuid, now: D
         "WITH early AS (
              UPDATE station_ad_breaks SET last_fired_at = $2 WHERE station_id = $1 AND last_fired_at > $2 RETURNING id, every_minutes
          )
-         DELETE FROM station_queue sq USING jingle_blocks b, early, stations st
+         DELETE FROM station_queue sq USING ({AD_ROWS}) b, early, stations st
          WHERE b.queue_item_id = sq.id AND b.ad_break_id = early.id AND early.every_minutes IS NULL
            AND st.id = sq.station_id AND {NOT_STARTED}"
     ))
@@ -316,6 +377,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 title: title.into(),
                 artist: String::new(),
+                artists: Vec::new(),
                 album: String::new(),
                 duration: 180,
                 file_path: String::new(),
@@ -339,17 +401,42 @@ mod tests {
         }
     }
 
-    /// An opening `(`, two spots and a closing `)`, 30 seconds each.
+    const CAMPAIGN: Option<Uuid> = Some(Uuid::from_u128(7));
+
+    /// 30 seconds.
+    fn jingle_row(campaign_id: Option<Uuid>) -> NewRow {
+        let jingle = Jingle {
+            id: Uuid::new_v4(),
+            duration_ms: 30_000,
+        };
+        NewRow {
+            campaign_id,
+            ..NewRow::jingle(jingle)
+        }
+    }
+
+    fn speech_row() -> NewRow {
+        NewRow::speech(Uuid::new_v4(), None)
+    }
+
+    /// An opening `(`, two spots and a closing `)`, behind what is on air.
     fn insert(queue: &mut Queue, airs_at: DateTime<Local>) {
-        let campaign = Some(Uuid::from_u128(7));
-        let rows = [None, campaign, campaign, None].map(|campaign| {
-            let jingle = Jingle {
-                id: Uuid::new_v4(),
-                duration_ms: 30_000,
-            };
-            (jingle, campaign)
-        });
+        let rows = [None, CAMPAIGN, CAMPAIGN, None].map(jingle_row);
         queue.insert_break(Uuid::new_v4(), rows.into(), queue.current_index(), airs_at.to_utc());
+        settle(queue);
+    }
+
+    /// The same with speech between the jingles and the spots, `<` and `>`.
+    fn insert_spoken(queue: &mut Queue, behind: usize, airs_at: DateTime<Local>) {
+        let rows = vec![
+            jingle_row(None),
+            speech_row(),
+            jingle_row(CAMPAIGN),
+            jingle_row(CAMPAIGN),
+            speech_row(),
+            jingle_row(None),
+        ];
+        queue.insert_break(Uuid::new_v4(), rows, Some(behind), airs_at.to_utc());
         settle(queue);
     }
 
@@ -359,11 +446,18 @@ mod tests {
         orphans
     }
 
-    /// Songs by title, rows of a break by their place, others as `m`.
+    /// Songs by title, spots by number, the jingles around them as `(` and
+    /// `)`, speech as `<` and `>`, other blocks as `m`.
     fn layout(queue: &Queue) -> String {
         let name = |item: &Item| match (item.song(), item.ad()) {
             (Some(song), _) => song.title.clone(),
-            (None, Some(ad)) => ad.order.to_string(),
+            (None, Some(ad)) if ad.campaign_id.is_some() => (ad.order + 1).to_string(),
+            (None, Some(ad)) => match (ad.is_closing(), item.speech().is_some()) {
+                (false, false) => "(".into(),
+                (false, true) => "<".into(),
+                (true, true) => ">".into(),
+                (true, false) => ")".into(),
+            },
             (None, None) => "m".into(),
         };
         queue.items.iter().map(name).collect()
@@ -387,7 +481,7 @@ mod tests {
     fn a_break_stands_behind_the_song_on_air() {
         let mut queue = queue("abc");
         insert(&mut queue, at(12, 0));
-        assert_eq!(layout(&queue), "a0123bc");
+        assert_eq!(layout(&queue), "a(12)bc");
         let air_times: Vec<_> = queue.items[1..5].iter().map(|item| item.ad().unwrap().airs_at).collect();
         assert_eq!(air_times[3], at(12, 1).to_utc() + TimeDelta::seconds(30));
         assert_eq!(queue.waiting_spots().len(), 2);
@@ -404,9 +498,9 @@ mod tests {
         queue.items.insert(4, manual());
         let spot = queue.items.remove(5);
         queue.items.push(spot);
-        assert_eq!(layout(&queue), "a0d1m3bc2");
+        assert_eq!(layout(&queue), "a(d1m)bc2");
         assert_eq!(settle(&mut queue), 0);
-        assert_eq!(layout(&queue), "a0123dmbc");
+        assert_eq!(layout(&queue), "a(12)dmbc");
 
         // The same while it plays, also once its song has left the queue.
         advance(&mut queue);
@@ -415,9 +509,9 @@ mod tests {
         let b = queue.items.remove(6);
         queue.items.insert(2, b);
         queue.items.insert(3, manual());
-        assert_eq!(layout(&queue), "01bm23dmc");
+        assert_eq!(layout(&queue), "(1bm2)dmc");
         settle(&mut queue);
-        assert_eq!(layout(&queue), "0123bmdmc");
+        assert_eq!(layout(&queue), "(12)bmdmc");
         assert_eq!(queue.current_index(), Some(1));
     }
 
@@ -429,10 +523,10 @@ mod tests {
         advance(&mut queue);
         // The row on air stays; the ones behind it are half a minute apart.
         assert_eq!(queue.take_late_breaks(at(12, 16)).len(), 1);
-        assert_eq!(layout(&queue), "a023b");
+        assert_eq!(layout(&queue), "a(2)b");
         // The closing is not late yet, but has nothing to close.
         assert_eq!(queue.take_late_breaks(at(12, 16) + TimeDelta::seconds(1)).len(), 2);
-        assert_eq!(layout(&queue), "a0b");
+        assert_eq!(layout(&queue), "a(b");
         assert!(queue.waiting_spots().is_empty());
     }
 
@@ -441,7 +535,7 @@ mod tests {
         let mut queue = queue("ab");
         insert(&mut queue, at(12, 0));
         queue.items.retain(|item| item.ad().is_none_or(|ad| ad.campaign_id.is_none()));
-        assert_eq!(layout(&queue), "a03b");
+        assert_eq!(layout(&queue), "a()b");
         assert_eq!(queue.take_late_breaks(at(12, 0)).len(), 2);
         assert_eq!(layout(&queue), "ab");
     }
@@ -455,6 +549,66 @@ mod tests {
             queue.take_passed_blocks(at(12, 1));
             queue.take_late_breaks(at(12, 1));
         }
-        assert_eq!(layout(&queue), "a3b");
+        assert_eq!(layout(&queue), "a)b");
+    }
+
+    #[test]
+    fn speech_stands_between_the_jingles_and_the_spots() {
+        let mut queue = queue("ab");
+        insert_spoken(&mut queue, 0, at(12, 0));
+        let seconds: Vec<i64> = queue
+            .items
+            .iter()
+            .filter_map(|item| Some((item.ad()?.airs_at - at(12, 0).to_utc()).num_seconds()))
+            .collect();
+        assert_eq!(seconds, [0, 30, 35, 65, 95, 100]);
+
+        // The closing jingle still follows when the spots have left the queue.
+        for expected in ["a(<12>)b", "a<12>)b", "a12>)b", "a2>)b", "a>)b", "a)b"] {
+            advance(&mut queue);
+            queue.glue();
+            queue.take_passed_blocks(at(12, 1));
+            assert!(queue.take_late_breaks(at(12, 1)).is_empty());
+            assert_eq!(layout(&queue), expected);
+        }
+    }
+
+    #[test]
+    fn speech_that_was_not_ready_is_not_heard_later_in_the_break() {
+        let mut queue = queue("ab");
+        insert_spoken(&mut queue, 0, at(12, 0));
+        advance(&mut queue);
+        // Playback passes over the speech, and the first spot is on air.
+        queue.consumed.insert(queue.items[1].id);
+        queue.current = Some(queue.items[3].id);
+        assert_eq!(settle(&mut queue), 0);
+        assert_eq!(layout(&queue), "a(<12>)b");
+        assert_eq!(queue.take_passed_blocks(at(12, 1)).len(), 2);
+        assert_eq!(layout(&queue), "a12>)b");
+    }
+
+    #[test]
+    fn a_break_with_speech_moves_with_its_song() {
+        let mut queue = queue("abcd");
+        insert_spoken(&mut queue, 1, at(12, 0));
+        assert_eq!(layout(&queue), "ab(<12>)cd");
+        let b = queue.items.remove(1);
+        queue.items.insert(8, b);
+        assert_eq!(settle(&mut queue), 0);
+        assert_eq!(layout(&queue), "acb(<12>)d");
+    }
+
+    #[test]
+    fn speech_leaves_with_the_spots() {
+        let mut queue = queue("ab");
+        let rows = vec![speech_row(), jingle_row(CAMPAIGN), speech_row()];
+        queue.insert_break(Uuid::new_v4(), rows, Some(0), at(12, 0).to_utc());
+        settle(&mut queue);
+        assert_eq!(layout(&queue), "a<1>b");
+        // The spot is expected five seconds after the opening. The closing is
+        // not late yet.
+        let removed = queue.take_late_breaks(at(12, 15) + TimeDelta::seconds(6));
+        assert_eq!(removed.len(), 3);
+        assert_eq!(layout(&queue), "ab");
     }
 }

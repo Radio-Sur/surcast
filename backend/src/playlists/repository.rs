@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use chrono::NaiveDate;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -5,6 +7,7 @@ use uuid::Uuid;
 use crate::errors::{AppError, DbResult};
 use crate::playlists::models::*;
 use crate::playlists::sort::compare_file_names;
+use crate::songs::artists::{artists_sql, by_artist_sql};
 
 pub async fn find_all_playlists(db: &PgPool) -> Result<Vec<Playlist>, AppError> {
     sqlx::query_as::<_, Playlist>("SELECT * FROM playlists ORDER BY created_at DESC")
@@ -85,6 +88,22 @@ pub async fn update_playlist_fields(
     Ok(())
 }
 
+pub async fn update_show_settings(db: &PgPool, id: Uuid, settings: &ShowSettings) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE playlists SET record = $2, record_clean = $3, record_format = $4, record_bitrate_kbps = $5, tracklist = $6 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(settings.record)
+    .bind(settings.record_clean)
+    .bind(settings.record_format)
+    .bind(settings.record_bitrate_kbps)
+    .bind(settings.tracklist)
+    .execute(db)
+    .await
+    .db_error("failed to save how a playlist is recorded")?;
+    Ok(())
+}
+
 pub async fn delete_playlist(db: &PgPool, id: Uuid) -> Result<u64, AppError> {
     let result = sqlx::query("DELETE FROM playlists WHERE id = $1")
         .bind(id)
@@ -134,6 +153,20 @@ pub async fn find_playlist_uses(db: &PgPool, playlist_id: Uuid) -> Result<Vec<Pl
     .db_error("failed to find what uses a playlist")
 }
 
+/// Stations that use the playlist, or still have songs from it in their queue.
+pub async fn find_stations_playing(db: &PgPool, playlist_id: Uuid) -> Result<HashSet<Uuid>, AppError> {
+    let queued: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT sq.station_id FROM station_queue sq JOIN stations st ON st.id = sq.station_id
+         WHERE sq.origin_playlist_id = $1 AND sq.id <> ALL(st.consumed_queue_item_ids)",
+    )
+    .bind(playlist_id)
+    .fetch_all(db)
+    .await
+    .db_error("failed to find queues with a playlist")?;
+    let uses = find_playlist_uses(db, playlist_id).await?;
+    Ok(uses.into_iter().map(|used| used.station_id).chain(queued).collect())
+}
+
 pub async fn playlist_exists(db: &PgPool, playlist_id: Uuid) -> Result<bool, AppError> {
     let exists: (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM playlists WHERE id = $1)")
         .bind(playlist_id)
@@ -178,7 +211,7 @@ pub async fn find_playlist_song_ids(db: &PgPool, playlist_id: Uuid) -> Result<Ve
 }
 
 /// Id, playlist, song, position, title, artist, album, seconds, whether it has a
-/// cover, path, and the dates it is valid from and until.
+/// cover, path, the dates it is valid from and until, and its artists.
 pub type PlaylistSongRow = (
     Uuid,
     Uuid,
@@ -192,17 +225,26 @@ pub type PlaylistSongRow = (
     String,
     Option<NaiveDate>,
     Option<NaiveDate>,
+    Vec<String>,
 );
 
+fn playlist_song_columns() -> String {
+    format!(
+        "ps.id, ps.playlist_id, ps.song_id, ps.position, \
+         s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path, s.valid_from, s.valid_until, {}",
+        artists_sql("s")
+    )
+}
+
 pub async fn find_playlist_songs_with_details(conn: &mut PgConnection, playlist_id: Uuid) -> Result<Vec<PlaylistSongRow>, AppError> {
-    sqlx::query_as(
-        r#"SELECT ps.id, ps.playlist_id, ps.song_id, ps.position,
-                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path, s.valid_from, s.valid_until
+    sqlx::query_as(&format!(
+        r#"SELECT {}
            FROM playlist_songs ps
            JOIN songs s ON s.id = ps.song_id
            WHERE ps.playlist_id = $1
            ORDER BY ps.position"#,
-    )
+        playlist_song_columns()
+    ))
     .bind(playlist_id)
     .fetch_all(&mut *conn)
     .await
@@ -215,15 +257,15 @@ pub async fn find_playlist_songs_with_details_paginated(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PlaylistSongRow>, AppError> {
-    sqlx::query_as(
-        r#"SELECT ps.id, ps.playlist_id, ps.song_id, ps.position,
-                  s.title, s.artist, s.album, s.duration, s.has_cover, s.file_path, s.valid_from, s.valid_until
+    sqlx::query_as(&format!(
+        r#"SELECT {}
            FROM playlist_songs ps
            JOIN songs s ON s.id = ps.song_id
            WHERE ps.playlist_id = $1
            ORDER BY ps.position
            LIMIT $2 OFFSET $3"#,
-    )
+        playlist_song_columns()
+    ))
     .bind(playlist_id)
     .bind(limit)
     .bind(offset)
@@ -258,15 +300,16 @@ pub async fn insert_playlist_songs_by_artist(
     artist: &str,
     start_pos: i32,
 ) -> Result<i32, AppError> {
-    let result = sqlx::query(
+    let result = sqlx::query(&format!(
         r#"INSERT INTO playlist_songs (playlist_id, song_id, position)
            SELECT $1, s.id, $2 + ROW_NUMBER() OVER (ORDER BY s.album, s.title) - 1
            FROM songs s
-           WHERE s.artist = $3
+           WHERE {}
              AND NOT EXISTS (
                SELECT 1 FROM playlist_songs ps WHERE ps.playlist_id = $1 AND ps.song_id = s.id
              )"#,
-    )
+        by_artist_sql("s", "$3")
+    ))
     .bind(playlist_id)
     .bind(start_pos)
     .bind(artist)
@@ -283,15 +326,16 @@ pub async fn insert_playlist_songs_by_album(
     album: &str,
     start_pos: i32,
 ) -> Result<i32, AppError> {
-    let result = sqlx::query(
+    let result = sqlx::query(&format!(
         r#"INSERT INTO playlist_songs (playlist_id, song_id, position)
            SELECT $1, s.id, $2 + ROW_NUMBER() OVER (ORDER BY s.title) - 1
            FROM songs s
-           WHERE s.artist = $3 AND s.album = $4
+           WHERE {} AND s.album = $4
              AND NOT EXISTS (
                SELECT 1 FROM playlist_songs ps WHERE ps.playlist_id = $1 AND ps.song_id = s.id
              )"#,
-    )
+        by_artist_sql("s", "$3")
+    ))
     .bind(playlist_id)
     .bind(start_pos)
     .bind(artist)

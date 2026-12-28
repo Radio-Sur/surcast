@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::errors::AppError;
 use crate::songs::analysis::discover_media;
+use crate::songs::artist_lists;
 use crate::songs::handlers::{is_audio_file, mime_from_ext, resolve_audio_path};
 use crate::songs::models::SongOrigin;
 use crate::songs::repository;
@@ -60,6 +61,8 @@ pub struct DuplicateInfo {
     pub song_id: Uuid,
     pub title: String,
     pub artist: String,
+    #[serde(default)]
+    pub artists: Vec<String>,
     pub file_path: String,
 }
 
@@ -303,6 +306,7 @@ pub async fn import_song_file(db: &PgPool, music_dir: &str, req: &ImportRequest)
             return Ok(ImportOutcome::Duplicate {
                 duplicate: DuplicateInfo {
                     song_id: existing.id,
+                    artists: existing.artist_list(),
                     title: existing.title,
                     artist: existing.artist,
                     file_path: existing.file_path,
@@ -362,6 +366,10 @@ pub async fn import_song_file(db: &PgPool, music_dir: &str, req: &ImportRequest)
         },
     )
     .await?;
+    // The song is there; the background job does this again.
+    if let Err(error) = artist_lists::settle(db, Some(music_dir), song_id).await {
+        tracing::warn!(%song_id, %error, "a new song has no list of artists yet");
+    }
 
     Ok(ImportOutcome::Created { song_id })
 }
@@ -420,6 +428,7 @@ mod tests {
                 song_id: insert_song(db, "known.mp3").await,
                 title: String::new(),
                 artist: String::new(),
+                artists: Vec::new(),
                 file_path: "known.mp3".into(),
             };
             let refused = store_upload_bytes(music_dir, "x.mp3", b"audio").await.unwrap();

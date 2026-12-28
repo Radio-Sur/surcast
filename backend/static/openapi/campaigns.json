@@ -654,7 +654,7 @@
     "/stations/{id}/ad-breaks": {
       "get": {
         "summary": "List the ad breaks of a station",
-        "description": "A break follows the song that plays when it is due; it never interrupts a song or a DJ. It is filled with the campaigns that are furthest behind their plan for the day, and left out when none is due.",
+        "description": "A break follows the song that plays when it is due; it never interrupts a song or a DJ. It is filled with the campaigns that are furthest behind their plan for the day, and left out when none is due. Its order is: opening jingle, opening speech, spots, closing speech, closing jingle. Speech that is not ready in time is left out.",
         "tags": [
           "Advertising"
         ],
@@ -726,7 +726,7 @@
             }
           },
           "400": {
-            "description": "`AD_BREAK_INVALID`: not exactly one of `times` and `every_minutes`, a field outside its limits, or an unknown jingle set"
+            "description": "`AD_BREAK_INVALID`: not exactly one of `times` and `every_minutes`, a field outside its limits, or an unknown jingle set or TTS template"
           },
           "404": {
             "description": "No such station"
@@ -784,7 +784,7 @@
             }
           },
           "400": {
-            "description": "`AD_BREAK_INVALID`: not exactly one of `times` and `every_minutes`, a field outside its limits, or an unknown jingle set"
+            "description": "`AD_BREAK_INVALID`: not exactly one of `times` and `every_minutes`, a field outside its limits, or an unknown jingle set or TTS template"
           },
           "404": {
             "description": "No such station or break"
@@ -1229,7 +1229,7 @@
             "type": "integer",
             "minimum": 5,
             "maximum": 3600,
-            "description": "Longest duration of the break, its opening and closing included"
+            "description": "Longest duration of the break, its opening and closing included. Speech is made later and counts with the length of the last one from its template, so it can make the break longer. When no spot fits beside it, only jingles and spots count"
           },
           "opening_set_id": {
             "type": [
@@ -1238,6 +1238,22 @@
             ],
             "format": "uuid",
             "description": "Jingle set that opens the break"
+          },
+          "opening_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "TTS template that is read behind the opening jingle"
+          },
+          "closing_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "TTS template that is read before the closing jingle"
           },
           "closing_set_id": {
             "type": [
@@ -1268,6 +1284,8 @@
           "days",
           "max_seconds",
           "opening_set_id",
+          "opening_template_id",
+          "closing_template_id",
           "closing_set_id",
           "created_at",
           "updated_at"
@@ -1323,7 +1341,7 @@
             "type": "integer",
             "minimum": 5,
             "maximum": 3600,
-            "description": "Longest duration of the break, its opening and closing included"
+            "description": "Longest duration of the break, its opening and closing included. Speech is made later and counts with the length of the last one from its template, so it can make the break longer. When no spot fits beside it, only jingles and spots count"
           },
           "opening_set_id": {
             "type": [
@@ -1332,6 +1350,22 @@
             ],
             "format": "uuid",
             "description": "Jingle set that opens the break"
+          },
+          "opening_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "TTS template that is read behind the opening jingle; `null` also after it was deleted"
+          },
+          "closing_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "TTS template that is read before the closing jingle; `null` also after it was deleted"
           },
           "closing_set_id": {
             "type": [

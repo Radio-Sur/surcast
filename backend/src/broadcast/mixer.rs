@@ -7,10 +7,22 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::capture::{Audio, Part, Parts, Source};
 use super::deck::Deck;
 use super::emergency::Emergency;
 use super::overlay::{Overlay, Overlays, Place};
-use super::{samples_in_ms, BLOCK_SAMPLES, CHANNELS};
+use super::{samples_in_ms, BLOCK_SAMPLES, CHANNELS, SAMPLE_RATE};
+
+/// What the next frames of a playout belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Label {
+    pub item: Uuid,
+    /// Whether they belong in a clean recording: the item is kept, and this is
+    /// not the wait behind it.
+    pub keep: bool,
+    /// For how many frames this holds. Never 0.
+    pub frames: usize,
+}
 
 /// A source of interleaved program samples.
 pub(crate) trait PcmSource: Send {
@@ -30,6 +42,12 @@ pub(crate) trait PcmSource: Send {
 
     /// Where an item lies. `None` for one that is not known (any more).
     fn place(&self, _item: Uuid) -> Option<Place> {
+        None
+    }
+
+    /// What is read next. `None` while that is no item of the queue. An item
+    /// ends where the next one starts, also when both overlap.
+    fn label(&mut self) -> Option<Label> {
         None
     }
 }
@@ -176,6 +194,13 @@ impl Dj {
         !self.connected || self.samples.len() >= self.buffer
     }
 
+    /// How long it takes until what comes next is heard, once it is their turn:
+    /// at least until the buffer is filled.
+    fn delay(&self) -> usize {
+        let buffer = if self.connected { self.buffer } else { 0 };
+        self.samples.len().max(buffer)
+    }
+
     /// Moves as much as there is to the beginning of `out`.
     fn read(&mut self, out: &mut [i16]) -> usize {
         let count = out.len().min(self.samples.len());
@@ -273,6 +298,32 @@ impl ProgramMixer {
             .filter(|dj| dj.connected)
     }
 
+    /// How long it takes until the audio is heard that a DJ sends next, if it
+    /// keeps coming in time. Zero for one who is not known (any more).
+    pub fn until_heard(&self, id: Uuid) -> Duration {
+        let on_air = self.on_air.as_ref().filter(|on_air| on_air.dj.id == id);
+        let samples = if let Some(OnAir { dj, delivery }) = on_air {
+            match delivery {
+                Delivery::Refilling => dj.delay(),
+                Delivery::Flowing | Delivery::Leaving { .. } => dj.samples.len(),
+            }
+        } else if let Some(index) = self.waiting.iter().position(|dj| dj.id == id) {
+            let dj = &self.waiting[index];
+            // The fade that runs is for the first one in line.
+            let fade = self.takeover.filter(|_| index == 0);
+            dj.delay() + fade.map_or(dj.before, |fade| fade.remaining_samples())
+        } else {
+            0
+        };
+        Duration::from_nanos((samples / CHANNELS) as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE))
+    }
+
+    /// What was not heard yet of the DJ on air, who is gone afterwards.
+    pub fn take_unheard(&mut self) -> Option<(Uuid, VecDeque<i16>)> {
+        let OnAir { dj, .. } = self.on_air.take()?;
+        Some((dj.id, dj.samples))
+    }
+
     /// The playout dropped the song that was interrupted by the last
     /// [`MixerEvent::OnAir`] and may be read again.
     pub fn playout_held(&mut self) {
@@ -280,23 +331,62 @@ impl ProgramMixer {
     }
 
     /// Fills `out`, whole frames of at most one block, and appends what
-    /// happened to `events`.
-    pub fn render(&mut self, playout: &mut dyn PcmSource, out: &mut [i16], events: &mut Vec<MixerEvent>) {
-        let mut rest = &mut *out;
-        while !rest.is_empty() {
+    /// happened to `events`. The same frames are noted in `parts`, which must
+    /// have begun a block.
+    pub(super) fn render(&mut self, playout: &mut dyn PcmSource, out: &mut [i16], parts: &mut Parts, events: &mut Vec<MixerEvent>) {
+        let mut done = 0;
+        while done < out.len() {
             self.advance(events);
-            let may_begin = self.on_air.is_none() && self.takeover.is_none() && self.pending_holds == 0;
-            let overlay = self.overlays.advance(playout, may_begin, events);
-            let length = rest.len().min(self.unchanged_samples()).min(overlay.saturating_mul(CHANNELS));
-            let (segment, following) = rest.split_at_mut(length);
-            self.render_segment(playout, segment, events);
-            self.overlays.mix(segment);
+            let is_playout = self.on_air.is_none() && self.pending_holds == 0;
+            let label = if is_playout { playout.label() } else { None };
+            let may_begin = is_playout && self.takeover.is_none();
+            let unchanged_frames = label
+                .map_or(usize::MAX, |label| label.frames)
+                .min(self.overlays.advance(playout, may_begin, events))
+                .min(self.deck.advance(events));
+            let length = (out.len() - done)
+                .min(self.unchanged_samples())
+                .min(unchanged_frames.saturating_mul(CHANNELS));
+            let samples = done..done + length;
+            let segment = &mut out[samples.clone()];
+            let mut audio = parts.audio(samples);
+
+            let (source, heard) = self.render_segment(playout, label, segment, audio.as_mut(), events);
+            let is_item = matches!(source, Source::Item(_));
+            let is_live = matches!(source, Source::Live(_));
+            let is_kept = label.is_some_and(|label| label.keep) || self.overlays.is_kept_heard() || self.deck.is_kept_heard();
+            let (mut full, mut clean) = match audio {
+                Some(Audio { full, clean }) if is_item || is_live => (Some(full), Some(clean)),
+                _ => (None, None),
+            };
+            // Clips over the songs, and the fade before the next DJ, are no
+            // part of what a DJ sends.
+            let mut song = clean.as_deref_mut().filter(|_| is_item);
+            self.overlays.mix(segment, song.as_deref_mut());
             if let Some(takeover) = &mut self.takeover {
+                if let Some(song) = song {
+                    let mut same = *takeover;
+                    same.fade_out(song);
+                }
                 takeover.fade_out(segment);
             }
-            rest = following;
+            self.deck.mix(segment, full.as_deref_mut().filter(|_| is_live), clean);
+            if let Some(full) = full.filter(|_| is_item) {
+                full.copy_from_slice(segment);
+            }
+
+            parts.push(Part {
+                source,
+                is_clean: is_live || is_item && is_kept,
+                frames: heard / CHANNELS,
+            });
+            parts.push(Part {
+                source: Source::Nothing,
+                is_clean: false,
+                frames: (length - heard) / CHANNELS,
+            });
+            done += length;
         }
-        self.deck.mix(out, events);
     }
 
     /// Applies every change that is due before the next sample.
@@ -359,7 +449,16 @@ impl ProgramMixer {
         takeover.min(on_air)
     }
 
-    fn render_segment(&mut self, playout: &mut dyn PcmSource, out: &mut [i16], events: &mut Vec<MixerEvent>) {
+    /// Returns what is heard, and how many samples of it there were before it
+    /// ran dry. Writes them to `audio`, too: the DJ as sent, or the song alone.
+    fn render_segment(
+        &mut self,
+        playout: &mut dyn PcmSource,
+        label: Option<Label>,
+        out: &mut [i16],
+        audio: Option<&mut Audio<'_>>,
+        events: &mut Vec<MixerEvent>,
+    ) -> (Source, usize) {
         let held = self.pending_holds > 0;
         let fade_in = &mut self.fade_in;
         let mut read_playout = |out: &mut [i16]| {
@@ -373,25 +472,34 @@ impl ProgramMixer {
         let Some(OnAir { dj, delivery }) = &mut self.on_air else {
             let count = read_playout(out);
             out[count..].fill(0);
+            // Before the end of an emergency song is added.
+            if let Some(audio) = audio {
+                if label.is_some_and(|label| label.keep) {
+                    audio.clean.copy_from_slice(out);
+                } else {
+                    audio.clean.fill(0);
+                }
+            }
             self.emergency.render(count, out, events);
-            return;
+            return (label.map_or(Source::Nothing, |label| Source::Item(label.item)), count);
         };
         if matches!(delivery, Delivery::Refilling) && dj.is_ready() {
             *delivery = Delivery::Flowing;
         }
+        if matches!(delivery, Delivery::Refilling) {
+            out.fill(0);
+            return (Source::Nothing, 0);
+        }
+        let unheard = dj.samples.len();
+        let count = dj.read(out);
+        out[count..].fill(0);
+        if let Some(audio) = audio {
+            audio.full.copy_from_slice(out);
+            audio.clean.copy_from_slice(out);
+        }
         match delivery {
-            Delivery::Refilling => out.fill(0),
-            Delivery::Flowing => {
-                let count = dj.read(out);
-                if count < out.len() {
-                    out[count..].fill(0);
-                    *delivery = Delivery::Refilling;
-                }
-            }
             Delivery::Leaving { fade } => {
-                let fading = dj.samples.len() == fade.remaining_samples();
-                dj.read(out);
-                if fading {
+                if unheard == fade.remaining_samples() {
                     fade.fade_out(out);
                     let mut song = [0; BLOCK_SAMPLES];
                     let count = read_playout(&mut song[..out.len()]);
@@ -400,7 +508,10 @@ impl ProgramMixer {
                     }
                 }
             }
+            _ if count < out.len() => *delivery = Delivery::Refilling,
+            _ => {}
         }
+        (Source::Live(dj.id), count)
     }
 }
 
@@ -502,7 +613,7 @@ mod tests {
         fn render(&mut self, frames: usize) -> Vec<i16> {
             let mut out = vec![i16::MAX; frames * CHANNELS];
             for block in out.chunks_mut(BLOCK_SAMPLES) {
-                self.mixer.render(&mut self.song, block, &mut self.events);
+                self.mixer.render(&mut self.song, block, &mut Parts::new(), &mut self.events);
             }
             out.chunks_exact(CHANNELS)
                 .map(|frame| {
@@ -562,6 +673,25 @@ mod tests {
         assert_eq!(program, expected);
         assert_eq!(studio.take_events(), [MixerEvent::OnAir(id)]);
         assert_eq!(studio.song.frames_read, BLOCK_FRAMES + fade);
+    }
+
+    #[test]
+    fn it_is_known_when_the_audio_is_heard_that_a_dj_sends_next() {
+        let mut studio = Studio::new();
+        let id = studio.connect(transition(40, Some(30), None));
+        let until_heard = |studio: &Studio| studio.mixer.until_heard(id).as_millis();
+        assert_eq!(until_heard(&studio), 40 + 30, "nothing has arrived yet");
+        studio.send(frames(10));
+        assert_eq!(until_heard(&studio), 40 + 30, "the buffer still has to be filled");
+        studio.send(frames(50));
+        assert_eq!(until_heard(&studio), 60 + 30);
+        studio.render(frames(20));
+        assert_eq!(until_heard(&studio), 60 + 10, "in the middle of the fade");
+        studio.render(frames(20));
+        assert_eq!(until_heard(&studio), 50, "on air");
+        studio.render(frames(60));
+        assert_eq!(until_heard(&studio), 40, "the signal is missing");
+        assert_eq!(studio.mixer.until_heard(Uuid::new_v4()), Duration::ZERO);
     }
 
     #[test]

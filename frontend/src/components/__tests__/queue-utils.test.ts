@@ -97,6 +97,7 @@ describe("groupItems", () => {
         song_id: "s1",
         title: "A",
         artist: "",
+        artists: [],
         album: "",
         has_cover: false,
         is_auto_dj: false,
@@ -112,6 +113,7 @@ describe("groupItems", () => {
         song_id: "s2",
         title: "B",
         artist: "",
+        artists: [],
         album: "",
         has_cover: false,
         is_auto_dj: false,
@@ -127,6 +129,7 @@ describe("groupItems", () => {
         song_id: "s3",
         title: "C",
         artist: "",
+        artists: [],
         album: "",
         has_cover: false,
         is_auto_dj: false,
@@ -234,10 +237,15 @@ describe("overlays", () => {
   });
 
   it("an ad break moves with its song and is never split", () => {
-    const ad = (id: string, anchor: string) =>
-      fakeJingleBlock({ id }, { ad_break: true, anchor_item_id: anchor, placement: "after" });
+    const place = (anchor: string) => ({ ad_break: true, anchor_item_id: anchor, placement: "after" as const });
     const [a, b] = [fakeQueueItem({ id: "a" }), fakeQueueItem({ id: "b" })];
-    const items = [ad("late", "gone"), a, ad("one", "a"), ad("two", "a"), b];
+    const items = [
+      fakeTtsBlock({ id: "late" }, place("gone")),
+      a,
+      fakeJingleBlock({ id: "one" }, place("a")),
+      fakeTtsBlock({ id: "two" }, place("a")),
+      b,
+    ];
     const pinned = queueUnits(items).filter(isPinned);
     expect(pinned.map((unit) => unit.item.id)).toEqual(["late"]);
     expect(ids(reorderInGroup(items, "b", "a") ?? [])).toEqual(["late", "b", "a", "one", "two"]);

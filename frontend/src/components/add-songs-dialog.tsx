@@ -28,6 +28,7 @@ import { useTranslation } from "react-i18next";
 import { fmt } from "@/components/queue";
 import { SongCover } from "@/components/song-cover";
 import { useArtists, useSongCount, useSongSearch } from "@/hooks/use-songs";
+import { artistEntries, artistKey } from "@/lib/artists";
 import type { AlbumSelector, Song } from "@/types";
 
 const PER_PAGE = 15;
@@ -53,7 +54,8 @@ export interface AddSongsDialogProps {
   onAdd: (selections: { songIds: string[]; artistNames: string[]; albumSelectors: AlbumSelector[] }) => Promise<void>;
   isPending: boolean;
   existingSongIds?: Set<string>;
-  existingArtistCounts?: Record<string, number>;
+  /** From `countSongsByArtist`. */
+  existingArtistCounts?: Map<string, number>;
   title: string;
   searchPlaceholder: string;
   addLabel: (count: number) => string;
@@ -112,16 +114,19 @@ export function AddSongsDialog({
 
   const existingSet = existingSongIds ?? new Set<string>();
 
+  const countsGroups = selectedArtists.size > 0 || selectedAlbums.size > 0;
   const countQuery = useSongCount(
     {
       artistNames: Array.from(selectedArtists),
       albumSelectors: Array.from(selectedAlbums),
+      songIds: Array.from(selectedIds),
     },
-    { enabled: open && (selectedArtists.size > 0 || selectedAlbums.size > 0) },
     existingSet,
+    { enabled: open && countsGroups },
   );
 
-  const totalSongCount = selectedIds.size + (countQuery.data?.count ?? 0);
+  // Songs that were chosen one by one are left out of the count of the server.
+  const totalSongCount = selectedIds.size + (countsGroups ? (countQuery.data?.count ?? 0) : 0);
 
   useEffect(() => {
     if (artistSongsQuery.data?.songs && activeArtist !== null && !artistSongsQuery.isPlaceholderData) {
@@ -249,30 +254,25 @@ export function AddSongsDialog({
     setActiveArtist(name);
   };
 
-  const isArtistSelected = (name: string) => selectedArtists.has(name);
+  const selectedArtistKeys = new Set(Array.from(selectedArtists, artistKey));
+  const isArtistSelected = (name: string) => selectedArtistKeys.has(artistKey(name));
 
   const isAlbumSelected = (artist: string, album: string) => {
     for (const a of selectedAlbums) {
-      if (a.artist === artist && a.album === album) return true;
+      if (a.album === album && artistKey(a.artist) === artistKey(artist)) return true;
     }
     return false;
   };
+
+  /** Chosen by itself, or through any of its artists or their albums. */
+  const isSongSelected = (song: Song) =>
+    selectedIds.has(song.id) ||
+    artistEntries(song).some((name) => isArtistSelected(name) || isAlbumSelected(name, song.album));
 
   const isArtistIndeterminate = (name: string, songs?: Song[]) => {
     if (isArtistSelected(name)) return false;
-    if (songs && songs.length > 0) {
-      return songs.some((s) => selectedIds.has(s.id));
-    }
-    for (const a of selectedAlbums) {
-      if (a.artist === name) return true;
-    }
-    return false;
-  };
-
-  const isAlbumIndeterminate = (artist: string, album: string, songs: Song[]) => {
-    if (isAlbumSelected(artist, album)) return false;
-    if (songs.length === 0) return false;
-    return songs.some((s) => selectedIds.has(s.id)) && !songs.every((s) => selectedIds.has(s.id));
+    if (songs && songs.length > 0) return songs.some(isSongSelected);
+    return Array.from(selectedAlbums).some((a) => artistKey(a.artist) === artistKey(name));
   };
 
   return (
@@ -314,9 +314,8 @@ export function AddSongsDialog({
               const albums = expandedSongs ? groupSongsByAlbum(expandedSongs) : undefined;
               const isQueryLoading = isExpanded && activeArtist === artist.name && artistSongsQuery.isLoading;
               const hasCached = isExpanded && !!expandedSongs;
-              const allExisting = existingArtistCounts
-                ? (existingArtistCounts[artist.name] ?? 0) >= artist.song_count
-                : false;
+              const allExisting =
+                !!existingArtistCounts && (existingArtistCounts.get(artistKey(artist.name)) ?? 0) >= artist.song_count;
 
               return (
                 <Box key={artist.name} sx={{ mb: 1 }}>
@@ -329,11 +328,7 @@ export function AddSongsDialog({
                       <Checkbox
                         edge="start"
                         checked={isArtistSelected(artist.name)}
-                        indeterminate={
-                          isExpanded && hasCached
-                            ? isArtistIndeterminate(artist.name, expandedSongs)
-                            : isArtistIndeterminate(artist.name)
-                        }
+                        indeterminate={isArtistIndeterminate(artist.name, expandedSongs)}
                         disabled={allExisting}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -401,8 +396,7 @@ export function AddSongsDialog({
                                     indeterminate={
                                       !isArtistSelected(artist.name) &&
                                       !isAlbumSelected(artist.name, album) &&
-                                      (albumSongs.some((s) => selectedIds.has(s.id)) ||
-                                        isAlbumIndeterminate(artist.name, album, albumSongs))
+                                      albumSongs.some(isSongSelected)
                                     }
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -455,11 +449,7 @@ export function AddSongsDialog({
                                           <Checkbox
                                             size="small"
                                             edge="start"
-                                            checked={
-                                              selectedIds.has(song.id) ||
-                                              isArtistSelected(song.artist) ||
-                                              isAlbumSelected(song.artist, song.album)
-                                            }
+                                            checked={isSongSelected(song)}
                                             tabIndex={-1}
                                             disableRipple
                                           />
@@ -549,7 +539,7 @@ export function AddSongsDialog({
                         <Checkbox
                           size="small"
                           edge="start"
-                          checked={selectedIds.has(song.id)}
+                          checked={isSongSelected(song)}
                           tabIndex={-1}
                           disableRipple
                         />

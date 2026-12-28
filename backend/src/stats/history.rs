@@ -11,6 +11,7 @@ use super::models::EntryKind;
 use crate::broadcast::emergency::EmergencyTrack;
 use crate::errors::{AppError, DbResult};
 use crate::live::LiveStatus;
+use crate::songs::artists::artists_sql;
 use crate::stations::models::QueueItemKind;
 use crate::streamer::SongInfo;
 
@@ -64,6 +65,8 @@ struct NewEntry<'a> {
     broadcast_id: Option<Uuid>,
     title: &'a str,
     artist: &'a str,
+    /// Only for songs. The library knows them better, while it has the song.
+    artists: &'a [String],
 }
 
 impl<'a> NewEntry<'a> {
@@ -80,6 +83,7 @@ impl<'a> NewEntry<'a> {
             broadcast_id: None,
             title: &item.title,
             artist: &item.artist,
+            artists: &item.artists,
         }
     }
 }
@@ -117,6 +121,7 @@ impl PlayHistory {
             broadcast_id: None,
             title: &track.title,
             artist: &track.artist,
+            artists: &track.artists,
         })
         .await;
     }
@@ -137,6 +142,7 @@ impl PlayHistory {
             broadcast_id: None,
             title,
             artist: "",
+            artists: &[],
         };
         self.add(entry, started_at, ended_at).await;
     }
@@ -166,6 +172,7 @@ impl PlayHistory {
             broadcast_id: Some(live.broadcast_id),
             title: &live.title,
             artist: &live.streamer_name,
+            artists: &[],
         })
         .await;
     }
@@ -263,9 +270,10 @@ impl PlayHistory {
         // is a jingle that belongs to an advertiser.
         sqlx::query_scalar(&format!(
             "INSERT INTO play_history \
-                 (station_id, kind, song_id, broadcast_id, title, artist, album, playlist_name, started_at, listeners_start, \
+                 (station_id, kind, song_id, broadcast_id, title, artist, artists, album, playlist_name, started_at, listeners_start, \
                   ended_at, listeners_end) \
              SELECT $1, CASE WHEN ad.advertiser IS NULL THEN $2 ELSE 'ad' END, s.id, b.id, $6, COALESCE(ad.advertiser, $7), \
+                    CASE WHEN s.id IS NULL THEN $10::text[] ELSE {artists} END, \
                     COALESCE(s.album, ''), COALESCE(p.name, ''), $8, {LISTENERS_NOW}, \
                     $9, CASE WHEN $9::timestamptz IS NOT NULL THEN {LISTENERS_NOW} END \
              FROM (VALUES (1)) entry \
@@ -276,7 +284,8 @@ impl PlayHistory {
              LEFT JOIN (SELECT jb.queue_item_id, c.advertiser FROM jingle_blocks jb \
                         JOIN station_jingles j ON j.id = jb.jingle_id JOIN station_jingle_sets js ON js.id = j.set_id \
                         JOIN station_campaigns c ON c.id = js.campaign_id) ad ON ad.queue_item_id = $5 \
-             RETURNING id"
+             RETURNING id",
+            artists = artists_sql("s"),
         ))
         .bind(self.station_id)
         .bind(new.kind)
@@ -287,6 +296,7 @@ impl PlayHistory {
         .bind(new.artist)
         .bind(started_at)
         .bind(ended_at)
+        .bind(new.artists)
         .fetch_one(connection)
         .await
     }
@@ -335,6 +345,7 @@ mod tests {
             song_id: if is_tts { queue_item_id } else { song_id },
             title: title.into(),
             artist: if is_tts { String::new() } else { "Artist".into() },
+            artists: if is_tts { Vec::new() } else { vec!["Artist".into()] },
             duration: 200,
             file_path: String::new(),
             position: 0,
@@ -345,6 +356,7 @@ mod tests {
             kind: if is_tts { QueueItemKind::Tts } else { QueueItemKind::Song },
             is_spoken: is_tts,
             show_title: true,
+            keep_in_recordings: !is_tts,
             loudness: None,
             true_peak_db: None,
             playable: true,
@@ -358,6 +370,7 @@ mod tests {
         song_id: Option<Uuid>,
         title: String,
         artist: String,
+        artists: Vec<String>,
         album: String,
         playlist_name: String,
         listeners_start: i32,
@@ -437,6 +450,7 @@ mod tests {
                 song_id,
                 title: title.into(),
                 artist: "Artist".into(),
+                artists: vec!["Artist".into(), "Guest".into()],
                 album: "Album".into(),
                 duration: 200,
                 has_cover: false,
@@ -448,19 +462,23 @@ mod tests {
             history.begin_emergency(Uuid::new_v4(), &calm).await;
             history.begin_emergency(Uuid::new_v4(), &track(Uuid::new_v4(), "Deleted")).await;
 
-            let entries: Vec<(String, EntryKind, Option<Uuid>, bool)> =
-                sqlx::query_as("SELECT title, kind, song_id, ended_at IS NULL FROM play_history ORDER BY id")
+            let entries: Vec<(String, EntryKind, Option<Uuid>, Vec<String>, bool)> =
+                sqlx::query_as("SELECT title, kind, song_id, artists, ended_at IS NULL FROM play_history ORDER BY id")
                     .fetch_all(db)
                     .await
                     .unwrap();
-            let entry = |title: &str, song_id, is_open| (title.to_owned(), EntryKind::Song, song_id, is_open);
+            let entry = |title: &str, song_id, artists: &[&str], is_open| {
+                let artists: Vec<String> = artists.iter().map(|&name| name.into()).collect();
+                (title.to_owned(), EntryKind::Song, song_id, artists, is_open)
+            };
             assert_eq!(
                 entries,
                 [
-                    entry("Failed", None, false),
-                    entry("Calm", Some(calm.song_id), false),
-                    entry("Calm", Some(calm.song_id), false),
-                    entry("Deleted", None, true)
+                    entry("Failed", None, &["Artist"], false),
+                    // The library has the song and says who performs it.
+                    entry("Calm", Some(calm.song_id), &["Artist"], false),
+                    entry("Calm", Some(calm.song_id), &["Artist"], false),
+                    entry("Deleted", None, &["Artist", "Guest"], true)
                 ]
             );
         })
@@ -473,6 +491,10 @@ mod tests {
             let db = &db.pool;
             let station = station(db).await;
             let song_id = song(db, "Track").await;
+            sqlx::query("UPDATE songs SET artists = '{Artist,Guest}', artists_source = 'manual'")
+                .execute(db)
+                .await
+                .unwrap();
             let playlist: Uuid =
                 sqlx::query_scalar("INSERT INTO playlists (name, created_by) SELECT 'Hits', created_by FROM stations RETURNING id")
                     .fetch_one(db)
@@ -511,11 +533,12 @@ mod tests {
             history.end().await;
             history.end().await;
 
-            let row = |kind, song_id, title: &str, artist: &str, start, end| Row {
+            let row = |kind, song_id, title: &str, artist: &str, artists: &[&str], start, end| Row {
                 kind,
                 song_id,
                 title: title.into(),
                 artist: artist.into(),
+                artists: artists.iter().map(|&name| name.into()).collect(),
                 album: if song_id.is_some() { "Album".into() } else { String::new() },
                 playlist_name: if song_id.is_some() { "Hits".into() } else { String::new() },
                 listeners_start: start,
@@ -524,10 +547,10 @@ mod tests {
             assert_eq!(
                 rows(db).await,
                 [
-                    row(EntryKind::Song, Some(song_id), "Track", "Artist", 0, 4),
-                    row(EntryKind::Tts, None, "Ident", "", 4, 6),
-                    row(EntryKind::Song, None, "Deleted", "Artist", 6, 6),
-                    row(EntryKind::Live, None, "", "DJ", 6, 6),
+                    row(EntryKind::Song, Some(song_id), "Track", "Artist", &["Artist", "Guest"], 0, 4),
+                    row(EntryKind::Tts, None, "Ident", "", &[], 4, 6),
+                    row(EntryKind::Song, None, "Deleted", "Artist", &["Artist"], 6, 6),
+                    row(EntryKind::Live, None, "", "DJ", &[], 6, 6),
                 ]
             );
             let gaps: i64 = sqlx::query_scalar(

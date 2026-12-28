@@ -1,7 +1,7 @@
 //! The harbor from the outside: real connections, a real database, and a
 //! station that only remembers what it was given.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -163,14 +163,7 @@ impl Harness {
         let station = FakeStation::new();
         let tls = TlsService::new();
         let events = EventBus::new();
-        let server = LiveServer::start(
-            listener,
-            db.clone(),
-            Arc::new(station.clone()),
-            recordings.path().to_owned(),
-            tls.clone(),
-            events.clone(),
-        );
+        let server = LiveServer::start(listener, db.clone(), Arc::new(station.clone()), tls.clone(), events.clone());
         Self {
             db: db.clone(),
             station,
@@ -231,34 +224,22 @@ impl Harness {
     }
 
     async fn broadcasts(&self) -> Vec<super::models::Broadcast> {
-        super::repository::find_broadcasts(&self.db, self.station_id, None, 100, 0)
+        super::repository::find_broadcasts(&self.db, self.station_id, None, None, 100, 0)
             .await
             .unwrap()
     }
 
-    /// The latest broadcast, once it and its recording are complete.
+    /// The latest broadcast, once it is over.
     async fn finished_broadcast(&self) -> super::models::Broadcast {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let latest = self.broadcasts().await.into_iter().next().unwrap();
-            let recorded = latest
-                .recording
-                .as_ref()
-                .is_none_or(|recording| recording.available || recording.error.is_some());
-            if latest.ended_at.is_some() && recorded {
+            if latest.ended_at.is_some() {
                 return latest;
             }
             assert!(Instant::now() < deadline, "the broadcast did not end: {latest:?}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }
-
-    async fn recording_path(&self) -> PathBuf {
-        let path: String = sqlx::query_scalar("SELECT recording_path FROM live_broadcasts ORDER BY started_at DESC LIMIT 1")
-            .fetch_one(&self.db)
-            .await
-            .unwrap();
-        self.recordings.path().join(path)
     }
 }
 
@@ -696,13 +677,12 @@ async fn a_dead_connection_does_not_hold_the_station() {
 async fn undecodable_data_only_ends_the_connection() {
     run_with_test_db(async |db| {
         let harness = Harness::new(db).await;
-        harness.execute("UPDATE station_live_settings SET record = true").await;
         let mut stream = harness.go_live().await;
         let _ = stream.write_all(&b"this is not audio ".repeat(20_000)).await;
         hung_up(&mut stream, Duration::from_secs(5)).await;
         harness.station.empty().await;
         assert_eq!(harness.station.seconds(), 0.0);
-        assert_eq!(harness.finished_broadcast().await.recording, None);
+        harness.finished_broadcast().await;
         // The next DJ is welcome.
         harness.go_live().await;
     })
@@ -710,76 +690,21 @@ async fn undecodable_data_only_ends_the_connection() {
 }
 
 #[tokio::test]
-async fn a_show_is_recorded_without_gaps() {
+async fn stopping_the_server_ends_the_show() {
     run_with_test_db(async |db| {
         let harness = Harness::new(db).await;
-        harness
-            .execute("UPDATE station_live_settings SET record = true, record_format = 'opus', record_bitrate_kbps = 96")
-            .await;
-        let mut stream = harness.go_live().await;
-        let audio = mp3(3.0);
-        let (first, second) = audio.split_at(audio.len() / 2);
-        stream.write_all(first).await.unwrap();
-        harness.station.heard(1.0).await;
-        let running = harness.broadcasts().await.remove(0).recording.unwrap();
-        assert!(!running.available && running.error.is_none());
-        assert!(harness.recording_path().await.to_string_lossy().ends_with("_dj.opus.part"));
-        // A pause in the network is not part of the recording.
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
-        stream.write_all(second).await.unwrap();
-        stream.shutdown().await.unwrap();
-
-        let recording = harness.finished_broadcast().await.recording.unwrap();
-        assert!(recording.available, "{recording:?}");
-        let path = harness.recording_path().await;
-        assert_eq!(
-            path.parent().unwrap(),
-            harness.recordings.path().join(harness.station_id.to_string())
-        );
-        assert_eq!(recording.bytes as u64, std::fs::metadata(&path).unwrap().len());
-        let (seconds, _) = duration_of(&path);
-        assert!((2.9..3.2).contains(&seconds), "{seconds} s");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn an_impossible_recording_does_not_stop_the_show() {
-    run_with_test_db(async |db| {
-        let harness = Harness::new(db).await;
-        harness.execute("UPDATE station_live_settings SET record = true").await;
-        std::fs::write(harness.recordings.path().join(harness.station_id.to_string()), "").unwrap();
-        let mut stream = harness.go_live().await;
-        stream.write_all(&mp3(2.0)).await.unwrap();
-        stream.shutdown().await.unwrap();
-        harness.station.empty().await;
-        assert!(harness.station.seconds() > 1.9);
-        let recording = harness.finished_broadcast().await.recording.unwrap();
-        assert!(!recording.available);
-        assert!(recording.error.unwrap().contains("recordings folder"));
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn stopping_the_server_completes_the_recording() {
-    run_with_test_db(async |db| {
-        let harness = Harness::new(db).await;
-        harness.execute("UPDATE station_live_settings SET record = true").await;
         let mut stream = harness.go_live().await;
         stream.write_all(&mp3(2.0)).await.unwrap();
         harness.station.heard(1.0).await;
-        let Harness {
-            db, server, recordings, ..
-        } = harness;
+        let Harness { db, server, station, .. } = harness;
         server.shutdown().await;
         hung_up(&mut stream, Duration::from_secs(1)).await;
-        let (path, ended): (String, bool) = sqlx::query_as("SELECT recording_path, ended_at IS NOT NULL FROM live_broadcasts")
+        assert_eq!(station.state().current, None);
+        let ended: bool = sqlx::query_scalar("SELECT ended_at IS NOT NULL FROM live_broadcasts")
             .fetch_one(&db)
             .await
             .unwrap();
         assert!(ended);
-        assert!(duration_of(&recordings.path().join(path)).0 > 0.9);
     })
     .await;
 }
@@ -819,6 +744,25 @@ async fn a_crash_leaves_playable_recordings() {
         write(root, "s/renamed.mp3", b"x");
         write(root, "s/empty.mp3.part", b"");
         write(root, "s/regular.mp3", b"x");
+        // A run of a playlist with a track list only. The history was closed when
+        // the server started, with the last sign of the station.
+        harness
+            .execute("UPDATE live_broadcasts SET kind = 'playlist', started_at = NOW() - interval '2 hours' WHERE streamer_name = 'unrecorded'")
+            .await;
+        let sign = Utc::now() - TimeDelta::minutes(90);
+        sqlx::query("INSERT INTO play_history (station_id, kind, title, started_at, ended_at) VALUES ($1, 'song', 'T', $2 - interval '3 minutes', $2)")
+            .bind(harness.station_id)
+            .bind(sign)
+            .execute(&harness.db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO broadcast_tracks (broadcast_id, title, started_at) \
+             SELECT id, streamer_name, started_at + interval '1 minute' FROM live_broadcasts WHERE streamer_name IN ('cut', 'unrecorded')",
+        )
+        .execute(&harness.db)
+        .await
+        .unwrap();
         let written = Utc::now() - TimeDelta::hours(2);
         let file = std::fs::File::options().write(true).open(root.join("s/cut.mp3.part")).unwrap();
         file.set_modified(written.into()).unwrap();
@@ -839,6 +783,14 @@ async fn a_crash_leaves_playable_recordings() {
             assert!(!recording.available && recording.error.is_some(), "{name}");
         }
         assert!(find("unrecorded").recording.is_none());
+        assert!((find("unrecorded").ended_at.unwrap() - sign).num_seconds().abs() < 2);
+        let ends: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT t.title, t.ended_at = b.ended_at FROM broadcast_tracks t JOIN live_broadcasts b ON b.id = t.broadcast_id ORDER BY 1",
+        )
+        .fetch_all(&harness.db)
+        .await
+        .unwrap();
+        assert_eq!(ends, [("cut".to_owned(), true), ("unrecorded".to_owned(), true)]);
         assert_eq!(find("regular").recording.as_ref().unwrap().error, None);
         assert!(!root.join("s/empty.mp3.part").exists());
     })

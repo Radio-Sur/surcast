@@ -24,6 +24,7 @@ export interface HistoryEntry {
   broadcast_id: string | null;
   title: string;
   artist: string;
+  artists: string[];
   album: string;
   playlist_name: string;
   started_at: string;
@@ -57,11 +58,13 @@ export interface TopReport {
     song_id: string | null;
     title: string;
     artist: string;
+    artists: string[];
     plays: number;
     avg_listeners: number;
     /** Average change of the listener count while the song played. */
     avg_change: number;
   }[];
+  /** A song counts for each of its artists. */
   artists: { artist: string; plays: number }[];
 }
 

@@ -10,6 +10,7 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
+import { ArtistChips } from "@/components/artists/artist-chips";
 import { fmt } from "@/components/queue";
 import { SongCover } from "@/components/song-cover";
 import { useSongDetails } from "@/hooks/use-songs";
@@ -75,6 +76,9 @@ export function SongDetailsDialog({ songId, onClose }: { songId: string | null; 
                   {data.artist || t("common:unknown_artist")}
                   {data.album ? ` — ${data.album}` : ""}
                 </Typography>
+                <Box sx={{ mt: 0.5 }}>
+                  <ArtistChips artists={data.artists} onFollow={onClose} />
+                </Box>
                 <Box sx={{ display: "flex", gap: 0.5, mt: 0.5, flexWrap: "wrap" }}>
                   {data.missing_since && (
                     <Chip size="small" color="error" variant="outlined" label={t("songs:missing_file")} />

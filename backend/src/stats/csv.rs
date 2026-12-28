@@ -7,9 +7,15 @@ use super::models::{EntryKind, HistoryEntry};
 /// What a table starts with. Without it Excel does not read UTF-8.
 pub(crate) const BYTE_ORDER_MARK: &str = "\u{feff}";
 
-pub(super) const HEADER: &str = "\u{feff}started_at,ended_at,kind,title,artist,album,playlist,listeners_start,listeners_end\r\n";
+const COLUMNS: &str = "started_at,ended_at,kind,title,artist,album,playlist,listeners_start,listeners_end";
 
-pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
+/// A table without any artist has no column for them.
+pub(super) fn header(with_artists: bool) -> String {
+    let artists = if with_artists { ",artists" } else { "" };
+    format!("{BYTE_ORDER_MARK}{COLUMNS}{artists}\r\n")
+}
+
+pub(super) fn append(out: &mut String, entry: &HistoryEntry, with_artists: bool) {
     out.push_str(&time(entry.started_at));
     out.push(',');
     out.push_str(&entry.ended_at.map(time).unwrap_or_default());
@@ -30,6 +36,10 @@ pub(super) fn append(out: &mut String, entry: &HistoryEntry) {
     out.push(',');
     if let Some(listeners) = entry.listeners_end {
         out.push_str(&listeners.to_string());
+    }
+    if with_artists {
+        out.push(',');
+        append_text(out, &entry.artists.join("; "));
     }
     out.push_str("\r\n");
 }

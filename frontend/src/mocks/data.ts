@@ -18,7 +18,7 @@ import type { ApiKey } from "@/types/api-keys";
 import type { Clock, ClockItem, Rotation } from "@/types/auto-dj";
 import type { PlaySettings } from "@/types/blocks";
 import type { EmergencyStatus } from "@/types/emergency";
-import type { Broadcast, LiveStatus, Streamer } from "@/types/live";
+import type { Broadcast, LiveStatus, Streamer, Tracklist } from "@/types/live";
 import type { Mount } from "@/types/mounts";
 import type { ProgramRecording } from "@/types/program-recording";
 import type { Webhook, WebhookDelivery } from "@/types/webhooks";
@@ -32,6 +32,7 @@ export const INSERTED: PlaySettings = {
   overlay_target: "song",
   lead_in_ms: 5000,
   lead_out_ms: 10_000,
+  keep_in_recordings: false,
 };
 
 let nextId = 1;
@@ -66,11 +67,18 @@ export function fakeStation(overrides?: Partial<Station>): Station {
   };
 }
 
+/** How a credit with one artist is split. */
+function onlyArtist(credit = "Test Artist"): string[] {
+  return credit ? [credit] : [];
+}
+
 export function fakeSong(overrides?: Partial<Song>): Song {
   return {
     id: genId(),
     title: "Test Song",
     artist: "Test Artist",
+    artists: onlyArtist(overrides?.artist),
+    artists_source: "text",
     album: "Test Album",
     duration: 180,
     file_size: 5000000,
@@ -95,6 +103,7 @@ export function fakeStationSong(overrides?: Partial<StationSong>): StationSong {
     song_id: genId(),
     title: "Test Song",
     artist: "Test Artist",
+    artists: onlyArtist(overrides?.artist),
     album: "Test Album",
     duration: 180,
     has_cover: false,
@@ -114,6 +123,7 @@ export function fakeQueueItem(overrides?: Partial<QueueItem>): QueueItem {
     position: 0,
     title: "Test Song",
     artist: "Test Artist",
+    artists: onlyArtist(overrides?.artist),
     album: "Test Album",
     duration: 180,
     has_cover: false,
@@ -136,6 +146,11 @@ export function fakePlaylist(overrides?: Partial<Playlist>): Playlist {
     slug: "test-playlist",
     song_count: 0,
     total_duration_seconds: 0,
+    record: false,
+    record_clean: false,
+    record_format: "mp3",
+    record_bitrate_kbps: 192,
+    tracklist: false,
     created_by: "1",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
@@ -290,6 +305,7 @@ export function fakeStreamStatus(overrides?: Partial<StreamStatus>): StreamStatu
     elapsed: 30,
     title: "Test Song",
     artist: "Test Artist",
+    artists: onlyArtist(overrides?.artist),
     duration: 180,
     live: null,
     recovering: false,
@@ -303,6 +319,7 @@ export function fakeEmergencyStatus(overrides?: Partial<EmergencyStatus>): Emerg
     song_id: "song-1",
     title: "Test Song",
     artist: "Test Artist",
+    artists: onlyArtist(overrides?.artist),
     album: "",
     duration: 180,
     has_cover: false,
@@ -328,6 +345,7 @@ export function fakeLiveStreamStatus(live?: Partial<LiveStatus>, overrides?: Par
   return fakeStreamStatus({
     title: status.title,
     artist: status.streamer_name,
+    artists: [],
     duration: 0,
     live: status,
     ...overrides,
@@ -363,6 +381,8 @@ export function fakeStreamer(overrides?: Partial<Streamer>): Streamer {
     is_active: true,
     enforce_schedule: false,
     schedule: [],
+    record_clean: true,
+    tracklist: false,
     last_broadcast_at: null,
     created_at: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -372,11 +392,61 @@ export function fakeStreamer(overrides?: Partial<Streamer>): Streamer {
 export function fakeBroadcast(overrides?: Partial<Broadcast>): Broadcast {
   return {
     id: genId(),
+    kind: "live",
     streamer_id: "streamer-1",
     streamer_name: "DJ Nova",
+    playlist_id: null,
     started_at: "2026-01-01T20:00:00Z",
     ended_at: "2026-01-01T21:30:00Z",
-    recording: { format: "mp3", bytes: 5 * 1024 * 1024, error: null, available: true },
+    recording: { format: "mp3", bytes: 5 * 1024 * 1024, error: null, available: true, duration_ms: 5_400_000 },
+    recording_clean: true,
+    track_count: null,
+    ...overrides,
+  };
+}
+
+/** A song played twice and another one in between. */
+export function fakeTracklist(overrides?: Partial<Tracklist>): Tracklist {
+  const track = { album: "", duration_ms: 180_000, cover: null, song_id: null };
+  return {
+    format: "surcast-tracklist",
+    version: 1,
+    station: { id: "1", name: "Test Station", slug: "test-station" },
+    show: {
+      id: "broadcast-1",
+      kind: "playlist",
+      name: "Evening",
+      started_at: "2026-01-01T20:00:00.000Z",
+      ended_at: "2026-01-01T21:30:00.000Z",
+      recording: { format: "mp3", duration_ms: 5_400_000, clean: true },
+    },
+    tracks: {
+      "1": { ...track, title: "Turn Me On", artist: "Oliver Heldens / Hi-Lo", artists: ["Oliver Heldens", "Hi-Lo"] },
+      "2": { ...track, title: "Second Song", artist: "Test Artist", artists: ["Test Artist"] },
+    },
+    timeline: [
+      {
+        at: "2026-01-01T20:00:03.120Z",
+        until: "2026-01-01T20:03:03.120Z",
+        offset_ms: 3120,
+        end_offset_ms: 183_120,
+        track: "1",
+      },
+      {
+        at: "2026-01-01T20:03:10.000Z",
+        until: "2026-01-01T20:06:10.000Z",
+        offset_ms: 183_500,
+        end_offset_ms: 363_500,
+        track: "2",
+      },
+      {
+        at: "2026-01-01T20:06:10.000Z",
+        until: "2026-01-01T20:09:10.000Z",
+        offset_ms: 363_500,
+        end_offset_ms: 543_500,
+        track: "1",
+      },
+    ],
     ...overrides,
   };
 }

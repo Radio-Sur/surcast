@@ -85,7 +85,7 @@ pub(super) struct SettingsResponse {
     #[serde(flatten)]
     pub settings: ProgramSettings,
     pub state: ProgramState,
-    /// `<code>: <detail in English>`, see `worker::Problem`.
+    /// `<code>: <detail in English>`, see `live::recorder::Problem`.
     pub error: Option<String>,
     pub used_bytes: i64,
 }

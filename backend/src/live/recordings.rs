@@ -69,32 +69,37 @@ pub(crate) async fn delete_station_recordings(recordings_dir: &Path, station_id:
     }
 }
 
-/// Closes the broadcasts a crash left open and keeps what was recorded.
-/// Must run before DJs can connect.
+/// Closes the shows and their tracks a crash left open, and keeps what was
+/// recorded. Must run before the first station starts.
 pub(super) async fn recover(db: &PgPool, recordings_dir: &Path) -> Result<(), AppError> {
     for broadcast in repository::find_unfinished(db).await? {
-        let mut ended_at = Utc::now();
+        let mut last_write = None;
         if let (Some(partial), Some(format)) = (broadcast.recording_path, broadcast.recording_format) {
             match recover_file(recordings_dir, &partial).await {
                 Ok(recovered) => {
                     let (path, bytes, modified) = recovered.map_or((None, 0, None), |file| (file.path, file.bytes, Some(file.modified)));
-                    // The last write is the best guess of when the show ended.
-                    ended_at = modified.unwrap_or(ended_at);
+                    // The best guess of when the show ended.
+                    last_write = modified;
                     let recording = StoredRecording {
                         path,
                         format,
                         bytes,
                         error: Some(INTERRUPTED.into()),
+                        duration_ms: None,
                     };
                     repository::save_recording(db, broadcast.id, &recording).await?;
                 }
                 Err(error) => tracing::warn!(recording = partial, %error, "failed to recover a recording"),
             }
         }
+        let ended_at = match last_write {
+            Some(at) => at,
+            None => repository::last_heard(db, broadcast.id).await?.unwrap_or_else(Utc::now),
+        };
         repository::end_broadcast(db, broadcast.id, ended_at).await?;
-        tracing::info!(broadcast_id = %broadcast.id, "closed a live broadcast interrupted by a server stop");
+        tracing::info!(broadcast_id = %broadcast.id, "closed a show interrupted by a server stop");
     }
-    Ok(())
+    repository::end_abandoned_tracks(db).await
 }
 
 pub(crate) struct Recovered {

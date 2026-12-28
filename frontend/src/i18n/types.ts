@@ -1,4 +1,5 @@
 import type enApiKeys from "./en/api-keys.json";
+import type enArtists from "./en/artists.json";
 import type enAuth from "./en/auth.json";
 import type enAutoDj from "./en/auto-dj.json";
 import type enBackups from "./en/backups.json";
@@ -22,6 +23,7 @@ import type enProgramRecording from "./en/program-recording.json";
 import type enSchedule from "./en/schedule.json";
 import type enSessions from "./en/sessions.json";
 import type enSettings from "./en/settings.json";
+import type enShows from "./en/shows.json";
 import type enSongs from "./en/songs.json";
 import type enStations from "./en/stations.json";
 import type enStats from "./en/stats.json";
@@ -36,6 +38,7 @@ import type enWebhooks from "./en/webhooks.json";
 export type TranslationResources = {
   common: typeof enCommon;
   nav: typeof enNav;
+  artists: typeof enArtists;
   auth: typeof enAuth;
   songs: typeof enSongs;
   files: typeof enFiles;
@@ -65,6 +68,7 @@ export type TranslationResources = {
   logs: typeof enLogs;
   "program-recording": typeof enProgramRecording;
   sessions: typeof enSessions;
+  shows: typeof enShows;
   "stereo-tool": typeof enStereoTool;
   "two-factor": typeof enTwoFactor;
   webhooks: typeof enWebhooks;

@@ -414,6 +414,7 @@ mod tests {
             song_id: Uuid::new_v4(),
             title: String::new(),
             artist: String::new(),
+            artists: Vec::new(),
             duration: 1,
             file_path: String::new(),
             position,
@@ -424,6 +425,7 @@ mod tests {
             kind: QueueItemKind::Song,
             is_spoken: false,
             show_title: true,
+            keep_in_recordings: true,
             loudness: None,
             true_peak_db: None,
             playable: true,
@@ -434,6 +436,7 @@ mod tests {
     fn block(position: i32, playable: bool) -> SongInfo {
         SongInfo {
             kind: QueueItemKind::Tts,
+            keep_in_recordings: false,
             playable,
             ..song(Uuid::new_v4(), position)
         }

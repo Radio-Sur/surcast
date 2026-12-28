@@ -15,11 +15,12 @@ import { useSnackbar } from "@/providers/snackbar-provider";
 import type { AdBreak } from "@/types/campaigns";
 import { DaysField, TimesField } from "./rule-conditions";
 import { isBetween, MAX_EVERY_MINUTES, toInput, toTime } from "./rule-form";
+import { TtsTemplateSelect } from "./tts-template-select";
 
 const MIN_SECONDS = 5;
 const MAX_SECONDS = 3600;
 
-/** Dialog state: raw input values, "" for "no set". */
+/** Dialog state: raw input values, "" for no jingle or speech. */
 interface AdBreakForm {
   name: string;
   when: "interval" | "times";
@@ -28,6 +29,8 @@ interface AdBreakForm {
   days: number[];
   max_seconds: string;
   opening: string;
+  opening_speech: string;
+  closing_speech: string;
   closing: string;
 }
 
@@ -40,6 +43,8 @@ function toForm(adBreak: AdBreak | null): AdBreakForm {
     days: adBreak?.days ?? [],
     max_seconds: String(adBreak?.max_seconds ?? 120),
     opening: adBreak?.opening_set_id ?? "",
+    opening_speech: adBreak?.opening_template_id ?? "",
+    closing_speech: adBreak?.closing_template_id ?? "",
     closing: adBreak?.closing_set_id ?? "",
   };
 }
@@ -79,6 +84,8 @@ export function AdBreakDialog({
           days: form.days,
           max_seconds: Number(form.max_seconds),
           opening_set_id: form.opening || null,
+          opening_template_id: form.opening_speech || null,
+          closing_template_id: form.closing_speech || null,
           closing_set_id: form.closing || null,
         },
       },
@@ -87,6 +94,34 @@ export function AdBreakDialog({
         onError: (err) => reportHttpError(showError, err, "Failed to save the ad break"),
       },
     );
+
+  const renderJingle = (field: "opening" | "closing") =>
+    !!sets?.length && (
+      <TextField
+        select
+        size="small"
+        label={t(field)}
+        value={form[field]}
+        onChange={(e) => change({ [field]: e.target.value })}
+        helperText={form[field] ? t("jingle_hint") : undefined}
+        slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+      >
+        <MenuItem value="">{t("jingle_none")}</MenuItem>
+        {sets.map((set) => (
+          <MenuItem key={set.id} value={set.id}>
+            {set.name}
+          </MenuItem>
+        ))}
+      </TextField>
+    );
+  const renderSpeech = (field: "opening_speech" | "closing_speech") => (
+    <TtsTemplateSelect
+      stationId={stationId}
+      value={form[field]}
+      onChange={(templateId) => change({ [field]: templateId })}
+      optional={{ label: t(field), none: t("speech_none"), hint: t("speech_hint") }}
+    />
+  );
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
@@ -139,27 +174,11 @@ export function AdBreakDialog({
             }
             slotProps={{ htmlInput: { min: MIN_SECONDS, max: MAX_SECONDS } }}
           />
-          {sets &&
-            sets.length > 0 &&
-            (["opening", "closing"] as const).map((field) => (
-              <TextField
-                key={field}
-                select
-                size="small"
-                label={t(field)}
-                value={form[field]}
-                onChange={(e) => change({ [field]: e.target.value })}
-                helperText={form[field] ? t("jingle_hint") : undefined}
-                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
-              >
-                <MenuItem value="">{t("jingle_none")}</MenuItem>
-                {sets.map((set) => (
-                  <MenuItem key={set.id} value={set.id}>
-                    {set.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            ))}
+          {/* As they are heard, the spots between the two speeches. */}
+          {renderJingle("opening")}
+          {renderSpeech("opening_speech")}
+          {renderSpeech("closing_speech")}
+          {renderJingle("closing")}
         </Box>
       </DialogContent>
       <DialogActions>

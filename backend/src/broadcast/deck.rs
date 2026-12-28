@@ -6,17 +6,20 @@
 //! Lengths and times are in frames.
 
 use super::mixer::MixerEvent;
-use super::overlay::{lay_over, Clip, Limiter, Supply, Volume, RELEASE};
+use super::overlay::{Clip, Layer, Supply, RELEASE};
 use super::{BLOCK_FRAMES, CHANNELS};
 
 pub(crate) struct DeckClip {
     /// Linear volume of everything underneath.
     pub duck: f32,
+    /// Whether it is part of a clean recording.
+    pub keep: bool,
     pub clip: Clip,
 }
 
 struct Playing {
     clip: Clip,
+    keep: bool,
     /// What is left of the clip once it was cut off.
     release: Option<usize>,
     /// Whether the clip delivers now.
@@ -28,8 +31,11 @@ pub(crate) struct Deck {
     /// Begins as soon as enough of it is decoded and nothing else is heard.
     next: Option<DeckClip>,
     playing: Option<Playing>,
-    program: Volume,
-    limiter: Limiter,
+    program: Layer,
+    /// The DJ as sent, while the program has them faded.
+    dj: Layer,
+    /// What is heard with only the clips that are kept.
+    clean: Layer,
 }
 
 impl Deck {
@@ -37,8 +43,9 @@ impl Deck {
         Self {
             next: None,
             playing: None,
-            program: Volume::FULL,
-            limiter: Limiter::OPEN,
+            program: Layer::CLEAR,
+            dj: Layer::CLEAR,
+            clean: Layer::CLEAR,
         }
     }
 
@@ -62,25 +69,41 @@ impl Deck {
         }
     }
 
-    /// Lays the clip over `out`, whole frames of the finished program.
-    pub fn mix(&mut self, mut out: &mut [i16], events: &mut Vec<MixerEvent>) {
-        while !out.is_empty() {
-            let frames = self.advance(events).min(out.len() / CHANNELS);
-            let (segment, rest) = out.split_at_mut(frames * CHANNELS);
-            match &mut self.playing {
-                Some(Playing { clip, release, sounds }) => {
-                    let voice: &[i16] = if *sounds { clip.take(frames) } else { &[] };
-                    lay_over(segment, voice, release, &mut self.program, &mut self.limiter);
-                }
-                None => lay_over(segment, &[], &mut None, &mut self.program, &mut self.limiter),
+    /// Whether a clip that is kept is heard from the next frame on.
+    pub fn is_kept_heard(&self) -> bool {
+        self.playing.as_ref().is_some_and(|playing| playing.keep)
+    }
+
+    /// Lays the clip over `out`, whole frames of the finished program, not more
+    /// than the last [`Self::advance`] allowed. `dj` and `clean` are the same
+    /// frames for recordings, if there are any.
+    pub fn mix(&mut self, out: &mut [i16], dj: Option<&mut [i16]>, clean: Option<&mut [i16]>) {
+        let frames = out.len() / CHANNELS;
+        let (voice, release, keep) = match &mut self.playing {
+            Some(playing) => {
+                let release = playing.release;
+                playing.release = release.map(|left| left.saturating_sub(frames));
+                let voice: &[i16] = if playing.sounds { playing.clip.take(frames) } else { &[] };
+                (voice, release, playing.keep)
             }
-            out = rest;
+            None => (&[][..], None, false),
+        };
+        let volume = self.program.volume;
+        self.program.mix(out, voice, release);
+        match dj {
+            Some(dj) => {
+                self.dj.volume = volume;
+                self.dj.mix(dj, voice, release);
+            }
+            // Goes on from there once a DJ is heard.
+            None => self.dj = self.program,
         }
+        self.clean.mix_kept(clean, frames, keep.then_some((voice, release)));
     }
 
     /// Applies every change that is due before the next frame. Returns after
     /// how many frames the next one may be.
-    fn advance(&mut self, events: &mut Vec<MixerEvent>) -> usize {
+    pub fn advance(&mut self, events: &mut Vec<MixerEvent>) -> usize {
         if let Some(playing) = &mut self.playing {
             if let Some(frames) = playing.unchanged_frames() {
                 return frames;
@@ -90,9 +113,11 @@ impl Deck {
         }
         if let Some(next) = self.next.take_if(|next| next.clip.can_start()) {
             events.push(MixerEvent::DeckBegun);
-            self.program.fade_to(next.duck);
+            self.program.volume.fade_to(next.duck);
+            self.clean.turn_down_for(next.keep, next.duck);
             let playing = self.playing.insert(Playing {
                 clip: next.clip,
+                keep: next.keep,
                 release: None,
                 sounds: false,
             });
@@ -101,9 +126,8 @@ impl Deck {
         }
         self.next.take_if(|next| next.clip.has_failed());
         // Not held down for the next clip: it may never be ready.
-        if self.program.target != 1.0 {
-            self.program.fade_to(1.0);
-        }
+        self.program.volume.restore();
+        self.clean.volume.restore();
         usize::MAX
     }
 }
@@ -135,6 +159,7 @@ mod tests {
     use tokio::sync::mpsc;
     use uuid::Uuid;
 
+    use super::super::capture::Parts;
     use super::super::mixer::{LiveTransition, PcmSource, ProgramMixer};
     use super::super::overlay::{Cue, Overlay, DECODED_BLOCKS, FADE};
     use super::super::processing::Samples;
@@ -181,7 +206,7 @@ mod tests {
 
         fn press_unfinished(&mut self, duck: f32, level: i16, blocks: usize) -> mpsc::Sender<Samples> {
             let (clip, sender) = clip(level, blocks);
-            self.mixer.deck.play(DeckClip { duck, clip });
+            self.mixer.deck.play(DeckClip { duck, keep: false, clip });
             sender
         }
 
@@ -207,7 +232,7 @@ mod tests {
         fn render(&mut self, frames: usize) -> Vec<i16> {
             let mut out = vec![0; frames * CHANNELS];
             for block in out.chunks_mut(BLOCK_SAMPLES) {
-                self.mixer.render(&mut self.playout, block, &mut self.events);
+                self.mixer.render(&mut self.playout, block, &mut Parts::new(), &mut self.events);
             }
             out.chunks_exact(CHANNELS)
                 .map(|frame| {
@@ -358,6 +383,7 @@ mod tests {
                 id,
                 cue: Cue::After(SECOND as u64 / 2),
                 duck: 0.25,
+                keep: false,
                 clip: clip(3_000, SECOND_BLOCKS / 2).0,
             });
             let program = studio.render(3 * SECOND);

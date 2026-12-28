@@ -59,6 +59,7 @@ export function settingsToForm(rule: RuleSettings | null): RuleForm {
     overlay_target: rule.overlay_target,
     lead_in: String(rule.lead_in_ms / 1000),
     lead_out: String(rule.lead_out_ms / 1000),
+    keep_in_recordings: rule.keep_in_recordings,
     playlist_id: rule.playlist_id ?? "",
     match_title: rule.match_title,
     match_artist: rule.match_artist,

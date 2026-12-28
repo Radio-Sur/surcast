@@ -788,6 +788,117 @@ async fn uses_of_a_playlist_name_only_stations_the_account_may_see(pool: PgPool)
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn recording_a_playlist_needs_the_permission_on_every_station_that_plays_it(pool: PgPool) {
+    let panel = Panel::new(pool.clone()).await;
+    let mine = panel.station(&panel.admin, "Mine").await;
+    let other = panel.station(&panel.admin, "Other").await;
+    let global = ["library.view", "playlists.edit"];
+    let role = panel.role("Editor", &global, &[], &[(other, &["station.view"])]).await;
+    let (_, editor) = panel.user("editor", &[role]).await;
+    let role = panel
+        .role(
+            "Producer",
+            &global,
+            &[],
+            &[(mine, &["station.recordings"]), (other, &["station.view"])],
+        )
+        .await;
+    let (_, producer) = panel.user("producer", &[role]).await;
+    let created = panel
+        .call(
+            &panel.admin,
+            Method::POST,
+            "/api-keys",
+            Some(json!({"name": "Mine only", "station_ids": [mine]})),
+        )
+        .await;
+    let limited = created.json::<Value>()["key"].as_str().unwrap().to_owned();
+
+    let create = async |token: &str, body: Value| panel.call(token, Method::POST, "/playlists", Some(body)).await;
+    for field in ["record", "tracklist"] {
+        assert_refused(
+            &create(&editor, json!({"name": "Refused", field: true})).await,
+            403,
+            "PERMISSION_DENIED",
+        );
+    }
+    let off = json!({"name": "Off", "record": false, "record_clean": false, "record_format": "mp3", "record_bitrate_kbps": 192,
+        "tracklist": false});
+    assert_eq!(create(&editor, off).await.status_code(), 201);
+    let created = create(&producer, json!({"name": "Evening", "record": true})).await;
+    assert_eq!(created.status_code(), 201, "{}", created.text());
+    let path = format!("/playlists/{}", id_of(&created.json()));
+    let playlist = id_of(&created.json());
+    let update = async |token: &str, body: Value| panel.call(token, Method::PUT, &path, Some(body)).await;
+    let same = json!({"name": "Evening", "record": true, "record_clean": false, "record_format": "mp3", "record_bitrate_kbps": 192,
+        "tracklist": false});
+    let changes = [
+        ("record", json!(false)),
+        ("record_clean", json!(true)),
+        ("record_format", json!("flac")),
+        ("record_bitrate_kbps", json!(128)),
+        ("tracklist", json!(true)),
+    ];
+    let refused = async |token: &str, when: &str| {
+        for (field, value) in &changes {
+            let mut body = same.clone();
+            body["name"] = "Changed".into();
+            body[*field] = value.clone();
+            let answer = update(token, body).await;
+            assert_eq!(answer.status_code(), 403, "{when}, {field}: {}", answer.text());
+            assert_eq!(answer.json::<Value>()["code"], "PERMISSION_DENIED");
+        }
+        let saved: Value = panel.get(&panel.admin, &path).await.json();
+        assert_eq!((&saved["name"], &saved["record"]), (&json!("Evening"), &json!(true)), "{when}");
+        // As the edit dialog does.
+        assert_eq!(update(token, same.clone()).await.status_code(), 200, "{when}");
+    };
+    // Switches something on and off again.
+    let allowed = async |token: &str, when: &str| {
+        for tracklist in [true, false] {
+            let answer = update(token, json!({"tracklist": tracklist})).await;
+            assert_eq!(answer.status_code(), 200, "{when}: {}", answer.text());
+            assert_eq!(answer.json::<Value>()["tracklist"], tracklist);
+        }
+    };
+
+    refused(&editor, "unused, no station").await;
+    allowed(&producer, "unused, one station").await;
+    allowed(&limited, "unused, a token for one station").await;
+
+    let rotation = "INSERT INTO station_rotations (station_id, playlist_id, name, pace) VALUES ($1, $2, 'Shows', 'songs')";
+    sqlx::query(rotation).bind(mine).bind(playlist).execute(&pool).await.unwrap();
+    refused(&editor, "used by a station out of reach").await;
+    allowed(&producer, "used by the own station").await;
+    allowed(&limited, "used by the station of the token").await;
+
+    sqlx::query(rotation).bind(other).bind(playlist).execute(&pool).await.unwrap();
+    refused(&producer, "used by another station, too").await;
+    refused(&limited, "used by a station the token does not see").await;
+    allowed(&panel.admin, "administrator").await;
+
+    sqlx::query("DELETE FROM station_rotations WHERE station_id = $1")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let queued: Uuid = sqlx::query_scalar("INSERT INTO station_queue (station_id, origin_playlist_id) VALUES ($1, $2) RETURNING id")
+        .bind(other)
+        .bind(playlist)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    refused(&producer, "queued on another station").await;
+    sqlx::query("UPDATE stations SET consumed_queue_item_ids = ARRAY[$2] WHERE id = $1")
+        .bind(other)
+        .bind(queued)
+        .execute(&pool)
+        .await
+        .unwrap();
+    allowed(&producer, "played on another station").await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn covers_and_tags_need_the_right_to_edit_the_library(pool: PgPool) {
     let panel = Panel::new(pool).await;
     let song = Uuid::new_v4();

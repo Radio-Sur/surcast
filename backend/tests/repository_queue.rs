@@ -406,11 +406,17 @@ async fn queue_with_blocks(db: &PgPool) -> (Uuid, [Uuid; 3]) {
 #[sqlx::test(migrations = "./migrations")]
 async fn queue_json_describes_songs_and_blocks(db: PgPool) {
     let (station_id, [song, pending, ready]) = queue_with_blocks(&db).await;
+    sqlx::query("UPDATE songs SET artists = '{Artist,Guest}', artists_source = 'manual'")
+        .execute(&db)
+        .await
+        .unwrap();
 
     let items = serde_json::to_value(queue_repo::find_queue_items(&db, station_id, None).await.unwrap()).unwrap();
 
     assert_eq!(items[0]["id"], song.to_string());
     assert_eq!(items[0]["kind"], "song");
+    assert_eq!(items[0]["artist"], "Artist");
+    assert_eq!(items[0]["artists"], serde_json::json!(["Artist", "Guest"]));
     assert!(items[0]["tts"].is_null());
     assert_eq!(items[1]["id"], pending.to_string());
     assert_eq!(items[1]["kind"], "tts");
@@ -422,6 +428,7 @@ async fn queue_json_describes_songs_and_blocks(db: PgPool) {
     assert_eq!(items[2]["id"], ready.to_string());
     assert_eq!(items[2]["duration"], 5, "clip length is rounded up");
     assert_eq!(items[2]["artist"], "");
+    assert_eq!(items[2]["artists"], serde_json::json!([]));
     assert_eq!(items[2]["has_cover"], false);
     assert_eq!(items[2]["tts"]["status"], "ready");
     assert_eq!(items[2]["tts"]["provider"], "edge");
@@ -439,6 +446,7 @@ async fn playback_loads_every_row_and_plays_only_ready_blocks(db: PgPool) {
         .map(|item| (item.queue_item_id, !item.kind.is_song(), item.playable))
         .collect();
     assert_eq!(rows, vec![(song, false, true), (pending, true, false), (ready, true, true)]);
+    assert_eq!((&items[0].artists, &items[2].artists), (&vec!["Artist".to_owned()], &Vec::new()));
     let block = &items[2];
     assert_eq!(block.song_id, ready);
     assert_eq!((block.title.as_str(), block.artist.as_str()), ("Station ident", ""));

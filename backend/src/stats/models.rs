@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
@@ -24,6 +25,8 @@ pub struct HistoryEntry {
     pub title: String,
     /// The DJ's name for `live`, the advertiser for `ad`.
     pub artist: String,
+    /// Empty for everything but songs.
+    pub artists: Vec<String>,
     pub album: String,
     pub playlist_name: String,
     pub started_at: DateTime<Utc>,
@@ -58,6 +61,7 @@ pub struct TopSong {
     pub song_id: Option<Uuid>,
     pub title: String,
     pub artist: String,
+    pub artists: Json<Vec<String>>,
     pub plays: i64,
     pub avg_listeners: f64,
     /// Average change of the listener count while the song played.
@@ -67,6 +71,7 @@ pub struct TopSong {
 #[derive(Debug, PartialEq, Serialize, sqlx::FromRow)]
 pub struct TopArtist {
     pub artist: String,
+    /// A song by two artists counts for both.
     pub plays: i64,
 }
 
