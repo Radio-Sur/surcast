@@ -96,7 +96,7 @@ impl SongRow {
                 start: seconds(self.cue_in),
                 // Not measured yet.
                 length: if length.is_zero() { Self::TO_THE_END } else { length },
-                gain: loudness.gain(self.loudness, self.true_peak_db).factor,
+                gain: loudness.gain(self.loudness, self.true_peak_db),
             },
             track: Arc::new(EmergencyTrack {
                 song_id: self.song_id,

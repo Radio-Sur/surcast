@@ -4,6 +4,8 @@ import type { MasterMeSettings } from "@/types/master-me";
 
 /** Often enough to follow the levels. */
 const STATUS_POLL_MS = 2_000;
+/** The meters keep the strongest values for at least this long. */
+const METERS_POLL_MS = 500;
 export const MASTER_ME = ["master-me"];
 const stationKey = (stationId: string) => [...MASTER_ME, "station", stationId];
 
@@ -15,12 +17,12 @@ export function useMasterMeCatalog() {
   });
 }
 
-/** Settings and state, kept fresh while the caller is shown. */
-export function useStationMasterMe(stationId: string) {
+/** Settings and state, kept fresh while the caller is shown; faster for somebody who watches the meters. */
+export function useStationMasterMe(stationId: string, withMeters: boolean) {
   return useQuery({
     queryKey: stationKey(stationId),
     queryFn: () => masterMeService.station(stationId),
-    refetchInterval: STATUS_POLL_MS,
+    refetchInterval: ({ state }) => (withMeters && state.data?.meters ? METERS_POLL_MS : STATUS_POLL_MS),
   });
 }
 

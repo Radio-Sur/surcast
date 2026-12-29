@@ -26,7 +26,9 @@ const CATALOG: MasterMeCatalog = {
     parameter("leveler_speed", { unit: "%", max: 100 }),
     parameter("mscomp_bypass", { is_switch: true }),
     parameter("mscomp_low_attack", { unit: "ms", max: 100, step: 0.1 }),
+    parameter("mscomp_low_crossover", { unit: "Hz", min: 20, max: 4000, is_logarithmic: true }),
     parameter("mscomp_high_attack", { unit: "ms", max: 100, step: 0.1 }),
+    parameter("mscomp_high_crossover", { unit: "Hz", min: 5000, max: 20000, is_logarithmic: true }),
     parameter("mscomp_new_knob", { unit: "dB", max: 6 }),
   ],
   presets: [
@@ -46,7 +48,9 @@ const CATALOG: MasterMeCatalog = {
       leveler_speed: speed,
       mscomp_bypass: 0,
       mscomp_low_attack: 15,
+      mscomp_low_crossover: 60,
       mscomp_high_attack: 8,
+      mscomp_high_crossover: 8000,
       mscomp_new_knob: 1,
     },
   })),
@@ -56,12 +60,11 @@ const OFF: StationMasterMe = {
   enabled: false,
   preset: "music_general",
   settings: {},
-  scope: "unmeasured",
   target: -16,
   state: "off",
   error: null,
-  is_heard: false,
   levels: null,
+  meters: null,
 };
 
 let station = OFF;

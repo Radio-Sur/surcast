@@ -8,8 +8,7 @@ use crate::errors::{AppError, DbResult};
 pub(crate) async fn find(db: impl sqlx::PgExecutor<'_>, station_id: Uuid) -> Result<StationMastering, AppError> {
     sqlx::query_as(
         "SELECT COALESCE(m.enabled, false) AS enabled, COALESCE(m.preset, 'music_general') AS preset,
-                COALESCE(m.settings, '{}') AS settings, COALESCE(m.scope, 'unmeasured') AS scope,
-                s.loudness_enabled, s.loudness_target
+                COALESCE(m.settings, '{}') AS settings, s.loudness_enabled, s.loudness_target
          FROM stations s LEFT JOIN station_master_me m ON m.station_id = s.id
          WHERE s.id = $1",
     )
@@ -23,14 +22,13 @@ pub(crate) async fn find(db: impl sqlx::PgExecutor<'_>, station_id: Uuid) -> Res
 /// Turns Stereo Tool off when this is turned on.
 pub(crate) async fn save(conn: &mut PgConnection, station_id: Uuid, station: &StationMastering) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO station_master_me (station_id, enabled, preset, settings, scope) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (station_id) DO UPDATE SET enabled = $2, preset = $3, settings = $4, scope = $5",
+        "INSERT INTO station_master_me (station_id, enabled, preset, settings) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (station_id) DO UPDATE SET enabled = $2, preset = $3, settings = $4",
     )
     .bind(station_id)
     .bind(station.enabled)
     .bind(&station.preset)
     .bind(&station.settings)
-    .bind(station.scope)
     .execute(&mut *conn)
     .await
     .db_error("failed to save the mastering of a station")?;

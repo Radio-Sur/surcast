@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use master_me::{parameters, Parameter, Preset, PRESETS};
+use master_me::{parameters, Parameter, Preset, BANDS, PRESETS};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 
-use crate::broadcast::mastering::{Settings, Status};
+use crate::broadcast::mastering::Status;
 use crate::errors::AppError;
 use crate::stereo_tool::session::ProcessingState;
 
@@ -12,16 +12,6 @@ use crate::stereo_tool::session::ProcessingState;
 const SILENCE: f32 = -70.0;
 /// Sets the loudness.
 const TARGET: &str = "target";
-
-/// What is mastered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Scope {
-    All,
-    /// Only what "Even loudness" cannot bring to the level of the station.
-    Unmeasured,
-}
 
 /// Values by the name of the parameter. Switches are 0 or 1.
 pub(crate) type Overrides = BTreeMap<String, f32>;
@@ -33,7 +23,6 @@ pub(crate) struct StationMastering {
     pub preset: String,
     /// What differs from the preset.
     pub settings: Json<Overrides>,
-    pub scope: Scope,
     #[sqlx(rename = "loudness_enabled")]
     pub has_even_loudness: bool,
     pub loudness_target: f32,
@@ -52,7 +41,7 @@ impl StationMastering {
             if let Some(changed) = self.settings.get(&parameter.name) {
                 *value = *changed;
             }
-            // Measured items have this level.
+            // Most of the program has this level already.
             if parameter.name == TARGET && self.has_even_loudness {
                 *value = self.loudness_target;
             }
@@ -69,18 +58,14 @@ impl StationMastering {
         target.expect("master_me has a target").1
     }
 
-    /// What the audio thread needs; `None` while it is off.
-    pub fn chain(&self) -> Option<Settings> {
-        self.enabled.then(|| Settings {
-            values: self.values(),
-            only_unmeasured: self.scope == Scope::Unmeasured && self.has_even_loudness,
-        })
+    /// What the audio thread needs, see `values`; `None` while it is off.
+    pub fn chain(&self) -> Option<Vec<f32>> {
+        self.enabled.then(|| self.values())
     }
 
     pub fn apply(&mut self, request: UpdateRequest) -> Result<(), AppError> {
         let invalid = |message: String| AppError::bad_request(message).with_code("MASTER_ME_SETTINGS_INVALID");
         self.enabled = request.enabled.unwrap_or(self.enabled);
-        self.scope = request.scope.unwrap_or(self.scope);
         if let Some(preset) = request.preset {
             if Preset::find(&preset).is_none() {
                 return Err(invalid(format!("There is no preset \"{preset}\"")));
@@ -123,7 +108,6 @@ pub struct UpdateRequest {
     enabled: Option<bool>,
     preset: Option<String>,
     settings: Option<Overrides>,
-    scope: Option<Scope>,
 }
 
 #[derive(Serialize)]
@@ -131,15 +115,13 @@ pub(super) struct StationResponse {
     enabled: bool,
     preset: String,
     settings: Overrides,
-    scope: Scope,
     /// LUFS: that of "Even loudness" while it is on.
     target: f32,
     state: ProcessingState,
     /// `<code>: <detail in English>`.
     error: Option<&'static str>,
-    /// Whether listeners hear the mastered signal, or a measured item as it is.
-    is_heard: bool,
     levels: Option<Levels>,
+    meters: Option<Meters>,
 }
 
 /// The last three seconds in LUFS, and what the leveler adds in dB.
@@ -150,9 +132,42 @@ struct Levels {
     gain: f32,
 }
 
+/// See [`master_me::Meters`].
+#[derive(Serialize)]
+struct Meters {
+    peak_in: [f32; 2],
+    peak_out: [f32; 2],
+    gate: f32,
+    leveler_brake: f32,
+    kneecomp: [f32; 2],
+    mscomp: [[f32; 2]; BANDS],
+    limiter: f32,
+    brickwall: f32,
+}
+
+impl From<master_me::Meters> for Meters {
+    fn from(meters: master_me::Meters) -> Self {
+        let level = |value: f32| tenths(value.max(SILENCE));
+        Self {
+            peak_in: meters.peak_in.map(level),
+            peak_out: meters.peak_out.map(level),
+            gate: level(meters.gate),
+            leveler_brake: meters.leveler_brake.round(),
+            kneecomp: meters.kneecomp.map(level),
+            mscomp: meters.mscomp.map(|parts| parts.map(level)),
+            limiter: level(meters.limiter),
+            brickwall: level(meters.brickwall),
+        }
+    }
+}
+
+fn tenths(value: f32) -> f32 {
+    // Without the sign of a zero.
+    (value * 10.0).round() / 10.0 + 0.0
+}
+
 impl StationResponse {
     pub fn new(station: StationMastering, status: Status) -> Self {
-        let tenths = |value: f32| (value * 10.0).round() / 10.0;
         let (state, error) = match status {
             Status::Off => (ProcessingState::Off, None),
             Status::Running { .. } => (ProcessingState::Running, None),
@@ -166,16 +181,18 @@ impl StationResponse {
             target: station.target(),
             preset: station.preset,
             settings: station.settings.0,
-            scope: station.scope,
             state,
             error,
-            is_heard: matches!(status, Status::Running { is_heard: true, .. }),
             levels: match status {
                 Status::Running { levels, .. } => Some(Levels {
                     input: tenths(levels.input.max(SILENCE)),
                     output: tenths(levels.output.max(SILENCE)),
                     gain: tenths(levels.gain),
                 }),
+                _ => None,
+            },
+            meters: match status {
+                Status::Running { meters, .. } => Some(meters.into()),
                 _ => None,
             },
         }

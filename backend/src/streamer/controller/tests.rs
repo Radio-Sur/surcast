@@ -2420,10 +2420,10 @@ fn leveled_to(target: f32) -> StationPlaybackConfig {
     }
 }
 
-fn decibels(gains: Vec<(TrackKey, Gain)>) -> Vec<(TrackKey, i32)> {
+fn decibels(gains: Vec<(TrackKey, f64)>) -> Vec<(TrackKey, i32)> {
     gains
         .into_iter()
-        .map(|(key, gain)| (key, (20.0 * gain.factor.log10()).round() as i32))
+        .map(|(key, gain)| (key, (20.0 * gain.log10()).round() as i32))
         .collect()
 }
 

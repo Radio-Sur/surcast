@@ -19,7 +19,7 @@ use crate::errors::DbResult;
 use crate::live;
 use crate::live::models::{LiveSettings, SaveLiveSettings, ScheduleEntry};
 use crate::live::repository::{StoredRecording, StreamerChanges};
-use crate::mastering::{self, Scope};
+use crate::mastering;
 use crate::mounts;
 use crate::mounts::models::{validate_path, CreateMountRequest};
 use crate::streamer::pipeline::TransitionMode;
@@ -202,7 +202,6 @@ impl<'a> Target<'a> {
         let mut mastering = mastering::repository::find(&mut *conn, self.id).await?;
         let preset = Preset::find(preset).unwrap_or(&PRESETS[0]);
         mastering.enabled = true;
-        mastering.scope = Scope::All;
         preset.id.clone_into(&mut mastering.preset);
         mastering::repository::save(&mut *conn, self.id, &mastering).await?;
         sqlx::query("UPDATE stations SET loudness_target = $2 WHERE id = $1")
@@ -1023,20 +1022,19 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!((settings, auto_dj), (3, 4));
-            let mastering: Vec<(String, Option<bool>, Option<String>, Option<String>, f32)> = sqlx::query_as(
-                "SELECT s.name, m.enabled, m.preset, m.scope, s.loudness_target
+            let mastering: Vec<(String, Option<bool>, Option<String>, f32)> = sqlx::query_as(
+                "SELECT s.name, m.enabled, m.preset, s.loudness_target
                  FROM stations s LEFT JOIN station_master_me m ON m.station_id = s.id ORDER BY s.created_at",
             )
             .fetch_all(&db.pool)
             .await
             .unwrap();
-            let on =
-                |name: &str, preset: &str, target| (name.to_owned(), Some(true), Some(preset.to_owned()), Some("all".to_owned()), target);
+            let on = |name: &str, preset: &str, target| (name.to_owned(), Some(true), Some(preset.to_owned()), target);
             let expected = [
                 on("Fades", "youtube", -14.0),
                 on("Cuts", "ebu_r128", -30.0),
                 on("Cues", "music_general", -18.0),
-                ("Left out".to_owned(), None, None, None, -16.0),
+                ("Left out".to_owned(), None, None, -16.0),
             ];
             assert_eq!(mastering, expected);
             assert_eq!(noted(&job, NoticeCode::MasteringLive), [(None, None), (None, None)]);

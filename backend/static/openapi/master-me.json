@@ -30,7 +30,7 @@
     "/stations/{id}/master-me": {
       "get": {
         "summary": "Get the mastering of a station",
-        "description": "master_me brings the sound of a station to one loudness and character, without a delay. It is a part of Surcast.",
+        "description": "master_me brings the whole program of a station, that is songs, DJs, jingles and speech, to one loudness and character, without a delay. It is a part of Surcast.",
         "tags": [
           "master_me"
         ],
@@ -98,9 +98,6 @@
                       }
                     ],
                     "description": "What differs from the preset, by the name of the parameter. Replaces all of them; `{}` goes back to the preset"
-                  },
-                  "scope": {
-                    "$ref": "#/components/schemas/MasterMeScope"
                   }
                 }
               }
@@ -136,26 +133,17 @@
   },
   "components": {
     "schemas": {
-      "MasterMeScope": {
-        "type": "string",
-        "enum": [
-          "all",
-          "unmeasured"
-        ],
-        "description": "`all`: the whole program, clips included. `unmeasured`: only what the even loudness of the station cannot take care of, because its loudness is not known: DJs, and songs until they were analyzed. The others stay as they are. Without even loudness it is the same as `all`"
-      },
       "StationMasterMe": {
         "type": "object",
         "required": [
           "enabled",
           "preset",
           "settings",
-          "scope",
           "target",
           "state",
           "error",
-          "is_heard",
-          "levels"
+          "levels",
+          "meters"
         ],
         "properties": {
           "enabled": {
@@ -177,9 +165,6 @@
             ],
             "description": "What differs from the preset, by the name of the parameter"
           },
-          "scope": {
-            "$ref": "#/components/schemas/MasterMeScope"
-          },
           "target": {
             "type": "number",
             "description": "The loudness that it aims for, in LUFS. While the even loudness of the station is on, this is its `loudness_target`, whatever `settings` say"
@@ -199,10 +184,6 @@
               "null"
             ],
             "description": "`<code>: <detail in English>` with the code `too_slow`"
-          },
-          "is_heard": {
-            "type": "boolean",
-            "description": "Whether listeners hear the mastered signal now. `false` while the scope leaves a song alone"
           },
           "levels": {
             "type": [
@@ -227,6 +208,82 @@
               "gain": {
                 "type": "number",
                 "description": "What the leveler adds, in dB"
+              }
+            }
+          },
+          "meters": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What every step does to the sound. Reductions are gains in dB and at most 0: the strongest one of the last second, and 0 for a step that is off. `null` while it is not running",
+            "required": [
+              "peak_in",
+              "peak_out",
+              "gate",
+              "leveler_brake",
+              "kneecomp",
+              "mscomp",
+              "limiter",
+              "brickwall"
+            ],
+            "properties": {
+              "peak_in": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Highest peaks of the last second in dBFS, left and right, at least -70"
+              },
+              "peak_out": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The same after the processing"
+              },
+              "gate": {
+                "type": "number",
+                "description": "Reduction by the noise gate"
+              },
+              "leveler_brake": {
+                "type": "number",
+                "description": "How much the leveler rests at the moment, because it is quiet, in percent"
+              },
+              "kneecomp": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Reduction by the compressor: of the middle and of the sides"
+              },
+              "mscomp": {
+                "type": "array",
+                "minItems": 8,
+                "maxItems": 8,
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "Reductions by the multiband compressor, from the lowest frequency range to the highest: of the middle and of the sides"
+              },
+              "limiter": {
+                "type": "number",
+                "description": "Reduction by the limiter"
+              },
+              "brickwall": {
+                "type": "number",
+                "description": "Reduction by the peak protection"
               }
             }
           }

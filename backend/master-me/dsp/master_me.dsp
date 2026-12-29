@@ -7,7 +7,10 @@ declare license "GPLv3";
 
 // Changed for Surcast in December 2026; it sounds the same:
 // - buffers for 44.1 kHz instead of 192 kHz
-// - no global bypass, and only the meters that Surcast shows
+// - no global bypass
+// - the peak meters are in Rust, and there is no correlation meter
+// - the meters of the compressors have no limit of 6 dB, and those of the
+//   limiter and the brickwall work: they were converted to dB twice
 
 ebu = library("lib/ebur128.dsp");
 ex = library("expanders.lib");
@@ -103,11 +106,14 @@ ms_dec = _,_ <: +, -;
 
 // GATE
 gate_bp = bp2(checkbox("v:master_me/t:expert/h:[2]gate/[1][symbol:gate_bypass]gate bypass"),gate);
-gate(x,y) = x,y : ef.gate_stereo(gate_thresh,gate_att,gate_hold,gate_rel) with{
+gate(x,y) = attach(x,gate_meter(abs(x)+abs(y))),y : ef.gate_stereo(gate_thresh,gate_att,gate_hold,gate_rel) with{
   gate_thresh = vslider("v:master_me/t:expert/h:[2]gate/[2][symbol:gate_threshold][unit:dB]gate threshold",-90,-90,0,1);
   gate_att = vslider("v:master_me/t:expert/h:[2]gate/[3][symbol:gate_attack][unit:ms]gate attack",0,0,100,1) *0.001;
   gate_hold = vslider("v:master_me/t:expert/h:[2]gate/[4][symbol:gate_hold][unit:ms]gate hold",50,0,500,1) *0.001;
   gate_rel = vslider("v:master_me/t:expert/h:[2]gate/[5][symbol:gate_release][unit:ms]gate release",500,50,5000,1) *0.001;
+  // linear: 1 is open
+  gate_meter = ef.gate_gain_mono(gate_thresh,gate_att,gate_hold,gate_rel) :
+      vbargraph("v:master_me/t:expert/h:[2]gate/[6][symbol:gate_meter]gate meter",0,1);
 };
 
 
@@ -203,6 +209,7 @@ with {
 
   bp = checkbox("v:master_me/t:expert/h:[3]leveler/[1]leveler bypass[symbol:leveler_bypass]") : si.smoo;
   leveler_meter_gain = vbargraph("v:master_me/h:easy/[4][unit:dB][symbol:leveler_gain]leveler gain",-50,50);
+  meter_leveler_brake = _*100 : vbargraph("v:master_me/t:expert/h:[3]leveler/[6][unit:%][integer]leveler brake[symbol:leveler_brake]",0,100);
 
   leveler_speed = vslider("v:master_me/t:expert/h:[3]leveler/[4][unit:%][integer][symbol:leveler_speed]leveler speed", init_leveler_speed, 0, 100, 1) * 0.0015; //.005, 0.15, .005);
   leveler_brake_thresh = /*target + */vslider("v:master_me/t:expert/h:[3]leveler/[5][unit:dB][symbol:leveler_brake_threshold]leveler brake threshold", init_leveler_brake_threshold,-90,0,1);
@@ -211,7 +218,7 @@ with {
   limit_neg = vslider("v:master_me/t:expert/h:[3]leveler/[8][symbol:leveler_max_minus][unit:dB]leveler max -", init_leveler_maxcut, 0, 60, 1) : ma.neg;
   limit(lo,hi) = min(hi) : max(lo);
 
-  leveler_speed_brake(sc) = expander(sc) * leveler_speed;
+  leveler_speed_brake(sc) = (expander(sc) <: attach(_, (1-_) : meter_leveler_brake)) : _ * leveler_speed;
 
   expander(x) = (ex.peak_expansion_gain_mono_db(maxHold,strength,leveler_brake_thresh,range,gate_att,hold,gate_rel,knee,prePost,x)
        : ba.db2linear
@@ -236,7 +243,7 @@ sc_compressor(fl,fr,l,r) =
   : feedforward_feedback
   : (ms_enc,ms_enc):
   (((RMS_compression_gain_N_chan_db(strength,thresh,att,rel,knee,0,link,N)),si.bus(N) )
-   : ro.interleave(N,2) : par(i,N,(post_gain : ba.db2linear*(1-bypass)+bypass)*_))
+   : ro.interleave(N,2) : par(i,N,(meter(i) : post_gain : ba.db2linear*(1-bypass)+bypass)*_))
   : ms_dec
   : ((l,_,r,_):par(i, 2, it.interpolate_linear(dw)))
 
@@ -252,6 +259,8 @@ with {
   link = vslider("v:master_me/t:expert/h:[5]kneecomp/[6][unit:%][integer][symbol:kneecomp_link]kneecomp link", 60, 0, 100, 1) *0.01;
   fffb = vslider ("v:master_me/t:expert/h:[5]kneecomp/[7][unit:%][integer][symbol:kneecomp_fffb]kneecomp ff-fb",50,0,100,1) *0.01;
   dw = vslider ("v:master_me/t:expert/h:[5]kneecomp/[9][unit:%][integer][symbol:kneecomp_drywet]kneecomp dry/wet",100,0,100,1) * 0.01:si.smoo;
+
+  meter(i) = _<: attach(_, vbargraph("v:master_me/t:expert/h:[5]kneecomp/[symbol:kneecomp_meter_%i][unit:dB]kneecomp meter %i",-24,0));
 
   feedforward_feedback = B,(B<:B,B) : par(i,2,_*fffb), par(i,2,_* (1-fffb)),B : (_,_,_,_:>_,_),_,_;
 
@@ -316,10 +325,14 @@ with {
 
   gain_calc = (strength_array, thresh_array, att_array, rel_array, knee_array, link_array, si.bus(N*B))
               : ro.interleave(B,6+N)
-              : par(i, B, compressor(N,prePost)); // : si.bus (N * Nr_bands)
+              : par(i, B, compressor(N,prePost)) // : si.bus (N * Nr_bands)
+              : par(b, B, par(c, N, meter(b, c)));
 
 
   outputGain = par(i, N, _*mscomp_outGain);
+
+  // from the lowest band to the highest one, for mid (0) and side (1)
+  meter(b,c) = _<: attach(_, vbargraph("v:master_me/t:expert/h:[6]mscomp_meter/[%b.%c][unit:dB][symbol:mscomp_meter_%b%c]",-24,0));
 
   /* higher order low, band and hi shelf filter primitives */
   ls3(f,g) = fi.svf.ls (f, .5, g3) : fi.svf.ls (f, .707, g3) : fi.svf.ls (f, 2, g3) with {g3 = g/3;};
@@ -368,7 +381,7 @@ with {
 
 // LIMITER
 limiter_rms_bp = bp2(checkbox("v:master_me/t:expert/h:[7]limiter/[0]limiter bypass[symbol:limiter_bypass]"),limiter_rms);
-limiter_rms = co.RMS_FBFFcompressor_N_chan(strength,thresh,att,rel,knee,0,1,fffb,_,2) : post_gain with{
+limiter_rms = co.RMS_FBFFcompressor_N_chan(strength,thresh,att,rel,knee,0,1,fffb,limiter_meter,2) : post_gain with{
   strength = vslider("v:master_me/t:expert/h:[7]limiter/[1][unit:%][integer][symbol:limiter_strength]limiter strength", 80, 0, 100, 1) *0.01;
   thresh = target + vslider("v:master_me/t:expert/h:[7]limiter/[2][symbol:limiter_threshold][unit:dB]limiter tar-thresh",6,-12,12,1);
   att = vslider("v:master_me/t:expert/h:[7]limiter/[3][unit:ms][symbol:limiter_attack]limiter attack",1,0,100,1)*0.001;
@@ -382,12 +395,13 @@ limiter_rms = co.RMS_FBFFcompressor_N_chan(strength,thresh,att,rel,knee,0,1,fffb
   };
 
   limiter_postgain = vslider("v:master_me/t:expert/h:[7]limiter/[8][unit:dB][symbol:limiter_makeup]limiter makeup", init_limiter_postgain,-10,+10,0.5) : ba.db2linear:si.smoo;
+  limiter_meter = _ <: attach(_, vbargraph("v:master_me/t:expert/h:[7]limiter/[9][unit:dB][symbol:limiter_meter]limiter meter",-24,0));
 };
 
 // LIMITER NO LATENCY
 brickwall_no_latency_bp = bp2(checkbox("v:master_me/t:expert/h:[8]brickwall/[1][symbol:brickwall_bypass]brickwall bypass"),brickwall_no_latency);
 brickwall_no_latency =
-  co.FFcompressor_N_chan(1,threshLim,att,rel,knee,0,link,_,2)
+  co.FFcompressor_N_chan(1,threshLim,att,rel,knee,0,link,brickwall_meter,2)
 with {
 
   threshLim = vslider("v:master_me/t:expert/h:[8]brickwall/[3]brickwall ceiling[unit:dB][symbol:brickwall_ceiling]",init_brickwall_ceiling,-6,-0,0.1);
@@ -395,6 +409,7 @@ with {
   rel = vslider("v:master_me/t:expert/h:[8]brickwall/[4]brickwall release[unit:ms][symbol:brickwall_release]",init_brickwall_release,5,100,1) *0.001;
   knee = 0;
   link = 1;
+  brickwall_meter = _ <: attach(_, vbargraph("v:master_me/t:expert/h:[8]brickwall/[5][unit:dB][symbol:brickwall_meter]brickwall meter",-24,0));
   // The following code is in the libraries in the dev version of faust, but not yet in the latest release:
   // TODO: use co.FFcompressor_N_chan
   FFcompressor_N_chan(strength,thresh,att,rel,knee,prePost,link,meter,N) =

@@ -121,8 +121,8 @@ INSERT INTO user_sessions (id, user_id, expires_at, refresh_hash) VALUES
     ('00000000-0000-0000-0000-000000000083', '00000000-0000-0000-0000-0000000000a1', NOW() + INTERVAL '7 days', 'r3');
 INSERT INTO station_emergency (station_id, enabled, playlist_id, after_seconds) VALUES
     ('00000000-0000-0000-0000-0000000000b1', true, '00000000-0000-0000-0000-0000000000d1', 25);
-INSERT INTO station_master_me (station_id, preset, settings, scope) VALUES
-    ('00000000-0000-0000-0000-0000000000b1', 'youtube', '{"leveler_speed": 35, "eq_side_gain": 1.5}', 'all');
+INSERT INTO station_master_me (station_id, preset, settings) VALUES
+    ('00000000-0000-0000-0000-0000000000b1', 'youtube', '{"leveler_speed": 35, "eq_side_gain": 1.5}');
 INSERT INTO station_stereo_tool (station_id, preset_name) VALUES ('00000000-0000-0000-0000-0000000000b1', 'Loud.sts');
 INSERT INTO audit_log (username, method, route, path, status) VALUES ('admin', 'PUT', '/api/users/{id}', '/api/users/1', 200);
 INSERT INTO backup_runs (id, trigger, state, file_name, finished_at) VALUES

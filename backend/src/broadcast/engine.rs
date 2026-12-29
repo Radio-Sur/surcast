@@ -369,9 +369,10 @@ impl ProgramEngine {
         self.shared.lock().mixer.emergency.configure(after);
     }
 
-    /// Turns master_me on or off, or changes its settings, while it plays.
-    pub fn configure_mastering(&self, settings: Option<mastering::Settings>) {
-        let prepared = Prepared::new(settings);
+    /// Turns master_me on or off, or changes its settings, while it plays. See
+    /// [`Prepared::new`].
+    pub fn configure_mastering(&self, values: Option<Vec<f32>>) {
+        let prepared = Prepared::new(values);
         let unused = self.shared.lock().mixer.mastering.configure(prepared);
         // Not under the lock.
         drop(unused);

@@ -600,8 +600,8 @@ impl StationStreamer {
     }
 
     /// Applies at once; `None` turns master_me off.
-    pub(crate) fn configure_mastering(&self, settings: Option<mastering::Settings>) {
-        self.engine.configure_mastering(settings);
+    pub(crate) fn configure_mastering(&self, values: Option<Vec<f32>>) {
+        self.engine.configure_mastering(values);
     }
 
     pub(crate) fn mastering_status(&self) -> mastering::Status {

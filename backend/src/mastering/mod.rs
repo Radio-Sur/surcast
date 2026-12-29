@@ -10,8 +10,6 @@ use axum::Router;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub(crate) use models::Scope;
-
 use crate::api::{AppState, StreamersMap};
 use crate::errors::AppError;
 use crate::stations::handlers::stream::find_streamer;

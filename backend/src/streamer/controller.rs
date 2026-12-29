@@ -11,7 +11,7 @@ use super::driver::{PipelineDriver, PipelineOperation};
 use super::file_check::{FileCheck, Suspects};
 use super::overlays::Wanted;
 use super::pipeline::{
-    Gain, LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
+    LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
     PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata, TransitionPlan,
 };
 use super::recovery::Recovery;
@@ -936,7 +936,7 @@ impl StationController {
             cross_start_next: Duration::from_secs_f64(song.cross_start_next.max(0.0)),
             analyzed: song.analyzed,
             kind: song.kind,
-            gain: Gain::NONE,
+            gain: 1.0,
             wait: Duration::ZERO,
             keep: song.keep_in_recordings,
         }

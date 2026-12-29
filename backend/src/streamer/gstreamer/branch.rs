@@ -6,7 +6,7 @@ use gst::prelude::*;
 use gstreamer as gst;
 use tokio::sync::mpsc;
 
-use super::super::pipeline::{Gain, PipelineError, PipelineEvent, PipelineTrack, TrackKey};
+use super::super::pipeline::{PipelineError, PipelineEvent, PipelineTrack, TrackKey};
 use super::graph;
 use super::output::Slot;
 
@@ -15,8 +15,6 @@ pub(super) struct Branch {
     pub(super) key: TrackKey,
     /// See `PipelineTrack::keep`.
     keep: bool,
-    /// See `Gain::is_measured`.
-    is_measured: AtomicBool,
     pub(super) elements: Vec<gst::Element>,
     pub(super) source: gst::Element,
     pub(super) volume: gst::Element,
@@ -61,7 +59,6 @@ impl Branch {
             generation,
             key,
             keep: true,
-            is_measured: AtomicBool::new(false),
             elements,
             source,
             volume,
@@ -369,7 +366,6 @@ fn attach_inner(
         generation,
         key: track.key.clone(),
         keep: track.keep,
-        is_measured: AtomicBool::new(track.gain.is_measured),
         elements,
         source,
         volume,
@@ -387,11 +383,11 @@ fn attach_inner(
     })
 }
 
-fn link_mixer(mixer: &gst::Element, branch: &mut Branch, gain: Gain) -> Result<(), PipelineError> {
+fn link_mixer(mixer: &gst::Element, branch: &mut Branch, gain: f64) -> Result<(), PipelineError> {
     let mixer_pad = mixer
         .request_pad_simple("sink_%u")
         .ok_or_else(|| PipelineError::Pipeline("mixer rejected request pad".into()))?;
-    mixer_pad.set_property("volume", gain.factor);
+    mixer_pad.set_property("volume", gain);
     if let Err(error) = branch.timing_pad.link(&mixer_pad) {
         mixer.release_request_pad(&mixer_pad);
         return Err(PipelineError::Pipeline(error.to_string()));
@@ -489,10 +485,9 @@ pub(super) fn set_offset(branch: &Branch, offset: Duration) {
 
 /// The gain is applied while mixing, so that it also reaches audio which the
 /// branch has decoded already, and stays apart from the fades of `volume`.
-pub(super) fn set_gain(branch: &Branch, gain: Gain) {
-    branch.is_measured.store(gain.is_measured, Ordering::Release);
+pub(super) fn set_gain(branch: &Branch, gain: f64) {
     if let Some(mixer_pad) = branch.mixer_pad.as_ref() {
-        mixer_pad.set_property("volume", gain.factor);
+        mixer_pad.set_property("volume", gain);
     }
 }
 
@@ -614,7 +609,6 @@ pub(super) fn schedule(branches: &[Arc<Branch>]) -> Vec<Slot> {
         Slot {
             item: branch.key.queue_item_id,
             keep: branch.keep,
-            is_measured: branch.is_measured.load(Ordering::Acquire),
             start,
             end,
             over,

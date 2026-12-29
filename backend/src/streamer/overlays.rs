@@ -81,7 +81,7 @@ impl Wanted {
                 path: PathBuf::from(&item.file_path),
                 start: Duration::from_secs_f64(item.cue_in.max(0.0)),
                 length: Duration::from_secs_f64((item.cue_out - item.cue_in).max(0.0)),
-                gain: loudness.gain(item.loudness, item.true_peak_db).factor,
+                gain: loudness.gain(item.loudness, item.true_peak_db),
             },
             start,
             duck: place.play.duck_gain(),

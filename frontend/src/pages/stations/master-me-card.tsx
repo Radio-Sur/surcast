@@ -1,32 +1,33 @@
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import FormHelperText from "@mui/material/FormHelperText";
-import FormLabel from "@mui/material/FormLabel";
 import MenuItem from "@mui/material/MenuItem";
-import Radio from "@mui/material/Radio";
-import RadioGroup from "@mui/material/RadioGroup";
 import Skeleton from "@mui/material/Skeleton";
 import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useMasterMeCatalog, useSaveMasterMe, useStationMasterMe } from "@/hooks/use-master-me";
+import { STORAGE_KEYS } from "@/lib/constants";
 import { serverMessage } from "@/lib/is-http-error";
 import { changeSetting, sameSettings } from "@/lib/master-me";
 import { reportHttpError } from "@/lib/report-error";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import type { Station } from "@/types";
-import type { MasterMeCatalog, MasterMeScope, MasterMeSettings, StationMasterMe } from "@/types/master-me";
+import type { MasterMeCatalog, MasterMeSettings, StationMasterMe } from "@/types/master-me";
 import { MasterMeModules } from "./master-me-modules";
 import { ParameterSlider } from "./parameter-slider";
 import { TabCard } from "./tab-card";
 
 const PRESETS = ["music_general", "speech_general", "ebu_r128", "apple_podcasts", "youtube"] as const;
-const SCOPES: MasterMeScope[] = ["unmeasured", "all"];
+/** As in the plugin: a preset does everything, or every step is shown with its meters. */
+const MODES = ["easy", "expert"] as const;
+type Mode = (typeof MODES)[number];
 
 /** What there is a text for. Later versions of the server may have more. */
 const knownPreset = (id: string) => PRESETS.find((preset) => preset === id);
@@ -34,14 +35,13 @@ const knownPreset = (id: string) => PRESETS.find((preset) => preset === id);
 function State({ status, onRetry, retrying }: { status: StationMasterMe; onRetry: () => void; retrying: boolean }) {
   const { t, i18n } = useTranslation("master-me");
   const { state, levels } = status;
-  const isWaiting = state === "running" && !status.is_heard;
-  const colors = { off: "action.disabled", running: isWaiting ? "info.main" : "success.main", bypassed: "error.main" };
+  const colors = { off: "action.disabled", running: "success.main", bypassed: "error.main" };
   const number = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 1 });
   return (
     <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1 }}>
       <Box sx={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, bgcolor: colors[state] }} aria-hidden />
-      <Typography variant="body2">{t(isWaiting ? "state_waiting" : `state_${state}`)}</Typography>
-      {levels && !isWaiting && (
+      <Typography variant="body2">{t(`state_${state}`)}</Typography>
+      {levels && (
         <Typography variant="body2" color="text.secondary">
           {t("levels", {
             input: number(levels.input),
@@ -68,20 +68,20 @@ function MasterMeForm({
   station,
   status,
   catalog,
+  isExpert,
 }: {
   station: Station;
   status: StationMasterMe;
   catalog: MasterMeCatalog;
+  isExpert: boolean;
 }) {
   const { t, i18n } = useTranslation(["master-me", "common"]);
   const { showSnackbar, showError } = useSnackbar();
   const save = useSaveMasterMe(station.id);
-  const scopeLabel = useId();
   const saved: MasterMeSettings = {
     enabled: status.enabled,
     preset: status.preset,
     settings: status.settings,
-    scope: status.scope,
   };
   const [form, setForm] = useState(saved);
   const change = (changes: Partial<MasterMeSettings>) => setForm((form) => ({ ...form, ...changes }));
@@ -92,17 +92,16 @@ function MasterMeForm({
     change({ enabled: status.enabled });
   }
 
-  const preset = (catalog.presets.find(({ id }) => id === form.preset) ?? catalog.presets[0]).values;
+  const presetValues = (preset: string) =>
+    (catalog.presets.find(({ id }) => id === preset) ?? catalog.presets[0]).values;
+  const preset = presetValues(form.preset);
   const changeValue = (name: string, value: number) =>
     setForm((form) => ({ ...form, settings: changeSetting(form.settings, preset, name, value) }));
   const target = catalog.parameters.find(({ name }) => name === "target");
   // Even loudness sets the target, so it is no change that anybody hears.
   const changes = Object.keys(form.settings).filter((name) => name !== "target" || !station.loudness_enabled).length;
   const isChanged =
-    form.enabled !== saved.enabled ||
-    form.preset !== saved.preset ||
-    form.scope !== saved.scope ||
-    !sameSettings(form.settings, saved.settings);
+    form.enabled !== saved.enabled || form.preset !== saved.preset || !sameSettings(form.settings, saved.settings);
 
   const lufs = (value: number) => t("lufs", { value: value.toLocaleString(i18n.language) });
   const presetName = (id: string) => {
@@ -126,23 +125,6 @@ function MasterMeForm({
         />
         {status.enabled && <State status={status} onRetry={() => submit(saved)} retrying={save.isPending} />}
       </Box>
-
-      <FormControl disabled={!station.loudness_enabled}>
-        <FormLabel id={scopeLabel}>{t("scope")}</FormLabel>
-        <RadioGroup
-          aria-labelledby={scopeLabel}
-          value={station.loudness_enabled ? form.scope : "all"}
-          onChange={(e) => change({ scope: e.target.value as MasterMeScope })}
-        >
-          {SCOPES.map((scope) => (
-            <Box key={scope}>
-              <FormControlLabel value={scope} control={<Radio size="small" />} label={t(`scope_${scope}`)} />
-              <FormHelperText sx={{ mt: -0.5, ml: 4 }}>{t(`scope_${scope}_help`)}</FormHelperText>
-            </Box>
-          ))}
-        </RadioGroup>
-        {!station.loudness_enabled && <FormHelperText sx={{ ml: 0 }}>{t("scope_fixed")}</FormHelperText>}
-      </FormControl>
 
       <Box sx={{ maxWidth: 480 }}>
         <TextField
@@ -168,9 +150,9 @@ function MasterMeForm({
               <ParameterSlider
                 parameter={target}
                 label={t("target")}
+                unit="LUFS"
                 value={form.settings.target ?? preset.target}
                 preset={preset.target}
-                format={lufs}
                 onChange={(value) => changeValue("target", value)}
               />
             )
@@ -178,22 +160,41 @@ function MasterMeForm({
         </Box>
       </Box>
 
-      <Box>
-        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 2 }}>
-          <Typography variant="subtitle1" component="h3">
-            {t("modules")}
-          </Typography>
-          {changes > 0 && (
-            <Button size="small" onClick={() => change({ settings: {} })}>
-              {t("reset")}
-            </Button>
+      {(isExpert || changes > 0) && (
+        <Box>
+          <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 2 }}>
+            {isExpert ? (
+              <Typography variant="subtitle1" component="h3">
+                {t("modules")}
+              </Typography>
+            ) : (
+              <Typography variant="body2">{t("changed_by_expert", { count: changes })}</Typography>
+            )}
+            {changes > 0 && (
+              <Button size="small" onClick={() => change({ settings: {} })}>
+                {t("reset")}
+              </Button>
+            )}
+          </Box>
+          {isExpert && (
+            <>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                {t("modules_hint")}
+              </Typography>
+              <MasterMeModules
+                catalog={catalog}
+                preset={preset}
+                settings={form.settings}
+                onChange={changeValue}
+                playing={{
+                  values: { ...presetValues(status.preset), ...status.settings },
+                  activity: status.levels && status.meters && { levels: status.levels, meters: status.meters },
+                }}
+              />
+            </>
           )}
         </Box>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {t("modules_hint")}
-        </Typography>
-        <MasterMeModules catalog={catalog} preset={preset} settings={form.settings} onChange={changeValue} />
-      </Box>
+      )}
 
       <Button
         variant="contained"
@@ -209,14 +210,34 @@ function MasterMeForm({
 
 export function MasterMeCard({ station }: { station: Station }) {
   const { t } = useTranslation("master-me");
-  const status = useStationMasterMe(station.id);
+  const [mode, setMode] = useLocalStorage<Mode>(STORAGE_KEYS.MASTER_ME_MODE, "easy");
+  const isExpert = mode === "expert";
+  const status = useStationMasterMe(station.id, isExpert);
   const catalog = useMasterMeCatalog();
   const error = status.error ?? catalog.error;
 
   return (
-    <TabCard title={t("title")} hint={t("hint")}>
+    <TabCard
+      title={t("title")}
+      hint={t("hint")}
+      action={
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={isExpert ? "expert" : "easy"}
+          onChange={(_, mode: Mode | null) => mode && setMode(mode)}
+          aria-label={t("mode")}
+        >
+          {MODES.map((mode) => (
+            <ToggleButton key={mode} value={mode}>
+              {t(`mode_${mode}`)}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      }
+    >
       {status.data && catalog.data ? (
-        <MasterMeForm station={station} status={status.data} catalog={catalog.data} />
+        <MasterMeForm station={station} status={status.data} catalog={catalog.data} isExpert={isExpert} />
       ) : error ? (
         <Alert severity="error">{serverMessage(error)}</Alert>
       ) : (

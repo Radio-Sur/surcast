@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeSetting, groupParameters, logarithmicValues, nearestIndex } from "@/lib/master-me";
+import { changeSetting, groupParameters, logarithmicValues, nearestIndex, nearestValue } from "@/lib/master-me";
 import type { MasterMeParameter } from "@/types/master-me";
 
 const parameter = (name: string, overrides?: Partial<MasterMeParameter>): MasterMeParameter => ({
@@ -60,6 +60,15 @@ describe("logarithmic sliders", () => {
     expect([5, 100, 113, 116, 900].map((value) => values[nearestIndex(values, value)])).toEqual([
       5, 100, 110, 120, 120,
     ]);
+  });
+});
+
+describe("nearestValue", () => {
+  it("keeps the range and the steps of the parameter", () => {
+    const attack = parameter("mscomp_low_attack", { max: 100, step: 0.1 });
+    expect([12.34, 0.3, -5, 250].map((typed) => nearestValue(attack, typed))).toEqual([12.3, 0.3, 0, 100]);
+    const tilt = parameter("eq_tilt_gain", { min: -6, max: 6, step: 0.5 });
+    expect([-2.6, 0.2].map((typed) => nearestValue(tilt, typed))).toEqual([-2.5, 0]);
   });
 });
 

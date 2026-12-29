@@ -16,7 +16,7 @@ use gstreamer as gst;
 use tokio::sync::{mpsc, watch};
 
 use super::pipeline::{
-    resolve_transition, Gain, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PipelineSnapshot,
+    resolve_transition, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PipelineSnapshot,
     PipelineState, PlaybackPipeline, PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, TrackKey, TrackMetadata,
     TransitionPlan,
 };
@@ -762,7 +762,7 @@ impl PlaybackPipeline for GStreamerPipeline {
         Ok(())
     }
 
-    async fn set_gains(&self, gains: Vec<(TrackKey, Gain)>) -> Result<(), PipelineError> {
+    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError> {
         let mixed = self.mixed.get();
         let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
         for (key, gain) in gains {
@@ -774,7 +774,6 @@ impl PlaybackPipeline for GStreamerPipeline {
                 branch::set_gain(branch, gain);
             }
         }
-        self.output.update_schedule(branch::schedule(&reg.live), None);
         Ok(())
     }
 
@@ -4881,7 +4880,7 @@ mod tests {
         for amplitude in [0.05, 0.9] {
             let mut harness = ReadHarness::new().await;
             let track = tone(&mut harness.inner, amplitude, 0, loudness).await;
-            assert!(track.gain.is_measured);
+            assert_ne!(track.gain, 1.0);
             let pipeline = harness.inner.pipeline.clone();
             pipeline.replace(initial_plan(1, track, None, TransitionPlan::Cut)).await.unwrap();
             let audio = harness.read(samples_in_ms(5_000)).await;
@@ -4919,7 +4918,7 @@ mod tests {
         let mut harness = ReadHarness::new().await;
         let [first, second] = [0, 1].map(|position| {
             let mut track = harness.inner.track(Duration::from_secs(4), 30_000, position);
-            track.gain.factor = 2.0;
+            track.gain = 2.0;
             track
         });
         let pipeline = harness.inner.pipeline.clone();
@@ -4963,20 +4962,13 @@ mod tests {
             .unwrap();
         harness.read(samples_in_ms(1_000)).await;
         harness.settle().await;
-        assert!(!harness.program.label().unwrap().is_measured);
-        let half = Gain {
-            factor: 0.5,
-            is_measured: true,
-        };
-        pipeline.set_gains(keys.map(|key| (key, half)).into()).await.unwrap();
-        assert!(!harness.program.label().unwrap().is_measured, "nothing changes for the current one");
+        pipeline.set_gains(keys.map(|key| (key, 0.5)).into()).await.unwrap();
         harness.read(samples_in_ms(3_000)).await;
         harness.settle().await;
         // The second song is mixed by now, though not heard yet.
-        pipeline.set_gains(vec![(second_key, Gain { factor: 2.0, ..half })]).await.unwrap();
+        pipeline.set_gains(vec![(second_key, 2.0)]).await.unwrap();
 
         let audio = harness.read(samples_in_ms(5_000)).await;
-        assert!(harness.program.label().unwrap().is_measured);
         let (current, next) = audio.split_at(samples_in_ms(1_000));
         assert!(current.iter().all(|sample| (7_990..=8_010).contains(sample)));
         assert!(
@@ -5030,7 +5022,7 @@ mod tests {
                     cross_start_next: Duration::ZERO,
                     analyzed: false,
                     kind: crate::stations::models::QueueItemKind::Song,
-                    gain: Gain::NONE,
+                    gain: 1.0,
                     wait: Duration::ZERO,
                     keep: true,
                 },
@@ -5338,7 +5330,7 @@ mod tests {
                 cross_start_next: Duration::ZERO,
                 analyzed: false,
                 kind: crate::stations::models::QueueItemKind::Song,
-                gain: Gain::NONE,
+                gain: 1.0,
                 wait: Duration::ZERO,
                 keep: true,
             },

@@ -82,35 +82,31 @@ pub struct MasterMe {
 	fRec2: [F64;2],
 	fVec3: [F64;2],
 	fRec3: [F64;2],
-	fConst17: F64,
 	fVslider0: FaustFloat,
-	iConst18: i32,
-	fConst19: F64,
-	fConst20: F64,
-	fConst21: F64,
-	fConst22: F64,
-	fConst23: F64,
+	iConst17: i32,
 	fVslider1: FaustFloat,
-	fCheckbox0: FaustFloat,
 	fVslider2: FaustFloat,
+	fConst18: F64,
+	fCheckbox0: FaustFloat,
+	fVslider3: FaustFloat,
 	fVec4: [F64;2],
-	fConst24: F64,
+	fConst19: F64,
 	fRec767: [F64;2],
 	fVec5: [F64;2],
 	fCheckbox1: FaustFloat,
 	fVec6: [F64;2],
 	fRec768: [F64;2],
-	fConst25: F64,
-	fConst26: F64,
-	fConst27: F64,
+	fConst20: F64,
+	fConst21: F64,
+	fConst22: F64,
 	fRec769: [F64;2],
 	fCheckbox2: FaustFloat,
 	fVec7: [F64;2],
 	fRec770: [F64;2],
 	fCheckbox3: FaustFloat,
-	fConst28: F64,
-	fConst29: F64,
-	iConst30: i32,
+	fConst23: F64,
+	fConst24: F64,
+	iConst25: i32,
 	fVec8: [F64;2],
 	fRec772: [F64;2],
 	fVec9: [F64;2],
@@ -134,6 +130,11 @@ pub struct MasterMe {
 	fVec25: [F64;65536],
 	fVec26: [F64;131072],
 	fVec27: [F64;131072],
+	iConst26: i32,
+	iConst27: i32,
+	iConst28: i32,
+	iConst29: i32,
+	iConst30: i32,
 	iConst31: i32,
 	iConst32: i32,
 	iConst33: i32,
@@ -162,11 +163,6 @@ pub struct MasterMe {
 	iConst56: i32,
 	iConst57: i32,
 	iConst58: i32,
-	iConst59: i32,
-	iConst60: i32,
-	iConst61: i32,
-	iConst62: i32,
-	iConst63: i32,
 	fVec28: [F64;2],
 	fVec29: [F64;2],
 	fRec774: [F64;2],
@@ -196,15 +192,15 @@ pub struct MasterMe {
 	fCheckbox4: FaustFloat,
 	fVec50: [F64;2],
 	fRec776: [F64;2],
-	fConst64: F64,
-	fConst65: F64,
+	fConst59: F64,
+	fConst60: F64,
 	fRec779: [F64;2],
 	fRec780: [F64;2],
 	fRec778: [F64;2],
 	fRec781: [F64;2],
 	fRec782: [F64;2],
 	fRec777: [F64;2],
-	fConst66: F64,
+	fConst61: F64,
 	fRec783: [F64;2],
 	fRec784: [F64;2],
 	fRec785: [F64;2],
@@ -214,100 +210,110 @@ pub struct MasterMe {
 	fRec789: [F64;2],
 	fRec790: [F64;2],
 	fRec791: [F64;2],
-	fCheckbox5: FaustFloat,
-	fVec51: [F64;2],
-	fRec792: [F64;2],
-	fVslider3: FaustFloat,
+	fRec766: [F64;2],
 	fVslider4: FaustFloat,
-	fRec794: [F64;2],
+	iVec51: [i32;2],
+	fConst62: F64,
 	fVslider5: FaustFloat,
+	iRec792: [i32;2],
+	fRec765: [F64;2],
+	fVbargraph1: FaustFloat,
+	fRec794: [F64;2],
 	iVec52: [i32;2],
-	fConst67: F64,
-	fVslider6: FaustFloat,
 	iRec795: [i32;2],
 	fRec793: [F64;2],
-	fRec796: [F64;2],
-	fRec766: [F64;2],
-	fVslider7: FaustFloat,
+	fCheckbox5: FaustFloat,
 	fVec53: [F64;2],
+	fRec796: [F64;2],
+	fCheckbox6: FaustFloat,
+	fVec54: [F64;2],
 	fRec797: [F64;2],
-	fRec765: [F64;2],
-	fRec800: [F64;2],
+	fConst63: F64,
+	fConst64: F64,
+	fConst65: F64,
+	fConst66: F64,
+	fConst67: F64,
+	fVslider6: FaustFloat,
 	fRec799: [F64;2],
+	fRec800: [F64;2],
+	fVslider7: FaustFloat,
+	fVec55: [F64;2],
+	fRec801: [F64;2],
 	fRec798: [F64;2],
+	fRec804: [F64;2],
+	fRec803: [F64;2],
+	fRec802: [F64;2],
 	fVslider8: FaustFloat,
 	fVslider9: FaustFloat,
 	fVslider10: FaustFloat,
-	fVec54: [F64;2],
-	fRec803: [F64;2],
-	fRec804: [F64;2],
-	fRec805: [F64;2],
-	fRec801: [F64;2],
-	fRec802: [F64;2],
-	fCheckbox6: FaustFloat,
-	fVec55: [F64;2],
-	fRec806: [F64;2],
 	fVec56: [F64;2],
+	fRec807: [F64;2],
+	fRec808: [F64;2],
+	fRec809: [F64;2],
+	fRec805: [F64;2],
+	fRec806: [F64;2],
+	fVec57: [F64;2],
 	iConst68: i32,
-	fVec57: [F64;3],
+	fVec58: [F64;3],
 	iConst69: i32,
-	fVec58: [F64;5],
+	fVec59: [F64;5],
 	iConst70: i32,
 	iConst71: i32,
-	fVec59: [F64;9],
+	fVec60: [F64;9],
 	iConst72: i32,
 	iConst73: i32,
-	fVec60: [F64;32],
+	fVec61: [F64;32],
 	iConst74: i32,
 	iConst75: i32,
-	fVec61: [F64;64],
+	fVec62: [F64;64],
 	iConst76: i32,
 	iConst77: i32,
-	fVec62: [F64;128],
+	fVec63: [F64;128],
 	iConst78: i32,
 	iConst79: i32,
-	fVec63: [F64;256],
+	fVec64: [F64;256],
 	iConst80: i32,
 	iConst81: i32,
-	fVec64: [F64;512],
+	fVec65: [F64;512],
 	iConst82: i32,
 	iConst83: i32,
-	fVec65: [F64;1024],
+	fVec66: [F64;1024],
 	iConst84: i32,
 	iConst85: i32,
-	fVec66: [F64;2048],
+	fVec67: [F64;2048],
 	iConst86: i32,
 	iConst87: i32,
-	fVec67: [F64;4096],
+	fVec68: [F64;4096],
 	iConst88: i32,
 	iConst89: i32,
-	fVec68: [F64;4096],
+	fVec69: [F64;4096],
 	iConst90: i32,
 	fVslider11: FaustFloat,
 	fConst91: F64,
 	fConst92: F64,
 	fRec764: [F64;2],
+	fVbargraph2: FaustFloat,
 	fVslider12: FaustFloat,
 	fVslider13: FaustFloat,
 	fVslider14: FaustFloat,
 	fConst93: F64,
 	fConst94: F64,
 	iConst95: i32,
-	fVec69: [F64;2],
-	fVec70: [F64;3],
-	fVec71: [F64;5],
-	fVec72: [F64;9],
-	fVec73: [F64;32],
-	fVec74: [F64;64],
-	fVec75: [F64;128],
-	fVec76: [F64;256],
-	fVec77: [F64;512],
-	fVec78: [F64;1024],
-	fVec79: [F64;2048],
-	fVec80: [F64;4096],
-	fVec81: [F64;8192],
-	fVec82: [F64;16384],
+	fVec70: [F64;2],
+	fVec71: [F64;3],
+	fVec72: [F64;5],
+	fVec73: [F64;9],
+	fVec74: [F64;32],
+	fVec75: [F64;64],
+	fVec76: [F64;128],
+	fVec77: [F64;256],
+	fVec78: [F64;512],
+	fVec79: [F64;1024],
+	fVec80: [F64;2048],
+	fVec81: [F64;4096],
+	fVec82: [F64;8192],
 	fVec83: [F64;16384],
+	fVec84: [F64;16384],
 	iConst96: i32,
 	iConst97: i32,
 	iConst98: i32,
@@ -335,29 +341,29 @@ pub struct MasterMe {
 	iConst120: i32,
 	iConst121: i32,
 	iConst122: i32,
-	fVec84: [F64;2],
-	fVec85: [F64;3],
-	fVec86: [F64;5],
-	fVec87: [F64;9],
-	fVec88: [F64;32],
-	fVec89: [F64;64],
-	fVec90: [F64;128],
-	fVec91: [F64;256],
-	fVec92: [F64;512],
-	fVec93: [F64;1024],
-	fVec94: [F64;2048],
-	fVec95: [F64;4096],
-	fVec96: [F64;8192],
-	fVec97: [F64;16384],
+	fVec85: [F64;2],
+	fVec86: [F64;3],
+	fVec87: [F64;5],
+	fVec88: [F64;9],
+	fVec89: [F64;32],
+	fVec90: [F64;64],
+	fVec91: [F64;128],
+	fVec92: [F64;256],
+	fVec93: [F64;512],
+	fVec94: [F64;1024],
+	fVec95: [F64;2048],
+	fVec96: [F64;4096],
+	fVec97: [F64;8192],
 	fVec98: [F64;16384],
-	fVec99: [F64;2],
+	fVec99: [F64;16384],
+	fVec100: [F64;2],
 	fRec4: [F64;2],
-	fVbargraph1: FaustFloat,
+	fVbargraph3: FaustFloat,
 	fRec5: [F64;2],
 	fVslider15: FaustFloat,
 	fCheckbox7: FaustFloat,
-	fVec100: [F64;2],
-	fRec807: [F64;2],
+	fVec101: [F64;2],
+	fRec810: [F64;2],
 	fRec6: [F64;262144],
 	fVslider16: FaustFloat,
 	fVslider17: FaustFloat,
@@ -365,18 +371,20 @@ pub struct MasterMe {
 	fRec8: [F64;262144],
 	fRec9: [F64;2],
 	fVslider18: FaustFloat,
-	fVec101: [F64;2],
-	fRec808: [F64;2],
-	fCheckbox8: FaustFloat,
 	fVec102: [F64;2],
-	fRec809: [F64;2],
-	fVslider19: FaustFloat,
+	fRec811: [F64;2],
+	fCheckbox8: FaustFloat,
 	fVec103: [F64;2],
+	fRec812: [F64;2],
+	fVslider19: FaustFloat,
+	fVec104: [F64;2],
 	fVslider20: FaustFloat,
 	fVslider21: FaustFloat,
 	fVslider22: FaustFloat,
 	fVslider23: FaustFloat,
-	fRec810: [F64;2],
+	fVbargraph4: FaustFloat,
+	fRec813: [F64;2],
+	fVbargraph5: FaustFloat,
 	fVslider24: FaustFloat,
 	fVslider25: FaustFloat,
 	fRec12: [F64;3],
@@ -616,6 +624,7 @@ pub struct MasterMe {
 	fRec334: [F64;2],
 	fRec335: [F64;2],
 	fVslider36: FaustFloat,
+	fVbargraph6: FaustFloat,
 	fRec337: [F64;2],
 	fRec339: [F64;2],
 	fRec342: [F64;2],
@@ -623,6 +632,7 @@ pub struct MasterMe {
 	fRec347: [F64;2],
 	fRec349: [F64;2],
 	fVslider37: FaustFloat,
+	fVbargraph7: FaustFloat,
 	fRec352: [F64;2],
 	fRec354: [F64;2],
 	fRec357: [F64;2],
@@ -635,6 +645,7 @@ pub struct MasterMe {
 	fRec374: [F64;2],
 	fRec377: [F64;2],
 	fRec379: [F64;2],
+	fVbargraph8: FaustFloat,
 	fRec382: [F64;2],
 	fRec384: [F64;2],
 	fRec387: [F64;2],
@@ -647,6 +658,7 @@ pub struct MasterMe {
 	fRec404: [F64;2],
 	fRec407: [F64;2],
 	fRec409: [F64;2],
+	fVbargraph9: FaustFloat,
 	fRec412: [F64;2],
 	fRec414: [F64;2],
 	fRec417: [F64;2],
@@ -659,6 +671,7 @@ pub struct MasterMe {
 	fRec434: [F64;2],
 	fRec437: [F64;2],
 	fRec439: [F64;2],
+	fVbargraph10: FaustFloat,
 	fRec442: [F64;2],
 	fRec444: [F64;2],
 	fRec447: [F64;2],
@@ -671,6 +684,7 @@ pub struct MasterMe {
 	fRec464: [F64;2],
 	fRec467: [F64;2],
 	fRec469: [F64;2],
+	fVbargraph11: FaustFloat,
 	fRec472: [F64;2],
 	fRec474: [F64;2],
 	fRec477: [F64;2],
@@ -683,6 +697,7 @@ pub struct MasterMe {
 	fRec494: [F64;2],
 	fRec497: [F64;2],
 	fRec499: [F64;2],
+	fVbargraph12: FaustFloat,
 	fRec502: [F64;2],
 	fRec504: [F64;2],
 	fRec507: [F64;2],
@@ -695,18 +710,21 @@ pub struct MasterMe {
 	fRec524: [F64;2],
 	fRec527: [F64;2],
 	fRec529: [F64;2],
+	fVbargraph13: FaustFloat,
 	fRec532: [F64;2],
 	fRec534: [F64;2],
 	fRec537: [F64;2],
 	fRec539: [F64;2],
 	fRec542: [F64;2],
 	fRec544: [F64;2],
+	fVbargraph14: FaustFloat,
 	fRec546: [F64;2],
 	fRec548: [F64;2],
 	fRec551: [F64;2],
 	fRec553: [F64;2],
 	fRec556: [F64;2],
 	fRec558: [F64;2],
+	fVbargraph15: FaustFloat,
 	fRec561: [F64;2],
 	fRec563: [F64;2],
 	fRec566: [F64;2],
@@ -719,6 +737,7 @@ pub struct MasterMe {
 	fRec583: [F64;2],
 	fRec586: [F64;2],
 	fRec588: [F64;2],
+	fVbargraph16: FaustFloat,
 	fRec591: [F64;2],
 	fRec593: [F64;2],
 	fRec596: [F64;2],
@@ -731,6 +750,7 @@ pub struct MasterMe {
 	fRec613: [F64;2],
 	fRec616: [F64;2],
 	fRec618: [F64;2],
+	fVbargraph17: FaustFloat,
 	fRec621: [F64;2],
 	fRec623: [F64;2],
 	fRec626: [F64;2],
@@ -743,6 +763,7 @@ pub struct MasterMe {
 	fRec643: [F64;2],
 	fRec646: [F64;2],
 	fRec648: [F64;2],
+	fVbargraph18: FaustFloat,
 	fRec651: [F64;2],
 	fRec653: [F64;2],
 	fRec656: [F64;2],
@@ -755,6 +776,7 @@ pub struct MasterMe {
 	fRec673: [F64;2],
 	fRec676: [F64;2],
 	fRec678: [F64;2],
+	fVbargraph19: FaustFloat,
 	fRec681: [F64;2],
 	fRec683: [F64;2],
 	fRec686: [F64;2],
@@ -767,6 +789,7 @@ pub struct MasterMe {
 	fRec703: [F64;2],
 	fRec706: [F64;2],
 	fRec708: [F64;2],
+	fVbargraph20: FaustFloat,
 	fRec711: [F64;2],
 	fRec713: [F64;2],
 	fRec716: [F64;2],
@@ -779,6 +802,7 @@ pub struct MasterMe {
 	fRec733: [F64;2],
 	fRec736: [F64;2],
 	fRec738: [F64;2],
+	fVbargraph21: FaustFloat,
 	fRec741: [F64;2],
 	fRec743: [F64;2],
 	fRec746: [F64;2],
@@ -787,11 +811,11 @@ pub struct MasterMe {
 	fRec753: [F64;2],
 	fVslider38: FaustFloat,
 	fCheckbox9: FaustFloat,
-	fVec104: [F64;2],
-	fRec811: [F64;2],
-	fVslider39: FaustFloat,
 	fVec105: [F64;2],
-	fRec812: [F64;2],
+	fRec814: [F64;2],
+	fVslider39: FaustFloat,
+	fVec106: [F64;2],
+	fRec815: [F64;2],
 	fRec754: [F64;131072],
 	fVslider40: FaustFloat,
 	fVslider41: FaustFloat,
@@ -801,68 +825,70 @@ pub struct MasterMe {
 	fVslider42: FaustFloat,
 	fVslider43: FaustFloat,
 	fVslider44: FaustFloat,
+	fVbargraph22: FaustFloat,
 	fRec758: [F64;2],
 	fRec759: [F64;2],
 	fCheckbox10: FaustFloat,
-	fVec106: [F64;2],
-	fRec813: [F64;2],
-	fVslider45: FaustFloat,
 	fVec107: [F64;2],
-	fRec814: [F64;2],
+	fRec816: [F64;2],
+	fVslider45: FaustFloat,
+	fVec108: [F64;2],
+	fRec817: [F64;2],
 	fVslider46: FaustFloat,
 	fRec760: [F64;2],
 	fRec761: [F64;2],
 	fCheckbox11: FaustFloat,
-	fVec108: [F64;2],
-	fRec815: [F64;2],
+	fVec109: [F64;2],
+	fRec818: [F64;2],
 	fVslider47: FaustFloat,
+	fVbargraph23: FaustFloat,
 	fRec762: [F64;3],
 	fRec763: [F64;3],
-	fVec109: [F64;2],
-	fRec817: [F64;2],
 	fVec110: [F64;2],
-	fRec816: [F64;2],
+	fRec820: [F64;2],
 	fVec111: [F64;2],
-	fVec112: [F64;3],
-	fVec113: [F64;5],
-	fVec114: [F64;9],
-	fVec115: [F64;32],
-	fVec116: [F64;64],
-	fVec117: [F64;128],
-	fVec118: [F64;256],
-	fVec119: [F64;512],
-	fVec120: [F64;1024],
-	fVec121: [F64;2048],
-	fVec122: [F64;4096],
-	fVec123: [F64;8192],
-	fVec124: [F64;16384],
-	fVec125: [F64;32768],
-	fVec126: [F64;65536],
-	fVec127: [F64;131072],
-	fVec128: [F64;131072],
-	fVec129: [F64;2],
 	fRec819: [F64;2],
+	fVec112: [F64;2],
+	fVec113: [F64;3],
+	fVec114: [F64;5],
+	fVec115: [F64;9],
+	fVec116: [F64;32],
+	fVec117: [F64;64],
+	fVec118: [F64;128],
+	fVec119: [F64;256],
+	fVec120: [F64;512],
+	fVec121: [F64;1024],
+	fVec122: [F64;2048],
+	fVec123: [F64;4096],
+	fVec124: [F64;8192],
+	fVec125: [F64;16384],
+	fVec126: [F64;32768],
+	fVec127: [F64;65536],
+	fVec128: [F64;131072],
+	fVec129: [F64;131072],
 	fVec130: [F64;2],
-	fRec818: [F64;2],
+	fRec822: [F64;2],
 	fVec131: [F64;2],
-	fVec132: [F64;3],
-	fVec133: [F64;5],
-	fVec134: [F64;9],
-	fVec135: [F64;32],
-	fVec136: [F64;64],
-	fVec137: [F64;128],
-	fVec138: [F64;256],
-	fVec139: [F64;512],
-	fVec140: [F64;1024],
-	fVec141: [F64;2048],
-	fVec142: [F64;4096],
-	fVec143: [F64;8192],
-	fVec144: [F64;16384],
-	fVec145: [F64;32768],
-	fVec146: [F64;65536],
-	fVec147: [F64;131072],
+	fRec821: [F64;2],
+	fVec132: [F64;2],
+	fVec133: [F64;3],
+	fVec134: [F64;5],
+	fVec135: [F64;9],
+	fVec136: [F64;32],
+	fVec137: [F64;64],
+	fVec138: [F64;128],
+	fVec139: [F64;256],
+	fVec140: [F64;512],
+	fVec141: [F64;1024],
+	fVec142: [F64;2048],
+	fVec143: [F64;4096],
+	fVec144: [F64;8192],
+	fVec145: [F64;16384],
+	fVec146: [F64;32768],
+	fVec147: [F64;65536],
 	fVec148: [F64;131072],
-	fVbargraph2: FaustFloat,
+	fVec149: [F64;131072],
+	fVbargraph24: FaustFloat,
 }
 
 
@@ -887,7 +913,7 @@ fn MasterMe_faustpower3_f(value_f: F64) -> F64 {
 pub const FAUST_INPUTS: usize = 2;
 pub const FAUST_OUTPUTS: usize = 2;
 pub const FAUST_ACTIVES: usize = 60;
-pub const FAUST_PASSIVES: usize = 3;
+pub const FAUST_PASSIVES: usize = 25;
 pub const FAUST_SOUNDFILES: usize = 0;
 
 impl MasterMe {
@@ -920,35 +946,31 @@ impl MasterMe {
 			fRec2: [0.0;2],
 			fVec3: [0.0;2],
 			fRec3: [0.0;2],
-			fConst17: 0.0,
 			fVslider0: 0.0,
-			iConst18: 0,
-			fConst19: 0.0,
-			fConst20: 0.0,
-			fConst21: 0.0,
-			fConst22: 0.0,
-			fConst23: 0.0,
+			iConst17: 0,
 			fVslider1: 0.0,
-			fCheckbox0: 0.0,
 			fVslider2: 0.0,
+			fConst18: 0.0,
+			fCheckbox0: 0.0,
+			fVslider3: 0.0,
 			fVec4: [0.0;2],
-			fConst24: 0.0,
+			fConst19: 0.0,
 			fRec767: [0.0;2],
 			fVec5: [0.0;2],
 			fCheckbox1: 0.0,
 			fVec6: [0.0;2],
 			fRec768: [0.0;2],
-			fConst25: 0.0,
-			fConst26: 0.0,
-			fConst27: 0.0,
+			fConst20: 0.0,
+			fConst21: 0.0,
+			fConst22: 0.0,
 			fRec769: [0.0;2],
 			fCheckbox2: 0.0,
 			fVec7: [0.0;2],
 			fRec770: [0.0;2],
 			fCheckbox3: 0.0,
-			fConst28: 0.0,
-			fConst29: 0.0,
-			iConst30: 0,
+			fConst23: 0.0,
+			fConst24: 0.0,
+			iConst25: 0,
 			fVec8: [0.0;2],
 			fRec772: [0.0;2],
 			fVec9: [0.0;2],
@@ -972,6 +994,11 @@ impl MasterMe {
 			fVec25: [0.0;65536],
 			fVec26: [0.0;131072],
 			fVec27: [0.0;131072],
+			iConst26: 0,
+			iConst27: 0,
+			iConst28: 0,
+			iConst29: 0,
+			iConst30: 0,
 			iConst31: 0,
 			iConst32: 0,
 			iConst33: 0,
@@ -1000,11 +1027,6 @@ impl MasterMe {
 			iConst56: 0,
 			iConst57: 0,
 			iConst58: 0,
-			iConst59: 0,
-			iConst60: 0,
-			iConst61: 0,
-			iConst62: 0,
-			iConst63: 0,
 			fVec28: [0.0;2],
 			fVec29: [0.0;2],
 			fRec774: [0.0;2],
@@ -1034,15 +1056,15 @@ impl MasterMe {
 			fCheckbox4: 0.0,
 			fVec50: [0.0;2],
 			fRec776: [0.0;2],
-			fConst64: 0.0,
-			fConst65: 0.0,
+			fConst59: 0.0,
+			fConst60: 0.0,
 			fRec779: [0.0;2],
 			fRec780: [0.0;2],
 			fRec778: [0.0;2],
 			fRec781: [0.0;2],
 			fRec782: [0.0;2],
 			fRec777: [0.0;2],
-			fConst66: 0.0,
+			fConst61: 0.0,
 			fRec783: [0.0;2],
 			fRec784: [0.0;2],
 			fRec785: [0.0;2],
@@ -1052,100 +1074,110 @@ impl MasterMe {
 			fRec789: [0.0;2],
 			fRec790: [0.0;2],
 			fRec791: [0.0;2],
-			fCheckbox5: 0.0,
-			fVec51: [0.0;2],
-			fRec792: [0.0;2],
-			fVslider3: 0.0,
+			fRec766: [0.0;2],
 			fVslider4: 0.0,
-			fRec794: [0.0;2],
+			iVec51: [0;2],
+			fConst62: 0.0,
 			fVslider5: 0.0,
+			iRec792: [0;2],
+			fRec765: [0.0;2],
+			fVbargraph1: 0.0,
+			fRec794: [0.0;2],
 			iVec52: [0;2],
-			fConst67: 0.0,
-			fVslider6: 0.0,
 			iRec795: [0;2],
 			fRec793: [0.0;2],
-			fRec796: [0.0;2],
-			fRec766: [0.0;2],
-			fVslider7: 0.0,
+			fCheckbox5: 0.0,
 			fVec53: [0.0;2],
+			fRec796: [0.0;2],
+			fCheckbox6: 0.0,
+			fVec54: [0.0;2],
 			fRec797: [0.0;2],
-			fRec765: [0.0;2],
-			fRec800: [0.0;2],
+			fConst63: 0.0,
+			fConst64: 0.0,
+			fConst65: 0.0,
+			fConst66: 0.0,
+			fConst67: 0.0,
+			fVslider6: 0.0,
 			fRec799: [0.0;2],
+			fRec800: [0.0;2],
+			fVslider7: 0.0,
+			fVec55: [0.0;2],
+			fRec801: [0.0;2],
 			fRec798: [0.0;2],
+			fRec804: [0.0;2],
+			fRec803: [0.0;2],
+			fRec802: [0.0;2],
 			fVslider8: 0.0,
 			fVslider9: 0.0,
 			fVslider10: 0.0,
-			fVec54: [0.0;2],
-			fRec803: [0.0;2],
-			fRec804: [0.0;2],
-			fRec805: [0.0;2],
-			fRec801: [0.0;2],
-			fRec802: [0.0;2],
-			fCheckbox6: 0.0,
-			fVec55: [0.0;2],
-			fRec806: [0.0;2],
 			fVec56: [0.0;2],
+			fRec807: [0.0;2],
+			fRec808: [0.0;2],
+			fRec809: [0.0;2],
+			fRec805: [0.0;2],
+			fRec806: [0.0;2],
+			fVec57: [0.0;2],
 			iConst68: 0,
-			fVec57: [0.0;3],
+			fVec58: [0.0;3],
 			iConst69: 0,
-			fVec58: [0.0;5],
+			fVec59: [0.0;5],
 			iConst70: 0,
 			iConst71: 0,
-			fVec59: [0.0;9],
+			fVec60: [0.0;9],
 			iConst72: 0,
 			iConst73: 0,
-			fVec60: [0.0;32],
+			fVec61: [0.0;32],
 			iConst74: 0,
 			iConst75: 0,
-			fVec61: [0.0;64],
+			fVec62: [0.0;64],
 			iConst76: 0,
 			iConst77: 0,
-			fVec62: [0.0;128],
+			fVec63: [0.0;128],
 			iConst78: 0,
 			iConst79: 0,
-			fVec63: [0.0;256],
+			fVec64: [0.0;256],
 			iConst80: 0,
 			iConst81: 0,
-			fVec64: [0.0;512],
+			fVec65: [0.0;512],
 			iConst82: 0,
 			iConst83: 0,
-			fVec65: [0.0;1024],
+			fVec66: [0.0;1024],
 			iConst84: 0,
 			iConst85: 0,
-			fVec66: [0.0;2048],
+			fVec67: [0.0;2048],
 			iConst86: 0,
 			iConst87: 0,
-			fVec67: [0.0;4096],
+			fVec68: [0.0;4096],
 			iConst88: 0,
 			iConst89: 0,
-			fVec68: [0.0;4096],
+			fVec69: [0.0;4096],
 			iConst90: 0,
 			fVslider11: 0.0,
 			fConst91: 0.0,
 			fConst92: 0.0,
 			fRec764: [0.0;2],
+			fVbargraph2: 0.0,
 			fVslider12: 0.0,
 			fVslider13: 0.0,
 			fVslider14: 0.0,
 			fConst93: 0.0,
 			fConst94: 0.0,
 			iConst95: 0,
-			fVec69: [0.0;2],
-			fVec70: [0.0;3],
-			fVec71: [0.0;5],
-			fVec72: [0.0;9],
-			fVec73: [0.0;32],
-			fVec74: [0.0;64],
-			fVec75: [0.0;128],
-			fVec76: [0.0;256],
-			fVec77: [0.0;512],
-			fVec78: [0.0;1024],
-			fVec79: [0.0;2048],
-			fVec80: [0.0;4096],
-			fVec81: [0.0;8192],
-			fVec82: [0.0;16384],
+			fVec70: [0.0;2],
+			fVec71: [0.0;3],
+			fVec72: [0.0;5],
+			fVec73: [0.0;9],
+			fVec74: [0.0;32],
+			fVec75: [0.0;64],
+			fVec76: [0.0;128],
+			fVec77: [0.0;256],
+			fVec78: [0.0;512],
+			fVec79: [0.0;1024],
+			fVec80: [0.0;2048],
+			fVec81: [0.0;4096],
+			fVec82: [0.0;8192],
 			fVec83: [0.0;16384],
+			fVec84: [0.0;16384],
 			iConst96: 0,
 			iConst97: 0,
 			iConst98: 0,
@@ -1173,29 +1205,29 @@ impl MasterMe {
 			iConst120: 0,
 			iConst121: 0,
 			iConst122: 0,
-			fVec84: [0.0;2],
-			fVec85: [0.0;3],
-			fVec86: [0.0;5],
-			fVec87: [0.0;9],
-			fVec88: [0.0;32],
-			fVec89: [0.0;64],
-			fVec90: [0.0;128],
-			fVec91: [0.0;256],
-			fVec92: [0.0;512],
-			fVec93: [0.0;1024],
-			fVec94: [0.0;2048],
-			fVec95: [0.0;4096],
-			fVec96: [0.0;8192],
-			fVec97: [0.0;16384],
+			fVec85: [0.0;2],
+			fVec86: [0.0;3],
+			fVec87: [0.0;5],
+			fVec88: [0.0;9],
+			fVec89: [0.0;32],
+			fVec90: [0.0;64],
+			fVec91: [0.0;128],
+			fVec92: [0.0;256],
+			fVec93: [0.0;512],
+			fVec94: [0.0;1024],
+			fVec95: [0.0;2048],
+			fVec96: [0.0;4096],
+			fVec97: [0.0;8192],
 			fVec98: [0.0;16384],
-			fVec99: [0.0;2],
+			fVec99: [0.0;16384],
+			fVec100: [0.0;2],
 			fRec4: [0.0;2],
-			fVbargraph1: 0.0,
+			fVbargraph3: 0.0,
 			fRec5: [0.0;2],
 			fVslider15: 0.0,
 			fCheckbox7: 0.0,
-			fVec100: [0.0;2],
-			fRec807: [0.0;2],
+			fVec101: [0.0;2],
+			fRec810: [0.0;2],
 			fRec6: [0.0;262144],
 			fVslider16: 0.0,
 			fVslider17: 0.0,
@@ -1203,18 +1235,20 @@ impl MasterMe {
 			fRec8: [0.0;262144],
 			fRec9: [0.0;2],
 			fVslider18: 0.0,
-			fVec101: [0.0;2],
-			fRec808: [0.0;2],
-			fCheckbox8: 0.0,
 			fVec102: [0.0;2],
-			fRec809: [0.0;2],
-			fVslider19: 0.0,
+			fRec811: [0.0;2],
+			fCheckbox8: 0.0,
 			fVec103: [0.0;2],
+			fRec812: [0.0;2],
+			fVslider19: 0.0,
+			fVec104: [0.0;2],
 			fVslider20: 0.0,
 			fVslider21: 0.0,
 			fVslider22: 0.0,
 			fVslider23: 0.0,
-			fRec810: [0.0;2],
+			fVbargraph4: 0.0,
+			fRec813: [0.0;2],
+			fVbargraph5: 0.0,
 			fVslider24: 0.0,
 			fVslider25: 0.0,
 			fRec12: [0.0;3],
@@ -1454,6 +1488,7 @@ impl MasterMe {
 			fRec334: [0.0;2],
 			fRec335: [0.0;2],
 			fVslider36: 0.0,
+			fVbargraph6: 0.0,
 			fRec337: [0.0;2],
 			fRec339: [0.0;2],
 			fRec342: [0.0;2],
@@ -1461,6 +1496,7 @@ impl MasterMe {
 			fRec347: [0.0;2],
 			fRec349: [0.0;2],
 			fVslider37: 0.0,
+			fVbargraph7: 0.0,
 			fRec352: [0.0;2],
 			fRec354: [0.0;2],
 			fRec357: [0.0;2],
@@ -1473,6 +1509,7 @@ impl MasterMe {
 			fRec374: [0.0;2],
 			fRec377: [0.0;2],
 			fRec379: [0.0;2],
+			fVbargraph8: 0.0,
 			fRec382: [0.0;2],
 			fRec384: [0.0;2],
 			fRec387: [0.0;2],
@@ -1485,6 +1522,7 @@ impl MasterMe {
 			fRec404: [0.0;2],
 			fRec407: [0.0;2],
 			fRec409: [0.0;2],
+			fVbargraph9: 0.0,
 			fRec412: [0.0;2],
 			fRec414: [0.0;2],
 			fRec417: [0.0;2],
@@ -1497,6 +1535,7 @@ impl MasterMe {
 			fRec434: [0.0;2],
 			fRec437: [0.0;2],
 			fRec439: [0.0;2],
+			fVbargraph10: 0.0,
 			fRec442: [0.0;2],
 			fRec444: [0.0;2],
 			fRec447: [0.0;2],
@@ -1509,6 +1548,7 @@ impl MasterMe {
 			fRec464: [0.0;2],
 			fRec467: [0.0;2],
 			fRec469: [0.0;2],
+			fVbargraph11: 0.0,
 			fRec472: [0.0;2],
 			fRec474: [0.0;2],
 			fRec477: [0.0;2],
@@ -1521,6 +1561,7 @@ impl MasterMe {
 			fRec494: [0.0;2],
 			fRec497: [0.0;2],
 			fRec499: [0.0;2],
+			fVbargraph12: 0.0,
 			fRec502: [0.0;2],
 			fRec504: [0.0;2],
 			fRec507: [0.0;2],
@@ -1533,18 +1574,21 @@ impl MasterMe {
 			fRec524: [0.0;2],
 			fRec527: [0.0;2],
 			fRec529: [0.0;2],
+			fVbargraph13: 0.0,
 			fRec532: [0.0;2],
 			fRec534: [0.0;2],
 			fRec537: [0.0;2],
 			fRec539: [0.0;2],
 			fRec542: [0.0;2],
 			fRec544: [0.0;2],
+			fVbargraph14: 0.0,
 			fRec546: [0.0;2],
 			fRec548: [0.0;2],
 			fRec551: [0.0;2],
 			fRec553: [0.0;2],
 			fRec556: [0.0;2],
 			fRec558: [0.0;2],
+			fVbargraph15: 0.0,
 			fRec561: [0.0;2],
 			fRec563: [0.0;2],
 			fRec566: [0.0;2],
@@ -1557,6 +1601,7 @@ impl MasterMe {
 			fRec583: [0.0;2],
 			fRec586: [0.0;2],
 			fRec588: [0.0;2],
+			fVbargraph16: 0.0,
 			fRec591: [0.0;2],
 			fRec593: [0.0;2],
 			fRec596: [0.0;2],
@@ -1569,6 +1614,7 @@ impl MasterMe {
 			fRec613: [0.0;2],
 			fRec616: [0.0;2],
 			fRec618: [0.0;2],
+			fVbargraph17: 0.0,
 			fRec621: [0.0;2],
 			fRec623: [0.0;2],
 			fRec626: [0.0;2],
@@ -1581,6 +1627,7 @@ impl MasterMe {
 			fRec643: [0.0;2],
 			fRec646: [0.0;2],
 			fRec648: [0.0;2],
+			fVbargraph18: 0.0,
 			fRec651: [0.0;2],
 			fRec653: [0.0;2],
 			fRec656: [0.0;2],
@@ -1593,6 +1640,7 @@ impl MasterMe {
 			fRec673: [0.0;2],
 			fRec676: [0.0;2],
 			fRec678: [0.0;2],
+			fVbargraph19: 0.0,
 			fRec681: [0.0;2],
 			fRec683: [0.0;2],
 			fRec686: [0.0;2],
@@ -1605,6 +1653,7 @@ impl MasterMe {
 			fRec703: [0.0;2],
 			fRec706: [0.0;2],
 			fRec708: [0.0;2],
+			fVbargraph20: 0.0,
 			fRec711: [0.0;2],
 			fRec713: [0.0;2],
 			fRec716: [0.0;2],
@@ -1617,6 +1666,7 @@ impl MasterMe {
 			fRec733: [0.0;2],
 			fRec736: [0.0;2],
 			fRec738: [0.0;2],
+			fVbargraph21: 0.0,
 			fRec741: [0.0;2],
 			fRec743: [0.0;2],
 			fRec746: [0.0;2],
@@ -1625,11 +1675,11 @@ impl MasterMe {
 			fRec753: [0.0;2],
 			fVslider38: 0.0,
 			fCheckbox9: 0.0,
-			fVec104: [0.0;2],
-			fRec811: [0.0;2],
-			fVslider39: 0.0,
 			fVec105: [0.0;2],
-			fRec812: [0.0;2],
+			fRec814: [0.0;2],
+			fVslider39: 0.0,
+			fVec106: [0.0;2],
+			fRec815: [0.0;2],
 			fRec754: [0.0;131072],
 			fVslider40: 0.0,
 			fVslider41: 0.0,
@@ -1639,68 +1689,70 @@ impl MasterMe {
 			fVslider42: 0.0,
 			fVslider43: 0.0,
 			fVslider44: 0.0,
+			fVbargraph22: 0.0,
 			fRec758: [0.0;2],
 			fRec759: [0.0;2],
 			fCheckbox10: 0.0,
-			fVec106: [0.0;2],
-			fRec813: [0.0;2],
-			fVslider45: 0.0,
 			fVec107: [0.0;2],
-			fRec814: [0.0;2],
+			fRec816: [0.0;2],
+			fVslider45: 0.0,
+			fVec108: [0.0;2],
+			fRec817: [0.0;2],
 			fVslider46: 0.0,
 			fRec760: [0.0;2],
 			fRec761: [0.0;2],
 			fCheckbox11: 0.0,
-			fVec108: [0.0;2],
-			fRec815: [0.0;2],
+			fVec109: [0.0;2],
+			fRec818: [0.0;2],
 			fVslider47: 0.0,
+			fVbargraph23: 0.0,
 			fRec762: [0.0;3],
 			fRec763: [0.0;3],
-			fVec109: [0.0;2],
-			fRec817: [0.0;2],
 			fVec110: [0.0;2],
-			fRec816: [0.0;2],
+			fRec820: [0.0;2],
 			fVec111: [0.0;2],
-			fVec112: [0.0;3],
-			fVec113: [0.0;5],
-			fVec114: [0.0;9],
-			fVec115: [0.0;32],
-			fVec116: [0.0;64],
-			fVec117: [0.0;128],
-			fVec118: [0.0;256],
-			fVec119: [0.0;512],
-			fVec120: [0.0;1024],
-			fVec121: [0.0;2048],
-			fVec122: [0.0;4096],
-			fVec123: [0.0;8192],
-			fVec124: [0.0;16384],
-			fVec125: [0.0;32768],
-			fVec126: [0.0;65536],
-			fVec127: [0.0;131072],
-			fVec128: [0.0;131072],
-			fVec129: [0.0;2],
 			fRec819: [0.0;2],
+			fVec112: [0.0;2],
+			fVec113: [0.0;3],
+			fVec114: [0.0;5],
+			fVec115: [0.0;9],
+			fVec116: [0.0;32],
+			fVec117: [0.0;64],
+			fVec118: [0.0;128],
+			fVec119: [0.0;256],
+			fVec120: [0.0;512],
+			fVec121: [0.0;1024],
+			fVec122: [0.0;2048],
+			fVec123: [0.0;4096],
+			fVec124: [0.0;8192],
+			fVec125: [0.0;16384],
+			fVec126: [0.0;32768],
+			fVec127: [0.0;65536],
+			fVec128: [0.0;131072],
+			fVec129: [0.0;131072],
 			fVec130: [0.0;2],
-			fRec818: [0.0;2],
+			fRec822: [0.0;2],
 			fVec131: [0.0;2],
-			fVec132: [0.0;3],
-			fVec133: [0.0;5],
-			fVec134: [0.0;9],
-			fVec135: [0.0;32],
-			fVec136: [0.0;64],
-			fVec137: [0.0;128],
-			fVec138: [0.0;256],
-			fVec139: [0.0;512],
-			fVec140: [0.0;1024],
-			fVec141: [0.0;2048],
-			fVec142: [0.0;4096],
-			fVec143: [0.0;8192],
-			fVec144: [0.0;16384],
-			fVec145: [0.0;32768],
-			fVec146: [0.0;65536],
-			fVec147: [0.0;131072],
+			fRec821: [0.0;2],
+			fVec132: [0.0;2],
+			fVec133: [0.0;3],
+			fVec134: [0.0;5],
+			fVec135: [0.0;9],
+			fVec136: [0.0;32],
+			fVec137: [0.0;64],
+			fVec138: [0.0;128],
+			fVec139: [0.0;256],
+			fVec140: [0.0;512],
+			fVec141: [0.0;1024],
+			fVec142: [0.0;2048],
+			fVec143: [0.0;4096],
+			fVec144: [0.0;8192],
+			fVec145: [0.0;16384],
+			fVec146: [0.0;32768],
+			fVec147: [0.0;65536],
 			fVec148: [0.0;131072],
-			fVbargraph2: 0.0,
+			fVec149: [0.0;131072],
+			fVbargraph24: 0.0,
 		}
 	}
 	pub fn metadata(&self, m: &mut dyn Meta) { 
@@ -1848,23 +1900,23 @@ impl MasterMe {
 	}
 	pub fn instance_reset_params(&mut self) {
 		self.fVslider0 = (2e+01) as FaustFloat;
-		self.fVslider1 = (5.0) as FaustFloat;
+		self.fVslider1 = (0.0) as FaustFloat;
+		self.fVslider2 = (5e+02) as FaustFloat;
 		self.fCheckbox0 = (0.0) as FaustFloat;
-		self.fVslider2 = (0.0) as FaustFloat;
+		self.fVslider3 = (0.0) as FaustFloat;
 		self.fCheckbox1 = (0.0) as FaustFloat;
 		self.fCheckbox2 = (0.0) as FaustFloat;
 		self.fCheckbox3 = (0.0) as FaustFloat;
 		self.fCheckbox4 = (0.0) as FaustFloat;
+		self.fVslider4 = (-9e+01) as FaustFloat;
+		self.fVslider5 = (5e+01) as FaustFloat;
 		self.fCheckbox5 = (0.0) as FaustFloat;
-		self.fVslider3 = (0.0) as FaustFloat;
-		self.fVslider4 = (5e+02) as FaustFloat;
-		self.fVslider5 = (-9e+01) as FaustFloat;
-		self.fVslider6 = (5e+01) as FaustFloat;
+		self.fCheckbox6 = (0.0) as FaustFloat;
+		self.fVslider6 = (5.0) as FaustFloat;
 		self.fVslider7 = (0.0) as FaustFloat;
 		self.fVslider8 = (6e+02) as FaustFloat;
 		self.fVslider9 = (1.0) as FaustFloat;
 		self.fVslider10 = (0.0) as FaustFloat;
-		self.fCheckbox6 = (0.0) as FaustFloat;
 		self.fVslider11 = (-14.0) as FaustFloat;
 		self.fVslider12 = (2e+01) as FaustFloat;
 		self.fVslider13 = (2e+01) as FaustFloat;
@@ -2151,1621 +2203,1633 @@ impl MasterMe {
 			self.fRec791[l79 as usize] = 0.0;
 		}
 		for l80 in 0..2 {
-			self.fVec51[l80 as usize] = 0.0;
+			self.fRec766[l80 as usize] = 0.0;
 		}
 		for l81 in 0..2 {
-			self.fRec792[l81 as usize] = 0.0;
+			self.iVec51[l81 as usize] = 0;
 		}
 		for l82 in 0..2 {
-			self.fRec794[l82 as usize] = 0.0;
+			self.iRec792[l82 as usize] = 0;
 		}
 		for l83 in 0..2 {
-			self.iVec52[l83 as usize] = 0;
+			self.fRec765[l83 as usize] = 0.0;
 		}
 		for l84 in 0..2 {
-			self.iRec795[l84 as usize] = 0;
+			self.fRec794[l84 as usize] = 0.0;
 		}
 		for l85 in 0..2 {
-			self.fRec793[l85 as usize] = 0.0;
+			self.iVec52[l85 as usize] = 0;
 		}
 		for l86 in 0..2 {
-			self.fRec796[l86 as usize] = 0.0;
+			self.iRec795[l86 as usize] = 0;
 		}
 		for l87 in 0..2 {
-			self.fRec766[l87 as usize] = 0.0;
+			self.fRec793[l87 as usize] = 0.0;
 		}
 		for l88 in 0..2 {
 			self.fVec53[l88 as usize] = 0.0;
 		}
 		for l89 in 0..2 {
-			self.fRec797[l89 as usize] = 0.0;
+			self.fRec796[l89 as usize] = 0.0;
 		}
 		for l90 in 0..2 {
-			self.fRec765[l90 as usize] = 0.0;
+			self.fVec54[l90 as usize] = 0.0;
 		}
 		for l91 in 0..2 {
-			self.fRec800[l91 as usize] = 0.0;
+			self.fRec797[l91 as usize] = 0.0;
 		}
 		for l92 in 0..2 {
 			self.fRec799[l92 as usize] = 0.0;
 		}
 		for l93 in 0..2 {
-			self.fRec798[l93 as usize] = 0.0;
+			self.fRec800[l93 as usize] = 0.0;
 		}
 		for l94 in 0..2 {
-			self.fVec54[l94 as usize] = 0.0;
+			self.fVec55[l94 as usize] = 0.0;
 		}
 		for l95 in 0..2 {
-			self.fRec803[l95 as usize] = 0.0;
+			self.fRec801[l95 as usize] = 0.0;
 		}
 		for l96 in 0..2 {
-			self.fRec804[l96 as usize] = 0.0;
+			self.fRec798[l96 as usize] = 0.0;
 		}
 		for l97 in 0..2 {
-			self.fRec805[l97 as usize] = 0.0;
+			self.fRec804[l97 as usize] = 0.0;
 		}
 		for l98 in 0..2 {
-			self.fRec801[l98 as usize] = 0.0;
+			self.fRec803[l98 as usize] = 0.0;
 		}
 		for l99 in 0..2 {
 			self.fRec802[l99 as usize] = 0.0;
 		}
 		for l100 in 0..2 {
-			self.fVec55[l100 as usize] = 0.0;
+			self.fVec56[l100 as usize] = 0.0;
 		}
 		for l101 in 0..2 {
-			self.fRec806[l101 as usize] = 0.0;
+			self.fRec807[l101 as usize] = 0.0;
 		}
 		for l102 in 0..2 {
-			self.fVec56[l102 as usize] = 0.0;
+			self.fRec808[l102 as usize] = 0.0;
 		}
-		for l103 in 0..3 {
-			self.fVec57[l103 as usize] = 0.0;
+		for l103 in 0..2 {
+			self.fRec809[l103 as usize] = 0.0;
 		}
-		for l104 in 0..5 {
-			self.fVec58[l104 as usize] = 0.0;
+		for l104 in 0..2 {
+			self.fRec805[l104 as usize] = 0.0;
 		}
-		for l105 in 0..9 {
-			self.fVec59[l105 as usize] = 0.0;
+		for l105 in 0..2 {
+			self.fRec806[l105 as usize] = 0.0;
 		}
-		for l106 in 0..32 {
-			self.fVec60[l106 as usize] = 0.0;
+		for l106 in 0..2 {
+			self.fVec57[l106 as usize] = 0.0;
 		}
-		for l107 in 0..64 {
-			self.fVec61[l107 as usize] = 0.0;
+		for l107 in 0..3 {
+			self.fVec58[l107 as usize] = 0.0;
 		}
-		for l108 in 0..128 {
-			self.fVec62[l108 as usize] = 0.0;
+		for l108 in 0..5 {
+			self.fVec59[l108 as usize] = 0.0;
 		}
-		for l109 in 0..256 {
-			self.fVec63[l109 as usize] = 0.0;
+		for l109 in 0..9 {
+			self.fVec60[l109 as usize] = 0.0;
 		}
-		for l110 in 0..512 {
-			self.fVec64[l110 as usize] = 0.0;
+		for l110 in 0..32 {
+			self.fVec61[l110 as usize] = 0.0;
 		}
-		for l111 in 0..1024 {
-			self.fVec65[l111 as usize] = 0.0;
+		for l111 in 0..64 {
+			self.fVec62[l111 as usize] = 0.0;
 		}
-		for l112 in 0..2048 {
-			self.fVec66[l112 as usize] = 0.0;
+		for l112 in 0..128 {
+			self.fVec63[l112 as usize] = 0.0;
 		}
-		for l113 in 0..4096 {
-			self.fVec67[l113 as usize] = 0.0;
+		for l113 in 0..256 {
+			self.fVec64[l113 as usize] = 0.0;
 		}
-		for l114 in 0..4096 {
-			self.fVec68[l114 as usize] = 0.0;
+		for l114 in 0..512 {
+			self.fVec65[l114 as usize] = 0.0;
 		}
-		for l115 in 0..2 {
-			self.fRec764[l115 as usize] = 0.0;
+		for l115 in 0..1024 {
+			self.fVec66[l115 as usize] = 0.0;
 		}
-		for l116 in 0..2 {
-			self.fVec69[l116 as usize] = 0.0;
+		for l116 in 0..2048 {
+			self.fVec67[l116 as usize] = 0.0;
 		}
-		for l117 in 0..3 {
-			self.fVec70[l117 as usize] = 0.0;
+		for l117 in 0..4096 {
+			self.fVec68[l117 as usize] = 0.0;
 		}
-		for l118 in 0..5 {
-			self.fVec71[l118 as usize] = 0.0;
+		for l118 in 0..4096 {
+			self.fVec69[l118 as usize] = 0.0;
 		}
-		for l119 in 0..9 {
-			self.fVec72[l119 as usize] = 0.0;
+		for l119 in 0..2 {
+			self.fRec764[l119 as usize] = 0.0;
 		}
-		for l120 in 0..32 {
-			self.fVec73[l120 as usize] = 0.0;
+		for l120 in 0..2 {
+			self.fVec70[l120 as usize] = 0.0;
 		}
-		for l121 in 0..64 {
-			self.fVec74[l121 as usize] = 0.0;
+		for l121 in 0..3 {
+			self.fVec71[l121 as usize] = 0.0;
 		}
-		for l122 in 0..128 {
-			self.fVec75[l122 as usize] = 0.0;
+		for l122 in 0..5 {
+			self.fVec72[l122 as usize] = 0.0;
 		}
-		for l123 in 0..256 {
-			self.fVec76[l123 as usize] = 0.0;
+		for l123 in 0..9 {
+			self.fVec73[l123 as usize] = 0.0;
 		}
-		for l124 in 0..512 {
-			self.fVec77[l124 as usize] = 0.0;
+		for l124 in 0..32 {
+			self.fVec74[l124 as usize] = 0.0;
 		}
-		for l125 in 0..1024 {
-			self.fVec78[l125 as usize] = 0.0;
+		for l125 in 0..64 {
+			self.fVec75[l125 as usize] = 0.0;
 		}
-		for l126 in 0..2048 {
-			self.fVec79[l126 as usize] = 0.0;
+		for l126 in 0..128 {
+			self.fVec76[l126 as usize] = 0.0;
 		}
-		for l127 in 0..4096 {
-			self.fVec80[l127 as usize] = 0.0;
+		for l127 in 0..256 {
+			self.fVec77[l127 as usize] = 0.0;
 		}
-		for l128 in 0..8192 {
-			self.fVec81[l128 as usize] = 0.0;
+		for l128 in 0..512 {
+			self.fVec78[l128 as usize] = 0.0;
 		}
-		for l129 in 0..16384 {
-			self.fVec82[l129 as usize] = 0.0;
+		for l129 in 0..1024 {
+			self.fVec79[l129 as usize] = 0.0;
 		}
-		for l130 in 0..16384 {
-			self.fVec83[l130 as usize] = 0.0;
+		for l130 in 0..2048 {
+			self.fVec80[l130 as usize] = 0.0;
 		}
-		for l131 in 0..2 {
-			self.fVec84[l131 as usize] = 0.0;
+		for l131 in 0..4096 {
+			self.fVec81[l131 as usize] = 0.0;
 		}
-		for l132 in 0..3 {
-			self.fVec85[l132 as usize] = 0.0;
+		for l132 in 0..8192 {
+			self.fVec82[l132 as usize] = 0.0;
 		}
-		for l133 in 0..5 {
-			self.fVec86[l133 as usize] = 0.0;
+		for l133 in 0..16384 {
+			self.fVec83[l133 as usize] = 0.0;
 		}
-		for l134 in 0..9 {
-			self.fVec87[l134 as usize] = 0.0;
+		for l134 in 0..16384 {
+			self.fVec84[l134 as usize] = 0.0;
 		}
-		for l135 in 0..32 {
-			self.fVec88[l135 as usize] = 0.0;
+		for l135 in 0..2 {
+			self.fVec85[l135 as usize] = 0.0;
 		}
-		for l136 in 0..64 {
-			self.fVec89[l136 as usize] = 0.0;
+		for l136 in 0..3 {
+			self.fVec86[l136 as usize] = 0.0;
 		}
-		for l137 in 0..128 {
-			self.fVec90[l137 as usize] = 0.0;
+		for l137 in 0..5 {
+			self.fVec87[l137 as usize] = 0.0;
 		}
-		for l138 in 0..256 {
-			self.fVec91[l138 as usize] = 0.0;
+		for l138 in 0..9 {
+			self.fVec88[l138 as usize] = 0.0;
 		}
-		for l139 in 0..512 {
-			self.fVec92[l139 as usize] = 0.0;
+		for l139 in 0..32 {
+			self.fVec89[l139 as usize] = 0.0;
 		}
-		for l140 in 0..1024 {
-			self.fVec93[l140 as usize] = 0.0;
+		for l140 in 0..64 {
+			self.fVec90[l140 as usize] = 0.0;
 		}
-		for l141 in 0..2048 {
-			self.fVec94[l141 as usize] = 0.0;
+		for l141 in 0..128 {
+			self.fVec91[l141 as usize] = 0.0;
 		}
-		for l142 in 0..4096 {
-			self.fVec95[l142 as usize] = 0.0;
+		for l142 in 0..256 {
+			self.fVec92[l142 as usize] = 0.0;
 		}
-		for l143 in 0..8192 {
-			self.fVec96[l143 as usize] = 0.0;
+		for l143 in 0..512 {
+			self.fVec93[l143 as usize] = 0.0;
 		}
-		for l144 in 0..16384 {
-			self.fVec97[l144 as usize] = 0.0;
+		for l144 in 0..1024 {
+			self.fVec94[l144 as usize] = 0.0;
 		}
-		for l145 in 0..16384 {
-			self.fVec98[l145 as usize] = 0.0;
+		for l145 in 0..2048 {
+			self.fVec95[l145 as usize] = 0.0;
 		}
-		for l146 in 0..2 {
-			self.fVec99[l146 as usize] = 0.0;
+		for l146 in 0..4096 {
+			self.fVec96[l146 as usize] = 0.0;
 		}
-		for l147 in 0..2 {
-			self.fRec4[l147 as usize] = 0.0;
+		for l147 in 0..8192 {
+			self.fVec97[l147 as usize] = 0.0;
 		}
-		for l148 in 0..2 {
-			self.fRec5[l148 as usize] = 0.0;
+		for l148 in 0..16384 {
+			self.fVec98[l148 as usize] = 0.0;
 		}
-		for l149 in 0..2 {
-			self.fVec100[l149 as usize] = 0.0;
+		for l149 in 0..16384 {
+			self.fVec99[l149 as usize] = 0.0;
 		}
 		for l150 in 0..2 {
-			self.fRec807[l150 as usize] = 0.0;
+			self.fVec100[l150 as usize] = 0.0;
 		}
-		for l151 in 0..262144 {
-			self.fRec6[l151 as usize] = 0.0;
+		for l151 in 0..2 {
+			self.fRec4[l151 as usize] = 0.0;
 		}
 		for l152 in 0..2 {
-			self.fRec7[l152 as usize] = 0.0;
+			self.fRec5[l152 as usize] = 0.0;
 		}
-		for l153 in 0..262144 {
-			self.fRec8[l153 as usize] = 0.0;
+		for l153 in 0..2 {
+			self.fVec101[l153 as usize] = 0.0;
 		}
 		for l154 in 0..2 {
-			self.fRec9[l154 as usize] = 0.0;
+			self.fRec810[l154 as usize] = 0.0;
 		}
-		for l155 in 0..2 {
-			self.fVec101[l155 as usize] = 0.0;
+		for l155 in 0..262144 {
+			self.fRec6[l155 as usize] = 0.0;
 		}
 		for l156 in 0..2 {
-			self.fRec808[l156 as usize] = 0.0;
+			self.fRec7[l156 as usize] = 0.0;
 		}
-		for l157 in 0..2 {
-			self.fVec102[l157 as usize] = 0.0;
+		for l157 in 0..262144 {
+			self.fRec8[l157 as usize] = 0.0;
 		}
 		for l158 in 0..2 {
-			self.fRec809[l158 as usize] = 0.0;
+			self.fRec9[l158 as usize] = 0.0;
 		}
 		for l159 in 0..2 {
-			self.fVec103[l159 as usize] = 0.0;
+			self.fVec102[l159 as usize] = 0.0;
 		}
 		for l160 in 0..2 {
-			self.fRec810[l160 as usize] = 0.0;
+			self.fRec811[l160 as usize] = 0.0;
 		}
-		for l161 in 0..3 {
-			self.fRec12[l161 as usize] = 0.0;
+		for l161 in 0..2 {
+			self.fVec103[l161 as usize] = 0.0;
 		}
-		for l162 in 0..3 {
-			self.fRec13[l162 as usize] = 0.0;
+		for l162 in 0..2 {
+			self.fRec812[l162 as usize] = 0.0;
 		}
-		for l163 in 0..3 {
-			self.fRec14[l163 as usize] = 0.0;
+		for l163 in 0..2 {
+			self.fVec104[l163 as usize] = 0.0;
 		}
 		for l164 in 0..2 {
-			self.fRec16[l164 as usize] = 0.0;
+			self.fRec813[l164 as usize] = 0.0;
 		}
-		for l165 in 0..2 {
-			self.fRec18[l165 as usize] = 0.0;
+		for l165 in 0..3 {
+			self.fRec12[l165 as usize] = 0.0;
 		}
-		for l166 in 0..2 {
-			self.fRec21[l166 as usize] = 0.0;
+		for l166 in 0..3 {
+			self.fRec13[l166 as usize] = 0.0;
 		}
-		for l167 in 0..2 {
-			self.fRec23[l167 as usize] = 0.0;
+		for l167 in 0..3 {
+			self.fRec14[l167 as usize] = 0.0;
 		}
 		for l168 in 0..2 {
-			self.fRec24[l168 as usize] = 0.0;
+			self.fRec16[l168 as usize] = 0.0;
 		}
 		for l169 in 0..2 {
-			self.fRec25[l169 as usize] = 0.0;
+			self.fRec18[l169 as usize] = 0.0;
 		}
 		for l170 in 0..2 {
-			self.fRec26[l170 as usize] = 0.0;
+			self.fRec21[l170 as usize] = 0.0;
 		}
-		for l171 in 0..3 {
-			self.fRec29[l171 as usize] = 0.0;
+		for l171 in 0..2 {
+			self.fRec23[l171 as usize] = 0.0;
 		}
-		for l172 in 0..3 {
-			self.fRec30[l172 as usize] = 0.0;
+		for l172 in 0..2 {
+			self.fRec24[l172 as usize] = 0.0;
 		}
-		for l173 in 0..3 {
-			self.fRec31[l173 as usize] = 0.0;
+		for l173 in 0..2 {
+			self.fRec25[l173 as usize] = 0.0;
 		}
 		for l174 in 0..2 {
-			self.fRec33[l174 as usize] = 0.0;
+			self.fRec26[l174 as usize] = 0.0;
 		}
-		for l175 in 0..2 {
-			self.fRec35[l175 as usize] = 0.0;
+		for l175 in 0..3 {
+			self.fRec29[l175 as usize] = 0.0;
 		}
-		for l176 in 0..2 {
-			self.fRec38[l176 as usize] = 0.0;
+		for l176 in 0..3 {
+			self.fRec30[l176 as usize] = 0.0;
 		}
-		for l177 in 0..2 {
-			self.fRec40[l177 as usize] = 0.0;
+		for l177 in 0..3 {
+			self.fRec31[l177 as usize] = 0.0;
 		}
 		for l178 in 0..2 {
-			self.fRec41[l178 as usize] = 0.0;
+			self.fRec33[l178 as usize] = 0.0;
 		}
 		for l179 in 0..2 {
-			self.fRec42[l179 as usize] = 0.0;
+			self.fRec35[l179 as usize] = 0.0;
 		}
 		for l180 in 0..2 {
-			self.fRec43[l180 as usize] = 0.0;
+			self.fRec38[l180 as usize] = 0.0;
 		}
-		for l181 in 0..3 {
-			self.fRec44[l181 as usize] = 0.0;
+		for l181 in 0..2 {
+			self.fRec40[l181 as usize] = 0.0;
 		}
-		for l182 in 0..3 {
-			self.fRec45[l182 as usize] = 0.0;
+		for l182 in 0..2 {
+			self.fRec41[l182 as usize] = 0.0;
 		}
 		for l183 in 0..2 {
-			self.fRec46[l183 as usize] = 0.0;
+			self.fRec42[l183 as usize] = 0.0;
 		}
 		for l184 in 0..2 {
-			self.fRec48[l184 as usize] = 0.0;
+			self.fRec43[l184 as usize] = 0.0;
 		}
-		for l185 in 0..2 {
-			self.fRec49[l185 as usize] = 0.0;
+		for l185 in 0..3 {
+			self.fRec44[l185 as usize] = 0.0;
 		}
-		for l186 in 0..2 {
-			self.fRec50[l186 as usize] = 0.0;
+		for l186 in 0..3 {
+			self.fRec45[l186 as usize] = 0.0;
 		}
-		for l187 in 0..3 {
-			self.fRec52[l187 as usize] = 0.0;
+		for l187 in 0..2 {
+			self.fRec46[l187 as usize] = 0.0;
 		}
-		for l188 in 0..3 {
-			self.fRec53[l188 as usize] = 0.0;
+		for l188 in 0..2 {
+			self.fRec48[l188 as usize] = 0.0;
 		}
-		for l189 in 0..3 {
-			self.fRec54[l189 as usize] = 0.0;
+		for l189 in 0..2 {
+			self.fRec49[l189 as usize] = 0.0;
 		}
 		for l190 in 0..2 {
-			self.fRec56[l190 as usize] = 0.0;
+			self.fRec50[l190 as usize] = 0.0;
 		}
-		for l191 in 0..2 {
-			self.fRec58[l191 as usize] = 0.0;
+		for l191 in 0..3 {
+			self.fRec52[l191 as usize] = 0.0;
 		}
-		for l192 in 0..2 {
-			self.fRec61[l192 as usize] = 0.0;
+		for l192 in 0..3 {
+			self.fRec53[l192 as usize] = 0.0;
 		}
-		for l193 in 0..2 {
-			self.fRec63[l193 as usize] = 0.0;
+		for l193 in 0..3 {
+			self.fRec54[l193 as usize] = 0.0;
 		}
 		for l194 in 0..2 {
-			self.fRec64[l194 as usize] = 0.0;
+			self.fRec56[l194 as usize] = 0.0;
 		}
 		for l195 in 0..2 {
-			self.fRec65[l195 as usize] = 0.0;
+			self.fRec58[l195 as usize] = 0.0;
 		}
 		for l196 in 0..2 {
-			self.fRec66[l196 as usize] = 0.0;
+			self.fRec61[l196 as usize] = 0.0;
 		}
-		for l197 in 0..3 {
-			self.fRec67[l197 as usize] = 0.0;
+		for l197 in 0..2 {
+			self.fRec63[l197 as usize] = 0.0;
 		}
-		for l198 in 0..3 {
-			self.fRec68[l198 as usize] = 0.0;
+		for l198 in 0..2 {
+			self.fRec64[l198 as usize] = 0.0;
 		}
 		for l199 in 0..2 {
-			self.fRec69[l199 as usize] = 0.0;
+			self.fRec65[l199 as usize] = 0.0;
 		}
 		for l200 in 0..2 {
-			self.fRec71[l200 as usize] = 0.0;
+			self.fRec66[l200 as usize] = 0.0;
 		}
-		for l201 in 0..2 {
-			self.fRec72[l201 as usize] = 0.0;
+		for l201 in 0..3 {
+			self.fRec67[l201 as usize] = 0.0;
 		}
-		for l202 in 0..2 {
-			self.fRec73[l202 as usize] = 0.0;
+		for l202 in 0..3 {
+			self.fRec68[l202 as usize] = 0.0;
 		}
-		for l203 in 0..3 {
-			self.fRec75[l203 as usize] = 0.0;
+		for l203 in 0..2 {
+			self.fRec69[l203 as usize] = 0.0;
 		}
-		for l204 in 0..3 {
-			self.fRec76[l204 as usize] = 0.0;
+		for l204 in 0..2 {
+			self.fRec71[l204 as usize] = 0.0;
 		}
-		for l205 in 0..3 {
-			self.fRec77[l205 as usize] = 0.0;
+		for l205 in 0..2 {
+			self.fRec72[l205 as usize] = 0.0;
 		}
 		for l206 in 0..2 {
-			self.fRec79[l206 as usize] = 0.0;
+			self.fRec73[l206 as usize] = 0.0;
 		}
-		for l207 in 0..2 {
-			self.fRec81[l207 as usize] = 0.0;
+		for l207 in 0..3 {
+			self.fRec75[l207 as usize] = 0.0;
 		}
-		for l208 in 0..2 {
-			self.fRec84[l208 as usize] = 0.0;
+		for l208 in 0..3 {
+			self.fRec76[l208 as usize] = 0.0;
 		}
-		for l209 in 0..2 {
-			self.fRec86[l209 as usize] = 0.0;
+		for l209 in 0..3 {
+			self.fRec77[l209 as usize] = 0.0;
 		}
 		for l210 in 0..2 {
-			self.fRec87[l210 as usize] = 0.0;
+			self.fRec79[l210 as usize] = 0.0;
 		}
 		for l211 in 0..2 {
-			self.fRec88[l211 as usize] = 0.0;
+			self.fRec81[l211 as usize] = 0.0;
 		}
 		for l212 in 0..2 {
-			self.fRec89[l212 as usize] = 0.0;
+			self.fRec84[l212 as usize] = 0.0;
 		}
-		for l213 in 0..3 {
-			self.fRec90[l213 as usize] = 0.0;
+		for l213 in 0..2 {
+			self.fRec86[l213 as usize] = 0.0;
 		}
-		for l214 in 0..3 {
-			self.fRec91[l214 as usize] = 0.0;
+		for l214 in 0..2 {
+			self.fRec87[l214 as usize] = 0.0;
 		}
 		for l215 in 0..2 {
-			self.fRec92[l215 as usize] = 0.0;
+			self.fRec88[l215 as usize] = 0.0;
 		}
 		for l216 in 0..2 {
-			self.fRec94[l216 as usize] = 0.0;
+			self.fRec89[l216 as usize] = 0.0;
 		}
-		for l217 in 0..2 {
-			self.fRec95[l217 as usize] = 0.0;
+		for l217 in 0..3 {
+			self.fRec90[l217 as usize] = 0.0;
 		}
-		for l218 in 0..2 {
-			self.fRec96[l218 as usize] = 0.0;
+		for l218 in 0..3 {
+			self.fRec91[l218 as usize] = 0.0;
 		}
-		for l219 in 0..3 {
-			self.fRec98[l219 as usize] = 0.0;
+		for l219 in 0..2 {
+			self.fRec92[l219 as usize] = 0.0;
 		}
-		for l220 in 0..3 {
-			self.fRec99[l220 as usize] = 0.0;
+		for l220 in 0..2 {
+			self.fRec94[l220 as usize] = 0.0;
 		}
-		for l221 in 0..3 {
-			self.fRec100[l221 as usize] = 0.0;
+		for l221 in 0..2 {
+			self.fRec95[l221 as usize] = 0.0;
 		}
 		for l222 in 0..2 {
-			self.fRec102[l222 as usize] = 0.0;
+			self.fRec96[l222 as usize] = 0.0;
 		}
-		for l223 in 0..2 {
-			self.fRec104[l223 as usize] = 0.0;
+		for l223 in 0..3 {
+			self.fRec98[l223 as usize] = 0.0;
 		}
-		for l224 in 0..2 {
-			self.fRec107[l224 as usize] = 0.0;
+		for l224 in 0..3 {
+			self.fRec99[l224 as usize] = 0.0;
 		}
-		for l225 in 0..2 {
-			self.fRec109[l225 as usize] = 0.0;
+		for l225 in 0..3 {
+			self.fRec100[l225 as usize] = 0.0;
 		}
 		for l226 in 0..2 {
-			self.fRec110[l226 as usize] = 0.0;
+			self.fRec102[l226 as usize] = 0.0;
 		}
 		for l227 in 0..2 {
-			self.fRec111[l227 as usize] = 0.0;
+			self.fRec104[l227 as usize] = 0.0;
 		}
 		for l228 in 0..2 {
-			self.fRec112[l228 as usize] = 0.0;
+			self.fRec107[l228 as usize] = 0.0;
 		}
-		for l229 in 0..3 {
-			self.fRec113[l229 as usize] = 0.0;
+		for l229 in 0..2 {
+			self.fRec109[l229 as usize] = 0.0;
 		}
-		for l230 in 0..3 {
-			self.fRec114[l230 as usize] = 0.0;
+		for l230 in 0..2 {
+			self.fRec110[l230 as usize] = 0.0;
 		}
 		for l231 in 0..2 {
-			self.fRec115[l231 as usize] = 0.0;
+			self.fRec111[l231 as usize] = 0.0;
 		}
 		for l232 in 0..2 {
-			self.fRec117[l232 as usize] = 0.0;
+			self.fRec112[l232 as usize] = 0.0;
 		}
-		for l233 in 0..2 {
-			self.fRec118[l233 as usize] = 0.0;
+		for l233 in 0..3 {
+			self.fRec113[l233 as usize] = 0.0;
 		}
-		for l234 in 0..2 {
-			self.fRec119[l234 as usize] = 0.0;
+		for l234 in 0..3 {
+			self.fRec114[l234 as usize] = 0.0;
 		}
-		for l235 in 0..3 {
-			self.fRec121[l235 as usize] = 0.0;
+		for l235 in 0..2 {
+			self.fRec115[l235 as usize] = 0.0;
 		}
-		for l236 in 0..3 {
-			self.fRec122[l236 as usize] = 0.0;
+		for l236 in 0..2 {
+			self.fRec117[l236 as usize] = 0.0;
 		}
-		for l237 in 0..3 {
-			self.fRec123[l237 as usize] = 0.0;
+		for l237 in 0..2 {
+			self.fRec118[l237 as usize] = 0.0;
 		}
 		for l238 in 0..2 {
-			self.fRec125[l238 as usize] = 0.0;
+			self.fRec119[l238 as usize] = 0.0;
 		}
-		for l239 in 0..2 {
-			self.fRec127[l239 as usize] = 0.0;
+		for l239 in 0..3 {
+			self.fRec121[l239 as usize] = 0.0;
 		}
-		for l240 in 0..2 {
-			self.fRec130[l240 as usize] = 0.0;
+		for l240 in 0..3 {
+			self.fRec122[l240 as usize] = 0.0;
 		}
-		for l241 in 0..2 {
-			self.fRec132[l241 as usize] = 0.0;
+		for l241 in 0..3 {
+			self.fRec123[l241 as usize] = 0.0;
 		}
 		for l242 in 0..2 {
-			self.fRec133[l242 as usize] = 0.0;
+			self.fRec125[l242 as usize] = 0.0;
 		}
 		for l243 in 0..2 {
-			self.fRec134[l243 as usize] = 0.0;
+			self.fRec127[l243 as usize] = 0.0;
 		}
 		for l244 in 0..2 {
-			self.fRec135[l244 as usize] = 0.0;
+			self.fRec130[l244 as usize] = 0.0;
 		}
-		for l245 in 0..3 {
-			self.fRec136[l245 as usize] = 0.0;
+		for l245 in 0..2 {
+			self.fRec132[l245 as usize] = 0.0;
 		}
-		for l246 in 0..3 {
-			self.fRec137[l246 as usize] = 0.0;
+		for l246 in 0..2 {
+			self.fRec133[l246 as usize] = 0.0;
 		}
 		for l247 in 0..2 {
-			self.fRec138[l247 as usize] = 0.0;
+			self.fRec134[l247 as usize] = 0.0;
 		}
 		for l248 in 0..2 {
-			self.fRec140[l248 as usize] = 0.0;
+			self.fRec135[l248 as usize] = 0.0;
 		}
-		for l249 in 0..2 {
-			self.fRec141[l249 as usize] = 0.0;
+		for l249 in 0..3 {
+			self.fRec136[l249 as usize] = 0.0;
 		}
-		for l250 in 0..2 {
-			self.fRec142[l250 as usize] = 0.0;
+		for l250 in 0..3 {
+			self.fRec137[l250 as usize] = 0.0;
 		}
-		for l251 in 0..3 {
-			self.fRec144[l251 as usize] = 0.0;
+		for l251 in 0..2 {
+			self.fRec138[l251 as usize] = 0.0;
 		}
-		for l252 in 0..3 {
-			self.fRec145[l252 as usize] = 0.0;
+		for l252 in 0..2 {
+			self.fRec140[l252 as usize] = 0.0;
 		}
-		for l253 in 0..3 {
-			self.fRec146[l253 as usize] = 0.0;
+		for l253 in 0..2 {
+			self.fRec141[l253 as usize] = 0.0;
 		}
 		for l254 in 0..2 {
-			self.fRec148[l254 as usize] = 0.0;
+			self.fRec142[l254 as usize] = 0.0;
 		}
-		for l255 in 0..2 {
-			self.fRec150[l255 as usize] = 0.0;
+		for l255 in 0..3 {
+			self.fRec144[l255 as usize] = 0.0;
 		}
-		for l256 in 0..2 {
-			self.fRec153[l256 as usize] = 0.0;
+		for l256 in 0..3 {
+			self.fRec145[l256 as usize] = 0.0;
 		}
-		for l257 in 0..2 {
-			self.fRec155[l257 as usize] = 0.0;
+		for l257 in 0..3 {
+			self.fRec146[l257 as usize] = 0.0;
 		}
 		for l258 in 0..2 {
-			self.fRec156[l258 as usize] = 0.0;
+			self.fRec148[l258 as usize] = 0.0;
 		}
 		for l259 in 0..2 {
-			self.fRec157[l259 as usize] = 0.0;
+			self.fRec150[l259 as usize] = 0.0;
 		}
 		for l260 in 0..2 {
-			self.fRec158[l260 as usize] = 0.0;
+			self.fRec153[l260 as usize] = 0.0;
 		}
-		for l261 in 0..3 {
-			self.fRec159[l261 as usize] = 0.0;
+		for l261 in 0..2 {
+			self.fRec155[l261 as usize] = 0.0;
 		}
-		for l262 in 0..3 {
-			self.fRec160[l262 as usize] = 0.0;
+		for l262 in 0..2 {
+			self.fRec156[l262 as usize] = 0.0;
 		}
 		for l263 in 0..2 {
-			self.fRec161[l263 as usize] = 0.0;
+			self.fRec157[l263 as usize] = 0.0;
 		}
 		for l264 in 0..2 {
-			self.fRec163[l264 as usize] = 0.0;
+			self.fRec158[l264 as usize] = 0.0;
 		}
-		for l265 in 0..2 {
-			self.fRec164[l265 as usize] = 0.0;
+		for l265 in 0..3 {
+			self.fRec159[l265 as usize] = 0.0;
 		}
-		for l266 in 0..2 {
-			self.fRec165[l266 as usize] = 0.0;
+		for l266 in 0..3 {
+			self.fRec160[l266 as usize] = 0.0;
 		}
-		for l267 in 0..3 {
-			self.fRec167[l267 as usize] = 0.0;
+		for l267 in 0..2 {
+			self.fRec161[l267 as usize] = 0.0;
 		}
-		for l268 in 0..3 {
-			self.fRec168[l268 as usize] = 0.0;
+		for l268 in 0..2 {
+			self.fRec163[l268 as usize] = 0.0;
 		}
-		for l269 in 0..3 {
-			self.fRec169[l269 as usize] = 0.0;
+		for l269 in 0..2 {
+			self.fRec164[l269 as usize] = 0.0;
 		}
 		for l270 in 0..2 {
-			self.fRec171[l270 as usize] = 0.0;
+			self.fRec165[l270 as usize] = 0.0;
 		}
-		for l271 in 0..2 {
-			self.fRec173[l271 as usize] = 0.0;
+		for l271 in 0..3 {
+			self.fRec167[l271 as usize] = 0.0;
 		}
-		for l272 in 0..2 {
-			self.fRec176[l272 as usize] = 0.0;
+		for l272 in 0..3 {
+			self.fRec168[l272 as usize] = 0.0;
 		}
-		for l273 in 0..2 {
-			self.fRec178[l273 as usize] = 0.0;
+		for l273 in 0..3 {
+			self.fRec169[l273 as usize] = 0.0;
 		}
 		for l274 in 0..2 {
-			self.fRec179[l274 as usize] = 0.0;
+			self.fRec171[l274 as usize] = 0.0;
 		}
 		for l275 in 0..2 {
-			self.fRec180[l275 as usize] = 0.0;
+			self.fRec173[l275 as usize] = 0.0;
 		}
 		for l276 in 0..2 {
-			self.fRec181[l276 as usize] = 0.0;
+			self.fRec176[l276 as usize] = 0.0;
 		}
-		for l277 in 0..3 {
-			self.fRec182[l277 as usize] = 0.0;
+		for l277 in 0..2 {
+			self.fRec178[l277 as usize] = 0.0;
 		}
-		for l278 in 0..3 {
-			self.fRec183[l278 as usize] = 0.0;
+		for l278 in 0..2 {
+			self.fRec179[l278 as usize] = 0.0;
 		}
 		for l279 in 0..2 {
-			self.fRec184[l279 as usize] = 0.0;
+			self.fRec180[l279 as usize] = 0.0;
 		}
 		for l280 in 0..2 {
-			self.fRec186[l280 as usize] = 0.0;
+			self.fRec181[l280 as usize] = 0.0;
 		}
-		for l281 in 0..2 {
-			self.fRec187[l281 as usize] = 0.0;
+		for l281 in 0..3 {
+			self.fRec182[l281 as usize] = 0.0;
 		}
-		for l282 in 0..2 {
-			self.fRec188[l282 as usize] = 0.0;
+		for l282 in 0..3 {
+			self.fRec183[l282 as usize] = 0.0;
 		}
-		for l283 in 0..3 {
-			self.fRec190[l283 as usize] = 0.0;
+		for l283 in 0..2 {
+			self.fRec184[l283 as usize] = 0.0;
 		}
-		for l284 in 0..3 {
-			self.fRec191[l284 as usize] = 0.0;
+		for l284 in 0..2 {
+			self.fRec186[l284 as usize] = 0.0;
 		}
-		for l285 in 0..3 {
-			self.fRec192[l285 as usize] = 0.0;
+		for l285 in 0..2 {
+			self.fRec187[l285 as usize] = 0.0;
 		}
 		for l286 in 0..2 {
-			self.fRec194[l286 as usize] = 0.0;
+			self.fRec188[l286 as usize] = 0.0;
 		}
-		for l287 in 0..2 {
-			self.fRec196[l287 as usize] = 0.0;
+		for l287 in 0..3 {
+			self.fRec190[l287 as usize] = 0.0;
 		}
-		for l288 in 0..2 {
-			self.fRec199[l288 as usize] = 0.0;
+		for l288 in 0..3 {
+			self.fRec191[l288 as usize] = 0.0;
 		}
-		for l289 in 0..2 {
-			self.fRec201[l289 as usize] = 0.0;
+		for l289 in 0..3 {
+			self.fRec192[l289 as usize] = 0.0;
 		}
 		for l290 in 0..2 {
-			self.fRec202[l290 as usize] = 0.0;
+			self.fRec194[l290 as usize] = 0.0;
 		}
 		for l291 in 0..2 {
-			self.fRec203[l291 as usize] = 0.0;
+			self.fRec196[l291 as usize] = 0.0;
 		}
 		for l292 in 0..2 {
-			self.fRec204[l292 as usize] = 0.0;
+			self.fRec199[l292 as usize] = 0.0;
 		}
-		for l293 in 0..3 {
-			self.fRec205[l293 as usize] = 0.0;
+		for l293 in 0..2 {
+			self.fRec201[l293 as usize] = 0.0;
 		}
-		for l294 in 0..3 {
-			self.fRec206[l294 as usize] = 0.0;
+		for l294 in 0..2 {
+			self.fRec202[l294 as usize] = 0.0;
 		}
 		for l295 in 0..2 {
-			self.fRec207[l295 as usize] = 0.0;
+			self.fRec203[l295 as usize] = 0.0;
 		}
 		for l296 in 0..2 {
-			self.fRec209[l296 as usize] = 0.0;
+			self.fRec204[l296 as usize] = 0.0;
 		}
-		for l297 in 0..2 {
-			self.fRec210[l297 as usize] = 0.0;
+		for l297 in 0..3 {
+			self.fRec205[l297 as usize] = 0.0;
 		}
-		for l298 in 0..2 {
-			self.fRec211[l298 as usize] = 0.0;
+		for l298 in 0..3 {
+			self.fRec206[l298 as usize] = 0.0;
 		}
-		for l299 in 0..3 {
-			self.fRec213[l299 as usize] = 0.0;
+		for l299 in 0..2 {
+			self.fRec207[l299 as usize] = 0.0;
 		}
-		for l300 in 0..3 {
-			self.fRec214[l300 as usize] = 0.0;
+		for l300 in 0..2 {
+			self.fRec209[l300 as usize] = 0.0;
 		}
-		for l301 in 0..3 {
-			self.fRec215[l301 as usize] = 0.0;
+		for l301 in 0..2 {
+			self.fRec210[l301 as usize] = 0.0;
 		}
 		for l302 in 0..2 {
-			self.fRec217[l302 as usize] = 0.0;
+			self.fRec211[l302 as usize] = 0.0;
 		}
-		for l303 in 0..2 {
-			self.fRec219[l303 as usize] = 0.0;
+		for l303 in 0..3 {
+			self.fRec213[l303 as usize] = 0.0;
 		}
-		for l304 in 0..2 {
-			self.fRec222[l304 as usize] = 0.0;
+		for l304 in 0..3 {
+			self.fRec214[l304 as usize] = 0.0;
 		}
-		for l305 in 0..2 {
-			self.fRec224[l305 as usize] = 0.0;
+		for l305 in 0..3 {
+			self.fRec215[l305 as usize] = 0.0;
 		}
 		for l306 in 0..2 {
-			self.fRec225[l306 as usize] = 0.0;
+			self.fRec217[l306 as usize] = 0.0;
 		}
 		for l307 in 0..2 {
-			self.fRec226[l307 as usize] = 0.0;
+			self.fRec219[l307 as usize] = 0.0;
 		}
 		for l308 in 0..2 {
-			self.fRec227[l308 as usize] = 0.0;
+			self.fRec222[l308 as usize] = 0.0;
 		}
-		for l309 in 0..3 {
-			self.fRec228[l309 as usize] = 0.0;
+		for l309 in 0..2 {
+			self.fRec224[l309 as usize] = 0.0;
 		}
-		for l310 in 0..3 {
-			self.fRec229[l310 as usize] = 0.0;
+		for l310 in 0..2 {
+			self.fRec225[l310 as usize] = 0.0;
 		}
 		for l311 in 0..2 {
-			self.fRec230[l311 as usize] = 0.0;
+			self.fRec226[l311 as usize] = 0.0;
 		}
 		for l312 in 0..2 {
-			self.fRec232[l312 as usize] = 0.0;
+			self.fRec227[l312 as usize] = 0.0;
 		}
-		for l313 in 0..2 {
-			self.fRec233[l313 as usize] = 0.0;
+		for l313 in 0..3 {
+			self.fRec228[l313 as usize] = 0.0;
 		}
-		for l314 in 0..2 {
-			self.fRec234[l314 as usize] = 0.0;
+		for l314 in 0..3 {
+			self.fRec229[l314 as usize] = 0.0;
 		}
-		for l315 in 0..3 {
-			self.fRec236[l315 as usize] = 0.0;
+		for l315 in 0..2 {
+			self.fRec230[l315 as usize] = 0.0;
 		}
-		for l316 in 0..3 {
-			self.fRec237[l316 as usize] = 0.0;
+		for l316 in 0..2 {
+			self.fRec232[l316 as usize] = 0.0;
 		}
-		for l317 in 0..3 {
-			self.fRec238[l317 as usize] = 0.0;
+		for l317 in 0..2 {
+			self.fRec233[l317 as usize] = 0.0;
 		}
 		for l318 in 0..2 {
-			self.fRec240[l318 as usize] = 0.0;
+			self.fRec234[l318 as usize] = 0.0;
 		}
-		for l319 in 0..2 {
-			self.fRec242[l319 as usize] = 0.0;
+		for l319 in 0..3 {
+			self.fRec236[l319 as usize] = 0.0;
 		}
-		for l320 in 0..2 {
-			self.fRec245[l320 as usize] = 0.0;
+		for l320 in 0..3 {
+			self.fRec237[l320 as usize] = 0.0;
 		}
-		for l321 in 0..2 {
-			self.fRec247[l321 as usize] = 0.0;
+		for l321 in 0..3 {
+			self.fRec238[l321 as usize] = 0.0;
 		}
 		for l322 in 0..2 {
-			self.fRec248[l322 as usize] = 0.0;
+			self.fRec240[l322 as usize] = 0.0;
 		}
 		for l323 in 0..2 {
-			self.fRec249[l323 as usize] = 0.0;
+			self.fRec242[l323 as usize] = 0.0;
 		}
 		for l324 in 0..2 {
-			self.fRec250[l324 as usize] = 0.0;
+			self.fRec245[l324 as usize] = 0.0;
 		}
-		for l325 in 0..3 {
-			self.fRec251[l325 as usize] = 0.0;
+		for l325 in 0..2 {
+			self.fRec247[l325 as usize] = 0.0;
 		}
-		for l326 in 0..3 {
-			self.fRec252[l326 as usize] = 0.0;
+		for l326 in 0..2 {
+			self.fRec248[l326 as usize] = 0.0;
 		}
 		for l327 in 0..2 {
-			self.fRec253[l327 as usize] = 0.0;
+			self.fRec249[l327 as usize] = 0.0;
 		}
 		for l328 in 0..2 {
-			self.fRec255[l328 as usize] = 0.0;
+			self.fRec250[l328 as usize] = 0.0;
 		}
-		for l329 in 0..2 {
-			self.fRec256[l329 as usize] = 0.0;
+		for l329 in 0..3 {
+			self.fRec251[l329 as usize] = 0.0;
 		}
-		for l330 in 0..2 {
-			self.fRec257[l330 as usize] = 0.0;
+		for l330 in 0..3 {
+			self.fRec252[l330 as usize] = 0.0;
 		}
-		for l331 in 0..3 {
-			self.fRec259[l331 as usize] = 0.0;
+		for l331 in 0..2 {
+			self.fRec253[l331 as usize] = 0.0;
 		}
-		for l332 in 0..3 {
-			self.fRec260[l332 as usize] = 0.0;
+		for l332 in 0..2 {
+			self.fRec255[l332 as usize] = 0.0;
 		}
-		for l333 in 0..3 {
-			self.fRec261[l333 as usize] = 0.0;
+		for l333 in 0..2 {
+			self.fRec256[l333 as usize] = 0.0;
 		}
 		for l334 in 0..2 {
-			self.fRec263[l334 as usize] = 0.0;
+			self.fRec257[l334 as usize] = 0.0;
 		}
-		for l335 in 0..2 {
-			self.fRec265[l335 as usize] = 0.0;
+		for l335 in 0..3 {
+			self.fRec259[l335 as usize] = 0.0;
 		}
-		for l336 in 0..2 {
-			self.fRec268[l336 as usize] = 0.0;
+		for l336 in 0..3 {
+			self.fRec260[l336 as usize] = 0.0;
 		}
-		for l337 in 0..2 {
-			self.fRec270[l337 as usize] = 0.0;
+		for l337 in 0..3 {
+			self.fRec261[l337 as usize] = 0.0;
 		}
 		for l338 in 0..2 {
-			self.fRec271[l338 as usize] = 0.0;
+			self.fRec263[l338 as usize] = 0.0;
 		}
 		for l339 in 0..2 {
-			self.fRec272[l339 as usize] = 0.0;
+			self.fRec265[l339 as usize] = 0.0;
 		}
 		for l340 in 0..2 {
-			self.fRec273[l340 as usize] = 0.0;
+			self.fRec268[l340 as usize] = 0.0;
 		}
-		for l341 in 0..3 {
-			self.fRec274[l341 as usize] = 0.0;
+		for l341 in 0..2 {
+			self.fRec270[l341 as usize] = 0.0;
 		}
-		for l342 in 0..3 {
-			self.fRec275[l342 as usize] = 0.0;
+		for l342 in 0..2 {
+			self.fRec271[l342 as usize] = 0.0;
 		}
 		for l343 in 0..2 {
-			self.fRec276[l343 as usize] = 0.0;
+			self.fRec272[l343 as usize] = 0.0;
 		}
 		for l344 in 0..2 {
-			self.fRec278[l344 as usize] = 0.0;
+			self.fRec273[l344 as usize] = 0.0;
 		}
-		for l345 in 0..2 {
-			self.fRec279[l345 as usize] = 0.0;
+		for l345 in 0..3 {
+			self.fRec274[l345 as usize] = 0.0;
 		}
-		for l346 in 0..2 {
-			self.fRec280[l346 as usize] = 0.0;
+		for l346 in 0..3 {
+			self.fRec275[l346 as usize] = 0.0;
 		}
-		for l347 in 0..3 {
-			self.fRec282[l347 as usize] = 0.0;
+		for l347 in 0..2 {
+			self.fRec276[l347 as usize] = 0.0;
 		}
-		for l348 in 0..3 {
-			self.fRec283[l348 as usize] = 0.0;
+		for l348 in 0..2 {
+			self.fRec278[l348 as usize] = 0.0;
 		}
-		for l349 in 0..3 {
-			self.fRec284[l349 as usize] = 0.0;
+		for l349 in 0..2 {
+			self.fRec279[l349 as usize] = 0.0;
 		}
 		for l350 in 0..2 {
-			self.fRec286[l350 as usize] = 0.0;
+			self.fRec280[l350 as usize] = 0.0;
 		}
-		for l351 in 0..2 {
-			self.fRec288[l351 as usize] = 0.0;
+		for l351 in 0..3 {
+			self.fRec282[l351 as usize] = 0.0;
 		}
-		for l352 in 0..2 {
-			self.fRec291[l352 as usize] = 0.0;
+		for l352 in 0..3 {
+			self.fRec283[l352 as usize] = 0.0;
 		}
-		for l353 in 0..2 {
-			self.fRec293[l353 as usize] = 0.0;
+		for l353 in 0..3 {
+			self.fRec284[l353 as usize] = 0.0;
 		}
 		for l354 in 0..2 {
-			self.fRec294[l354 as usize] = 0.0;
+			self.fRec286[l354 as usize] = 0.0;
 		}
 		for l355 in 0..2 {
-			self.fRec295[l355 as usize] = 0.0;
+			self.fRec288[l355 as usize] = 0.0;
 		}
 		for l356 in 0..2 {
-			self.fRec296[l356 as usize] = 0.0;
+			self.fRec291[l356 as usize] = 0.0;
 		}
-		for l357 in 0..3 {
-			self.fRec297[l357 as usize] = 0.0;
+		for l357 in 0..2 {
+			self.fRec293[l357 as usize] = 0.0;
 		}
-		for l358 in 0..3 {
-			self.fRec298[l358 as usize] = 0.0;
+		for l358 in 0..2 {
+			self.fRec294[l358 as usize] = 0.0;
 		}
 		for l359 in 0..2 {
-			self.fRec299[l359 as usize] = 0.0;
+			self.fRec295[l359 as usize] = 0.0;
 		}
 		for l360 in 0..2 {
-			self.fRec301[l360 as usize] = 0.0;
+			self.fRec296[l360 as usize] = 0.0;
 		}
-		for l361 in 0..2 {
-			self.fRec302[l361 as usize] = 0.0;
+		for l361 in 0..3 {
+			self.fRec297[l361 as usize] = 0.0;
 		}
-		for l362 in 0..2 {
-			self.fRec303[l362 as usize] = 0.0;
+		for l362 in 0..3 {
+			self.fRec298[l362 as usize] = 0.0;
 		}
-		for l363 in 0..3 {
-			self.fRec305[l363 as usize] = 0.0;
+		for l363 in 0..2 {
+			self.fRec299[l363 as usize] = 0.0;
 		}
-		for l364 in 0..3 {
-			self.fRec306[l364 as usize] = 0.0;
+		for l364 in 0..2 {
+			self.fRec301[l364 as usize] = 0.0;
 		}
-		for l365 in 0..3 {
-			self.fRec307[l365 as usize] = 0.0;
+		for l365 in 0..2 {
+			self.fRec302[l365 as usize] = 0.0;
 		}
 		for l366 in 0..2 {
-			self.fRec309[l366 as usize] = 0.0;
+			self.fRec303[l366 as usize] = 0.0;
 		}
-		for l367 in 0..2 {
-			self.fRec311[l367 as usize] = 0.0;
+		for l367 in 0..3 {
+			self.fRec305[l367 as usize] = 0.0;
 		}
-		for l368 in 0..2 {
-			self.fRec314[l368 as usize] = 0.0;
+		for l368 in 0..3 {
+			self.fRec306[l368 as usize] = 0.0;
 		}
-		for l369 in 0..2 {
-			self.fRec316[l369 as usize] = 0.0;
+		for l369 in 0..3 {
+			self.fRec307[l369 as usize] = 0.0;
 		}
 		for l370 in 0..2 {
-			self.fRec317[l370 as usize] = 0.0;
+			self.fRec309[l370 as usize] = 0.0;
 		}
 		for l371 in 0..2 {
-			self.fRec318[l371 as usize] = 0.0;
+			self.fRec311[l371 as usize] = 0.0;
 		}
 		for l372 in 0..2 {
-			self.fRec319[l372 as usize] = 0.0;
+			self.fRec314[l372 as usize] = 0.0;
 		}
-		for l373 in 0..3 {
-			self.fRec320[l373 as usize] = 0.0;
+		for l373 in 0..2 {
+			self.fRec316[l373 as usize] = 0.0;
 		}
-		for l374 in 0..3 {
-			self.fRec321[l374 as usize] = 0.0;
+		for l374 in 0..2 {
+			self.fRec317[l374 as usize] = 0.0;
 		}
 		for l375 in 0..2 {
-			self.fRec322[l375 as usize] = 0.0;
+			self.fRec318[l375 as usize] = 0.0;
 		}
 		for l376 in 0..2 {
-			self.fRec324[l376 as usize] = 0.0;
+			self.fRec319[l376 as usize] = 0.0;
 		}
-		for l377 in 0..2 {
-			self.fRec325[l377 as usize] = 0.0;
+		for l377 in 0..3 {
+			self.fRec320[l377 as usize] = 0.0;
 		}
-		for l378 in 0..2 {
-			self.fRec326[l378 as usize] = 0.0;
+		for l378 in 0..3 {
+			self.fRec321[l378 as usize] = 0.0;
 		}
 		for l379 in 0..2 {
-			self.fRec327[l379 as usize] = 0.0;
+			self.fRec322[l379 as usize] = 0.0;
 		}
-		for l380 in 0..3 {
-			self.fRec328[l380 as usize] = 0.0;
+		for l380 in 0..2 {
+			self.fRec324[l380 as usize] = 0.0;
 		}
-		for l381 in 0..3 {
-			self.fRec329[l381 as usize] = 0.0;
+		for l381 in 0..2 {
+			self.fRec325[l381 as usize] = 0.0;
 		}
 		for l382 in 0..2 {
-			self.fRec330[l382 as usize] = 0.0;
+			self.fRec326[l382 as usize] = 0.0;
 		}
 		for l383 in 0..2 {
-			self.fRec332[l383 as usize] = 0.0;
+			self.fRec327[l383 as usize] = 0.0;
 		}
-		for l384 in 0..2 {
-			self.fRec333[l384 as usize] = 0.0;
+		for l384 in 0..3 {
+			self.fRec328[l384 as usize] = 0.0;
 		}
-		for l385 in 0..2 {
-			self.fRec334[l385 as usize] = 0.0;
+		for l385 in 0..3 {
+			self.fRec329[l385 as usize] = 0.0;
 		}
 		for l386 in 0..2 {
-			self.fRec335[l386 as usize] = 0.0;
+			self.fRec330[l386 as usize] = 0.0;
 		}
 		for l387 in 0..2 {
-			self.fRec337[l387 as usize] = 0.0;
+			self.fRec332[l387 as usize] = 0.0;
 		}
 		for l388 in 0..2 {
-			self.fRec339[l388 as usize] = 0.0;
+			self.fRec333[l388 as usize] = 0.0;
 		}
 		for l389 in 0..2 {
-			self.fRec342[l389 as usize] = 0.0;
+			self.fRec334[l389 as usize] = 0.0;
 		}
 		for l390 in 0..2 {
-			self.fRec344[l390 as usize] = 0.0;
+			self.fRec335[l390 as usize] = 0.0;
 		}
 		for l391 in 0..2 {
-			self.fRec347[l391 as usize] = 0.0;
+			self.fRec337[l391 as usize] = 0.0;
 		}
 		for l392 in 0..2 {
-			self.fRec349[l392 as usize] = 0.0;
+			self.fRec339[l392 as usize] = 0.0;
 		}
 		for l393 in 0..2 {
-			self.fRec352[l393 as usize] = 0.0;
+			self.fRec342[l393 as usize] = 0.0;
 		}
 		for l394 in 0..2 {
-			self.fRec354[l394 as usize] = 0.0;
+			self.fRec344[l394 as usize] = 0.0;
 		}
 		for l395 in 0..2 {
-			self.fRec357[l395 as usize] = 0.0;
+			self.fRec347[l395 as usize] = 0.0;
 		}
 		for l396 in 0..2 {
-			self.fRec359[l396 as usize] = 0.0;
+			self.fRec349[l396 as usize] = 0.0;
 		}
 		for l397 in 0..2 {
-			self.fRec362[l397 as usize] = 0.0;
+			self.fRec352[l397 as usize] = 0.0;
 		}
 		for l398 in 0..2 {
-			self.fRec364[l398 as usize] = 0.0;
+			self.fRec354[l398 as usize] = 0.0;
 		}
 		for l399 in 0..2 {
-			self.fRec367[l399 as usize] = 0.0;
+			self.fRec357[l399 as usize] = 0.0;
 		}
 		for l400 in 0..2 {
-			self.fRec369[l400 as usize] = 0.0;
+			self.fRec359[l400 as usize] = 0.0;
 		}
 		for l401 in 0..2 {
-			self.fRec372[l401 as usize] = 0.0;
+			self.fRec362[l401 as usize] = 0.0;
 		}
 		for l402 in 0..2 {
-			self.fRec374[l402 as usize] = 0.0;
+			self.fRec364[l402 as usize] = 0.0;
 		}
 		for l403 in 0..2 {
-			self.fRec377[l403 as usize] = 0.0;
+			self.fRec367[l403 as usize] = 0.0;
 		}
 		for l404 in 0..2 {
-			self.fRec379[l404 as usize] = 0.0;
+			self.fRec369[l404 as usize] = 0.0;
 		}
 		for l405 in 0..2 {
-			self.fRec382[l405 as usize] = 0.0;
+			self.fRec372[l405 as usize] = 0.0;
 		}
 		for l406 in 0..2 {
-			self.fRec384[l406 as usize] = 0.0;
+			self.fRec374[l406 as usize] = 0.0;
 		}
 		for l407 in 0..2 {
-			self.fRec387[l407 as usize] = 0.0;
+			self.fRec377[l407 as usize] = 0.0;
 		}
 		for l408 in 0..2 {
-			self.fRec389[l408 as usize] = 0.0;
+			self.fRec379[l408 as usize] = 0.0;
 		}
 		for l409 in 0..2 {
-			self.fRec392[l409 as usize] = 0.0;
+			self.fRec382[l409 as usize] = 0.0;
 		}
 		for l410 in 0..2 {
-			self.fRec394[l410 as usize] = 0.0;
+			self.fRec384[l410 as usize] = 0.0;
 		}
 		for l411 in 0..2 {
-			self.fRec397[l411 as usize] = 0.0;
+			self.fRec387[l411 as usize] = 0.0;
 		}
 		for l412 in 0..2 {
-			self.fRec399[l412 as usize] = 0.0;
+			self.fRec389[l412 as usize] = 0.0;
 		}
 		for l413 in 0..2 {
-			self.fRec402[l413 as usize] = 0.0;
+			self.fRec392[l413 as usize] = 0.0;
 		}
 		for l414 in 0..2 {
-			self.fRec404[l414 as usize] = 0.0;
+			self.fRec394[l414 as usize] = 0.0;
 		}
 		for l415 in 0..2 {
-			self.fRec407[l415 as usize] = 0.0;
+			self.fRec397[l415 as usize] = 0.0;
 		}
 		for l416 in 0..2 {
-			self.fRec409[l416 as usize] = 0.0;
+			self.fRec399[l416 as usize] = 0.0;
 		}
 		for l417 in 0..2 {
-			self.fRec412[l417 as usize] = 0.0;
+			self.fRec402[l417 as usize] = 0.0;
 		}
 		for l418 in 0..2 {
-			self.fRec414[l418 as usize] = 0.0;
+			self.fRec404[l418 as usize] = 0.0;
 		}
 		for l419 in 0..2 {
-			self.fRec417[l419 as usize] = 0.0;
+			self.fRec407[l419 as usize] = 0.0;
 		}
 		for l420 in 0..2 {
-			self.fRec419[l420 as usize] = 0.0;
+			self.fRec409[l420 as usize] = 0.0;
 		}
 		for l421 in 0..2 {
-			self.fRec422[l421 as usize] = 0.0;
+			self.fRec412[l421 as usize] = 0.0;
 		}
 		for l422 in 0..2 {
-			self.fRec424[l422 as usize] = 0.0;
+			self.fRec414[l422 as usize] = 0.0;
 		}
 		for l423 in 0..2 {
-			self.fRec427[l423 as usize] = 0.0;
+			self.fRec417[l423 as usize] = 0.0;
 		}
 		for l424 in 0..2 {
-			self.fRec429[l424 as usize] = 0.0;
+			self.fRec419[l424 as usize] = 0.0;
 		}
 		for l425 in 0..2 {
-			self.fRec432[l425 as usize] = 0.0;
+			self.fRec422[l425 as usize] = 0.0;
 		}
 		for l426 in 0..2 {
-			self.fRec434[l426 as usize] = 0.0;
+			self.fRec424[l426 as usize] = 0.0;
 		}
 		for l427 in 0..2 {
-			self.fRec437[l427 as usize] = 0.0;
+			self.fRec427[l427 as usize] = 0.0;
 		}
 		for l428 in 0..2 {
-			self.fRec439[l428 as usize] = 0.0;
+			self.fRec429[l428 as usize] = 0.0;
 		}
 		for l429 in 0..2 {
-			self.fRec442[l429 as usize] = 0.0;
+			self.fRec432[l429 as usize] = 0.0;
 		}
 		for l430 in 0..2 {
-			self.fRec444[l430 as usize] = 0.0;
+			self.fRec434[l430 as usize] = 0.0;
 		}
 		for l431 in 0..2 {
-			self.fRec447[l431 as usize] = 0.0;
+			self.fRec437[l431 as usize] = 0.0;
 		}
 		for l432 in 0..2 {
-			self.fRec449[l432 as usize] = 0.0;
+			self.fRec439[l432 as usize] = 0.0;
 		}
 		for l433 in 0..2 {
-			self.fRec452[l433 as usize] = 0.0;
+			self.fRec442[l433 as usize] = 0.0;
 		}
 		for l434 in 0..2 {
-			self.fRec454[l434 as usize] = 0.0;
+			self.fRec444[l434 as usize] = 0.0;
 		}
 		for l435 in 0..2 {
-			self.fRec457[l435 as usize] = 0.0;
+			self.fRec447[l435 as usize] = 0.0;
 		}
 		for l436 in 0..2 {
-			self.fRec459[l436 as usize] = 0.0;
+			self.fRec449[l436 as usize] = 0.0;
 		}
 		for l437 in 0..2 {
-			self.fRec462[l437 as usize] = 0.0;
+			self.fRec452[l437 as usize] = 0.0;
 		}
 		for l438 in 0..2 {
-			self.fRec464[l438 as usize] = 0.0;
+			self.fRec454[l438 as usize] = 0.0;
 		}
 		for l439 in 0..2 {
-			self.fRec467[l439 as usize] = 0.0;
+			self.fRec457[l439 as usize] = 0.0;
 		}
 		for l440 in 0..2 {
-			self.fRec469[l440 as usize] = 0.0;
+			self.fRec459[l440 as usize] = 0.0;
 		}
 		for l441 in 0..2 {
-			self.fRec472[l441 as usize] = 0.0;
+			self.fRec462[l441 as usize] = 0.0;
 		}
 		for l442 in 0..2 {
-			self.fRec474[l442 as usize] = 0.0;
+			self.fRec464[l442 as usize] = 0.0;
 		}
 		for l443 in 0..2 {
-			self.fRec477[l443 as usize] = 0.0;
+			self.fRec467[l443 as usize] = 0.0;
 		}
 		for l444 in 0..2 {
-			self.fRec479[l444 as usize] = 0.0;
+			self.fRec469[l444 as usize] = 0.0;
 		}
 		for l445 in 0..2 {
-			self.fRec482[l445 as usize] = 0.0;
+			self.fRec472[l445 as usize] = 0.0;
 		}
 		for l446 in 0..2 {
-			self.fRec484[l446 as usize] = 0.0;
+			self.fRec474[l446 as usize] = 0.0;
 		}
 		for l447 in 0..2 {
-			self.fRec487[l447 as usize] = 0.0;
+			self.fRec477[l447 as usize] = 0.0;
 		}
 		for l448 in 0..2 {
-			self.fRec489[l448 as usize] = 0.0;
+			self.fRec479[l448 as usize] = 0.0;
 		}
 		for l449 in 0..2 {
-			self.fRec492[l449 as usize] = 0.0;
+			self.fRec482[l449 as usize] = 0.0;
 		}
 		for l450 in 0..2 {
-			self.fRec494[l450 as usize] = 0.0;
+			self.fRec484[l450 as usize] = 0.0;
 		}
 		for l451 in 0..2 {
-			self.fRec497[l451 as usize] = 0.0;
+			self.fRec487[l451 as usize] = 0.0;
 		}
 		for l452 in 0..2 {
-			self.fRec499[l452 as usize] = 0.0;
+			self.fRec489[l452 as usize] = 0.0;
 		}
 		for l453 in 0..2 {
-			self.fRec502[l453 as usize] = 0.0;
+			self.fRec492[l453 as usize] = 0.0;
 		}
 		for l454 in 0..2 {
-			self.fRec504[l454 as usize] = 0.0;
+			self.fRec494[l454 as usize] = 0.0;
 		}
 		for l455 in 0..2 {
-			self.fRec507[l455 as usize] = 0.0;
+			self.fRec497[l455 as usize] = 0.0;
 		}
 		for l456 in 0..2 {
-			self.fRec509[l456 as usize] = 0.0;
+			self.fRec499[l456 as usize] = 0.0;
 		}
 		for l457 in 0..2 {
-			self.fRec512[l457 as usize] = 0.0;
+			self.fRec502[l457 as usize] = 0.0;
 		}
 		for l458 in 0..2 {
-			self.fRec514[l458 as usize] = 0.0;
+			self.fRec504[l458 as usize] = 0.0;
 		}
 		for l459 in 0..2 {
-			self.fRec517[l459 as usize] = 0.0;
+			self.fRec507[l459 as usize] = 0.0;
 		}
 		for l460 in 0..2 {
-			self.fRec519[l460 as usize] = 0.0;
+			self.fRec509[l460 as usize] = 0.0;
 		}
 		for l461 in 0..2 {
-			self.fRec522[l461 as usize] = 0.0;
+			self.fRec512[l461 as usize] = 0.0;
 		}
 		for l462 in 0..2 {
-			self.fRec524[l462 as usize] = 0.0;
+			self.fRec514[l462 as usize] = 0.0;
 		}
 		for l463 in 0..2 {
-			self.fRec527[l463 as usize] = 0.0;
+			self.fRec517[l463 as usize] = 0.0;
 		}
 		for l464 in 0..2 {
-			self.fRec529[l464 as usize] = 0.0;
+			self.fRec519[l464 as usize] = 0.0;
 		}
 		for l465 in 0..2 {
-			self.fRec532[l465 as usize] = 0.0;
+			self.fRec522[l465 as usize] = 0.0;
 		}
 		for l466 in 0..2 {
-			self.fRec534[l466 as usize] = 0.0;
+			self.fRec524[l466 as usize] = 0.0;
 		}
 		for l467 in 0..2 {
-			self.fRec537[l467 as usize] = 0.0;
+			self.fRec527[l467 as usize] = 0.0;
 		}
 		for l468 in 0..2 {
-			self.fRec539[l468 as usize] = 0.0;
+			self.fRec529[l468 as usize] = 0.0;
 		}
 		for l469 in 0..2 {
-			self.fRec542[l469 as usize] = 0.0;
+			self.fRec532[l469 as usize] = 0.0;
 		}
 		for l470 in 0..2 {
-			self.fRec544[l470 as usize] = 0.0;
+			self.fRec534[l470 as usize] = 0.0;
 		}
 		for l471 in 0..2 {
-			self.fRec546[l471 as usize] = 0.0;
+			self.fRec537[l471 as usize] = 0.0;
 		}
 		for l472 in 0..2 {
-			self.fRec548[l472 as usize] = 0.0;
+			self.fRec539[l472 as usize] = 0.0;
 		}
 		for l473 in 0..2 {
-			self.fRec551[l473 as usize] = 0.0;
+			self.fRec542[l473 as usize] = 0.0;
 		}
 		for l474 in 0..2 {
-			self.fRec553[l474 as usize] = 0.0;
+			self.fRec544[l474 as usize] = 0.0;
 		}
 		for l475 in 0..2 {
-			self.fRec556[l475 as usize] = 0.0;
+			self.fRec546[l475 as usize] = 0.0;
 		}
 		for l476 in 0..2 {
-			self.fRec558[l476 as usize] = 0.0;
+			self.fRec548[l476 as usize] = 0.0;
 		}
 		for l477 in 0..2 {
-			self.fRec561[l477 as usize] = 0.0;
+			self.fRec551[l477 as usize] = 0.0;
 		}
 		for l478 in 0..2 {
-			self.fRec563[l478 as usize] = 0.0;
+			self.fRec553[l478 as usize] = 0.0;
 		}
 		for l479 in 0..2 {
-			self.fRec566[l479 as usize] = 0.0;
+			self.fRec556[l479 as usize] = 0.0;
 		}
 		for l480 in 0..2 {
-			self.fRec568[l480 as usize] = 0.0;
+			self.fRec558[l480 as usize] = 0.0;
 		}
 		for l481 in 0..2 {
-			self.fRec571[l481 as usize] = 0.0;
+			self.fRec561[l481 as usize] = 0.0;
 		}
 		for l482 in 0..2 {
-			self.fRec573[l482 as usize] = 0.0;
+			self.fRec563[l482 as usize] = 0.0;
 		}
 		for l483 in 0..2 {
-			self.fRec576[l483 as usize] = 0.0;
+			self.fRec566[l483 as usize] = 0.0;
 		}
 		for l484 in 0..2 {
-			self.fRec578[l484 as usize] = 0.0;
+			self.fRec568[l484 as usize] = 0.0;
 		}
 		for l485 in 0..2 {
-			self.fRec581[l485 as usize] = 0.0;
+			self.fRec571[l485 as usize] = 0.0;
 		}
 		for l486 in 0..2 {
-			self.fRec583[l486 as usize] = 0.0;
+			self.fRec573[l486 as usize] = 0.0;
 		}
 		for l487 in 0..2 {
-			self.fRec586[l487 as usize] = 0.0;
+			self.fRec576[l487 as usize] = 0.0;
 		}
 		for l488 in 0..2 {
-			self.fRec588[l488 as usize] = 0.0;
+			self.fRec578[l488 as usize] = 0.0;
 		}
 		for l489 in 0..2 {
-			self.fRec591[l489 as usize] = 0.0;
+			self.fRec581[l489 as usize] = 0.0;
 		}
 		for l490 in 0..2 {
-			self.fRec593[l490 as usize] = 0.0;
+			self.fRec583[l490 as usize] = 0.0;
 		}
 		for l491 in 0..2 {
-			self.fRec596[l491 as usize] = 0.0;
+			self.fRec586[l491 as usize] = 0.0;
 		}
 		for l492 in 0..2 {
-			self.fRec598[l492 as usize] = 0.0;
+			self.fRec588[l492 as usize] = 0.0;
 		}
 		for l493 in 0..2 {
-			self.fRec601[l493 as usize] = 0.0;
+			self.fRec591[l493 as usize] = 0.0;
 		}
 		for l494 in 0..2 {
-			self.fRec603[l494 as usize] = 0.0;
+			self.fRec593[l494 as usize] = 0.0;
 		}
 		for l495 in 0..2 {
-			self.fRec606[l495 as usize] = 0.0;
+			self.fRec596[l495 as usize] = 0.0;
 		}
 		for l496 in 0..2 {
-			self.fRec608[l496 as usize] = 0.0;
+			self.fRec598[l496 as usize] = 0.0;
 		}
 		for l497 in 0..2 {
-			self.fRec611[l497 as usize] = 0.0;
+			self.fRec601[l497 as usize] = 0.0;
 		}
 		for l498 in 0..2 {
-			self.fRec613[l498 as usize] = 0.0;
+			self.fRec603[l498 as usize] = 0.0;
 		}
 		for l499 in 0..2 {
-			self.fRec616[l499 as usize] = 0.0;
+			self.fRec606[l499 as usize] = 0.0;
 		}
 		for l500 in 0..2 {
-			self.fRec618[l500 as usize] = 0.0;
+			self.fRec608[l500 as usize] = 0.0;
 		}
 		for l501 in 0..2 {
-			self.fRec621[l501 as usize] = 0.0;
+			self.fRec611[l501 as usize] = 0.0;
 		}
 		for l502 in 0..2 {
-			self.fRec623[l502 as usize] = 0.0;
+			self.fRec613[l502 as usize] = 0.0;
 		}
 		for l503 in 0..2 {
-			self.fRec626[l503 as usize] = 0.0;
+			self.fRec616[l503 as usize] = 0.0;
 		}
 		for l504 in 0..2 {
-			self.fRec628[l504 as usize] = 0.0;
+			self.fRec618[l504 as usize] = 0.0;
 		}
 		for l505 in 0..2 {
-			self.fRec631[l505 as usize] = 0.0;
+			self.fRec621[l505 as usize] = 0.0;
 		}
 		for l506 in 0..2 {
-			self.fRec633[l506 as usize] = 0.0;
+			self.fRec623[l506 as usize] = 0.0;
 		}
 		for l507 in 0..2 {
-			self.fRec636[l507 as usize] = 0.0;
+			self.fRec626[l507 as usize] = 0.0;
 		}
 		for l508 in 0..2 {
-			self.fRec638[l508 as usize] = 0.0;
+			self.fRec628[l508 as usize] = 0.0;
 		}
 		for l509 in 0..2 {
-			self.fRec641[l509 as usize] = 0.0;
+			self.fRec631[l509 as usize] = 0.0;
 		}
 		for l510 in 0..2 {
-			self.fRec643[l510 as usize] = 0.0;
+			self.fRec633[l510 as usize] = 0.0;
 		}
 		for l511 in 0..2 {
-			self.fRec646[l511 as usize] = 0.0;
+			self.fRec636[l511 as usize] = 0.0;
 		}
 		for l512 in 0..2 {
-			self.fRec648[l512 as usize] = 0.0;
+			self.fRec638[l512 as usize] = 0.0;
 		}
 		for l513 in 0..2 {
-			self.fRec651[l513 as usize] = 0.0;
+			self.fRec641[l513 as usize] = 0.0;
 		}
 		for l514 in 0..2 {
-			self.fRec653[l514 as usize] = 0.0;
+			self.fRec643[l514 as usize] = 0.0;
 		}
 		for l515 in 0..2 {
-			self.fRec656[l515 as usize] = 0.0;
+			self.fRec646[l515 as usize] = 0.0;
 		}
 		for l516 in 0..2 {
-			self.fRec658[l516 as usize] = 0.0;
+			self.fRec648[l516 as usize] = 0.0;
 		}
 		for l517 in 0..2 {
-			self.fRec661[l517 as usize] = 0.0;
+			self.fRec651[l517 as usize] = 0.0;
 		}
 		for l518 in 0..2 {
-			self.fRec663[l518 as usize] = 0.0;
+			self.fRec653[l518 as usize] = 0.0;
 		}
 		for l519 in 0..2 {
-			self.fRec666[l519 as usize] = 0.0;
+			self.fRec656[l519 as usize] = 0.0;
 		}
 		for l520 in 0..2 {
-			self.fRec668[l520 as usize] = 0.0;
+			self.fRec658[l520 as usize] = 0.0;
 		}
 		for l521 in 0..2 {
-			self.fRec671[l521 as usize] = 0.0;
+			self.fRec661[l521 as usize] = 0.0;
 		}
 		for l522 in 0..2 {
-			self.fRec673[l522 as usize] = 0.0;
+			self.fRec663[l522 as usize] = 0.0;
 		}
 		for l523 in 0..2 {
-			self.fRec676[l523 as usize] = 0.0;
+			self.fRec666[l523 as usize] = 0.0;
 		}
 		for l524 in 0..2 {
-			self.fRec678[l524 as usize] = 0.0;
+			self.fRec668[l524 as usize] = 0.0;
 		}
 		for l525 in 0..2 {
-			self.fRec681[l525 as usize] = 0.0;
+			self.fRec671[l525 as usize] = 0.0;
 		}
 		for l526 in 0..2 {
-			self.fRec683[l526 as usize] = 0.0;
+			self.fRec673[l526 as usize] = 0.0;
 		}
 		for l527 in 0..2 {
-			self.fRec686[l527 as usize] = 0.0;
+			self.fRec676[l527 as usize] = 0.0;
 		}
 		for l528 in 0..2 {
-			self.fRec688[l528 as usize] = 0.0;
+			self.fRec678[l528 as usize] = 0.0;
 		}
 		for l529 in 0..2 {
-			self.fRec691[l529 as usize] = 0.0;
+			self.fRec681[l529 as usize] = 0.0;
 		}
 		for l530 in 0..2 {
-			self.fRec693[l530 as usize] = 0.0;
+			self.fRec683[l530 as usize] = 0.0;
 		}
 		for l531 in 0..2 {
-			self.fRec696[l531 as usize] = 0.0;
+			self.fRec686[l531 as usize] = 0.0;
 		}
 		for l532 in 0..2 {
-			self.fRec698[l532 as usize] = 0.0;
+			self.fRec688[l532 as usize] = 0.0;
 		}
 		for l533 in 0..2 {
-			self.fRec701[l533 as usize] = 0.0;
+			self.fRec691[l533 as usize] = 0.0;
 		}
 		for l534 in 0..2 {
-			self.fRec703[l534 as usize] = 0.0;
+			self.fRec693[l534 as usize] = 0.0;
 		}
 		for l535 in 0..2 {
-			self.fRec706[l535 as usize] = 0.0;
+			self.fRec696[l535 as usize] = 0.0;
 		}
 		for l536 in 0..2 {
-			self.fRec708[l536 as usize] = 0.0;
+			self.fRec698[l536 as usize] = 0.0;
 		}
 		for l537 in 0..2 {
-			self.fRec711[l537 as usize] = 0.0;
+			self.fRec701[l537 as usize] = 0.0;
 		}
 		for l538 in 0..2 {
-			self.fRec713[l538 as usize] = 0.0;
+			self.fRec703[l538 as usize] = 0.0;
 		}
 		for l539 in 0..2 {
-			self.fRec716[l539 as usize] = 0.0;
+			self.fRec706[l539 as usize] = 0.0;
 		}
 		for l540 in 0..2 {
-			self.fRec718[l540 as usize] = 0.0;
+			self.fRec708[l540 as usize] = 0.0;
 		}
 		for l541 in 0..2 {
-			self.fRec721[l541 as usize] = 0.0;
+			self.fRec711[l541 as usize] = 0.0;
 		}
 		for l542 in 0..2 {
-			self.fRec723[l542 as usize] = 0.0;
+			self.fRec713[l542 as usize] = 0.0;
 		}
 		for l543 in 0..2 {
-			self.fRec726[l543 as usize] = 0.0;
+			self.fRec716[l543 as usize] = 0.0;
 		}
 		for l544 in 0..2 {
-			self.fRec728[l544 as usize] = 0.0;
+			self.fRec718[l544 as usize] = 0.0;
 		}
 		for l545 in 0..2 {
-			self.fRec731[l545 as usize] = 0.0;
+			self.fRec721[l545 as usize] = 0.0;
 		}
 		for l546 in 0..2 {
-			self.fRec733[l546 as usize] = 0.0;
+			self.fRec723[l546 as usize] = 0.0;
 		}
 		for l547 in 0..2 {
-			self.fRec736[l547 as usize] = 0.0;
+			self.fRec726[l547 as usize] = 0.0;
 		}
 		for l548 in 0..2 {
-			self.fRec738[l548 as usize] = 0.0;
+			self.fRec728[l548 as usize] = 0.0;
 		}
 		for l549 in 0..2 {
-			self.fRec741[l549 as usize] = 0.0;
+			self.fRec731[l549 as usize] = 0.0;
 		}
 		for l550 in 0..2 {
-			self.fRec743[l550 as usize] = 0.0;
+			self.fRec733[l550 as usize] = 0.0;
 		}
 		for l551 in 0..2 {
-			self.fRec746[l551 as usize] = 0.0;
+			self.fRec736[l551 as usize] = 0.0;
 		}
 		for l552 in 0..2 {
-			self.fRec748[l552 as usize] = 0.0;
+			self.fRec738[l552 as usize] = 0.0;
 		}
 		for l553 in 0..2 {
-			self.fRec751[l553 as usize] = 0.0;
+			self.fRec741[l553 as usize] = 0.0;
 		}
 		for l554 in 0..2 {
-			self.fRec753[l554 as usize] = 0.0;
+			self.fRec743[l554 as usize] = 0.0;
 		}
 		for l555 in 0..2 {
-			self.fVec104[l555 as usize] = 0.0;
+			self.fRec746[l555 as usize] = 0.0;
 		}
 		for l556 in 0..2 {
-			self.fRec811[l556 as usize] = 0.0;
+			self.fRec748[l556 as usize] = 0.0;
 		}
 		for l557 in 0..2 {
-			self.fVec105[l557 as usize] = 0.0;
+			self.fRec751[l557 as usize] = 0.0;
 		}
 		for l558 in 0..2 {
-			self.fRec812[l558 as usize] = 0.0;
+			self.fRec753[l558 as usize] = 0.0;
 		}
-		for l559 in 0..131072 {
-			self.fRec754[l559 as usize] = 0.0;
+		for l559 in 0..2 {
+			self.fVec105[l559 as usize] = 0.0;
 		}
 		for l560 in 0..2 {
-			self.fRec755[l560 as usize] = 0.0;
+			self.fRec814[l560 as usize] = 0.0;
 		}
-		for l561 in 0..131072 {
-			self.fRec756[l561 as usize] = 0.0;
+		for l561 in 0..2 {
+			self.fVec106[l561 as usize] = 0.0;
 		}
 		for l562 in 0..2 {
-			self.fRec757[l562 as usize] = 0.0;
+			self.fRec815[l562 as usize] = 0.0;
 		}
-		for l563 in 0..2 {
-			self.fRec758[l563 as usize] = 0.0;
+		for l563 in 0..131072 {
+			self.fRec754[l563 as usize] = 0.0;
 		}
 		for l564 in 0..2 {
-			self.fRec759[l564 as usize] = 0.0;
+			self.fRec755[l564 as usize] = 0.0;
 		}
-		for l565 in 0..2 {
-			self.fVec106[l565 as usize] = 0.0;
+		for l565 in 0..131072 {
+			self.fRec756[l565 as usize] = 0.0;
 		}
 		for l566 in 0..2 {
-			self.fRec813[l566 as usize] = 0.0;
+			self.fRec757[l566 as usize] = 0.0;
 		}
 		for l567 in 0..2 {
-			self.fVec107[l567 as usize] = 0.0;
+			self.fRec758[l567 as usize] = 0.0;
 		}
 		for l568 in 0..2 {
-			self.fRec814[l568 as usize] = 0.0;
+			self.fRec759[l568 as usize] = 0.0;
 		}
 		for l569 in 0..2 {
-			self.fRec760[l569 as usize] = 0.0;
+			self.fVec107[l569 as usize] = 0.0;
 		}
 		for l570 in 0..2 {
-			self.fRec761[l570 as usize] = 0.0;
+			self.fRec816[l570 as usize] = 0.0;
 		}
 		for l571 in 0..2 {
 			self.fVec108[l571 as usize] = 0.0;
 		}
 		for l572 in 0..2 {
-			self.fRec815[l572 as usize] = 0.0;
+			self.fRec817[l572 as usize] = 0.0;
 		}
-		for l573 in 0..3 {
-			self.fRec762[l573 as usize] = 0.0;
+		for l573 in 0..2 {
+			self.fRec760[l573 as usize] = 0.0;
 		}
-		for l574 in 0..3 {
-			self.fRec763[l574 as usize] = 0.0;
+		for l574 in 0..2 {
+			self.fRec761[l574 as usize] = 0.0;
 		}
 		for l575 in 0..2 {
 			self.fVec109[l575 as usize] = 0.0;
 		}
 		for l576 in 0..2 {
-			self.fRec817[l576 as usize] = 0.0;
+			self.fRec818[l576 as usize] = 0.0;
 		}
-		for l577 in 0..2 {
-			self.fVec110[l577 as usize] = 0.0;
+		for l577 in 0..3 {
+			self.fRec762[l577 as usize] = 0.0;
 		}
-		for l578 in 0..2 {
-			self.fRec816[l578 as usize] = 0.0;
+		for l578 in 0..3 {
+			self.fRec763[l578 as usize] = 0.0;
 		}
 		for l579 in 0..2 {
-			self.fVec111[l579 as usize] = 0.0;
+			self.fVec110[l579 as usize] = 0.0;
 		}
-		for l580 in 0..3 {
-			self.fVec112[l580 as usize] = 0.0;
+		for l580 in 0..2 {
+			self.fRec820[l580 as usize] = 0.0;
 		}
-		for l581 in 0..5 {
-			self.fVec113[l581 as usize] = 0.0;
+		for l581 in 0..2 {
+			self.fVec111[l581 as usize] = 0.0;
 		}
-		for l582 in 0..9 {
-			self.fVec114[l582 as usize] = 0.0;
+		for l582 in 0..2 {
+			self.fRec819[l582 as usize] = 0.0;
 		}
-		for l583 in 0..32 {
-			self.fVec115[l583 as usize] = 0.0;
+		for l583 in 0..2 {
+			self.fVec112[l583 as usize] = 0.0;
 		}
-		for l584 in 0..64 {
-			self.fVec116[l584 as usize] = 0.0;
+		for l584 in 0..3 {
+			self.fVec113[l584 as usize] = 0.0;
 		}
-		for l585 in 0..128 {
-			self.fVec117[l585 as usize] = 0.0;
+		for l585 in 0..5 {
+			self.fVec114[l585 as usize] = 0.0;
 		}
-		for l586 in 0..256 {
-			self.fVec118[l586 as usize] = 0.0;
+		for l586 in 0..9 {
+			self.fVec115[l586 as usize] = 0.0;
 		}
-		for l587 in 0..512 {
-			self.fVec119[l587 as usize] = 0.0;
+		for l587 in 0..32 {
+			self.fVec116[l587 as usize] = 0.0;
 		}
-		for l588 in 0..1024 {
-			self.fVec120[l588 as usize] = 0.0;
+		for l588 in 0..64 {
+			self.fVec117[l588 as usize] = 0.0;
 		}
-		for l589 in 0..2048 {
-			self.fVec121[l589 as usize] = 0.0;
+		for l589 in 0..128 {
+			self.fVec118[l589 as usize] = 0.0;
 		}
-		for l590 in 0..4096 {
-			self.fVec122[l590 as usize] = 0.0;
+		for l590 in 0..256 {
+			self.fVec119[l590 as usize] = 0.0;
 		}
-		for l591 in 0..8192 {
-			self.fVec123[l591 as usize] = 0.0;
+		for l591 in 0..512 {
+			self.fVec120[l591 as usize] = 0.0;
 		}
-		for l592 in 0..16384 {
-			self.fVec124[l592 as usize] = 0.0;
+		for l592 in 0..1024 {
+			self.fVec121[l592 as usize] = 0.0;
 		}
-		for l593 in 0..32768 {
-			self.fVec125[l593 as usize] = 0.0;
+		for l593 in 0..2048 {
+			self.fVec122[l593 as usize] = 0.0;
 		}
-		for l594 in 0..65536 {
-			self.fVec126[l594 as usize] = 0.0;
+		for l594 in 0..4096 {
+			self.fVec123[l594 as usize] = 0.0;
 		}
-		for l595 in 0..131072 {
-			self.fVec127[l595 as usize] = 0.0;
+		for l595 in 0..8192 {
+			self.fVec124[l595 as usize] = 0.0;
 		}
-		for l596 in 0..131072 {
-			self.fVec128[l596 as usize] = 0.0;
+		for l596 in 0..16384 {
+			self.fVec125[l596 as usize] = 0.0;
 		}
-		for l597 in 0..2 {
-			self.fVec129[l597 as usize] = 0.0;
+		for l597 in 0..32768 {
+			self.fVec126[l597 as usize] = 0.0;
 		}
-		for l598 in 0..2 {
-			self.fRec819[l598 as usize] = 0.0;
+		for l598 in 0..65536 {
+			self.fVec127[l598 as usize] = 0.0;
 		}
-		for l599 in 0..2 {
-			self.fVec130[l599 as usize] = 0.0;
+		for l599 in 0..131072 {
+			self.fVec128[l599 as usize] = 0.0;
 		}
-		for l600 in 0..2 {
-			self.fRec818[l600 as usize] = 0.0;
+		for l600 in 0..131072 {
+			self.fVec129[l600 as usize] = 0.0;
 		}
 		for l601 in 0..2 {
-			self.fVec131[l601 as usize] = 0.0;
+			self.fVec130[l601 as usize] = 0.0;
 		}
-		for l602 in 0..3 {
-			self.fVec132[l602 as usize] = 0.0;
+		for l602 in 0..2 {
+			self.fRec822[l602 as usize] = 0.0;
 		}
-		for l603 in 0..5 {
-			self.fVec133[l603 as usize] = 0.0;
+		for l603 in 0..2 {
+			self.fVec131[l603 as usize] = 0.0;
 		}
-		for l604 in 0..9 {
-			self.fVec134[l604 as usize] = 0.0;
+		for l604 in 0..2 {
+			self.fRec821[l604 as usize] = 0.0;
 		}
-		for l605 in 0..32 {
-			self.fVec135[l605 as usize] = 0.0;
+		for l605 in 0..2 {
+			self.fVec132[l605 as usize] = 0.0;
 		}
-		for l606 in 0..64 {
-			self.fVec136[l606 as usize] = 0.0;
+		for l606 in 0..3 {
+			self.fVec133[l606 as usize] = 0.0;
 		}
-		for l607 in 0..128 {
-			self.fVec137[l607 as usize] = 0.0;
+		for l607 in 0..5 {
+			self.fVec134[l607 as usize] = 0.0;
 		}
-		for l608 in 0..256 {
-			self.fVec138[l608 as usize] = 0.0;
+		for l608 in 0..9 {
+			self.fVec135[l608 as usize] = 0.0;
 		}
-		for l609 in 0..512 {
-			self.fVec139[l609 as usize] = 0.0;
+		for l609 in 0..32 {
+			self.fVec136[l609 as usize] = 0.0;
 		}
-		for l610 in 0..1024 {
-			self.fVec140[l610 as usize] = 0.0;
+		for l610 in 0..64 {
+			self.fVec137[l610 as usize] = 0.0;
 		}
-		for l611 in 0..2048 {
-			self.fVec141[l611 as usize] = 0.0;
+		for l611 in 0..128 {
+			self.fVec138[l611 as usize] = 0.0;
 		}
-		for l612 in 0..4096 {
-			self.fVec142[l612 as usize] = 0.0;
+		for l612 in 0..256 {
+			self.fVec139[l612 as usize] = 0.0;
 		}
-		for l613 in 0..8192 {
-			self.fVec143[l613 as usize] = 0.0;
+		for l613 in 0..512 {
+			self.fVec140[l613 as usize] = 0.0;
 		}
-		for l614 in 0..16384 {
-			self.fVec144[l614 as usize] = 0.0;
+		for l614 in 0..1024 {
+			self.fVec141[l614 as usize] = 0.0;
 		}
-		for l615 in 0..32768 {
-			self.fVec145[l615 as usize] = 0.0;
+		for l615 in 0..2048 {
+			self.fVec142[l615 as usize] = 0.0;
 		}
-		for l616 in 0..65536 {
-			self.fVec146[l616 as usize] = 0.0;
+		for l616 in 0..4096 {
+			self.fVec143[l616 as usize] = 0.0;
 		}
-		for l617 in 0..131072 {
-			self.fVec147[l617 as usize] = 0.0;
+		for l617 in 0..8192 {
+			self.fVec144[l617 as usize] = 0.0;
 		}
-		for l618 in 0..131072 {
-			self.fVec148[l618 as usize] = 0.0;
+		for l618 in 0..16384 {
+			self.fVec145[l618 as usize] = 0.0;
+		}
+		for l619 in 0..32768 {
+			self.fVec146[l619 as usize] = 0.0;
+		}
+		for l620 in 0..65536 {
+			self.fVec147[l620 as usize] = 0.0;
+		}
+		for l621 in 0..131072 {
+			self.fVec148[l621 as usize] = 0.0;
+		}
+		for l622 in 0..131072 {
+			self.fVec149[l622 as usize] = 0.0;
 		}
 	}
 	pub fn instance_constants(&mut self, sample_rate: i32) {
@@ -3788,60 +3852,60 @@ impl MasterMe {
 		self.fConst14 = 1.0 / (self.fConst11 + self.fConst13);
 		self.fConst15 = self.fConst13 - self.fConst11;
 		self.fConst16 = 1.000654074644733 * (self.fConst12 + -1.0);
-		self.fConst17 = 1.0 / self.fConst0;
-		self.iConst18 = (F64::floor(0.1 * self.fConst0)) as i32 % 2;
-		self.fConst19 = F64::tan(F64::max(0.0, F64::min(1979.2033717615698 / self.fConst0, 1.5676547341413067)));
-		self.fConst20 = F64::min(1.7976931348623157e+308, 1.0 / (self.fConst19 + 1.0));
-		self.fConst21 = self.fConst19 * self.fConst20;
-		self.fConst22 = 2.0 * self.fConst21;
-		self.fConst23 = 3.141592653589793 / self.fConst0;
-		self.fConst24 = 1.0 - 44.1 / self.fConst0;
-		self.fConst25 = 31.41592653589793 / self.fConst0;
-		self.fConst26 = 1.0 / (self.fConst25 + 1.0);
-		self.fConst27 = 1.0 - self.fConst25;
-		self.fConst28 = rint(3.0 * self.fConst0);
-		self.fConst29 = 1.0 / F64::max(self.fConst28, 2.220446049250313e-16);
-		self.iConst30 = (F64::floor(7.62939453125e-06 * self.fConst28)) as i32 % 2;
-		self.iConst31 = (F64::floor(self.fConst28)) as i32 % 2;
-		self.iConst32 = (F64::floor(0.5 * self.fConst28)) as i32 % 2;
-		self.iConst33 = i32::wrapping_add(self.iConst31, i32::wrapping_mul(2, self.iConst32));
-		self.iConst34 = (F64::floor(0.25 * self.fConst28)) as i32 % 2;
-		self.iConst35 = i32::wrapping_add(self.iConst33, i32::wrapping_mul(4, self.iConst34));
-		self.iConst36 = (F64::floor(0.125 * self.fConst28)) as i32 % 2;
-		self.iConst37 = i32::wrapping_add(self.iConst35, i32::wrapping_mul(8, self.iConst36));
-		self.iConst38 = (F64::floor(0.0625 * self.fConst28)) as i32 % 2;
-		self.iConst39 = i32::wrapping_add(self.iConst37, i32::wrapping_mul(16, self.iConst38));
-		self.iConst40 = (F64::floor(0.03125 * self.fConst28)) as i32 % 2;
-		self.iConst41 = i32::wrapping_add(self.iConst39, i32::wrapping_mul(32, self.iConst40));
-		self.iConst42 = (F64::floor(0.015625 * self.fConst28)) as i32 % 2;
-		self.iConst43 = i32::wrapping_add(self.iConst41, i32::wrapping_mul(64, self.iConst42));
-		self.iConst44 = (F64::floor(0.0078125 * self.fConst28)) as i32 % 2;
-		self.iConst45 = i32::wrapping_add(self.iConst43, i32::wrapping_mul(128, self.iConst44));
-		self.iConst46 = (F64::floor(0.00390625 * self.fConst28)) as i32 % 2;
-		self.iConst47 = i32::wrapping_add(self.iConst45, i32::wrapping_mul(256, self.iConst46));
-		self.iConst48 = (F64::floor(0.001953125 * self.fConst28)) as i32 % 2;
-		self.iConst49 = i32::wrapping_add(self.iConst47, i32::wrapping_mul(512, self.iConst48));
-		self.iConst50 = (F64::floor(0.0009765625 * self.fConst28)) as i32 % 2;
-		self.iConst51 = i32::wrapping_add(self.iConst49, i32::wrapping_mul(1024, self.iConst50));
-		self.iConst52 = (F64::floor(0.00048828125 * self.fConst28)) as i32 % 2;
-		self.iConst53 = i32::wrapping_add(self.iConst51, i32::wrapping_mul(2048, self.iConst52));
-		self.iConst54 = (F64::floor(0.000244140625 * self.fConst28)) as i32 % 2;
-		self.iConst55 = i32::wrapping_add(self.iConst53, i32::wrapping_mul(4096, self.iConst54));
-		self.iConst56 = (F64::floor(0.0001220703125 * self.fConst28)) as i32 % 2;
-		self.iConst57 = i32::wrapping_add(self.iConst55, i32::wrapping_mul(8192, self.iConst56));
-		self.iConst58 = (F64::floor(6.103515625e-05 * self.fConst28)) as i32 % 2;
-		self.iConst59 = i32::wrapping_add(self.iConst57, i32::wrapping_mul(16384, self.iConst58));
-		self.iConst60 = (F64::floor(3.0517578125e-05 * self.fConst28)) as i32 % 2;
-		self.iConst61 = i32::wrapping_add(self.iConst59, i32::wrapping_mul(32768, self.iConst60));
-		self.iConst62 = (F64::floor(1.52587890625e-05 * self.fConst28)) as i32 % 2;
-		self.iConst63 = i32::wrapping_add(self.iConst61, i32::wrapping_mul(65536, self.iConst62));
-		self.fConst64 = F64::exp(-self.fConst25);
-		self.fConst65 = 1.0 - self.fConst64;
-		self.fConst66 = F64::exp(-(12.566370614359172 / self.fConst0));
-		self.fConst67 = 0.001 * self.fConst0;
+		self.iConst17 = (F64::floor(0.1 * self.fConst0)) as i32 % 2;
+		self.fConst18 = 1.0 / self.fConst0;
+		self.fConst19 = 1.0 - 44.1 / self.fConst0;
+		self.fConst20 = 31.41592653589793 / self.fConst0;
+		self.fConst21 = 1.0 / (self.fConst20 + 1.0);
+		self.fConst22 = 1.0 - self.fConst20;
+		self.fConst23 = rint(3.0 * self.fConst0);
+		self.fConst24 = 1.0 / F64::max(self.fConst23, 2.220446049250313e-16);
+		self.iConst25 = (F64::floor(7.62939453125e-06 * self.fConst23)) as i32 % 2;
+		self.iConst26 = (F64::floor(self.fConst23)) as i32 % 2;
+		self.iConst27 = (F64::floor(0.5 * self.fConst23)) as i32 % 2;
+		self.iConst28 = i32::wrapping_add(self.iConst26, i32::wrapping_mul(2, self.iConst27));
+		self.iConst29 = (F64::floor(0.25 * self.fConst23)) as i32 % 2;
+		self.iConst30 = i32::wrapping_add(self.iConst28, i32::wrapping_mul(4, self.iConst29));
+		self.iConst31 = (F64::floor(0.125 * self.fConst23)) as i32 % 2;
+		self.iConst32 = i32::wrapping_add(self.iConst30, i32::wrapping_mul(8, self.iConst31));
+		self.iConst33 = (F64::floor(0.0625 * self.fConst23)) as i32 % 2;
+		self.iConst34 = i32::wrapping_add(self.iConst32, i32::wrapping_mul(16, self.iConst33));
+		self.iConst35 = (F64::floor(0.03125 * self.fConst23)) as i32 % 2;
+		self.iConst36 = i32::wrapping_add(self.iConst34, i32::wrapping_mul(32, self.iConst35));
+		self.iConst37 = (F64::floor(0.015625 * self.fConst23)) as i32 % 2;
+		self.iConst38 = i32::wrapping_add(self.iConst36, i32::wrapping_mul(64, self.iConst37));
+		self.iConst39 = (F64::floor(0.0078125 * self.fConst23)) as i32 % 2;
+		self.iConst40 = i32::wrapping_add(self.iConst38, i32::wrapping_mul(128, self.iConst39));
+		self.iConst41 = (F64::floor(0.00390625 * self.fConst23)) as i32 % 2;
+		self.iConst42 = i32::wrapping_add(self.iConst40, i32::wrapping_mul(256, self.iConst41));
+		self.iConst43 = (F64::floor(0.001953125 * self.fConst23)) as i32 % 2;
+		self.iConst44 = i32::wrapping_add(self.iConst42, i32::wrapping_mul(512, self.iConst43));
+		self.iConst45 = (F64::floor(0.0009765625 * self.fConst23)) as i32 % 2;
+		self.iConst46 = i32::wrapping_add(self.iConst44, i32::wrapping_mul(1024, self.iConst45));
+		self.iConst47 = (F64::floor(0.00048828125 * self.fConst23)) as i32 % 2;
+		self.iConst48 = i32::wrapping_add(self.iConst46, i32::wrapping_mul(2048, self.iConst47));
+		self.iConst49 = (F64::floor(0.000244140625 * self.fConst23)) as i32 % 2;
+		self.iConst50 = i32::wrapping_add(self.iConst48, i32::wrapping_mul(4096, self.iConst49));
+		self.iConst51 = (F64::floor(0.0001220703125 * self.fConst23)) as i32 % 2;
+		self.iConst52 = i32::wrapping_add(self.iConst50, i32::wrapping_mul(8192, self.iConst51));
+		self.iConst53 = (F64::floor(6.103515625e-05 * self.fConst23)) as i32 % 2;
+		self.iConst54 = i32::wrapping_add(self.iConst52, i32::wrapping_mul(16384, self.iConst53));
+		self.iConst55 = (F64::floor(3.0517578125e-05 * self.fConst23)) as i32 % 2;
+		self.iConst56 = i32::wrapping_add(self.iConst54, i32::wrapping_mul(32768, self.iConst55));
+		self.iConst57 = (F64::floor(1.52587890625e-05 * self.fConst23)) as i32 % 2;
+		self.iConst58 = i32::wrapping_add(self.iConst56, i32::wrapping_mul(65536, self.iConst57));
+		self.fConst59 = F64::exp(-self.fConst20);
+		self.fConst60 = 1.0 - self.fConst59;
+		self.fConst61 = F64::exp(-(12.566370614359172 / self.fConst0));
+		self.fConst62 = 0.001 * self.fConst0;
+		self.fConst63 = F64::tan(F64::max(0.0, F64::min(1979.2033717615698 / self.fConst0, 1.5676547341413067)));
+		self.fConst64 = F64::min(1.7976931348623157e+308, 1.0 / (self.fConst63 + 1.0));
+		self.fConst65 = self.fConst63 * self.fConst64;
+		self.fConst66 = 2.0 * self.fConst65;
+		self.fConst67 = 3.141592653589793 / self.fConst0;
 		self.iConst68 = (F64::floor(0.05 * self.fConst0)) as i32 % 2;
 		self.iConst69 = (F64::floor(0.025 * self.fConst0)) as i32 % 2;
-		self.iConst70 = i32::wrapping_add(self.iConst18, i32::wrapping_mul(2, self.iConst68));
+		self.iConst70 = i32::wrapping_add(self.iConst17, i32::wrapping_mul(2, self.iConst68));
 		self.iConst71 = (F64::floor(0.0125 * self.fConst0)) as i32 % 2;
 		self.iConst72 = i32::wrapping_add(self.iConst70, i32::wrapping_mul(4, self.iConst69));
 		self.iConst73 = (F64::floor(0.00625 * self.fConst0)) as i32 % 2;
@@ -3974,245 +4038,334 @@ impl MasterMe {
 		ui_interface.declare(Some(ParamIndex(14)), "symbol", "gate_release");
 		ui_interface.declare(Some(ParamIndex(14)), "unit", "ms");
 		ui_interface.add_vertical_slider("gate release", ParamIndex(14), 5e+02, 5e+01, 5e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(15)), "6", "");
+		ui_interface.declare(Some(ParamIndex(15)), "symbol", "gate_meter");
+		ui_interface.add_vertical_bargraph("gate meter", ParamIndex(15), 0.0, 1.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "3", "");
 		ui_interface.open_horizontal_box("eq");
-		ui_interface.declare(Some(ParamIndex(15)), "1", "");
-		ui_interface.declare(Some(ParamIndex(15)), "symbol", "eq_bypass");
-		ui_interface.add_check_button("eq bypass", ParamIndex(15));
+		ui_interface.declare(Some(ParamIndex(16)), "1", "");
+		ui_interface.declare(Some(ParamIndex(16)), "symbol", "eq_bypass");
+		ui_interface.add_check_button("eq bypass", ParamIndex(16));
 		ui_interface.declare(None, "1", "");
 		ui_interface.open_horizontal_box("highpass");
-		ui_interface.declare(Some(ParamIndex(16)), "1", "");
-		ui_interface.declare(Some(ParamIndex(16)), "scale", "log");
-		ui_interface.declare(Some(ParamIndex(16)), "symbol", "eq_highpass_freq");
-		ui_interface.declare(Some(ParamIndex(16)), "unit", "Hz");
-		ui_interface.add_vertical_slider("eq highpass freq", ParamIndex(16), 5.0, 5.0, 1e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(17)), "1", "");
+		ui_interface.declare(Some(ParamIndex(17)), "scale", "log");
+		ui_interface.declare(Some(ParamIndex(17)), "symbol", "eq_highpass_freq");
+		ui_interface.declare(Some(ParamIndex(17)), "unit", "Hz");
+		ui_interface.add_vertical_slider("eq highpass freq", ParamIndex(17), 5.0, 5.0, 1e+03, 1.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "2", "");
 		ui_interface.open_horizontal_box("tilt eq");
-		ui_interface.declare(Some(ParamIndex(17)), "1", "");
-		ui_interface.declare(Some(ParamIndex(17)), "symbol", "eq_tilt_gain");
-		ui_interface.declare(Some(ParamIndex(17)), "unit", "dB");
-		ui_interface.add_vertical_slider("eq tilt gain", ParamIndex(17), 0.0, -6.0, 6.0, 0.5);
+		ui_interface.declare(Some(ParamIndex(18)), "1", "");
+		ui_interface.declare(Some(ParamIndex(18)), "symbol", "eq_tilt_gain");
+		ui_interface.declare(Some(ParamIndex(18)), "unit", "dB");
+		ui_interface.add_vertical_slider("eq tilt gain", ParamIndex(18), 0.0, -6.0, 6.0, 0.5);
 		ui_interface.close_box();
 		ui_interface.declare(None, "3", "");
 		ui_interface.open_horizontal_box("side eq");
-		ui_interface.declare(Some(ParamIndex(18)), "1", "");
-		ui_interface.declare(Some(ParamIndex(18)), "symbol", "eq_side_gain");
-		ui_interface.declare(Some(ParamIndex(18)), "unit", "dB");
-		ui_interface.add_vertical_slider("eq side gain", ParamIndex(18), 0.0, 0.0, 12.0, 0.5);
-		ui_interface.declare(Some(ParamIndex(19)), "2", "");
-		ui_interface.declare(Some(ParamIndex(19)), "scale", "log");
-		ui_interface.declare(Some(ParamIndex(19)), "symbol", "eq_side_freq");
-		ui_interface.declare(Some(ParamIndex(19)), "unit", "Hz");
-		ui_interface.add_vertical_slider("eq side freq", ParamIndex(19), 6e+02, 2e+02, 5e+03, 1.0);
-		ui_interface.declare(Some(ParamIndex(20)), "3", "");
-		ui_interface.declare(Some(ParamIndex(20)), "symbol", "eq_side_bandwidth");
-		ui_interface.add_vertical_slider("eq side bandwidth", ParamIndex(20), 1.0, 0.5, 4.0, 0.5);
+		ui_interface.declare(Some(ParamIndex(19)), "1", "");
+		ui_interface.declare(Some(ParamIndex(19)), "symbol", "eq_side_gain");
+		ui_interface.declare(Some(ParamIndex(19)), "unit", "dB");
+		ui_interface.add_vertical_slider("eq side gain", ParamIndex(19), 0.0, 0.0, 12.0, 0.5);
+		ui_interface.declare(Some(ParamIndex(20)), "2", "");
+		ui_interface.declare(Some(ParamIndex(20)), "scale", "log");
+		ui_interface.declare(Some(ParamIndex(20)), "symbol", "eq_side_freq");
+		ui_interface.declare(Some(ParamIndex(20)), "unit", "Hz");
+		ui_interface.add_vertical_slider("eq side freq", ParamIndex(20), 6e+02, 2e+02, 5e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(21)), "3", "");
+		ui_interface.declare(Some(ParamIndex(21)), "symbol", "eq_side_bandwidth");
+		ui_interface.add_vertical_slider("eq side bandwidth", ParamIndex(21), 1.0, 0.5, 4.0, 0.5);
 		ui_interface.close_box();
 		ui_interface.close_box();
 		ui_interface.declare(None, "3", "");
 		ui_interface.open_horizontal_box("leveler");
-		ui_interface.declare(Some(ParamIndex(21)), "1", "");
-		ui_interface.declare(Some(ParamIndex(21)), "symbol", "leveler_bypass");
-		ui_interface.add_check_button("leveler bypass", ParamIndex(21));
-		ui_interface.declare(Some(ParamIndex(22)), "4", "");
-		ui_interface.declare(Some(ParamIndex(22)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(22)), "symbol", "leveler_speed");
-		ui_interface.declare(Some(ParamIndex(22)), "unit", "%");
-		ui_interface.add_vertical_slider("leveler speed", ParamIndex(22), 2e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(23)), "5", "");
-		ui_interface.declare(Some(ParamIndex(23)), "symbol", "leveler_brake_threshold");
-		ui_interface.declare(Some(ParamIndex(23)), "unit", "dB");
-		ui_interface.add_vertical_slider("leveler brake threshold", ParamIndex(23), -14.0, -9e+01, 0.0, 1.0);
-		ui_interface.declare(Some(ParamIndex(24)), "7", "");
-		ui_interface.declare(Some(ParamIndex(24)), "symbol", "leveler_max_plus");
+		ui_interface.declare(Some(ParamIndex(22)), "1", "");
+		ui_interface.declare(Some(ParamIndex(22)), "symbol", "leveler_bypass");
+		ui_interface.add_check_button("leveler bypass", ParamIndex(22));
+		ui_interface.declare(Some(ParamIndex(23)), "4", "");
+		ui_interface.declare(Some(ParamIndex(23)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(23)), "symbol", "leveler_speed");
+		ui_interface.declare(Some(ParamIndex(23)), "unit", "%");
+		ui_interface.add_vertical_slider("leveler speed", ParamIndex(23), 2e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(24)), "5", "");
+		ui_interface.declare(Some(ParamIndex(24)), "symbol", "leveler_brake_threshold");
 		ui_interface.declare(Some(ParamIndex(24)), "unit", "dB");
-		ui_interface.add_vertical_slider("leveler max +", ParamIndex(24), 2e+01, 0.0, 6e+01, 1.0);
-		ui_interface.declare(Some(ParamIndex(25)), "8", "");
-		ui_interface.declare(Some(ParamIndex(25)), "symbol", "leveler_max_minus");
-		ui_interface.declare(Some(ParamIndex(25)), "unit", "dB");
-		ui_interface.add_vertical_slider("leveler max -", ParamIndex(25), 2e+01, 0.0, 6e+01, 1.0);
+		ui_interface.add_vertical_slider("leveler brake threshold", ParamIndex(24), -14.0, -9e+01, 0.0, 1.0);
+		ui_interface.declare(Some(ParamIndex(25)), "6", "");
+		ui_interface.declare(Some(ParamIndex(25)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(25)), "symbol", "leveler_brake");
+		ui_interface.declare(Some(ParamIndex(25)), "unit", "%");
+		ui_interface.add_vertical_bargraph("leveler brake", ParamIndex(25), 0.0, 1e+02);
+		ui_interface.declare(Some(ParamIndex(26)), "7", "");
+		ui_interface.declare(Some(ParamIndex(26)), "symbol", "leveler_max_plus");
+		ui_interface.declare(Some(ParamIndex(26)), "unit", "dB");
+		ui_interface.add_vertical_slider("leveler max +", ParamIndex(26), 2e+01, 0.0, 6e+01, 1.0);
+		ui_interface.declare(Some(ParamIndex(27)), "8", "");
+		ui_interface.declare(Some(ParamIndex(27)), "symbol", "leveler_max_minus");
+		ui_interface.declare(Some(ParamIndex(27)), "unit", "dB");
+		ui_interface.add_vertical_slider("leveler max -", ParamIndex(27), 2e+01, 0.0, 6e+01, 1.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "5", "");
 		ui_interface.open_horizontal_box("kneecomp");
-		ui_interface.declare(Some(ParamIndex(26)), "0", "");
-		ui_interface.declare(Some(ParamIndex(26)), "symbol", "kneecomp_bypass");
-		ui_interface.add_check_button("kneecomp bypass", ParamIndex(26));
-		ui_interface.declare(Some(ParamIndex(27)), "1", "");
-		ui_interface.declare(Some(ParamIndex(27)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(27)), "symbol", "kneecomp_strength");
-		ui_interface.declare(Some(ParamIndex(27)), "unit", "%");
-		ui_interface.add_vertical_slider("kneecomp strength", ParamIndex(27), 2e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(28)), "2", "");
-		ui_interface.declare(Some(ParamIndex(28)), "symbol", "kneecomp_threshold");
-		ui_interface.declare(Some(ParamIndex(28)), "unit", "dB");
-		ui_interface.add_vertical_slider("kneecomp tar-thresh", ParamIndex(28), -6.0, -12.0, 6.0, 1.0);
-		ui_interface.declare(Some(ParamIndex(29)), "3", "");
-		ui_interface.declare(Some(ParamIndex(29)), "symbol", "kneecomp_attack");
-		ui_interface.declare(Some(ParamIndex(29)), "unit", "ms");
-		ui_interface.add_vertical_slider("kneecomp attack", ParamIndex(29), 2e+01, 1.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(30)), "4", "");
-		ui_interface.declare(Some(ParamIndex(30)), "symbol", "kneecomp_release");
-		ui_interface.declare(Some(ParamIndex(30)), "unit", "ms");
-		ui_interface.add_vertical_slider("kneecomp release", ParamIndex(30), 2e+02, 1.0, 1e+03, 1.0);
-		ui_interface.declare(Some(ParamIndex(31)), "5", "");
-		ui_interface.declare(Some(ParamIndex(31)), "symbol", "kneecomp_knee");
-		ui_interface.declare(Some(ParamIndex(31)), "unit", "dB");
-		ui_interface.add_vertical_slider("kneecomp knee", ParamIndex(31), 6.0, 0.0, 3e+01, 1.0);
-		ui_interface.declare(Some(ParamIndex(32)), "6", "");
-		ui_interface.declare(Some(ParamIndex(32)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(32)), "symbol", "kneecomp_link");
-		ui_interface.declare(Some(ParamIndex(32)), "unit", "%");
-		ui_interface.add_vertical_slider("kneecomp link", ParamIndex(32), 6e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(33)), "7", "");
-		ui_interface.declare(Some(ParamIndex(33)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(33)), "symbol", "kneecomp_fffb");
-		ui_interface.declare(Some(ParamIndex(33)), "unit", "%");
-		ui_interface.add_vertical_slider("kneecomp ff-fb", ParamIndex(33), 5e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(34)), "8", "");
-		ui_interface.declare(Some(ParamIndex(34)), "symbol", "kneecomp_makeup");
-		ui_interface.declare(Some(ParamIndex(34)), "unit", "dB");
-		ui_interface.add_vertical_slider("kneecomp makeup", ParamIndex(34), 0.0, -1e+01, 1e+01, 0.5);
-		ui_interface.declare(Some(ParamIndex(35)), "9", "");
+		ui_interface.declare(Some(ParamIndex(28)), "0", "");
+		ui_interface.declare(Some(ParamIndex(28)), "symbol", "kneecomp_bypass");
+		ui_interface.add_check_button("kneecomp bypass", ParamIndex(28));
+		ui_interface.declare(Some(ParamIndex(29)), "1", "");
+		ui_interface.declare(Some(ParamIndex(29)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(29)), "symbol", "kneecomp_strength");
+		ui_interface.declare(Some(ParamIndex(29)), "unit", "%");
+		ui_interface.add_vertical_slider("kneecomp strength", ParamIndex(29), 2e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(30)), "2", "");
+		ui_interface.declare(Some(ParamIndex(30)), "symbol", "kneecomp_threshold");
+		ui_interface.declare(Some(ParamIndex(30)), "unit", "dB");
+		ui_interface.add_vertical_slider("kneecomp tar-thresh", ParamIndex(30), -6.0, -12.0, 6.0, 1.0);
+		ui_interface.declare(Some(ParamIndex(31)), "3", "");
+		ui_interface.declare(Some(ParamIndex(31)), "symbol", "kneecomp_attack");
+		ui_interface.declare(Some(ParamIndex(31)), "unit", "ms");
+		ui_interface.add_vertical_slider("kneecomp attack", ParamIndex(31), 2e+01, 1.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(32)), "4", "");
+		ui_interface.declare(Some(ParamIndex(32)), "symbol", "kneecomp_release");
+		ui_interface.declare(Some(ParamIndex(32)), "unit", "ms");
+		ui_interface.add_vertical_slider("kneecomp release", ParamIndex(32), 2e+02, 1.0, 1e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(33)), "5", "");
+		ui_interface.declare(Some(ParamIndex(33)), "symbol", "kneecomp_knee");
+		ui_interface.declare(Some(ParamIndex(33)), "unit", "dB");
+		ui_interface.add_vertical_slider("kneecomp knee", ParamIndex(33), 6.0, 0.0, 3e+01, 1.0);
+		ui_interface.declare(Some(ParamIndex(34)), "6", "");
+		ui_interface.declare(Some(ParamIndex(34)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(34)), "symbol", "kneecomp_link");
+		ui_interface.declare(Some(ParamIndex(34)), "unit", "%");
+		ui_interface.add_vertical_slider("kneecomp link", ParamIndex(34), 6e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(35)), "7", "");
 		ui_interface.declare(Some(ParamIndex(35)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(35)), "symbol", "kneecomp_drywet");
+		ui_interface.declare(Some(ParamIndex(35)), "symbol", "kneecomp_fffb");
 		ui_interface.declare(Some(ParamIndex(35)), "unit", "%");
-		ui_interface.add_vertical_slider("kneecomp dry/wet", ParamIndex(35), 1e+02, 0.0, 1e+02, 1.0);
+		ui_interface.add_vertical_slider("kneecomp ff-fb", ParamIndex(35), 5e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(36)), "8", "");
+		ui_interface.declare(Some(ParamIndex(36)), "symbol", "kneecomp_makeup");
+		ui_interface.declare(Some(ParamIndex(36)), "unit", "dB");
+		ui_interface.add_vertical_slider("kneecomp makeup", ParamIndex(36), 0.0, -1e+01, 1e+01, 0.5);
+		ui_interface.declare(Some(ParamIndex(37)), "9", "");
+		ui_interface.declare(Some(ParamIndex(37)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(37)), "symbol", "kneecomp_drywet");
+		ui_interface.declare(Some(ParamIndex(37)), "unit", "%");
+		ui_interface.add_vertical_slider("kneecomp dry/wet", ParamIndex(37), 1e+02, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(38)), "symbol", "kneecomp_meter_0");
+		ui_interface.declare(Some(ParamIndex(38)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("kneecomp meter 0", ParamIndex(38), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(39)), "symbol", "kneecomp_meter_1");
+		ui_interface.declare(Some(ParamIndex(39)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("kneecomp meter 1", ParamIndex(39), -24.0, 0.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "5", "");
 		ui_interface.open_horizontal_box("mscomp");
 		ui_interface.declare(None, "0", "");
 		ui_interface.open_horizontal_box("bypass");
-		ui_interface.declare(Some(ParamIndex(36)), "0", "");
-		ui_interface.declare(Some(ParamIndex(36)), "symbol", "mscomp_bypass");
-		ui_interface.add_check_button("mscomp bypass", ParamIndex(36));
+		ui_interface.declare(Some(ParamIndex(40)), "0", "");
+		ui_interface.declare(Some(ParamIndex(40)), "symbol", "mscomp_bypass");
+		ui_interface.add_check_button("mscomp bypass", ParamIndex(40));
 		ui_interface.close_box();
 		ui_interface.declare(None, "1", "");
 		ui_interface.open_horizontal_box("low band");
-		ui_interface.declare(Some(ParamIndex(37)), "1", "");
-		ui_interface.declare(Some(ParamIndex(37)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(37)), "symbol", "mscomp_low_strength");
-		ui_interface.declare(Some(ParamIndex(37)), "unit", "%");
-		ui_interface.add_vertical_slider("low strength", ParamIndex(37), 1e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(38)), "2", "");
-		ui_interface.declare(Some(ParamIndex(38)), "symbol", "mscomp_low_threshold");
-		ui_interface.declare(Some(ParamIndex(38)), "unit", "dB");
-		ui_interface.add_vertical_slider("low tar-thresh", ParamIndex(38), -6.0, -12.0, 12.0, 0.5);
-		ui_interface.declare(Some(ParamIndex(39)), "3", "");
-		ui_interface.declare(Some(ParamIndex(39)), "symbol", "mscomp_low_attack");
-		ui_interface.declare(Some(ParamIndex(39)), "unit", "ms");
-		ui_interface.add_vertical_slider("low attack", ParamIndex(39), 15.0, 0.0, 1e+02, 0.1);
-		ui_interface.declare(Some(ParamIndex(40)), "4", "");
-		ui_interface.declare(Some(ParamIndex(40)), "symbol", "mscomp_low_release");
-		ui_interface.declare(Some(ParamIndex(40)), "unit", "ms");
-		ui_interface.add_vertical_slider("low release", ParamIndex(40), 1.5e+02, 1.0, 1e+03, 1.0);
-		ui_interface.declare(Some(ParamIndex(41)), "5", "");
-		ui_interface.declare(Some(ParamIndex(41)), "symbol", "mscomp_low_knee");
-		ui_interface.declare(Some(ParamIndex(41)), "unit", "dB");
-		ui_interface.add_vertical_slider("low knee", ParamIndex(41), 12.0, 0.0, 3e+01, 0.1);
-		ui_interface.declare(Some(ParamIndex(42)), "6", "");
-		ui_interface.declare(Some(ParamIndex(42)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(42)), "symbol", "mscomp_low_link");
-		ui_interface.declare(Some(ParamIndex(42)), "unit", "%");
-		ui_interface.add_vertical_slider("low link", ParamIndex(42), 6e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(43)), "7", "");
-		ui_interface.declare(Some(ParamIndex(43)), "scale", "log");
-		ui_interface.declare(Some(ParamIndex(43)), "symbol", "mscomp_low_crossover");
-		ui_interface.declare(Some(ParamIndex(43)), "unit", "Hz");
-		ui_interface.add_vertical_slider("low crossover", ParamIndex(43), 6e+01, 2e+01, 4e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(41)), "1", "");
+		ui_interface.declare(Some(ParamIndex(41)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(41)), "symbol", "mscomp_low_strength");
+		ui_interface.declare(Some(ParamIndex(41)), "unit", "%");
+		ui_interface.add_vertical_slider("low strength", ParamIndex(41), 1e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(42)), "2", "");
+		ui_interface.declare(Some(ParamIndex(42)), "symbol", "mscomp_low_threshold");
+		ui_interface.declare(Some(ParamIndex(42)), "unit", "dB");
+		ui_interface.add_vertical_slider("low tar-thresh", ParamIndex(42), -6.0, -12.0, 12.0, 0.5);
+		ui_interface.declare(Some(ParamIndex(43)), "3", "");
+		ui_interface.declare(Some(ParamIndex(43)), "symbol", "mscomp_low_attack");
+		ui_interface.declare(Some(ParamIndex(43)), "unit", "ms");
+		ui_interface.add_vertical_slider("low attack", ParamIndex(43), 15.0, 0.0, 1e+02, 0.1);
+		ui_interface.declare(Some(ParamIndex(44)), "4", "");
+		ui_interface.declare(Some(ParamIndex(44)), "symbol", "mscomp_low_release");
+		ui_interface.declare(Some(ParamIndex(44)), "unit", "ms");
+		ui_interface.add_vertical_slider("low release", ParamIndex(44), 1.5e+02, 1.0, 1e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(45)), "5", "");
+		ui_interface.declare(Some(ParamIndex(45)), "symbol", "mscomp_low_knee");
+		ui_interface.declare(Some(ParamIndex(45)), "unit", "dB");
+		ui_interface.add_vertical_slider("low knee", ParamIndex(45), 12.0, 0.0, 3e+01, 0.1);
+		ui_interface.declare(Some(ParamIndex(46)), "6", "");
+		ui_interface.declare(Some(ParamIndex(46)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(46)), "symbol", "mscomp_low_link");
+		ui_interface.declare(Some(ParamIndex(46)), "unit", "%");
+		ui_interface.add_vertical_slider("low link", ParamIndex(46), 6e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(47)), "7", "");
+		ui_interface.declare(Some(ParamIndex(47)), "scale", "log");
+		ui_interface.declare(Some(ParamIndex(47)), "symbol", "mscomp_low_crossover");
+		ui_interface.declare(Some(ParamIndex(47)), "unit", "Hz");
+		ui_interface.add_vertical_slider("low crossover", ParamIndex(47), 6e+01, 2e+01, 4e+03, 1.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "2", "");
 		ui_interface.open_horizontal_box("high band");
-		ui_interface.declare(Some(ParamIndex(44)), "1", "");
-		ui_interface.declare(Some(ParamIndex(44)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(44)), "symbol", "mscomp_high_strength");
-		ui_interface.declare(Some(ParamIndex(44)), "unit", "%");
-		ui_interface.add_vertical_slider("high strength", ParamIndex(44), 1e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(45)), "2", "");
-		ui_interface.declare(Some(ParamIndex(45)), "symbol", "mscomp_high_threshold");
-		ui_interface.declare(Some(ParamIndex(45)), "unit", "dB");
-		ui_interface.add_vertical_slider("high tar-thresh", ParamIndex(45), -12.0, -12.0, 12.0, 0.5);
-		ui_interface.declare(Some(ParamIndex(46)), "3", "");
-		ui_interface.declare(Some(ParamIndex(46)), "symbol", "mscomp_high_attack");
-		ui_interface.declare(Some(ParamIndex(46)), "unit", "ms");
-		ui_interface.add_vertical_slider("high attack", ParamIndex(46), 3.0, 0.0, 1e+02, 0.1);
-		ui_interface.declare(Some(ParamIndex(47)), "4", "");
-		ui_interface.declare(Some(ParamIndex(47)), "symbol", "mscomp_high_release");
-		ui_interface.declare(Some(ParamIndex(47)), "unit", "ms");
-		ui_interface.add_vertical_slider("high release", ParamIndex(47), 3e+01, 1.0, 1e+03, 1.0);
-		ui_interface.declare(Some(ParamIndex(48)), "5", "");
-		ui_interface.declare(Some(ParamIndex(48)), "symbol", "mscomp_high_knee");
-		ui_interface.declare(Some(ParamIndex(48)), "unit", "dB");
-		ui_interface.add_vertical_slider("high knee", ParamIndex(48), 12.0, 0.0, 3e+01, 0.1);
-		ui_interface.declare(Some(ParamIndex(49)), "6", "");
-		ui_interface.declare(Some(ParamIndex(49)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(49)), "symbol", "mscomp_high_link");
-		ui_interface.declare(Some(ParamIndex(49)), "unit", "%");
-		ui_interface.add_vertical_slider("high link", ParamIndex(49), 3e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(50)), "7", "");
-		ui_interface.declare(Some(ParamIndex(50)), "scale", "log");
-		ui_interface.declare(Some(ParamIndex(50)), "symbol", "mscomp_high_crossover");
-		ui_interface.declare(Some(ParamIndex(50)), "unit", "Hz");
-		ui_interface.add_vertical_slider("high crossover", ParamIndex(50), 8e+03, 5e+03, 2e+04, 1.0);
+		ui_interface.declare(Some(ParamIndex(48)), "1", "");
+		ui_interface.declare(Some(ParamIndex(48)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(48)), "symbol", "mscomp_high_strength");
+		ui_interface.declare(Some(ParamIndex(48)), "unit", "%");
+		ui_interface.add_vertical_slider("high strength", ParamIndex(48), 1e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(49)), "2", "");
+		ui_interface.declare(Some(ParamIndex(49)), "symbol", "mscomp_high_threshold");
+		ui_interface.declare(Some(ParamIndex(49)), "unit", "dB");
+		ui_interface.add_vertical_slider("high tar-thresh", ParamIndex(49), -12.0, -12.0, 12.0, 0.5);
+		ui_interface.declare(Some(ParamIndex(50)), "3", "");
+		ui_interface.declare(Some(ParamIndex(50)), "symbol", "mscomp_high_attack");
+		ui_interface.declare(Some(ParamIndex(50)), "unit", "ms");
+		ui_interface.add_vertical_slider("high attack", ParamIndex(50), 3.0, 0.0, 1e+02, 0.1);
+		ui_interface.declare(Some(ParamIndex(51)), "4", "");
+		ui_interface.declare(Some(ParamIndex(51)), "symbol", "mscomp_high_release");
+		ui_interface.declare(Some(ParamIndex(51)), "unit", "ms");
+		ui_interface.add_vertical_slider("high release", ParamIndex(51), 3e+01, 1.0, 1e+03, 1.0);
+		ui_interface.declare(Some(ParamIndex(52)), "5", "");
+		ui_interface.declare(Some(ParamIndex(52)), "symbol", "mscomp_high_knee");
+		ui_interface.declare(Some(ParamIndex(52)), "unit", "dB");
+		ui_interface.add_vertical_slider("high knee", ParamIndex(52), 12.0, 0.0, 3e+01, 0.1);
+		ui_interface.declare(Some(ParamIndex(53)), "6", "");
+		ui_interface.declare(Some(ParamIndex(53)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(53)), "symbol", "mscomp_high_link");
+		ui_interface.declare(Some(ParamIndex(53)), "unit", "%");
+		ui_interface.add_vertical_slider("high link", ParamIndex(53), 3e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(54)), "7", "");
+		ui_interface.declare(Some(ParamIndex(54)), "scale", "log");
+		ui_interface.declare(Some(ParamIndex(54)), "symbol", "mscomp_high_crossover");
+		ui_interface.declare(Some(ParamIndex(54)), "unit", "Hz");
+		ui_interface.add_vertical_slider("high crossover", ParamIndex(54), 8e+03, 5e+03, 2e+04, 1.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "3", "");
 		ui_interface.open_horizontal_box("out");
-		ui_interface.declare(Some(ParamIndex(51)), "3", "");
-		ui_interface.declare(Some(ParamIndex(51)), "symbol", "mscomp_output_gain");
-		ui_interface.declare(Some(ParamIndex(51)), "unit", "dB");
-		ui_interface.add_vertical_slider("makeup", ParamIndex(51), 1.0, -6.0, 6.0, 0.5);
+		ui_interface.declare(Some(ParamIndex(55)), "3", "");
+		ui_interface.declare(Some(ParamIndex(55)), "symbol", "mscomp_output_gain");
+		ui_interface.declare(Some(ParamIndex(55)), "unit", "dB");
+		ui_interface.add_vertical_slider("makeup", ParamIndex(55), 1.0, -6.0, 6.0, 0.5);
 		ui_interface.close_box();
+		ui_interface.close_box();
+		ui_interface.declare(None, "6", "");
+		ui_interface.open_horizontal_box("mscomp_meter");
+		ui_interface.declare(Some(ParamIndex(56)), "0.0", "");
+		ui_interface.declare(Some(ParamIndex(56)), "symbol", "mscomp_meter_00");
+		ui_interface.declare(Some(ParamIndex(56)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph0", ParamIndex(56), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(57)), "0.1", "");
+		ui_interface.declare(Some(ParamIndex(57)), "symbol", "mscomp_meter_01");
+		ui_interface.declare(Some(ParamIndex(57)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph1", ParamIndex(57), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(58)), "1.0", "");
+		ui_interface.declare(Some(ParamIndex(58)), "symbol", "mscomp_meter_10");
+		ui_interface.declare(Some(ParamIndex(58)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph2", ParamIndex(58), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(59)), "1.1", "");
+		ui_interface.declare(Some(ParamIndex(59)), "symbol", "mscomp_meter_11");
+		ui_interface.declare(Some(ParamIndex(59)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph3", ParamIndex(59), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(60)), "2.0", "");
+		ui_interface.declare(Some(ParamIndex(60)), "symbol", "mscomp_meter_20");
+		ui_interface.declare(Some(ParamIndex(60)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph4", ParamIndex(60), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(61)), "2.1", "");
+		ui_interface.declare(Some(ParamIndex(61)), "symbol", "mscomp_meter_21");
+		ui_interface.declare(Some(ParamIndex(61)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph5", ParamIndex(61), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(62)), "3.0", "");
+		ui_interface.declare(Some(ParamIndex(62)), "symbol", "mscomp_meter_30");
+		ui_interface.declare(Some(ParamIndex(62)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph6", ParamIndex(62), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(63)), "3.1", "");
+		ui_interface.declare(Some(ParamIndex(63)), "symbol", "mscomp_meter_31");
+		ui_interface.declare(Some(ParamIndex(63)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph7", ParamIndex(63), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(64)), "4.0", "");
+		ui_interface.declare(Some(ParamIndex(64)), "symbol", "mscomp_meter_40");
+		ui_interface.declare(Some(ParamIndex(64)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph8", ParamIndex(64), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(65)), "4.1", "");
+		ui_interface.declare(Some(ParamIndex(65)), "symbol", "mscomp_meter_41");
+		ui_interface.declare(Some(ParamIndex(65)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph9", ParamIndex(65), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(66)), "5.0", "");
+		ui_interface.declare(Some(ParamIndex(66)), "symbol", "mscomp_meter_50");
+		ui_interface.declare(Some(ParamIndex(66)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph10", ParamIndex(66), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(67)), "5.1", "");
+		ui_interface.declare(Some(ParamIndex(67)), "symbol", "mscomp_meter_51");
+		ui_interface.declare(Some(ParamIndex(67)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph11", ParamIndex(67), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(68)), "6.0", "");
+		ui_interface.declare(Some(ParamIndex(68)), "symbol", "mscomp_meter_60");
+		ui_interface.declare(Some(ParamIndex(68)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph12", ParamIndex(68), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(69)), "6.1", "");
+		ui_interface.declare(Some(ParamIndex(69)), "symbol", "mscomp_meter_61");
+		ui_interface.declare(Some(ParamIndex(69)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph13", ParamIndex(69), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(70)), "7.0", "");
+		ui_interface.declare(Some(ParamIndex(70)), "symbol", "mscomp_meter_70");
+		ui_interface.declare(Some(ParamIndex(70)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph14", ParamIndex(70), -24.0, 0.0);
+		ui_interface.declare(Some(ParamIndex(71)), "7.1", "");
+		ui_interface.declare(Some(ParamIndex(71)), "symbol", "mscomp_meter_71");
+		ui_interface.declare(Some(ParamIndex(71)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("vbargraph15", ParamIndex(71), -24.0, 0.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "7", "");
 		ui_interface.open_horizontal_box("limiter");
-		ui_interface.declare(Some(ParamIndex(52)), "0", "");
-		ui_interface.declare(Some(ParamIndex(52)), "symbol", "limiter_bypass");
-		ui_interface.add_check_button("limiter bypass", ParamIndex(52));
-		ui_interface.declare(Some(ParamIndex(53)), "1", "");
-		ui_interface.declare(Some(ParamIndex(53)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(53)), "symbol", "limiter_strength");
-		ui_interface.declare(Some(ParamIndex(53)), "unit", "%");
-		ui_interface.add_vertical_slider("limiter strength", ParamIndex(53), 8e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(54)), "2", "");
-		ui_interface.declare(Some(ParamIndex(54)), "symbol", "limiter_threshold");
-		ui_interface.declare(Some(ParamIndex(54)), "unit", "dB");
-		ui_interface.add_vertical_slider("limiter tar-thresh", ParamIndex(54), 6.0, -12.0, 12.0, 1.0);
-		ui_interface.declare(Some(ParamIndex(55)), "3", "");
-		ui_interface.declare(Some(ParamIndex(55)), "symbol", "limiter_attack");
-		ui_interface.declare(Some(ParamIndex(55)), "unit", "ms");
-		ui_interface.add_vertical_slider("limiter attack", ParamIndex(55), 1.0, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(56)), "4", "");
-		ui_interface.declare(Some(ParamIndex(56)), "symbol", "limiter_release");
-		ui_interface.declare(Some(ParamIndex(56)), "unit", "ms");
-		ui_interface.add_vertical_slider("limiter release", ParamIndex(56), 4e+01, 1.0, 4e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(57)), "5", "");
-		ui_interface.declare(Some(ParamIndex(57)), "symbol", "limiter_knee");
-		ui_interface.declare(Some(ParamIndex(57)), "unit", "dB");
-		ui_interface.add_vertical_slider("limiter knee", ParamIndex(57), 8.0, 0.0, 12.0, 1.0);
-		ui_interface.declare(Some(ParamIndex(58)), "6", "");
-		ui_interface.declare(Some(ParamIndex(58)), "integer", "");
-		ui_interface.declare(Some(ParamIndex(58)), "symbol", "limiter_fffb");
-		ui_interface.declare(Some(ParamIndex(58)), "unit", "%");
-		ui_interface.add_vertical_slider("limiter ff-fb", ParamIndex(58), 5e+01, 0.0, 1e+02, 1.0);
-		ui_interface.declare(Some(ParamIndex(59)), "8", "");
-		ui_interface.declare(Some(ParamIndex(59)), "symbol", "limiter_makeup");
-		ui_interface.declare(Some(ParamIndex(59)), "unit", "dB");
-		ui_interface.add_vertical_slider("limiter makeup", ParamIndex(59), 0.0, -1e+01, 1e+01, 0.5);
+		ui_interface.declare(Some(ParamIndex(72)), "0", "");
+		ui_interface.declare(Some(ParamIndex(72)), "symbol", "limiter_bypass");
+		ui_interface.add_check_button("limiter bypass", ParamIndex(72));
+		ui_interface.declare(Some(ParamIndex(73)), "1", "");
+		ui_interface.declare(Some(ParamIndex(73)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(73)), "symbol", "limiter_strength");
+		ui_interface.declare(Some(ParamIndex(73)), "unit", "%");
+		ui_interface.add_vertical_slider("limiter strength", ParamIndex(73), 8e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(74)), "2", "");
+		ui_interface.declare(Some(ParamIndex(74)), "symbol", "limiter_threshold");
+		ui_interface.declare(Some(ParamIndex(74)), "unit", "dB");
+		ui_interface.add_vertical_slider("limiter tar-thresh", ParamIndex(74), 6.0, -12.0, 12.0, 1.0);
+		ui_interface.declare(Some(ParamIndex(75)), "3", "");
+		ui_interface.declare(Some(ParamIndex(75)), "symbol", "limiter_attack");
+		ui_interface.declare(Some(ParamIndex(75)), "unit", "ms");
+		ui_interface.add_vertical_slider("limiter attack", ParamIndex(75), 1.0, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(76)), "4", "");
+		ui_interface.declare(Some(ParamIndex(76)), "symbol", "limiter_release");
+		ui_interface.declare(Some(ParamIndex(76)), "unit", "ms");
+		ui_interface.add_vertical_slider("limiter release", ParamIndex(76), 4e+01, 1.0, 4e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(77)), "5", "");
+		ui_interface.declare(Some(ParamIndex(77)), "symbol", "limiter_knee");
+		ui_interface.declare(Some(ParamIndex(77)), "unit", "dB");
+		ui_interface.add_vertical_slider("limiter knee", ParamIndex(77), 8.0, 0.0, 12.0, 1.0);
+		ui_interface.declare(Some(ParamIndex(78)), "6", "");
+		ui_interface.declare(Some(ParamIndex(78)), "integer", "");
+		ui_interface.declare(Some(ParamIndex(78)), "symbol", "limiter_fffb");
+		ui_interface.declare(Some(ParamIndex(78)), "unit", "%");
+		ui_interface.add_vertical_slider("limiter ff-fb", ParamIndex(78), 5e+01, 0.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(79)), "8", "");
+		ui_interface.declare(Some(ParamIndex(79)), "symbol", "limiter_makeup");
+		ui_interface.declare(Some(ParamIndex(79)), "unit", "dB");
+		ui_interface.add_vertical_slider("limiter makeup", ParamIndex(79), 0.0, -1e+01, 1e+01, 0.5);
+		ui_interface.declare(Some(ParamIndex(80)), "9", "");
+		ui_interface.declare(Some(ParamIndex(80)), "symbol", "limiter_meter");
+		ui_interface.declare(Some(ParamIndex(80)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("limiter meter", ParamIndex(80), -24.0, 0.0);
 		ui_interface.close_box();
 		ui_interface.declare(None, "8", "");
 		ui_interface.open_horizontal_box("brickwall");
-		ui_interface.declare(Some(ParamIndex(60)), "1", "");
-		ui_interface.declare(Some(ParamIndex(60)), "symbol", "brickwall_bypass");
-		ui_interface.add_check_button("brickwall bypass", ParamIndex(60));
-		ui_interface.declare(Some(ParamIndex(61)), "3", "");
-		ui_interface.declare(Some(ParamIndex(61)), "symbol", "brickwall_ceiling");
-		ui_interface.declare(Some(ParamIndex(61)), "unit", "dB");
-		ui_interface.add_vertical_slider("brickwall ceiling", ParamIndex(61), -1.0, -6.0, 0.0, 0.1);
-		ui_interface.declare(Some(ParamIndex(62)), "4", "");
-		ui_interface.declare(Some(ParamIndex(62)), "symbol", "brickwall_release");
-		ui_interface.declare(Some(ParamIndex(62)), "unit", "ms");
-		ui_interface.add_vertical_slider("brickwall release", ParamIndex(62), 75.0, 5.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(81)), "1", "");
+		ui_interface.declare(Some(ParamIndex(81)), "symbol", "brickwall_bypass");
+		ui_interface.add_check_button("brickwall bypass", ParamIndex(81));
+		ui_interface.declare(Some(ParamIndex(82)), "3", "");
+		ui_interface.declare(Some(ParamIndex(82)), "symbol", "brickwall_ceiling");
+		ui_interface.declare(Some(ParamIndex(82)), "unit", "dB");
+		ui_interface.add_vertical_slider("brickwall ceiling", ParamIndex(82), -1.0, -6.0, 0.0, 0.1);
+		ui_interface.declare(Some(ParamIndex(83)), "4", "");
+		ui_interface.declare(Some(ParamIndex(83)), "symbol", "brickwall_release");
+		ui_interface.declare(Some(ParamIndex(83)), "unit", "ms");
+		ui_interface.add_vertical_slider("brickwall release", ParamIndex(83), 75.0, 5.0, 1e+02, 1.0);
+		ui_interface.declare(Some(ParamIndex(84)), "5", "");
+		ui_interface.declare(Some(ParamIndex(84)), "symbol", "brickwall_meter");
+		ui_interface.declare(Some(ParamIndex(84)), "unit", "dB");
+		ui_interface.add_vertical_bargraph("brickwall meter", ParamIndex(84), -24.0, 0.0);
 		ui_interface.close_box();
 		ui_interface.close_box();
 		ui_interface.close_box();
@@ -4222,67 +4375,89 @@ impl MasterMe {
 		match param.0 {
 			5 => Some(self.fCheckbox0),
 			8 => Some(self.fCheckbox1),
-			52 => Some(self.fCheckbox10),
-			60 => Some(self.fCheckbox11),
+			72 => Some(self.fCheckbox10),
+			81 => Some(self.fCheckbox11),
 			7 => Some(self.fCheckbox2),
 			6 => Some(self.fCheckbox3),
 			9 => Some(self.fCheckbox4),
 			10 => Some(self.fCheckbox5),
-			15 => Some(self.fCheckbox6),
-			21 => Some(self.fCheckbox7),
-			26 => Some(self.fCheckbox8),
-			36 => Some(self.fCheckbox9),
+			16 => Some(self.fCheckbox6),
+			22 => Some(self.fCheckbox7),
+			28 => Some(self.fCheckbox8),
+			40 => Some(self.fCheckbox9),
 			0 => Some(self.fVbargraph0),
-			2 => Some(self.fVbargraph1),
-			3 => Some(self.fVbargraph2),
-			22 => Some(self.fVslider0),
-			16 => Some(self.fVslider1),
-			18 => Some(self.fVslider10),
-			23 => Some(self.fVslider11),
-			25 => Some(self.fVslider12),
-			24 => Some(self.fVslider13),
+			15 => Some(self.fVbargraph1),
+			64 => Some(self.fVbargraph10),
+			66 => Some(self.fVbargraph11),
+			68 => Some(self.fVbargraph12),
+			70 => Some(self.fVbargraph13),
+			57 => Some(self.fVbargraph14),
+			59 => Some(self.fVbargraph15),
+			61 => Some(self.fVbargraph16),
+			63 => Some(self.fVbargraph17),
+			65 => Some(self.fVbargraph18),
+			67 => Some(self.fVbargraph19),
+			25 => Some(self.fVbargraph2),
+			69 => Some(self.fVbargraph20),
+			71 => Some(self.fVbargraph21),
+			80 => Some(self.fVbargraph22),
+			84 => Some(self.fVbargraph23),
+			3 => Some(self.fVbargraph24),
+			2 => Some(self.fVbargraph3),
+			38 => Some(self.fVbargraph4),
+			39 => Some(self.fVbargraph5),
+			56 => Some(self.fVbargraph6),
+			58 => Some(self.fVbargraph7),
+			60 => Some(self.fVbargraph8),
+			62 => Some(self.fVbargraph9),
+			23 => Some(self.fVslider0),
+			12 => Some(self.fVslider1),
+			19 => Some(self.fVslider10),
+			24 => Some(self.fVslider11),
+			27 => Some(self.fVslider12),
+			26 => Some(self.fVslider13),
 			1 => Some(self.fVslider14),
-			33 => Some(self.fVslider15),
-			30 => Some(self.fVslider16),
-			29 => Some(self.fVslider17),
-			35 => Some(self.fVslider18),
-			34 => Some(self.fVslider19),
-			4 => Some(self.fVslider2),
-			27 => Some(self.fVslider20),
-			28 => Some(self.fVslider21),
-			31 => Some(self.fVslider22),
-			32 => Some(self.fVslider23),
-			43 => Some(self.fVslider24),
-			50 => Some(self.fVslider25),
-			37 => Some(self.fVslider26),
-			44 => Some(self.fVslider27),
-			45 => Some(self.fVslider28),
-			48 => Some(self.fVslider29),
-			12 => Some(self.fVslider3),
-			39 => Some(self.fVslider30),
-			46 => Some(self.fVslider31),
-			40 => Some(self.fVslider32),
-			47 => Some(self.fVslider33),
-			38 => Some(self.fVslider34),
-			41 => Some(self.fVslider35),
-			42 => Some(self.fVslider36),
-			49 => Some(self.fVslider37),
-			58 => Some(self.fVslider38),
-			51 => Some(self.fVslider39),
-			14 => Some(self.fVslider4),
-			56 => Some(self.fVslider40),
-			55 => Some(self.fVslider41),
-			53 => Some(self.fVslider42),
-			54 => Some(self.fVslider43),
-			57 => Some(self.fVslider44),
-			59 => Some(self.fVslider45),
-			62 => Some(self.fVslider46),
-			61 => Some(self.fVslider47),
-			11 => Some(self.fVslider5),
-			13 => Some(self.fVslider6),
-			17 => Some(self.fVslider7),
-			19 => Some(self.fVslider8),
-			20 => Some(self.fVslider9),
+			35 => Some(self.fVslider15),
+			32 => Some(self.fVslider16),
+			31 => Some(self.fVslider17),
+			37 => Some(self.fVslider18),
+			36 => Some(self.fVslider19),
+			14 => Some(self.fVslider2),
+			29 => Some(self.fVslider20),
+			30 => Some(self.fVslider21),
+			33 => Some(self.fVslider22),
+			34 => Some(self.fVslider23),
+			47 => Some(self.fVslider24),
+			54 => Some(self.fVslider25),
+			41 => Some(self.fVslider26),
+			48 => Some(self.fVslider27),
+			49 => Some(self.fVslider28),
+			52 => Some(self.fVslider29),
+			4 => Some(self.fVslider3),
+			43 => Some(self.fVslider30),
+			50 => Some(self.fVslider31),
+			44 => Some(self.fVslider32),
+			51 => Some(self.fVslider33),
+			42 => Some(self.fVslider34),
+			45 => Some(self.fVslider35),
+			46 => Some(self.fVslider36),
+			53 => Some(self.fVslider37),
+			78 => Some(self.fVslider38),
+			55 => Some(self.fVslider39),
+			11 => Some(self.fVslider4),
+			76 => Some(self.fVslider40),
+			75 => Some(self.fVslider41),
+			73 => Some(self.fVslider42),
+			74 => Some(self.fVslider43),
+			77 => Some(self.fVslider44),
+			79 => Some(self.fVslider45),
+			83 => Some(self.fVslider46),
+			82 => Some(self.fVslider47),
+			13 => Some(self.fVslider5),
+			17 => Some(self.fVslider6),
+			18 => Some(self.fVslider7),
+			20 => Some(self.fVslider8),
+			21 => Some(self.fVslider9),
 			_ => None,
 		}
 	}
@@ -4291,67 +4466,89 @@ impl MasterMe {
 		match param.0 {
 			5 => { self.fCheckbox0 = value }
 			8 => { self.fCheckbox1 = value }
-			52 => { self.fCheckbox10 = value }
-			60 => { self.fCheckbox11 = value }
+			72 => { self.fCheckbox10 = value }
+			81 => { self.fCheckbox11 = value }
 			7 => { self.fCheckbox2 = value }
 			6 => { self.fCheckbox3 = value }
 			9 => { self.fCheckbox4 = value }
 			10 => { self.fCheckbox5 = value }
-			15 => { self.fCheckbox6 = value }
-			21 => { self.fCheckbox7 = value }
-			26 => { self.fCheckbox8 = value }
-			36 => { self.fCheckbox9 = value }
+			16 => { self.fCheckbox6 = value }
+			22 => { self.fCheckbox7 = value }
+			28 => { self.fCheckbox8 = value }
+			40 => { self.fCheckbox9 = value }
 			0 => { self.fVbargraph0 = value }
-			2 => { self.fVbargraph1 = value }
-			3 => { self.fVbargraph2 = value }
-			22 => { self.fVslider0 = value }
-			16 => { self.fVslider1 = value }
-			18 => { self.fVslider10 = value }
-			23 => { self.fVslider11 = value }
-			25 => { self.fVslider12 = value }
-			24 => { self.fVslider13 = value }
+			15 => { self.fVbargraph1 = value }
+			64 => { self.fVbargraph10 = value }
+			66 => { self.fVbargraph11 = value }
+			68 => { self.fVbargraph12 = value }
+			70 => { self.fVbargraph13 = value }
+			57 => { self.fVbargraph14 = value }
+			59 => { self.fVbargraph15 = value }
+			61 => { self.fVbargraph16 = value }
+			63 => { self.fVbargraph17 = value }
+			65 => { self.fVbargraph18 = value }
+			67 => { self.fVbargraph19 = value }
+			25 => { self.fVbargraph2 = value }
+			69 => { self.fVbargraph20 = value }
+			71 => { self.fVbargraph21 = value }
+			80 => { self.fVbargraph22 = value }
+			84 => { self.fVbargraph23 = value }
+			3 => { self.fVbargraph24 = value }
+			2 => { self.fVbargraph3 = value }
+			38 => { self.fVbargraph4 = value }
+			39 => { self.fVbargraph5 = value }
+			56 => { self.fVbargraph6 = value }
+			58 => { self.fVbargraph7 = value }
+			60 => { self.fVbargraph8 = value }
+			62 => { self.fVbargraph9 = value }
+			23 => { self.fVslider0 = value }
+			12 => { self.fVslider1 = value }
+			19 => { self.fVslider10 = value }
+			24 => { self.fVslider11 = value }
+			27 => { self.fVslider12 = value }
+			26 => { self.fVslider13 = value }
 			1 => { self.fVslider14 = value }
-			33 => { self.fVslider15 = value }
-			30 => { self.fVslider16 = value }
-			29 => { self.fVslider17 = value }
-			35 => { self.fVslider18 = value }
-			34 => { self.fVslider19 = value }
-			4 => { self.fVslider2 = value }
-			27 => { self.fVslider20 = value }
-			28 => { self.fVslider21 = value }
-			31 => { self.fVslider22 = value }
-			32 => { self.fVslider23 = value }
-			43 => { self.fVslider24 = value }
-			50 => { self.fVslider25 = value }
-			37 => { self.fVslider26 = value }
-			44 => { self.fVslider27 = value }
-			45 => { self.fVslider28 = value }
-			48 => { self.fVslider29 = value }
-			12 => { self.fVslider3 = value }
-			39 => { self.fVslider30 = value }
-			46 => { self.fVslider31 = value }
-			40 => { self.fVslider32 = value }
-			47 => { self.fVslider33 = value }
-			38 => { self.fVslider34 = value }
-			41 => { self.fVslider35 = value }
-			42 => { self.fVslider36 = value }
-			49 => { self.fVslider37 = value }
-			58 => { self.fVslider38 = value }
-			51 => { self.fVslider39 = value }
-			14 => { self.fVslider4 = value }
-			56 => { self.fVslider40 = value }
-			55 => { self.fVslider41 = value }
-			53 => { self.fVslider42 = value }
-			54 => { self.fVslider43 = value }
-			57 => { self.fVslider44 = value }
-			59 => { self.fVslider45 = value }
-			62 => { self.fVslider46 = value }
-			61 => { self.fVslider47 = value }
-			11 => { self.fVslider5 = value }
-			13 => { self.fVslider6 = value }
-			17 => { self.fVslider7 = value }
-			19 => { self.fVslider8 = value }
-			20 => { self.fVslider9 = value }
+			35 => { self.fVslider15 = value }
+			32 => { self.fVslider16 = value }
+			31 => { self.fVslider17 = value }
+			37 => { self.fVslider18 = value }
+			36 => { self.fVslider19 = value }
+			14 => { self.fVslider2 = value }
+			29 => { self.fVslider20 = value }
+			30 => { self.fVslider21 = value }
+			33 => { self.fVslider22 = value }
+			34 => { self.fVslider23 = value }
+			47 => { self.fVslider24 = value }
+			54 => { self.fVslider25 = value }
+			41 => { self.fVslider26 = value }
+			48 => { self.fVslider27 = value }
+			49 => { self.fVslider28 = value }
+			52 => { self.fVslider29 = value }
+			4 => { self.fVslider3 = value }
+			43 => { self.fVslider30 = value }
+			50 => { self.fVslider31 = value }
+			44 => { self.fVslider32 = value }
+			51 => { self.fVslider33 = value }
+			42 => { self.fVslider34 = value }
+			45 => { self.fVslider35 = value }
+			46 => { self.fVslider36 = value }
+			53 => { self.fVslider37 = value }
+			78 => { self.fVslider38 = value }
+			55 => { self.fVslider39 = value }
+			11 => { self.fVslider4 = value }
+			76 => { self.fVslider40 = value }
+			75 => { self.fVslider41 = value }
+			73 => { self.fVslider42 = value }
+			74 => { self.fVslider43 = value }
+			77 => { self.fVslider44 = value }
+			79 => { self.fVslider45 = value }
+			83 => { self.fVslider46 = value }
+			82 => { self.fVslider47 = value }
+			13 => { self.fVslider5 = value }
+			17 => { self.fVslider6 = value }
+			18 => { self.fVslider7 = value }
+			20 => { self.fVslider8 = value }
+			21 => { self.fVslider9 = value }
 			_ => {}
 		}
 	}
@@ -4371,43 +4568,43 @@ impl MasterMe {
 		let outputs0 = outputs0.as_mut()[..count].iter_mut();
 		let outputs1 = outputs1.as_mut()[..count].iter_mut();
 		let mut fSlow0: F64 = 106.1032953945969 / (self.fVslider0) as F64;
-		let mut fSlow1: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * (self.fVslider1) as F64, 1.5676547341413067)));
-		let mut fSlow2: F64 = F64::min(1.7976931348623157e+308, 1.0 / (fSlow1 + 1.0));
-		let mut fSlow3: F64 = (self.fCheckbox0) as F64;
-		let mut fSlow4: F64 = fSlow3 - (1.0 - fSlow3);
-		let mut fSlow5: F64 = F64::powf(1e+01, 0.05 * (self.fVslider2) as F64);
-		let mut fSlow6: F64 = (self.fCheckbox1) as F64;
-		let mut fSlow7: F64 = 1.0 - fSlow6;
-		let mut fSlow8: F64 = (self.fCheckbox2) as F64;
-		let mut fSlow9: F64 = 1.0 - fSlow8;
-		let mut fSlow10: F64 = (self.fCheckbox3) as F64;
-		let mut fSlow11: F64 = fSlow10 - (1.0 - fSlow10);
-		let mut fSlow12: F64 = (self.fCheckbox4) as F64;
+		let mut fSlow1: F64 = 0.001 * (self.fVslider1) as F64;
+		let mut fSlow2: F64 = 0.001 * (self.fVslider2) as F64;
+		let mut fSlow3: F64 = F64::min(fSlow1, fSlow2);
+		let mut iSlow4: i32 = (F64::abs(fSlow3) < 2.220446049250313e-16) as i32;
+		let mut fSlow5: F64 = (if iSlow4 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow4 != 0 {1.0} else {fSlow3})))});
+		let mut fSlow6: F64 = 1.0 - fSlow5;
+		let mut fSlow7: F64 = (self.fCheckbox0) as F64;
+		let mut fSlow8: F64 = fSlow7 - (1.0 - fSlow7);
+		let mut fSlow9: F64 = F64::powf(1e+01, 0.05 * (self.fVslider3) as F64);
+		let mut fSlow10: F64 = (self.fCheckbox1) as F64;
+		let mut fSlow11: F64 = 1.0 - fSlow10;
+		let mut fSlow12: F64 = (self.fCheckbox2) as F64;
 		let mut fSlow13: F64 = 1.0 - fSlow12;
-		let mut fSlow14: F64 = (self.fCheckbox5) as F64;
-		let mut fSlow15: F64 = 0.001 * (self.fVslider3) as F64;
-		let mut fSlow16: F64 = 0.001 * (self.fVslider4) as F64;
-		let mut fSlow17: F64 = F64::min(fSlow15, fSlow16);
-		let mut iSlow18: i32 = (F64::abs(fSlow17) < 2.220446049250313e-16) as i32;
-		let mut fSlow19: F64 = (if iSlow18 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow18 != 0 {1.0} else {fSlow17})))});
-		let mut fSlow20: F64 = 1.0 - fSlow19;
-		let mut fSlow21: F64 = F64::powf(1e+01, 0.05 * (self.fVslider5) as F64);
-		let mut iSlow22: i32 = (self.fConst67 * (self.fVslider6) as F64) as i32;
-		let mut fSlow23: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow16})))});
-		let mut iSlow24: i32 = (F64::abs(fSlow15) < 2.220446049250313e-16) as i32;
-		let mut fSlow25: F64 = (if iSlow24 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow24 != 0 {1.0} else {fSlow15})))});
-		let mut fSlow26: F64 = 1.0 - fSlow14;
-		let mut fSlow27: F64 = 2.0 * fSlow1 * fSlow2;
-		let mut fSlow28: F64 = (self.fVslider7) as F64;
-		let mut fSlow29: F64 = (self.fVslider8) as F64;
-		let mut fSlow30: F64 = (self.fVslider9) as F64;
-		let mut fSlow31: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::min(8e+03, fSlow29 * (fSlow30 + 1.0)), 1.5676547341413067)));
-		let mut fSlow32: F64 = 2.0 * fSlow31;
-		let mut fSlow33: F64 = (self.fVslider10) as F64;
-		let mut fSlow34: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(5e+01, fSlow29 * (1.0 - fSlow30)), 1.5676547341413067)));
-		let mut fSlow35: F64 = 2.0 * fSlow34;
-		let mut fSlow36: F64 = (self.fCheckbox6) as F64;
-		let mut fSlow37: F64 = 1.0 - fSlow36;
+		let mut fSlow14: F64 = (self.fCheckbox3) as F64;
+		let mut fSlow15: F64 = fSlow14 - (1.0 - fSlow14);
+		let mut fSlow16: F64 = (self.fCheckbox4) as F64;
+		let mut fSlow17: F64 = 1.0 - fSlow16;
+		let mut fSlow18: F64 = F64::powf(1e+01, 0.05 * (self.fVslider4) as F64);
+		let mut iSlow19: i32 = (self.fConst62 * (self.fVslider5) as F64) as i32;
+		let mut fSlow20: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow2})))});
+		let mut iSlow21: i32 = (F64::abs(fSlow1) < 2.220446049250313e-16) as i32;
+		let mut fSlow22: F64 = (if iSlow21 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow21 != 0 {1.0} else {fSlow1})))});
+		let mut fSlow23: F64 = (self.fCheckbox5) as F64;
+		let mut fSlow24: F64 = 1.0 - fSlow23;
+		let mut fSlow25: F64 = (self.fCheckbox6) as F64;
+		let mut fSlow26: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * (self.fVslider6) as F64, 1.5676547341413067)));
+		let mut fSlow27: F64 = F64::min(1.7976931348623157e+308, 1.0 / (fSlow26 + 1.0));
+		let mut fSlow28: F64 = 2.0 * fSlow26 * fSlow27;
+		let mut fSlow29: F64 = (self.fVslider7) as F64;
+		let mut fSlow30: F64 = (self.fVslider8) as F64;
+		let mut fSlow31: F64 = (self.fVslider9) as F64;
+		let mut fSlow32: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::min(8e+03, fSlow30 * (fSlow31 + 1.0)), 1.5676547341413067)));
+		let mut fSlow33: F64 = 2.0 * fSlow32;
+		let mut fSlow34: F64 = (self.fVslider10) as F64;
+		let mut fSlow35: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(5e+01, fSlow30 * (1.0 - fSlow31)), 1.5676547341413067)));
+		let mut fSlow36: F64 = 2.0 * fSlow35;
+		let mut fSlow37: F64 = 1.0 - fSlow25;
 		let mut fSlow38: F64 = (self.fVslider11) as F64;
 		let mut fSlow39: F64 = fSlow38 + -6.0;
 		let mut fSlow40: F64 = fSlow38 + 6.0;
@@ -4420,10 +4617,10 @@ impl MasterMe {
 		let mut fSlow47: F64 = 1.0 - fSlow46;
 		let mut fSlow48: F64 = (self.fCheckbox7) as F64;
 		let mut fSlow49: F64 = 1.0 - fSlow48;
-		let mut iSlow50: i32 = core::cmp::max(1, (self.fConst67 * (self.fVslider16) as F64) as i32);
+		let mut iSlow50: i32 = core::cmp::max(1, (self.fConst62 * (self.fVslider16) as F64) as i32);
 		let mut fSlow51: F64 = 1.0 / (iSlow50) as F64;
 		let mut iSlow52: i32 = core::cmp::max(0, iSlow50);
-		let mut fSlow53: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {0.001 * (self.fVslider17) as F64})))});
+		let mut fSlow53: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {0.001 * (self.fVslider17) as F64})))});
 		let mut fSlow54: F64 = (self.fVslider18) as F64;
 		let mut fSlow55: F64 = 0.01 * fSlow54;
 		let mut fSlow56: F64 = (self.fCheckbox8) as F64;
@@ -4442,7 +4639,7 @@ impl MasterMe {
 		let mut fSlow69: F64 = F64::max(2.220446049250313e-16, (self.fVslider24) as F64);
 		let mut fSlow70: F64 = F64::powf(F64::max(2.220446049250313e-16, (self.fVslider25) as F64) / fSlow69, 0.16666666666666666);
 		let mut fSlow71: F64 = fSlow69 * MasterMe_faustpower6_f(fSlow70);
-		let mut fSlow72: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow71, 0.0), 1.5676547341413067)));
+		let mut fSlow72: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow71, 0.0), 1.5676547341413067)));
 		let mut fSlow73: F64 = 1.0 / fSlow72;
 		let mut fSlow74: F64 = (fSlow73 + 1.9318516525781364) / fSlow72 + 1.0;
 		let mut fSlow75: F64 = 1.0 / fSlow74;
@@ -4457,7 +4654,7 @@ impl MasterMe {
 		let mut fSlow84: F64 = (fSlow73 + 0.5176380902050413) / fSlow72 + 1.0;
 		let mut fSlow85: F64 = 1.0 / fSlow84;
 		let mut fSlow86: F64 = (fSlow73 + -0.5176380902050413) / fSlow72 + 1.0;
-		let mut fSlow87: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow71, 1.5676547341413067)));
+		let mut fSlow87: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow71, 1.5676547341413067)));
 		let mut fSlow88: F64 = fSlow87 + 1.9318516525781364;
 		let mut fSlow89: F64 = fSlow87 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow87 * fSlow88 + 1.0));
 		let mut fSlow90: F64 = 2.0 * fSlow89;
@@ -4484,12 +4681,12 @@ impl MasterMe {
 		let mut fSlow111: F64 = F64::powf(F64::max(2.220446049250313e-16, 0.001 * (self.fVslider31) as F64) / fSlow110, 0.14285714285714285);
 		let mut fSlow112: F64 = fSlow110 * MasterMe_faustpower7_f(fSlow111);
 		let mut iSlow113: i32 = (F64::abs(fSlow112) < 2.220446049250313e-16) as i32;
-		let mut fSlow114: F64 = (if iSlow113 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow113 != 0 {1.0} else {fSlow112})))});
+		let mut fSlow114: F64 = (if iSlow113 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow113 != 0 {1.0} else {fSlow112})))});
 		let mut fSlow115: F64 = F64::max(2.220446049250313e-16, 0.001 * (self.fVslider32) as F64);
 		let mut fSlow116: F64 = F64::powf(F64::max(2.220446049250313e-16, 0.001 * (self.fVslider33) as F64) / fSlow115, 0.14285714285714285);
-		let mut fSlow117: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower7_f(fSlow116)})))});
+		let mut fSlow117: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower7_f(fSlow116)})))});
 		let mut fSlow118: F64 = fSlow69 * MasterMe_faustpower5_f(fSlow70);
-		let mut fSlow119: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow118, 0.0), 1.5676547341413067)));
+		let mut fSlow119: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow118, 0.0), 1.5676547341413067)));
 		let mut fSlow120: F64 = 1.0 / fSlow119;
 		let mut fSlow121: F64 = (fSlow120 + 1.9318516525781364) / fSlow119 + 1.0;
 		let mut fSlow122: F64 = 1.0 / fSlow121;
@@ -4504,7 +4701,7 @@ impl MasterMe {
 		let mut fSlow131: F64 = (fSlow120 + 0.5176380902050413) / fSlow119 + 1.0;
 		let mut fSlow132: F64 = 1.0 / fSlow131;
 		let mut fSlow133: F64 = (fSlow120 + -0.5176380902050413) / fSlow119 + 1.0;
-		let mut fSlow134: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow118, 1.5676547341413067)));
+		let mut fSlow134: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow118, 1.5676547341413067)));
 		let mut fSlow135: F64 = fSlow134 + 1.9318516525781364;
 		let mut fSlow136: F64 = fSlow134 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow134 * fSlow135 + 1.0));
 		let mut fSlow137: F64 = 2.0 * fSlow136;
@@ -4532,10 +4729,10 @@ impl MasterMe {
 		let mut fSlow159: F64 = fSlow155 - fSlow151;
 		let mut fSlow160: F64 = fSlow110 * MasterMe_faustpower6_f(fSlow111);
 		let mut iSlow161: i32 = (F64::abs(fSlow160) < 2.220446049250313e-16) as i32;
-		let mut fSlow162: F64 = (if iSlow161 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow161 != 0 {1.0} else {fSlow160})))});
-		let mut fSlow163: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower6_f(fSlow116)})))});
+		let mut fSlow162: F64 = (if iSlow161 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow161 != 0 {1.0} else {fSlow160})))});
+		let mut fSlow163: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower6_f(fSlow116)})))});
 		let mut fSlow164: F64 = fSlow69 * MasterMe_faustpower4_f(fSlow70);
-		let mut fSlow165: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow164, 0.0), 1.5676547341413067)));
+		let mut fSlow165: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow164, 0.0), 1.5676547341413067)));
 		let mut fSlow166: F64 = 1.0 / fSlow165;
 		let mut fSlow167: F64 = (fSlow166 + 1.9318516525781364) / fSlow165 + 1.0;
 		let mut fSlow168: F64 = 1.0 / fSlow167;
@@ -4550,7 +4747,7 @@ impl MasterMe {
 		let mut fSlow177: F64 = (fSlow166 + 0.5176380902050413) / fSlow165 + 1.0;
 		let mut fSlow178: F64 = 1.0 / fSlow177;
 		let mut fSlow179: F64 = (fSlow166 + -0.5176380902050413) / fSlow165 + 1.0;
-		let mut fSlow180: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow164, 1.5676547341413067)));
+		let mut fSlow180: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow164, 1.5676547341413067)));
 		let mut fSlow181: F64 = fSlow180 + 1.9318516525781364;
 		let mut fSlow182: F64 = fSlow180 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow180 * fSlow181 + 1.0));
 		let mut fSlow183: F64 = 2.0 * fSlow182;
@@ -4572,10 +4769,10 @@ impl MasterMe {
 		let mut fSlow199: F64 = fSlow195 - fSlow193;
 		let mut fSlow200: F64 = fSlow110 * MasterMe_faustpower5_f(fSlow111);
 		let mut iSlow201: i32 = (F64::abs(fSlow200) < 2.220446049250313e-16) as i32;
-		let mut fSlow202: F64 = (if iSlow201 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow201 != 0 {1.0} else {fSlow200})))});
-		let mut fSlow203: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower5_f(fSlow116)})))});
+		let mut fSlow202: F64 = (if iSlow201 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow201 != 0 {1.0} else {fSlow200})))});
+		let mut fSlow203: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower5_f(fSlow116)})))});
 		let mut fSlow204: F64 = fSlow69 * MasterMe_faustpower3_f(fSlow70);
-		let mut fSlow205: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow204, 0.0), 1.5676547341413067)));
+		let mut fSlow205: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow204, 0.0), 1.5676547341413067)));
 		let mut fSlow206: F64 = 1.0 / fSlow205;
 		let mut fSlow207: F64 = (fSlow206 + 1.9318516525781364) / fSlow205 + 1.0;
 		let mut fSlow208: F64 = 1.0 / fSlow207;
@@ -4590,7 +4787,7 @@ impl MasterMe {
 		let mut fSlow217: F64 = (fSlow206 + 0.5176380902050413) / fSlow205 + 1.0;
 		let mut fSlow218: F64 = 1.0 / fSlow217;
 		let mut fSlow219: F64 = (fSlow206 + -0.5176380902050413) / fSlow205 + 1.0;
-		let mut fSlow220: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow204, 1.5676547341413067)));
+		let mut fSlow220: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow204, 1.5676547341413067)));
 		let mut fSlow221: F64 = fSlow220 + 1.9318516525781364;
 		let mut fSlow222: F64 = fSlow220 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow220 * fSlow221 + 1.0));
 		let mut fSlow223: F64 = 2.0 * fSlow222;
@@ -4612,10 +4809,10 @@ impl MasterMe {
 		let mut fSlow239: F64 = fSlow235 - fSlow233;
 		let mut fSlow240: F64 = fSlow110 * MasterMe_faustpower4_f(fSlow111);
 		let mut iSlow241: i32 = (F64::abs(fSlow240) < 2.220446049250313e-16) as i32;
-		let mut fSlow242: F64 = (if iSlow241 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow241 != 0 {1.0} else {fSlow240})))});
-		let mut fSlow243: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower4_f(fSlow116)})))});
+		let mut fSlow242: F64 = (if iSlow241 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow241 != 0 {1.0} else {fSlow240})))});
+		let mut fSlow243: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower4_f(fSlow116)})))});
 		let mut fSlow244: F64 = fSlow69 * MasterMe_faustpower2_f(fSlow70);
-		let mut fSlow245: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow244, 0.0), 1.5676547341413067)));
+		let mut fSlow245: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow244, 0.0), 1.5676547341413067)));
 		let mut fSlow246: F64 = 1.0 / fSlow245;
 		let mut fSlow247: F64 = (fSlow246 + 1.9318516525781364) / fSlow245 + 1.0;
 		let mut fSlow248: F64 = 1.0 / fSlow247;
@@ -4630,7 +4827,7 @@ impl MasterMe {
 		let mut fSlow257: F64 = (fSlow246 + 0.5176380902050413) / fSlow245 + 1.0;
 		let mut fSlow258: F64 = 1.0 / fSlow257;
 		let mut fSlow259: F64 = (fSlow246 + -0.5176380902050413) / fSlow245 + 1.0;
-		let mut fSlow260: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow244, 1.5676547341413067)));
+		let mut fSlow260: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow244, 1.5676547341413067)));
 		let mut fSlow261: F64 = fSlow260 + 1.9318516525781364;
 		let mut fSlow262: F64 = fSlow260 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow260 * fSlow261 + 1.0));
 		let mut fSlow263: F64 = 2.0 * fSlow262;
@@ -4652,10 +4849,10 @@ impl MasterMe {
 		let mut fSlow279: F64 = fSlow275 - fSlow273;
 		let mut fSlow280: F64 = fSlow110 * MasterMe_faustpower3_f(fSlow111);
 		let mut iSlow281: i32 = (F64::abs(fSlow280) < 2.220446049250313e-16) as i32;
-		let mut fSlow282: F64 = (if iSlow281 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow281 != 0 {1.0} else {fSlow280})))});
-		let mut fSlow283: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower3_f(fSlow116)})))});
+		let mut fSlow282: F64 = (if iSlow281 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow281 != 0 {1.0} else {fSlow280})))});
+		let mut fSlow283: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower3_f(fSlow116)})))});
 		let mut fSlow284: F64 = fSlow69 * fSlow70;
-		let mut fSlow285: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow284, 0.0), 1.5676547341413067)));
+		let mut fSlow285: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow284, 0.0), 1.5676547341413067)));
 		let mut fSlow286: F64 = 1.0 / fSlow285;
 		let mut fSlow287: F64 = (fSlow286 + 1.9318516525781364) / fSlow285 + 1.0;
 		let mut fSlow288: F64 = 1.0 / fSlow287;
@@ -4670,7 +4867,7 @@ impl MasterMe {
 		let mut fSlow297: F64 = (fSlow286 + 0.5176380902050413) / fSlow285 + 1.0;
 		let mut fSlow298: F64 = 1.0 / fSlow297;
 		let mut fSlow299: F64 = (fSlow286 + -0.5176380902050413) / fSlow285 + 1.0;
-		let mut fSlow300: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow284, 1.5676547341413067)));
+		let mut fSlow300: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow284, 1.5676547341413067)));
 		let mut fSlow301: F64 = fSlow300 + 1.9318516525781364;
 		let mut fSlow302: F64 = fSlow300 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow300 * fSlow301 + 1.0));
 		let mut fSlow303: F64 = 2.0 * fSlow302;
@@ -4692,9 +4889,9 @@ impl MasterMe {
 		let mut fSlow319: F64 = fSlow315 - fSlow313;
 		let mut fSlow320: F64 = fSlow110 * MasterMe_faustpower2_f(fSlow111);
 		let mut iSlow321: i32 = (F64::abs(fSlow320) < 2.220446049250313e-16) as i32;
-		let mut fSlow322: F64 = (if iSlow321 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow321 != 0 {1.0} else {fSlow320})))});
-		let mut fSlow323: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower2_f(fSlow116)})))});
-		let mut fSlow324: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * F64::max(fSlow69, 0.0), 1.5676547341413067)));
+		let mut fSlow322: F64 = (if iSlow321 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow321 != 0 {1.0} else {fSlow320})))});
+		let mut fSlow323: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * MasterMe_faustpower2_f(fSlow116)})))});
+		let mut fSlow324: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * F64::max(fSlow69, 0.0), 1.5676547341413067)));
 		let mut fSlow325: F64 = 1.0 / fSlow324;
 		let mut fSlow326: F64 = (fSlow325 + 1.9318516525781364) / fSlow324 + 1.0;
 		let mut fSlow327: F64 = 1.0 / fSlow326;
@@ -4709,7 +4906,7 @@ impl MasterMe {
 		let mut fSlow336: F64 = (fSlow325 + 0.5176380902050413) / fSlow324 + 1.0;
 		let mut fSlow337: F64 = 1.0 / fSlow336;
 		let mut fSlow338: F64 = (fSlow325 + -0.5176380902050413) / fSlow324 + 1.0;
-		let mut fSlow339: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst23 * fSlow69, 1.5676547341413067)));
+		let mut fSlow339: F64 = F64::tan(F64::max(0.0, F64::min(self.fConst67 * fSlow69, 1.5676547341413067)));
 		let mut fSlow340: F64 = fSlow339 + 1.9318516525781364;
 		let mut fSlow341: F64 = fSlow339 * F64::min(1.7976931348623157e+308, 1.0 / (fSlow339 * fSlow340 + 1.0));
 		let mut fSlow342: F64 = 2.0 * fSlow341;
@@ -4731,15 +4928,15 @@ impl MasterMe {
 		let mut fSlow358: F64 = fSlow354 - fSlow352;
 		let mut fSlow359: F64 = fSlow110 * fSlow111;
 		let mut iSlow360: i32 = (F64::abs(fSlow359) < 2.220446049250313e-16) as i32;
-		let mut fSlow361: F64 = (if iSlow360 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow360 != 0 {1.0} else {fSlow359})))});
-		let mut fSlow362: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115 * fSlow116})))});
+		let mut fSlow361: F64 = (if iSlow360 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow360 != 0 {1.0} else {fSlow359})))});
+		let mut fSlow362: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115 * fSlow116})))});
 		let mut fSlow363: F64 = 0.5 * fSlow152;
 		let mut fSlow364: F64 = fSlow149 - fSlow363;
 		let mut fSlow365: F64 = fSlow149 + fSlow363;
 		let mut fSlow366: F64 = 0.5 / F64::max(2.220446049250313e-16, fSlow152);
 		let mut fSlow367: F64 = fSlow363 - fSlow149;
-		let mut fSlow368: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow110})))});
-		let mut fSlow369: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow115})))});
+		let mut fSlow368: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow110})))});
+		let mut fSlow369: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {fSlow115})))});
 		let mut fSlow370: F64 = (self.fVslider36) as F64;
 		let mut fSlow371: F64 = 0.01 * fSlow370;
 		let mut fSlow372: F64 = fSlow370 - (self.fVslider37) as F64;
@@ -4754,12 +4951,12 @@ impl MasterMe {
 		let mut fSlow381: F64 = (self.fCheckbox9) as F64;
 		let mut fSlow382: F64 = F64::powf(1e+01, 0.05 * (self.fVslider39) as F64);
 		let mut fSlow383: F64 = 1.0 - fSlow381;
-		let mut iSlow384: i32 = core::cmp::max(1, (self.fConst67 * (self.fVslider40) as F64) as i32);
+		let mut iSlow384: i32 = core::cmp::max(1, (self.fConst62 * (self.fVslider40) as F64) as i32);
 		let mut fSlow385: F64 = 1.0 / (iSlow384) as F64;
 		let mut iSlow386: i32 = core::cmp::max(0, iSlow384);
 		let mut fSlow387: F64 = 0.001 * (self.fVslider41) as F64;
 		let mut iSlow388: i32 = (F64::abs(fSlow387) < 2.220446049250313e-16) as i32;
-		let mut fSlow389: F64 = (if iSlow388 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if iSlow388 != 0 {1.0} else {fSlow387})))});
+		let mut fSlow389: F64 = (if iSlow388 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iSlow388 != 0 {1.0} else {fSlow387})))});
 		let mut fSlow390: F64 = 0.01 * (self.fVslider42) as F64 * (2.0 - fSlow380);
 		let mut fSlow391: F64 = fSlow44 + (self.fVslider43) as F64;
 		let mut fSlow392: F64 = (self.fVslider44) as F64;
@@ -4771,7 +4968,7 @@ impl MasterMe {
 		let mut fSlow398: F64 = (self.fCheckbox10) as F64;
 		let mut fSlow399: F64 = F64::powf(1e+01, 0.05 * (self.fVslider45) as F64);
 		let mut fSlow400: F64 = 1.0 - fSlow398;
-		let mut fSlow401: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {0.001 * (self.fVslider46) as F64})))});
+		let mut fSlow401: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if 0 != 0 {1.0} else {0.001 * (self.fVslider46) as F64})))});
 		let mut fSlow402: F64 = (self.fCheckbox11) as F64;
 		let mut fSlow403: F64 = (self.fVslider47) as F64;
 		let mut fSlow404: F64 = 1.0 - fSlow402;
@@ -4789,24 +4986,24 @@ impl MasterMe {
 			self.fVec3[0] = 0.5003270373223665 * self.fRec2[1] - self.fConst15 * self.fRec3[1];
 			let mut fTemp3: F64 = self.fConst14 * (self.fVec3[1] - self.fConst16 * self.fRec3[1] - 1.000654074644733 * self.fRec2[1] + 0.5003270373223665 * self.fRec2[0]);
 			self.fRec3[0] = (if ((fTemp3).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp3} else {0.0});
-			self.fVec4[0] = fSlow5;
-			let mut fTemp4: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec4[1] - fSlow5) + self.fRec767[1]);
+			self.fVec4[0] = fSlow9;
+			let mut fTemp4: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec4[1] - fSlow9) + self.fRec767[1]);
 			self.fRec767[0] = (if ((fTemp4).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp4} else {0.0});
-			let mut fTemp5: F64 = fSlow5 + self.fRec767[0];
+			let mut fTemp5: F64 = fSlow9 + self.fRec767[0];
 			let mut fTemp6: F64 = (*input0) as F64 * fTemp5;
 			self.fVec5[0] = fTemp6;
-			self.fVec6[0] = fSlow7;
-			let mut fTemp7: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, fSlow6 + self.fVec6[1] + -1.0) + self.fRec768[1]);
+			self.fVec6[0] = fSlow11;
+			let mut fTemp7: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, fSlow10 + self.fVec6[1] + -1.0) + self.fRec768[1]);
 			self.fRec768[0] = (if ((fTemp7).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp7} else {0.0});
-			let mut fTemp8: F64 = fSlow7 + self.fRec768[0];
-			let mut fTemp9: F64 = self.fConst26 * (fTemp6 - self.fVec5[1] + self.fConst27 * self.fRec769[1]);
+			let mut fTemp8: F64 = fSlow11 + self.fRec768[0];
+			let mut fTemp9: F64 = self.fConst21 * (fTemp6 - self.fVec5[1] + self.fConst22 * self.fRec769[1]);
 			self.fRec769[0] = (if ((fTemp9).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp9} else {0.0});
-			let mut fTemp10: F64 = fSlow6 - self.fRec768[0];
+			let mut fTemp10: F64 = fSlow10 - self.fRec768[0];
 			let mut fTemp11: F64 = fTemp6 * fTemp8 + self.fRec769[0] * fTemp10;
-			self.fVec7[0] = fSlow9;
-			let mut fTemp12: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, fSlow8 + self.fVec7[1] + -1.0) + self.fRec770[1]);
+			self.fVec7[0] = fSlow13;
+			let mut fTemp12: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, fSlow12 + self.fVec7[1] + -1.0) + self.fRec770[1]);
 			self.fRec770[0] = (if ((fTemp12).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp12} else {0.0});
-			let mut fTemp13: F64 = fSlow9 + self.fRec770[0];
+			let mut fTemp13: F64 = fSlow13 + self.fRec770[0];
 			self.fVec8[0] = self.fConst6 * self.fRec772[1] - self.fConst8 * self.fVec5[1];
 			let mut fTemp14: F64 = self.fConst4 * (self.fConst5 * self.fVec5[1] - (self.fVec8[1] + self.fConst9 * self.fRec772[1]) + self.fConst10 * fTemp6);
 			self.fRec772[0] = (if ((fTemp14).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp14} else {0.0});
@@ -4891,2546 +5088,2604 @@ impl MasterMe {
 			let mut fTemp52: F64 = fTemp51 + self.fVec46[((i32::wrapping_sub(self.IOTA0, 32768)) & 65535) as usize];
 			self.fVec47[(self.IOTA0 & 131071) as usize] = fTemp52;
 			self.fVec48[(self.IOTA0 & 131071) as usize] = fTemp52 + self.fVec47[((i32::wrapping_sub(self.IOTA0, 65536)) & 131071) as usize];
-			self.fVbargraph0 = (-0.691 + 4.342944819 * F64::log(F64::max(1e-12, self.fConst29 * ((if self.iConst30 != 0 {self.fVec27[((i32::wrapping_sub(self.IOTA0, self.iConst63)) & 131071) as usize]} else {0.0}) + (if self.iConst62 != 0 {self.fVec26[((i32::wrapping_sub(self.IOTA0, self.iConst61)) & 131071) as usize]} else {0.0}) + (if self.iConst60 != 0 {self.fVec25[((i32::wrapping_sub(self.IOTA0, self.iConst59)) & 65535) as usize]} else {0.0}) + (if self.iConst58 != 0 {self.fVec24[((i32::wrapping_sub(self.IOTA0, self.iConst57)) & 32767) as usize]} else {0.0}) + (if self.iConst56 != 0 {self.fVec23[((i32::wrapping_sub(self.IOTA0, self.iConst55)) & 16383) as usize]} else {0.0}) + (if self.iConst54 != 0 {self.fVec22[((i32::wrapping_sub(self.IOTA0, self.iConst53)) & 8191) as usize]} else {0.0}) + (if self.iConst52 != 0 {self.fVec21[((i32::wrapping_sub(self.IOTA0, self.iConst51)) & 4095) as usize]} else {0.0}) + (if self.iConst50 != 0 {self.fVec20[((i32::wrapping_sub(self.IOTA0, self.iConst49)) & 2047) as usize]} else {0.0}) + (if self.iConst48 != 0 {self.fVec19[((i32::wrapping_sub(self.IOTA0, self.iConst47)) & 1023) as usize]} else {0.0}) + (if self.iConst46 != 0 {self.fVec18[((i32::wrapping_sub(self.IOTA0, self.iConst45)) & 511) as usize]} else {0.0}) + (if self.iConst44 != 0 {self.fVec17[((i32::wrapping_sub(self.IOTA0, self.iConst43)) & 255) as usize]} else {0.0}) + (if self.iConst42 != 0 {self.fVec16[((i32::wrapping_sub(self.IOTA0, self.iConst41)) & 127) as usize]} else {0.0}) + (if self.iConst40 != 0 {self.fVec15[((i32::wrapping_sub(self.IOTA0, self.iConst39)) & 63) as usize]} else {0.0}) + (if self.iConst38 != 0 {self.fVec14[((i32::wrapping_sub(self.IOTA0, self.iConst37)) & 31) as usize]} else {0.0}) + (if self.iConst36 != 0 {self.fVec13[self.iConst35 as usize]} else {0.0}) + (if self.iConst34 != 0 {self.fVec12[self.iConst33 as usize]} else {0.0}) + (if self.iConst31 != 0 {fTemp16} else {0.0}) + (if self.iConst32 != 0 {self.fVec11[self.iConst31 as usize]} else {0.0}) + (if self.iConst30 != 0 {self.fVec48[((i32::wrapping_sub(self.IOTA0, self.iConst63)) & 131071) as usize]} else {0.0}) + (if self.iConst62 != 0 {self.fVec47[((i32::wrapping_sub(self.IOTA0, self.iConst61)) & 131071) as usize]} else {0.0}) + (if self.iConst60 != 0 {self.fVec46[((i32::wrapping_sub(self.IOTA0, self.iConst59)) & 65535) as usize]} else {0.0}) + (if self.iConst58 != 0 {self.fVec45[((i32::wrapping_sub(self.IOTA0, self.iConst57)) & 32767) as usize]} else {0.0}) + (if self.iConst56 != 0 {self.fVec44[((i32::wrapping_sub(self.IOTA0, self.iConst55)) & 16383) as usize]} else {0.0}) + (if self.iConst54 != 0 {self.fVec43[((i32::wrapping_sub(self.IOTA0, self.iConst53)) & 8191) as usize]} else {0.0}) + (if self.iConst52 != 0 {self.fVec42[((i32::wrapping_sub(self.IOTA0, self.iConst51)) & 4095) as usize]} else {0.0}) + (if self.iConst50 != 0 {self.fVec41[((i32::wrapping_sub(self.IOTA0, self.iConst49)) & 2047) as usize]} else {0.0}) + (if self.iConst48 != 0 {self.fVec40[((i32::wrapping_sub(self.IOTA0, self.iConst47)) & 1023) as usize]} else {0.0}) + (if self.iConst46 != 0 {self.fVec39[((i32::wrapping_sub(self.IOTA0, self.iConst45)) & 511) as usize]} else {0.0}) + (if self.iConst44 != 0 {self.fVec38[((i32::wrapping_sub(self.IOTA0, self.iConst43)) & 255) as usize]} else {0.0}) + (if self.iConst42 != 0 {self.fVec37[((i32::wrapping_sub(self.IOTA0, self.iConst41)) & 127) as usize]} else {0.0}) + (if self.iConst40 != 0 {self.fVec36[((i32::wrapping_sub(self.IOTA0, self.iConst39)) & 63) as usize]} else {0.0}) + (if self.iConst38 != 0 {self.fVec35[((i32::wrapping_sub(self.IOTA0, self.iConst37)) & 31) as usize]} else {0.0}) + (if self.iConst36 != 0 {self.fVec34[self.iConst35 as usize]} else {0.0}) + (if self.iConst34 != 0 {self.fVec33[self.iConst33 as usize]} else {0.0}) + (if self.iConst31 != 0 {fTemp36} else {0.0}) + (if self.iConst32 != 0 {self.fVec32[self.iConst31 as usize]} else {0.0}))), std::f64::consts::E)) as FaustFloat;
+			self.fVbargraph0 = (-0.691 + 4.342944819 * F64::log(F64::max(1e-12, self.fConst24 * ((if self.iConst25 != 0 {self.fVec27[((i32::wrapping_sub(self.IOTA0, self.iConst58)) & 131071) as usize]} else {0.0}) + (if self.iConst57 != 0 {self.fVec26[((i32::wrapping_sub(self.IOTA0, self.iConst56)) & 131071) as usize]} else {0.0}) + (if self.iConst55 != 0 {self.fVec25[((i32::wrapping_sub(self.IOTA0, self.iConst54)) & 65535) as usize]} else {0.0}) + (if self.iConst53 != 0 {self.fVec24[((i32::wrapping_sub(self.IOTA0, self.iConst52)) & 32767) as usize]} else {0.0}) + (if self.iConst51 != 0 {self.fVec23[((i32::wrapping_sub(self.IOTA0, self.iConst50)) & 16383) as usize]} else {0.0}) + (if self.iConst49 != 0 {self.fVec22[((i32::wrapping_sub(self.IOTA0, self.iConst48)) & 8191) as usize]} else {0.0}) + (if self.iConst47 != 0 {self.fVec21[((i32::wrapping_sub(self.IOTA0, self.iConst46)) & 4095) as usize]} else {0.0}) + (if self.iConst45 != 0 {self.fVec20[((i32::wrapping_sub(self.IOTA0, self.iConst44)) & 2047) as usize]} else {0.0}) + (if self.iConst43 != 0 {self.fVec19[((i32::wrapping_sub(self.IOTA0, self.iConst42)) & 1023) as usize]} else {0.0}) + (if self.iConst41 != 0 {self.fVec18[((i32::wrapping_sub(self.IOTA0, self.iConst40)) & 511) as usize]} else {0.0}) + (if self.iConst39 != 0 {self.fVec17[((i32::wrapping_sub(self.IOTA0, self.iConst38)) & 255) as usize]} else {0.0}) + (if self.iConst37 != 0 {self.fVec16[((i32::wrapping_sub(self.IOTA0, self.iConst36)) & 127) as usize]} else {0.0}) + (if self.iConst35 != 0 {self.fVec15[((i32::wrapping_sub(self.IOTA0, self.iConst34)) & 63) as usize]} else {0.0}) + (if self.iConst33 != 0 {self.fVec14[((i32::wrapping_sub(self.IOTA0, self.iConst32)) & 31) as usize]} else {0.0}) + (if self.iConst31 != 0 {self.fVec13[self.iConst30 as usize]} else {0.0}) + (if self.iConst29 != 0 {self.fVec12[self.iConst28 as usize]} else {0.0}) + (if self.iConst26 != 0 {fTemp16} else {0.0}) + (if self.iConst27 != 0 {self.fVec11[self.iConst26 as usize]} else {0.0}) + (if self.iConst25 != 0 {self.fVec48[((i32::wrapping_sub(self.IOTA0, self.iConst58)) & 131071) as usize]} else {0.0}) + (if self.iConst57 != 0 {self.fVec47[((i32::wrapping_sub(self.IOTA0, self.iConst56)) & 131071) as usize]} else {0.0}) + (if self.iConst55 != 0 {self.fVec46[((i32::wrapping_sub(self.IOTA0, self.iConst54)) & 65535) as usize]} else {0.0}) + (if self.iConst53 != 0 {self.fVec45[((i32::wrapping_sub(self.IOTA0, self.iConst52)) & 32767) as usize]} else {0.0}) + (if self.iConst51 != 0 {self.fVec44[((i32::wrapping_sub(self.IOTA0, self.iConst50)) & 16383) as usize]} else {0.0}) + (if self.iConst49 != 0 {self.fVec43[((i32::wrapping_sub(self.IOTA0, self.iConst48)) & 8191) as usize]} else {0.0}) + (if self.iConst47 != 0 {self.fVec42[((i32::wrapping_sub(self.IOTA0, self.iConst46)) & 4095) as usize]} else {0.0}) + (if self.iConst45 != 0 {self.fVec41[((i32::wrapping_sub(self.IOTA0, self.iConst44)) & 2047) as usize]} else {0.0}) + (if self.iConst43 != 0 {self.fVec40[((i32::wrapping_sub(self.IOTA0, self.iConst42)) & 1023) as usize]} else {0.0}) + (if self.iConst41 != 0 {self.fVec39[((i32::wrapping_sub(self.IOTA0, self.iConst40)) & 511) as usize]} else {0.0}) + (if self.iConst39 != 0 {self.fVec38[((i32::wrapping_sub(self.IOTA0, self.iConst38)) & 255) as usize]} else {0.0}) + (if self.iConst37 != 0 {self.fVec37[((i32::wrapping_sub(self.IOTA0, self.iConst36)) & 127) as usize]} else {0.0}) + (if self.iConst35 != 0 {self.fVec36[((i32::wrapping_sub(self.IOTA0, self.iConst34)) & 63) as usize]} else {0.0}) + (if self.iConst33 != 0 {self.fVec35[((i32::wrapping_sub(self.IOTA0, self.iConst32)) & 31) as usize]} else {0.0}) + (if self.iConst31 != 0 {self.fVec34[self.iConst30 as usize]} else {0.0}) + (if self.iConst29 != 0 {self.fVec33[self.iConst28 as usize]} else {0.0}) + (if self.iConst26 != 0 {fTemp36} else {0.0}) + (if self.iConst27 != 0 {self.fVec32[self.iConst26 as usize]} else {0.0}))), std::f64::consts::E)) as FaustFloat;
 			let mut fTemp53: F64 = fTemp33;
 			self.fVec49[0] = fTemp53;
-			let mut fTemp54: F64 = self.fConst26 * (fTemp53 - self.fVec49[1] + self.fConst27 * self.fRec775[1]);
+			let mut fTemp54: F64 = self.fConst21 * (fTemp53 - self.fVec49[1] + self.fConst22 * self.fRec775[1]);
 			self.fRec775[0] = (if ((fTemp54).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp54} else {0.0});
 			let mut fTemp55: F64 = fTemp8 * fTemp53 + fTemp10 * self.fRec775[0];
-			let mut fTemp56: F64 = 0.5 * (fSlow4 * fTemp11 + fSlow11 * fTemp55) * (fSlow8 - self.fRec770[0]);
-			let mut fTemp57: F64 = fSlow4 * fTemp11 * fTemp13 + fTemp56;
-			self.fVec50[0] = fSlow13;
-			let mut fTemp58: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, fSlow12 + self.fVec50[1] + -1.0) + self.fRec776[1]);
+			let mut fTemp56: F64 = 0.5 * (fSlow8 * fTemp11 + fSlow15 * fTemp55) * (fSlow12 - self.fRec770[0]);
+			let mut fTemp57: F64 = fSlow8 * fTemp11 * fTemp13 + fTemp56;
+			self.fVec50[0] = fSlow17;
+			let mut fTemp58: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, fSlow16 + self.fVec50[1] + -1.0) + self.fRec776[1]);
 			self.fRec776[0] = (if ((fTemp58).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp58} else {0.0});
-			let mut fTemp59: F64 = fSlow13 + self.fRec776[0];
-			let mut fTemp60: F64 = self.fConst64 * self.fRec779[1] - self.fConst65 * fTemp57;
+			let mut fTemp59: F64 = fSlow17 + self.fRec776[0];
+			let mut fTemp60: F64 = self.fConst59 * self.fRec779[1] - self.fConst60 * fTemp57;
 			self.fRec779[0] = (if ((fTemp60).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp60} else {0.0});
 			let mut fTemp61: F64 = fTemp57 + self.fRec779[0];
-			let mut fTemp62: F64 = fTemp56 + fSlow11 * fTemp13 * fTemp55;
-			let mut fTemp63: F64 = self.fConst64 * self.fRec780[1] - self.fConst65 * fTemp62;
+			let mut fTemp62: F64 = fTemp56 + fSlow15 * fTemp13 * fTemp55;
+			let mut fTemp63: F64 = self.fConst59 * self.fRec780[1] - self.fConst60 * fTemp62;
 			self.fRec780[0] = (if ((fTemp63).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp63} else {0.0});
 			let mut fTemp64: F64 = fTemp62 + self.fRec780[0];
-			let mut fTemp65: F64 = self.fConst64 * self.fRec778[1] + self.fConst65 * fTemp61 * fTemp64;
+			let mut fTemp65: F64 = self.fConst59 * self.fRec778[1] + self.fConst60 * fTemp61 * fTemp64;
 			self.fRec778[0] = (if ((fTemp65).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp65} else {0.0});
-			let mut fTemp66: F64 = self.fConst64 * self.fRec781[1] + self.fConst65 * MasterMe_faustpower2_f(-fTemp61);
+			let mut fTemp66: F64 = self.fConst59 * self.fRec781[1] + self.fConst60 * MasterMe_faustpower2_f(-fTemp61);
 			self.fRec781[0] = (if ((fTemp66).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp66} else {0.0});
-			let mut fTemp67: F64 = self.fConst64 * self.fRec782[1] + self.fConst65 * MasterMe_faustpower2_f(-fTemp64);
+			let mut fTemp67: F64 = self.fConst59 * self.fRec782[1] + self.fConst60 * MasterMe_faustpower2_f(-fTemp64);
 			self.fRec782[0] = (if ((fTemp67).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp67} else {0.0});
 			let mut fTemp68: F64 = self.fRec778[0] / F64::max(2.220446049250313e-16, F64::sqrt(self.fRec781[0]) * F64::sqrt(self.fRec782[0]));
-			let mut fTemp69: F64 = self.fConst64 * self.fRec777[1] + self.fConst65 * ((fTemp68 > 0.9999) as i32) as u64 as F64;
+			let mut fTemp69: F64 = self.fConst59 * self.fRec777[1] + self.fConst60 * ((fTemp68 > 0.9999) as i32) as u64 as F64;
 			self.fRec777[0] = (if ((fTemp69).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp69} else {0.0});
-			let mut fTemp70: F64 = self.fConst66 * (self.fRec783[1] + F64::min(1.7976931348623157e+308, self.fRec777[1] - self.fRec777[0]));
+			let mut fTemp70: F64 = self.fConst61 * (self.fRec783[1] + F64::min(1.7976931348623157e+308, self.fRec777[1] - self.fRec777[0]));
 			self.fRec783[0] = (if ((fTemp70).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp70} else {0.0});
 			let mut fTemp71: F64 = fTemp57 + fTemp62;
-			let mut fTemp72: F64 = self.fConst64 * self.fRec784[1] + self.fConst65 * ((fTemp68 < -0.9999) as i32) as u64 as F64;
+			let mut fTemp72: F64 = self.fConst59 * self.fRec784[1] + self.fConst60 * ((fTemp68 < -0.9999) as i32) as u64 as F64;
 			self.fRec784[0] = (if ((fTemp72).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp72} else {0.0});
-			let mut fTemp73: F64 = self.fConst66 * (self.fRec785[1] + F64::min(1.7976931348623157e+308, self.fRec784[1] - self.fRec784[0]));
+			let mut fTemp73: F64 = self.fConst61 * (self.fRec785[1] + F64::min(1.7976931348623157e+308, self.fRec784[1] - self.fRec784[0]));
 			self.fRec785[0] = (if ((fTemp73).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp73} else {0.0});
-			let mut fTemp74: F64 = self.fConst64 * self.fRec786[1] + self.fConst65 * (((fTemp68 < 0.0001) as i32) & ((fTemp68 > -0.0001) as i32)) as F64;
+			let mut fTemp74: F64 = self.fConst59 * self.fRec786[1] + self.fConst60 * (((fTemp68 < 0.0001) as i32) & ((fTemp68 > -0.0001) as i32)) as F64;
 			self.fRec786[0] = (if ((fTemp74).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp74} else {0.0});
-			let mut fTemp75: F64 = self.fConst66 * (self.fRec787[1] + F64::min(1.7976931348623157e+308, self.fRec786[1] - self.fRec786[0]));
+			let mut fTemp75: F64 = self.fConst61 * (self.fRec787[1] + F64::min(1.7976931348623157e+308, self.fRec786[1] - self.fRec786[0]));
 			self.fRec787[0] = (if ((fTemp75).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp75} else {0.0});
 			let mut fTemp76: F64 = 0.5 * ((self.fRec777[0] + self.fRec783[0]) * fTemp71 + (self.fRec784[0] + self.fRec785[0]) * (fTemp57 - fTemp62)) + fTemp71 * (self.fRec786[0] + self.fRec787[0]);
-			let mut fTemp77: F64 = self.fConst64 * self.fRec788[1] + self.fConst65 * (((fTemp68 > 0.0001) as i32) & ((fTemp68 < 0.9999) as i32)) as F64;
+			let mut fTemp77: F64 = self.fConst59 * self.fRec788[1] + self.fConst60 * (((fTemp68 > 0.0001) as i32) & ((fTemp68 < 0.9999) as i32)) as F64;
 			self.fRec788[0] = (if ((fTemp77).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp77} else {0.0});
-			let mut fTemp78: F64 = self.fConst66 * (self.fRec789[1] + F64::min(1.7976931348623157e+308, self.fRec788[1] - self.fRec788[0]));
+			let mut fTemp78: F64 = self.fConst61 * (self.fRec789[1] + F64::min(1.7976931348623157e+308, self.fRec788[1] - self.fRec788[0]));
 			self.fRec789[0] = (if ((fTemp78).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp78} else {0.0});
 			let mut fTemp79: F64 = self.fRec788[0] + self.fRec789[0];
-			let mut fTemp80: F64 = self.fConst64 * self.fRec790[1] + self.fConst65 * (((fTemp68 > -0.9999) as i32) & ((fTemp68 < -0.0001) as i32)) as F64;
+			let mut fTemp80: F64 = self.fConst59 * self.fRec790[1] + self.fConst60 * (((fTemp68 > -0.9999) as i32) & ((fTemp68 < -0.0001) as i32)) as F64;
 			self.fRec790[0] = (if ((fTemp80).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp80} else {0.0});
-			let mut fTemp81: F64 = self.fConst66 * (self.fRec791[1] + F64::min(1.7976931348623157e+308, self.fRec790[1] - self.fRec790[0]));
+			let mut fTemp81: F64 = self.fConst61 * (self.fRec791[1] + F64::min(1.7976931348623157e+308, self.fRec790[1] - self.fRec790[0]));
 			self.fRec791[0] = (if ((fTemp81).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp81} else {0.0});
 			let mut fTemp82: F64 = self.fRec790[0] + self.fRec791[0];
-			let mut fTemp83: F64 = fSlow12 - self.fRec776[0];
+			let mut fTemp83: F64 = fSlow16 - self.fRec776[0];
 			let mut fTemp84: F64 = fTemp57 * fTemp59 + (fTemp76 + fTemp57 * fTemp79 + fTemp57 * fTemp82) * fTemp83;
-			self.fVec51[0] = fSlow14;
-			let mut fTemp85: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec51[1] - fSlow14) + self.fRec792[1]);
-			self.fRec792[0] = (if ((fTemp85).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp85} else {0.0});
-			let mut fTemp86: F64 = fTemp59 * fTemp62 + fTemp83 * (fTemp76 + fTemp62 * fTemp79 + fTemp62 * fTemp82);
-			let mut fTemp87: F64 = fSlow20 * F64::abs(F64::abs(-fTemp84) + F64::abs(-fTemp86)) + fSlow19 * self.fRec794[1];
-			self.fRec794[0] = (if ((fTemp87).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp87} else {0.0});
-			let mut iTemp88: i32 = (self.fRec794[0] > fSlow21) as i32;
-			self.iVec52[0] = iTemp88;
-			self.iRec795[0] = core::cmp::max(i32::wrapping_mul(iSlow22, (iTemp88 < self.iVec52[1]) as i32), i32::wrapping_add(-1, self.iRec795[1]));
-			let mut fTemp89: F64 = F64::abs(F64::max((iTemp88) as F64, ((self.iRec795[0] > 0) as i32) as u64 as F64));
-			let mut fTemp90: F64 = (if (fTemp89 > self.fRec793[1]) as i32 != 0 {fSlow25} else {fSlow23});
-			let mut fTemp91: F64 = fTemp89 * (1.0 - fTemp90) + self.fRec793[1] * fTemp90;
-			self.fRec793[0] = (if ((fTemp91).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp91} else {0.0});
-			let mut fTemp92: F64 = fSlow14 + self.fRec792[0] + self.fRec793[0] * (fSlow26 - self.fRec792[0]);
-			let mut fTemp93: F64 = fTemp84 * fTemp92;
-			let mut fTemp94: F64 = fTemp93 + self.fRec796[1];
-			let mut fTemp95: F64 = self.fRec796[1] - fSlow27 * fTemp94;
-			self.fRec796[0] = (if ((fTemp95).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp95} else {0.0});
-			let mut fTemp96: F64 = fSlow2 * fTemp94 + self.fRec766[1];
-			let mut fTemp97: F64 = self.fRec766[1] - self.fConst22 * fTemp96;
-			self.fRec766[0] = (if ((fTemp97).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp97} else {0.0});
-			self.fVec53[0] = fSlow28;
-			let mut fTemp98: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec53[1] - fSlow28) + self.fRec797[1]);
-			self.fRec797[0] = (if ((fTemp98).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp98} else {0.0});
-			let mut fTemp99: F64 = 0.05 * (fSlow28 + self.fRec797[0]);
-			let mut fTemp100: F64 = F64::powf(1e+01, -fTemp99);
-			let mut fTemp101: F64 = (self.fRec766[1] - self.fConst21 * fTemp96) * fTemp100 - (self.fConst20 * fTemp96 + self.fRec765[1]);
-			let mut fTemp102: F64 = self.fRec765[1] + self.fConst22 * fTemp101;
-			self.fRec765[0] = (if ((fTemp102).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp102} else {0.0});
-			let mut fTemp103: F64 = self.fConst19 + F64::powf(1e+01, fTemp99);
-			let mut fTemp104: F64 = self.fRec765[1] + self.fConst20 * fTemp101 * fTemp103;
-			let mut fTemp105: F64 = fTemp86 * fTemp92;
-			let mut fTemp106: F64 = fTemp105 + self.fRec800[1];
-			let mut fTemp107: F64 = self.fRec800[1] - fSlow27 * fTemp106;
-			self.fRec800[0] = (if ((fTemp107).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp107} else {0.0});
-			let mut fTemp108: F64 = fSlow2 * fTemp106 + self.fRec799[1];
-			let mut fTemp109: F64 = self.fRec799[1] - self.fConst22 * fTemp108;
-			self.fRec799[0] = (if ((fTemp109).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp109} else {0.0});
-			let mut fTemp110: F64 = fTemp100 * (self.fRec799[1] - self.fConst21 * fTemp108) - (self.fConst20 * fTemp108 + self.fRec798[1]);
-			let mut fTemp111: F64 = self.fRec798[1] + self.fConst22 * fTemp110;
-			self.fRec798[0] = (if ((fTemp111).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp111} else {0.0});
-			let mut fTemp112: F64 = self.fRec798[1] + self.fConst20 * fTemp103 * fTemp110;
-			let mut fTemp113: F64 = fTemp104 + fTemp112;
-			let mut fTemp114: F64 = fTemp104 - fTemp112;
-			let mut fTemp115: F64 = 0.5 * fTemp114;
-			self.fVec54[0] = fSlow33;
-			let mut fTemp116: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec54[1] - fSlow33) + self.fRec803[1]);
-			self.fRec803[0] = (if ((fTemp116).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp116} else {0.0});
-			let mut fTemp117: F64 = 0.025 * (fSlow33 + self.fRec803[0]);
-			let mut fTemp118: F64 = F64::powf(1e+01, -fTemp117);
-			let mut fTemp119: F64 = F64::sqrt(fTemp118);
-			let mut fTemp120: F64 = 1.4285714285714286 + fSlow34 / fTemp119;
-			let mut fTemp121: F64 = (fTemp115 - (fTemp120 * self.fRec804[1] + self.fRec805[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow34 * (fTemp120 / fTemp119))) / fTemp119;
-			let mut fTemp122: F64 = self.fRec804[1] + fSlow35 * fTemp121;
-			self.fRec804[0] = (if ((fTemp122).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp122} else {0.0});
-			let mut fTemp123: F64 = self.fRec804[1] + fSlow34 * fTemp121;
-			let mut fTemp124: F64 = fTemp123 / fTemp119;
-			let mut fTemp125: F64 = self.fRec805[1] + fSlow35 * fTemp124;
-			self.fRec805[0] = (if ((fTemp125).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp125} else {0.0});
-			let mut fTemp126: F64 = (-1.0 + fTemp118) * fTemp123;
-			let mut fTemp127: F64 = (self.fRec805[1] + fSlow34 * fTemp124) * (-1.0 + MasterMe_faustpower2_f(fTemp118));
-			let mut fTemp128: F64 = F64::powf(1e+01, fTemp117);
-			let mut fTemp129: F64 = F64::sqrt(fTemp128);
-			let mut fTemp130: F64 = 1.4285714285714286 + fSlow31 / fTemp129;
-			let mut fTemp131: F64 = (fTemp115 + 1.4285714285714286 * fTemp126 + fTemp127 - (fTemp130 * self.fRec801[1] + self.fRec802[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow31 * (fTemp130 / fTemp129))) / fTemp129;
-			let mut fTemp132: F64 = self.fRec801[1] + fSlow32 * fTemp131;
-			self.fRec801[0] = (if ((fTemp132).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp132} else {0.0});
-			let mut fTemp133: F64 = self.fRec801[1] + fSlow31 * fTemp131;
-			let mut fTemp134: F64 = fTemp133 / fTemp129;
-			let mut fTemp135: F64 = self.fRec802[1] + fSlow32 * fTemp134;
-			self.fRec802[0] = (if ((fTemp135).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp135} else {0.0});
-			let mut fTemp136: F64 = (self.fRec802[1] + fSlow31 * fTemp134) * (-1.0 + MasterMe_faustpower2_f(fTemp128)) + fTemp127 + 1.4285714285714286 * (fTemp126 + (-1.0 + fTemp128) * fTemp133);
-			self.fVec55[0] = fSlow36;
-			let mut fTemp137: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec55[1] - fSlow36) + self.fRec806[1]);
-			self.fRec806[0] = (if ((fTemp137).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp137} else {0.0});
-			let mut fTemp138: F64 = fSlow37 - self.fRec806[0];
-			let mut fTemp139: F64 = fSlow36 + self.fRec806[0];
-			let mut fTemp140: F64 = (0.5 * (fTemp113 + fTemp114) + fTemp136) * fTemp138 - fTemp93 * fTemp139;
-			let mut fTemp141: F64 = fTemp138 * (0.5 * (fTemp113 - fTemp114) - fTemp136) - fTemp105 * fTemp139;
-			let mut fTemp142: F64 = F64::abs(F64::abs(fTemp140) + F64::abs(fTemp141));
-			self.fVec56[0] = fTemp142;
-			let mut fTemp143: F64 = F64::max(fTemp142, self.fVec56[1]);
-			self.fVec57[0] = fTemp143;
-			let mut fTemp144: F64 = F64::max(fTemp143, self.fVec57[2]);
-			self.fVec58[0] = fTemp144;
-			let mut fTemp145: F64 = F64::max(fTemp144, self.fVec58[4]);
-			self.fVec59[0] = fTemp145;
-			let mut fTemp146: F64 = F64::max(fTemp145, self.fVec59[8]);
-			self.fVec60[(self.IOTA0 & 31) as usize] = fTemp146;
-			let mut fTemp147: F64 = F64::max(fTemp146, self.fVec60[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize]);
-			self.fVec61[(self.IOTA0 & 63) as usize] = fTemp147;
-			let mut fTemp148: F64 = F64::max(fTemp147, self.fVec61[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize]);
-			self.fVec62[(self.IOTA0 & 127) as usize] = fTemp148;
-			let mut fTemp149: F64 = F64::max(fTemp148, self.fVec62[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize]);
-			self.fVec63[(self.IOTA0 & 255) as usize] = fTemp149;
-			let mut fTemp150: F64 = F64::max(fTemp149, self.fVec63[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize]);
-			self.fVec64[(self.IOTA0 & 511) as usize] = fTemp150;
-			let mut fTemp151: F64 = F64::max(fTemp150, self.fVec64[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize]);
-			self.fVec65[(self.IOTA0 & 1023) as usize] = fTemp151;
-			let mut fTemp152: F64 = F64::max(fTemp151, self.fVec65[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize]);
-			self.fVec66[(self.IOTA0 & 2047) as usize] = fTemp152;
-			let mut fTemp153: F64 = F64::max(fTemp152, self.fVec66[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize]);
-			self.fVec67[(self.IOTA0 & 4095) as usize] = fTemp153;
-			self.fVec68[(self.IOTA0 & 4095) as usize] = F64::max(fTemp153, self.fVec67[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize]);
-			let mut fTemp154: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max((if self.iConst18 != 0 {fTemp142} else {-1.7976931348623157e+308}), (if self.iConst68 != 0 {self.fVec57[self.iConst18 as usize]} else {-1.7976931348623157e+308})), (if self.iConst69 != 0 {self.fVec58[self.iConst70 as usize]} else {-1.7976931348623157e+308})), (if self.iConst71 != 0 {self.fVec59[self.iConst72 as usize]} else {-1.7976931348623157e+308})), (if self.iConst73 != 0 {self.fVec60[((i32::wrapping_sub(self.IOTA0, self.iConst74)) & 31) as usize]} else {-1.7976931348623157e+308})), (if self.iConst75 != 0 {self.fVec61[((i32::wrapping_sub(self.IOTA0, self.iConst76)) & 63) as usize]} else {-1.7976931348623157e+308})), (if self.iConst77 != 0 {self.fVec62[((i32::wrapping_sub(self.IOTA0, self.iConst78)) & 127) as usize]} else {-1.7976931348623157e+308})), (if self.iConst79 != 0 {self.fVec63[((i32::wrapping_sub(self.IOTA0, self.iConst80)) & 255) as usize]} else {-1.7976931348623157e+308})), (if self.iConst81 != 0 {self.fVec64[((i32::wrapping_sub(self.IOTA0, self.iConst82)) & 511) as usize]} else {-1.7976931348623157e+308})), (if self.iConst83 != 0 {self.fVec65[((i32::wrapping_sub(self.IOTA0, self.iConst84)) & 1023) as usize]} else {-1.7976931348623157e+308})), (if self.iConst85 != 0 {self.fVec66[((i32::wrapping_sub(self.IOTA0, self.iConst86)) & 2047) as usize]} else {-1.7976931348623157e+308})), (if self.iConst87 != 0 {self.fVec67[((i32::wrapping_sub(self.IOTA0, self.iConst88)) & 4095) as usize]} else {-1.7976931348623157e+308})), (if self.iConst89 != 0 {self.fVec68[((i32::wrapping_sub(self.IOTA0, self.iConst90)) & 4095) as usize]} else {-1.7976931348623157e+308}))));
-			let mut iTemp155: i32 = ((fTemp154 > fSlow39) as i32) + ((fTemp154 > fSlow40) as i32);
-			let mut fTemp156: F64 = F64::max(-1.2e+02, 2.0 * (if (iTemp155 == 0) as i32 != 0 {fTemp154 - fSlow38} else {(if (iTemp155 == 1) as i32 != 0 {-(0.041666666666666664 * MasterMe_faustpower2_f(fSlow41 + fTemp154))} else {0.0})}));
-			let mut fTemp157: F64 = (if (fTemp156 > self.fRec764[1]) as i32 != 0 {self.fConst92} else {self.fConst91});
-			let mut fTemp158: F64 = fTemp156 * (1.0 - fTemp157) + self.fRec764[1] * fTemp157;
-			self.fRec764[0] = (if ((fTemp158).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp158} else {0.0});
-			let mut fTemp159: F64 = MasterMe_faustpower2_f(self.fRec1[0]);
-			self.fVec69[0] = fTemp159;
-			let mut fTemp160: F64 = fTemp159 + self.fVec69[1];
-			self.fVec70[0] = fTemp160;
-			let mut fTemp161: F64 = fTemp160 + self.fVec70[2];
-			self.fVec71[0] = fTemp161;
-			let mut fTemp162: F64 = fTemp161 + self.fVec71[4];
-			self.fVec72[0] = fTemp162;
-			let mut fTemp163: F64 = fTemp162 + self.fVec72[8];
-			self.fVec73[(self.IOTA0 & 31) as usize] = fTemp163;
-			let mut fTemp164: F64 = fTemp163 + self.fVec73[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
-			self.fVec74[(self.IOTA0 & 63) as usize] = fTemp164;
-			let mut fTemp165: F64 = fTemp164 + self.fVec74[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
-			self.fVec75[(self.IOTA0 & 127) as usize] = fTemp165;
-			let mut fTemp166: F64 = fTemp165 + self.fVec75[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
-			self.fVec76[(self.IOTA0 & 255) as usize] = fTemp166;
-			let mut fTemp167: F64 = fTemp166 + self.fVec76[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
-			self.fVec77[(self.IOTA0 & 511) as usize] = fTemp167;
-			let mut fTemp168: F64 = fTemp167 + self.fVec77[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
-			self.fVec78[(self.IOTA0 & 1023) as usize] = fTemp168;
-			let mut fTemp169: F64 = fTemp168 + self.fVec78[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
-			self.fVec79[(self.IOTA0 & 2047) as usize] = fTemp169;
-			let mut fTemp170: F64 = fTemp169 + self.fVec79[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
-			self.fVec80[(self.IOTA0 & 4095) as usize] = fTemp170;
-			let mut fTemp171: F64 = fTemp170 + self.fVec80[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
-			self.fVec81[(self.IOTA0 & 8191) as usize] = fTemp171;
-			let mut fTemp172: F64 = fTemp171 + self.fVec81[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
-			self.fVec82[(self.IOTA0 & 16383) as usize] = fTemp172;
-			self.fVec83[(self.IOTA0 & 16383) as usize] = fTemp172 + self.fVec82[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
-			let mut fTemp173: F64 = MasterMe_faustpower2_f(self.fRec3[0]);
-			self.fVec84[0] = fTemp173;
-			let mut fTemp174: F64 = fTemp173 + self.fVec84[1];
-			self.fVec85[0] = fTemp174;
-			let mut fTemp175: F64 = fTemp174 + self.fVec85[2];
-			self.fVec86[0] = fTemp175;
-			let mut fTemp176: F64 = fTemp175 + self.fVec86[4];
-			self.fVec87[0] = fTemp176;
-			let mut fTemp177: F64 = fTemp176 + self.fVec87[8];
-			self.fVec88[(self.IOTA0 & 31) as usize] = fTemp177;
-			let mut fTemp178: F64 = fTemp177 + self.fVec88[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
-			self.fVec89[(self.IOTA0 & 63) as usize] = fTemp178;
-			let mut fTemp179: F64 = fTemp178 + self.fVec89[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
-			self.fVec90[(self.IOTA0 & 127) as usize] = fTemp179;
-			let mut fTemp180: F64 = fTemp179 + self.fVec90[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
-			self.fVec91[(self.IOTA0 & 255) as usize] = fTemp180;
-			let mut fTemp181: F64 = fTemp180 + self.fVec91[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
-			self.fVec92[(self.IOTA0 & 511) as usize] = fTemp181;
-			let mut fTemp182: F64 = fTemp181 + self.fVec92[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
-			self.fVec93[(self.IOTA0 & 1023) as usize] = fTemp182;
-			let mut fTemp183: F64 = fTemp182 + self.fVec93[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
-			self.fVec94[(self.IOTA0 & 2047) as usize] = fTemp183;
-			let mut fTemp184: F64 = fTemp183 + self.fVec94[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
-			self.fVec95[(self.IOTA0 & 4095) as usize] = fTemp184;
-			let mut fTemp185: F64 = fTemp184 + self.fVec95[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
-			self.fVec96[(self.IOTA0 & 8191) as usize] = fTemp185;
-			let mut fTemp186: F64 = fTemp185 + self.fVec96[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
-			self.fVec97[(self.IOTA0 & 16383) as usize] = fTemp186;
-			self.fVec98[(self.IOTA0 & 16383) as usize] = fTemp186 + self.fVec97[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
-			let mut fTemp187: F64 = F64::max(-fSlow42, F64::min(fSlow43, fSlow45 - 4.342944819 * F64::log(F64::max(1e-12, self.fConst94 * ((if self.iConst95 != 0 {self.fVec83[((i32::wrapping_sub(self.IOTA0, self.iConst122)) & 16383) as usize]} else {0.0}) + (if self.iConst121 != 0 {self.fVec82[((i32::wrapping_sub(self.IOTA0, self.iConst120)) & 16383) as usize]} else {0.0}) + (if self.iConst119 != 0 {self.fVec81[((i32::wrapping_sub(self.IOTA0, self.iConst118)) & 8191) as usize]} else {0.0}) + (if self.iConst117 != 0 {self.fVec80[((i32::wrapping_sub(self.IOTA0, self.iConst116)) & 4095) as usize]} else {0.0}) + (if self.iConst115 != 0 {self.fVec79[((i32::wrapping_sub(self.IOTA0, self.iConst114)) & 2047) as usize]} else {0.0}) + (if self.iConst113 != 0 {self.fVec78[((i32::wrapping_sub(self.IOTA0, self.iConst112)) & 1023) as usize]} else {0.0}) + (if self.iConst111 != 0 {self.fVec77[((i32::wrapping_sub(self.IOTA0, self.iConst110)) & 511) as usize]} else {0.0}) + (if self.iConst109 != 0 {self.fVec76[((i32::wrapping_sub(self.IOTA0, self.iConst108)) & 255) as usize]} else {0.0}) + (if self.iConst107 != 0 {self.fVec75[((i32::wrapping_sub(self.IOTA0, self.iConst106)) & 127) as usize]} else {0.0}) + (if self.iConst105 != 0 {self.fVec74[((i32::wrapping_sub(self.IOTA0, self.iConst104)) & 63) as usize]} else {0.0}) + (if self.iConst103 != 0 {self.fVec73[((i32::wrapping_sub(self.IOTA0, self.iConst102)) & 31) as usize]} else {0.0}) + (if self.iConst101 != 0 {self.fVec72[self.iConst100 as usize]} else {0.0}) + (if self.iConst99 != 0 {self.fVec71[self.iConst98 as usize]} else {0.0}) + (if self.iConst96 != 0 {fTemp159} else {0.0}) + (if self.iConst97 != 0 {self.fVec70[self.iConst96 as usize]} else {0.0}) + (if self.iConst95 != 0 {self.fVec98[((i32::wrapping_sub(self.IOTA0, self.iConst122)) & 16383) as usize]} else {0.0}) + (if self.iConst121 != 0 {self.fVec97[((i32::wrapping_sub(self.IOTA0, self.iConst120)) & 16383) as usize]} else {0.0}) + (if self.iConst119 != 0 {self.fVec96[((i32::wrapping_sub(self.IOTA0, self.iConst118)) & 8191) as usize]} else {0.0}) + (if self.iConst117 != 0 {self.fVec95[((i32::wrapping_sub(self.IOTA0, self.iConst116)) & 4095) as usize]} else {0.0}) + (if self.iConst115 != 0 {self.fVec94[((i32::wrapping_sub(self.IOTA0, self.iConst114)) & 2047) as usize]} else {0.0}) + (if self.iConst113 != 0 {self.fVec93[((i32::wrapping_sub(self.IOTA0, self.iConst112)) & 1023) as usize]} else {0.0}) + (if self.iConst111 != 0 {self.fVec92[((i32::wrapping_sub(self.IOTA0, self.iConst110)) & 511) as usize]} else {0.0}) + (if self.iConst109 != 0 {self.fVec91[((i32::wrapping_sub(self.IOTA0, self.iConst108)) & 255) as usize]} else {0.0}) + (if self.iConst107 != 0 {self.fVec90[((i32::wrapping_sub(self.IOTA0, self.iConst106)) & 127) as usize]} else {0.0}) + (if self.iConst105 != 0 {self.fVec89[((i32::wrapping_sub(self.IOTA0, self.iConst104)) & 63) as usize]} else {0.0}) + (if self.iConst103 != 0 {self.fVec88[((i32::wrapping_sub(self.IOTA0, self.iConst102)) & 31) as usize]} else {0.0}) + (if self.iConst101 != 0 {self.fVec87[self.iConst100 as usize]} else {0.0}) + (if self.iConst99 != 0 {self.fVec86[self.iConst98 as usize]} else {0.0}) + (if self.iConst96 != 0 {fTemp173} else {0.0}) + (if self.iConst97 != 0 {self.fVec85[self.iConst96 as usize]} else {0.0}))), std::f64::consts::E) + self.fRec5[1]));
-			self.fVec99[0] = fTemp187;
-			let mut fTemp188: F64 = (if 0 != 0 {0.0} else {F64::exp(-(self.fConst17 / (if 0 != 0 {1.0} else {fSlow0 / F64::min(1.0, F64::max(0.0, F64::powf(1e+01, 0.05 * self.fRec764[0])))})))}) * (self.fRec4[1] + F64::min(1.7976931348623157e+308, self.fVec99[1] - fTemp187));
-			self.fRec4[0] = (if ((fTemp188).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp188} else {0.0});
-			self.fVbargraph1 = (fTemp187 + self.fRec4[0]) as FaustFloat;
-			let mut fTemp189: F64 = (self.fVbargraph1) as F64;
-			self.fRec5[0] = (if ((fTemp189).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp189} else {0.0});
-			self.fVec100[0] = fSlow48;
-			let mut fTemp190: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec100[1] - fSlow48) + self.fRec807[1]);
-			self.fRec807[0] = (if ((fTemp190).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp190} else {0.0});
-			let mut fTemp191: F64 = fSlow48 + self.fRec807[0] + F64::powf(1e+01, 0.05 * self.fRec5[0]) * (fSlow49 - self.fRec807[0]);
-			let mut fTemp192: F64 = fSlow46 * self.fRec762[1] + fSlow47 * fTemp140 * fTemp191;
-			let mut fTemp193: F64 = fSlow46 * self.fRec763[1] + fSlow47 * fTemp141 * fTemp191;
-			let mut fTemp194: F64 = self.fRec6[((i32::wrapping_sub(self.IOTA0, 1)) & 262143) as usize] + MasterMe_faustpower2_f(0.5 * (fTemp192 + fTemp193));
-			self.fRec6[(self.IOTA0 & 262143) as usize] = (if ((fTemp194).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp194} else {0.0});
-			let mut fTemp195: F64 = F64::sqrt(fSlow51 * (self.fRec6[(self.IOTA0 & 262143) as usize] - self.fRec6[((i32::wrapping_sub(self.IOTA0, iSlow52)) & 262143) as usize]));
-			let mut fTemp196: F64 = (if (fTemp195 > self.fRec7[1]) as i32 != 0 {fSlow53} else {0.0});
-			let mut fTemp197: F64 = fTemp195 * (1.0 - fTemp196) + self.fRec7[1] * fTemp196;
-			self.fRec7[0] = (if ((fTemp197).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp197} else {0.0});
-			let mut fTemp198: F64 = self.fRec8[((i32::wrapping_sub(self.IOTA0, 1)) & 262143) as usize] + MasterMe_faustpower2_f(0.5 * (fTemp192 - fTemp193));
-			self.fRec8[(self.IOTA0 & 262143) as usize] = (if ((fTemp198).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp198} else {0.0});
-			let mut fTemp199: F64 = F64::sqrt(fSlow51 * (self.fRec8[(self.IOTA0 & 262143) as usize] - self.fRec8[((i32::wrapping_sub(self.IOTA0, iSlow52)) & 262143) as usize]));
-			let mut fTemp200: F64 = (if (fTemp199 > self.fRec9[1]) as i32 != 0 {fSlow53} else {0.0});
-			let mut fTemp201: F64 = fTemp199 * (1.0 - fTemp200) + self.fRec9[1] * fTemp200;
-			self.fRec9[0] = (if ((fTemp201).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp201} else {0.0});
-			self.fVec101[0] = fSlow54;
-			let mut fTemp202: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, -(0.01 * (fSlow54 - self.fVec101[1]))) + self.fRec808[1]);
-			self.fRec808[0] = (if ((fTemp202).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp202} else {0.0});
-			let mut fTemp203: F64 = fSlow55 + self.fRec808[0];
-			self.fVec102[0] = fSlow56;
-			let mut fTemp204: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec102[1] - fSlow56) + self.fRec809[1]);
-			self.fRec809[0] = (if ((fTemp204).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp204} else {0.0});
-			self.fVec103[0] = fSlow57;
-			let mut fTemp205: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec7[0]));
-			let mut iTemp206: i32 = ((fTemp205 > fSlow62) as i32) + ((fTemp205 > fSlow63) as i32);
-			let mut fTemp207: F64 = F64::max(0.0, (if (iTemp206 == 0) as i32 != 0 {0.0} else {(if (iTemp206 == 1) as i32 != 0 {fSlow64 * MasterMe_faustpower2_f(fSlow65 + fTemp205)} else {fTemp205 - fSlow59})}));
-			let mut fTemp208: F64 = fSlow67 * fTemp207;
-			let mut fTemp209: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec9[0]));
-			let mut iTemp210: i32 = ((fTemp209 > fSlow62) as i32) + ((fTemp209 > fSlow63) as i32);
-			let mut fTemp211: F64 = F64::max(0.0, (if (iTemp210 == 0) as i32 != 0 {0.0} else {(if (iTemp210 == 1) as i32 != 0 {fSlow64 * MasterMe_faustpower2_f(fSlow65 + fTemp209)} else {fTemp209 - fSlow59})}));
-			let mut fTemp212: F64 = fSlow67 * fTemp211;
-			let mut fTemp213: F64 = F64::min(-fTemp208, -fTemp212);
-			let mut fTemp214: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec103[1] - fSlow57) + self.fRec810[1]);
-			self.fRec810[0] = (if ((fTemp214).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp214} else {0.0});
-			let mut fTemp215: F64 = fSlow68 - self.fRec809[0];
-			let mut fTemp216: F64 = (fSlow56 + self.fRec809[0] + F64::powf(1e+01, 0.05 * (fSlow57 - 0.01 * (fSlow58 * fTemp207 - fSlow66 * (fTemp208 + fTemp213)) + self.fRec810[0])) * fTemp215) * (fTemp140 + fTemp141);
-			let mut fTemp217: F64 = (fSlow56 + self.fRec809[0] + fTemp215 * F64::powf(1e+01, 0.05 * (fSlow57 - 0.01 * (fSlow58 * fTemp211 - fSlow66 * (fTemp212 + fTemp213)) + self.fRec810[0]))) * (fTemp140 - fTemp141);
-			let mut fTemp218: F64 = fTemp140 + fTemp203 * (0.5 * (fTemp216 + fTemp217) - fTemp140);
-			let mut fTemp219: F64 = fTemp141 + fTemp203 * (0.5 * (fTemp216 - fTemp217) - fTemp141);
-			let mut fTemp220: F64 = 0.5 * fTemp191 * (fTemp218 + fTemp219);
-			let mut fTemp221: F64 = (if ((fTemp220).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp220} else {0.0});
-			let mut fRec10: F64 = fTemp221;
-			let mut fRec11: F64 = fTemp221;
-			let mut fTemp222: F64 = fTemp220 - fSlow75 * (fSlow76 * self.fRec12[2] + fSlow78 * self.fRec12[1]);
-			self.fRec12[0] = (if ((fTemp222).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp222} else {0.0});
-			let mut fTemp223: F64 = 2.0 * self.fRec12[1];
-			let mut fTemp224: F64 = fSlow79 * (self.fRec12[2] + (self.fRec12[0] - fTemp223)) - fSlow81 * (fSlow82 * self.fRec13[2] + fSlow78 * self.fRec13[1]);
-			self.fRec13[0] = (if ((fTemp224).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp224} else {0.0});
-			let mut fTemp225: F64 = fSlow83 * (self.fRec13[2] + (self.fRec13[0] - 2.0 * self.fRec13[1])) - fSlow85 * (fSlow86 * self.fRec14[2] + fSlow78 * self.fRec14[1]);
-			self.fRec14[0] = (if ((fTemp225).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp225} else {0.0});
-			let mut fTemp226: F64 = fTemp220 - (fSlow88 * self.fRec16[1] + self.fRec18[1]);
-			let mut fTemp227: F64 = self.fRec16[1] + fSlow89 * fTemp226;
-			let mut fRec15: F64 = (if ((fTemp227).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp227} else {0.0});
-			let mut fTemp228: F64 = self.fRec16[1] + fSlow90 * fTemp226;
-			self.fRec16[0] = (if ((fTemp228).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp228} else {0.0});
-			let mut fTemp229: F64 = self.fRec18[1] + fSlow87 * fTemp227;
-			let mut fRec17: F64 = (if ((fTemp229).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp229} else {0.0});
-			let mut fTemp230: F64 = self.fRec18[1] + fSlow91 * fTemp227;
-			self.fRec18[0] = (if ((fTemp230).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp230} else {0.0});
-			let mut fTemp231: F64 = 1.9318516525781364 * fRec15 + fRec17;
-			let mut fTemp232: F64 = fRec11 - fTemp231;
-			let mut fRec19: F64 = (if ((fTemp232).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp232} else {0.0});
-			let mut fTemp233: F64 = fRec11 - (fTemp231 + fSlow92 * self.fRec21[1] + self.fRec23[1]);
-			let mut fTemp234: F64 = self.fRec21[1] + fSlow93 * fTemp233;
-			let mut fRec20: F64 = (if ((fTemp234).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp234} else {0.0});
-			let mut fTemp235: F64 = self.fRec21[1] + fSlow94 * fTemp233;
-			self.fRec21[0] = (if ((fTemp235).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp235} else {0.0});
-			let mut fTemp236: F64 = self.fRec23[1] + fSlow87 * fTemp234;
-			let mut fRec22: F64 = (if ((fTemp236).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp236} else {0.0});
-			let mut fTemp237: F64 = self.fRec23[1] + fSlow91 * fTemp234;
-			self.fRec23[0] = (if ((fTemp237).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp237} else {0.0});
-			let mut fTemp238: F64 = 1.414213562373095 * fRec20 + fRec22;
-			let mut fTemp239: F64 = fRec19 - (fTemp238 + fSlow95 * self.fRec24[1] + self.fRec25[1]);
-			let mut fTemp240: F64 = self.fRec24[1] + fSlow97 * fTemp239;
-			self.fRec24[0] = (if ((fTemp240).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp240} else {0.0});
-			let mut fTemp241: F64 = self.fRec24[1] + fSlow96 * fTemp239;
-			let mut fTemp242: F64 = self.fRec25[1] + fSlow91 * fTemp241;
-			self.fRec25[0] = (if ((fTemp242).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp242} else {0.0});
-			let mut fTemp243: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow101 * (self.fRec14[2] + (self.fRec14[0] - 2.0 * self.fRec14[1])))));
-			let mut iTemp244: i32 = ((fTemp243 > fSlow106) as i32) + ((fTemp243 > fSlow107) as i32);
-			let mut fTemp245: F64 = F64::max(0.0, (if (iTemp244 == 0) as i32 != 0 {0.0} else {(if (iTemp244 == 1) as i32 != 0 {fSlow108 * MasterMe_faustpower2_f(fSlow109 + fTemp243)} else {fTemp243 - fSlow103})}));
-			let mut fTemp246: F64 = (if (-(fSlow100 * fTemp245) > self.fRec26[1]) as i32 != 0 {fSlow117} else {fSlow114});
-			let mut fTemp247: F64 = self.fRec26[1] * fTemp246 - fSlow100 * fTemp245 * (1.0 - fTemp246);
-			self.fRec26[0] = (if ((fTemp247).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp247} else {0.0});
-			let mut fTemp248: F64 = 0.5 * fTemp191 * (fTemp218 - fTemp219);
-			let mut fTemp249: F64 = (if ((fTemp248).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp248} else {0.0});
-			let mut fRec27: F64 = fTemp249;
-			let mut fRec28: F64 = fTemp249;
-			let mut fTemp250: F64 = fTemp248 - fSlow75 * (fSlow76 * self.fRec29[2] + fSlow78 * self.fRec29[1]);
-			self.fRec29[0] = (if ((fTemp250).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp250} else {0.0});
-			let mut fTemp251: F64 = 2.0 * self.fRec29[1];
-			let mut fTemp252: F64 = fSlow79 * (self.fRec29[2] + (self.fRec29[0] - fTemp251)) - fSlow81 * (fSlow82 * self.fRec30[2] + fSlow78 * self.fRec30[1]);
-			self.fRec30[0] = (if ((fTemp252).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp252} else {0.0});
-			let mut fTemp253: F64 = fSlow83 * (self.fRec30[2] + (self.fRec30[0] - 2.0 * self.fRec30[1])) - fSlow85 * (fSlow86 * self.fRec31[2] + fSlow78 * self.fRec31[1]);
-			self.fRec31[0] = (if ((fTemp253).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp253} else {0.0});
-			let mut fTemp254: F64 = fTemp248 - (fSlow88 * self.fRec33[1] + self.fRec35[1]);
-			let mut fTemp255: F64 = self.fRec33[1] + fSlow89 * fTemp254;
-			let mut fRec32: F64 = (if ((fTemp255).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp255} else {0.0});
-			let mut fTemp256: F64 = self.fRec33[1] + fSlow90 * fTemp254;
-			self.fRec33[0] = (if ((fTemp256).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp256} else {0.0});
-			let mut fTemp257: F64 = self.fRec35[1] + fSlow87 * fTemp255;
-			let mut fRec34: F64 = (if ((fTemp257).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp257} else {0.0});
-			let mut fTemp258: F64 = self.fRec35[1] + fSlow91 * fTemp255;
-			self.fRec35[0] = (if ((fTemp258).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp258} else {0.0});
-			let mut fTemp259: F64 = 1.9318516525781364 * fRec32 + fRec34;
-			let mut fTemp260: F64 = fRec28 - fTemp259;
-			let mut fRec36: F64 = (if ((fTemp260).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp260} else {0.0});
-			let mut fTemp261: F64 = fRec28 - (fTemp259 + fSlow92 * self.fRec38[1] + self.fRec40[1]);
-			let mut fTemp262: F64 = self.fRec38[1] + fSlow93 * fTemp261;
-			let mut fRec37: F64 = (if ((fTemp262).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp262} else {0.0});
-			let mut fTemp263: F64 = self.fRec38[1] + fSlow94 * fTemp261;
-			self.fRec38[0] = (if ((fTemp263).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp263} else {0.0});
-			let mut fTemp264: F64 = self.fRec40[1] + fSlow87 * fTemp262;
-			let mut fRec39: F64 = (if ((fTemp264).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp264} else {0.0});
-			let mut fTemp265: F64 = self.fRec40[1] + fSlow91 * fTemp262;
-			self.fRec40[0] = (if ((fTemp265).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp265} else {0.0});
-			let mut fTemp266: F64 = 1.414213562373095 * fRec37 + fRec39;
-			let mut fTemp267: F64 = fRec36 - (fTemp266 + fSlow95 * self.fRec41[1] + self.fRec42[1]);
-			let mut fTemp268: F64 = self.fRec41[1] + fSlow97 * fTemp267;
-			self.fRec41[0] = (if ((fTemp268).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp268} else {0.0});
-			let mut fTemp269: F64 = self.fRec41[1] + fSlow96 * fTemp267;
-			let mut fTemp270: F64 = self.fRec42[1] + fSlow91 * fTemp269;
-			self.fRec42[0] = (if ((fTemp270).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp270} else {0.0});
-			let mut fTemp271: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow101 * (self.fRec31[2] + (self.fRec31[0] - 2.0 * self.fRec31[1])))));
-			let mut iTemp272: i32 = ((fTemp271 > fSlow106) as i32) + ((fTemp271 > fSlow107) as i32);
-			let mut fTemp273: F64 = F64::max(0.0, (if (iTemp272 == 0) as i32 != 0 {0.0} else {(if (iTemp272 == 1) as i32 != 0 {fSlow108 * MasterMe_faustpower2_f(fSlow109 + fTemp271)} else {fTemp271 - fSlow103})}));
-			let mut fTemp274: F64 = (if (-(fSlow100 * fTemp273) > self.fRec43[1]) as i32 != 0 {fSlow117} else {fSlow114});
-			let mut fTemp275: F64 = self.fRec43[1] * fTemp274 - fSlow100 * fTemp273 * (1.0 - fTemp274);
-			self.fRec43[0] = (if ((fTemp275).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp275} else {0.0});
-			let mut fTemp276: F64 = fSlow75 * (self.fRec12[2] + self.fRec12[0] + fTemp223) - fSlow81 * (fSlow82 * self.fRec44[2] + fSlow78 * self.fRec44[1]);
-			self.fRec44[0] = (if ((fTemp276).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp276} else {0.0});
-			let mut fTemp277: F64 = fSlow81 * (self.fRec44[2] + self.fRec44[0] + 2.0 * self.fRec44[1]) - fSlow85 * (fSlow86 * self.fRec45[2] + fSlow78 * self.fRec45[1]);
-			self.fRec45[0] = (if ((fTemp277).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp277} else {0.0});
-			let mut fTemp278: F64 = fRec17 - (fSlow92 * self.fRec46[1] + self.fRec48[1]);
-			let mut fTemp279: F64 = self.fRec46[1] + fSlow94 * fTemp278;
-			self.fRec46[0] = (if ((fTemp279).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp279} else {0.0});
-			let mut fTemp280: F64 = self.fRec46[1] + fSlow93 * fTemp278;
-			let mut fTemp281: F64 = self.fRec48[1] + fSlow87 * fTemp280;
-			let mut fRec47: F64 = (if ((fTemp281).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp281} else {0.0});
-			let mut fTemp282: F64 = self.fRec48[1] + fSlow91 * fTemp280;
-			self.fRec48[0] = (if ((fTemp282).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp282} else {0.0});
-			let mut fTemp283: F64 = fRec47 - (fSlow95 * self.fRec49[1] + self.fRec50[1]);
-			let mut fTemp284: F64 = self.fRec49[1] + fSlow97 * fTemp283;
-			self.fRec49[0] = (if ((fTemp284).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp284} else {0.0});
-			let mut fTemp285: F64 = self.fRec49[1] + fSlow96 * fTemp283;
-			let mut fTemp286: F64 = self.fRec50[1] + fSlow91 * fTemp285;
-			self.fRec50[0] = (if ((fTemp286).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp286} else {0.0});
-			let mut fTemp287: F64 = fSlow85 * (self.fRec45[2] + self.fRec45[0] + 2.0 * self.fRec45[1]);
-			let mut fRec51: F64 = (if ((fTemp287).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp287} else {0.0});
-			let mut fTemp288: F64 = fTemp287 - fSlow122 * (fSlow123 * self.fRec52[2] + fSlow125 * self.fRec52[1]);
-			self.fRec52[0] = (if ((fTemp288).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp288} else {0.0});
-			let mut fTemp289: F64 = 2.0 * self.fRec52[1];
-			let mut fTemp290: F64 = fSlow126 * (self.fRec52[2] + (self.fRec52[0] - fTemp289)) - fSlow128 * (fSlow129 * self.fRec53[2] + fSlow125 * self.fRec53[1]);
-			self.fRec53[0] = (if ((fTemp290).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp290} else {0.0});
-			let mut fTemp291: F64 = fSlow130 * (self.fRec53[2] + (self.fRec53[0] - 2.0 * self.fRec53[1])) - fSlow132 * (fSlow133 * self.fRec54[2] + fSlow125 * self.fRec54[1]);
-			self.fRec54[0] = (if ((fTemp291).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp291} else {0.0});
-			let mut fTemp292: F64 = fTemp287 - (fSlow135 * self.fRec56[1] + self.fRec58[1]);
-			let mut fTemp293: F64 = self.fRec56[1] + fSlow136 * fTemp292;
-			let mut fRec55: F64 = (if ((fTemp293).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp293} else {0.0});
-			let mut fTemp294: F64 = self.fRec56[1] + fSlow137 * fTemp292;
-			self.fRec56[0] = (if ((fTemp294).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp294} else {0.0});
-			let mut fTemp295: F64 = self.fRec58[1] + fSlow134 * fTemp293;
-			let mut fRec57: F64 = (if ((fTemp295).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp295} else {0.0});
-			let mut fTemp296: F64 = self.fRec58[1] + fSlow138 * fTemp293;
-			self.fRec58[0] = (if ((fTemp296).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp296} else {0.0});
-			let mut fTemp297: F64 = 1.9318516525781364 * fRec55 + fRec57;
-			let mut fTemp298: F64 = fRec51 - fTemp297;
-			let mut fRec59: F64 = (if ((fTemp298).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp298} else {0.0});
-			let mut fTemp299: F64 = fRec51 - (fTemp297 + fSlow139 * self.fRec61[1] + self.fRec63[1]);
-			let mut fTemp300: F64 = self.fRec61[1] + fSlow140 * fTemp299;
-			let mut fRec60: F64 = (if ((fTemp300).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp300} else {0.0});
-			let mut fTemp301: F64 = self.fRec61[1] + fSlow141 * fTemp299;
-			self.fRec61[0] = (if ((fTemp301).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp301} else {0.0});
-			let mut fTemp302: F64 = self.fRec63[1] + fSlow134 * fTemp300;
-			let mut fRec62: F64 = (if ((fTemp302).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp302} else {0.0});
-			let mut fTemp303: F64 = self.fRec63[1] + fSlow138 * fTemp300;
-			self.fRec63[0] = (if ((fTemp303).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp303} else {0.0});
-			let mut fTemp304: F64 = 1.414213562373095 * fRec60 + fRec62;
-			let mut fTemp305: F64 = fRec59 - (fTemp304 + fSlow142 * self.fRec64[1] + self.fRec65[1]);
-			let mut fTemp306: F64 = self.fRec64[1] + fSlow144 * fTemp305;
-			self.fRec64[0] = (if ((fTemp306).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp306} else {0.0});
-			let mut fTemp307: F64 = self.fRec64[1] + fSlow143 * fTemp305;
-			let mut fTemp308: F64 = self.fRec65[1] + fSlow138 * fTemp307;
-			self.fRec65[0] = (if ((fTemp308).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp308} else {0.0});
-			let mut fTemp309: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow147 * (self.fRec54[2] + (self.fRec54[0] - 2.0 * self.fRec54[1])))));
-			let mut iTemp310: i32 = ((fTemp309 > fSlow156) as i32) + ((fTemp309 > fSlow157) as i32);
-			let mut fTemp311: F64 = F64::max(0.0, (if (iTemp310 == 0) as i32 != 0 {0.0} else {(if (iTemp310 == 1) as i32 != 0 {fSlow158 * MasterMe_faustpower2_f(fSlow159 + fTemp309)} else {fTemp309 - fSlow151})}));
-			let mut fTemp312: F64 = (if ((fSlow146 * fTemp311) > self.fRec66[1]) as i32 != 0 {fSlow163} else {fSlow162});
-			let mut fTemp313: F64 = fSlow146 * fTemp311 * (1.0 - fTemp312) + self.fRec66[1] * fTemp312;
-			self.fRec66[0] = (if ((fTemp313).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp313} else {0.0});
-			let mut fTemp314: F64 = fSlow75 * (self.fRec29[2] + self.fRec29[0] + fTemp251) - fSlow81 * (fSlow82 * self.fRec67[2] + fSlow78 * self.fRec67[1]);
-			self.fRec67[0] = (if ((fTemp314).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp314} else {0.0});
-			let mut fTemp315: F64 = fSlow81 * (self.fRec67[2] + self.fRec67[0] + 2.0 * self.fRec67[1]) - fSlow85 * (fSlow86 * self.fRec68[2] + fSlow78 * self.fRec68[1]);
-			self.fRec68[0] = (if ((fTemp315).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp315} else {0.0});
-			let mut fTemp316: F64 = fRec34 - (fSlow92 * self.fRec69[1] + self.fRec71[1]);
-			let mut fTemp317: F64 = self.fRec69[1] + fSlow94 * fTemp316;
-			self.fRec69[0] = (if ((fTemp317).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp317} else {0.0});
-			let mut fTemp318: F64 = self.fRec69[1] + fSlow93 * fTemp316;
-			let mut fTemp319: F64 = self.fRec71[1] + fSlow87 * fTemp318;
-			let mut fRec70: F64 = (if ((fTemp319).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp319} else {0.0});
-			let mut fTemp320: F64 = self.fRec71[1] + fSlow91 * fTemp318;
-			self.fRec71[0] = (if ((fTemp320).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp320} else {0.0});
-			let mut fTemp321: F64 = fRec70 - (fSlow95 * self.fRec72[1] + self.fRec73[1]);
-			let mut fTemp322: F64 = self.fRec72[1] + fSlow97 * fTemp321;
-			self.fRec72[0] = (if ((fTemp322).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp322} else {0.0});
-			let mut fTemp323: F64 = self.fRec72[1] + fSlow96 * fTemp321;
-			let mut fTemp324: F64 = self.fRec73[1] + fSlow91 * fTemp323;
-			self.fRec73[0] = (if ((fTemp324).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp324} else {0.0});
-			let mut fTemp325: F64 = fSlow85 * (self.fRec68[2] + self.fRec68[0] + 2.0 * self.fRec68[1]);
-			let mut fRec74: F64 = (if ((fTemp325).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp325} else {0.0});
-			let mut fTemp326: F64 = fTemp325 - fSlow122 * (fSlow123 * self.fRec75[2] + fSlow125 * self.fRec75[1]);
-			self.fRec75[0] = (if ((fTemp326).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp326} else {0.0});
-			let mut fTemp327: F64 = 2.0 * self.fRec75[1];
-			let mut fTemp328: F64 = fSlow126 * (self.fRec75[2] + (self.fRec75[0] - fTemp327)) - fSlow128 * (fSlow129 * self.fRec76[2] + fSlow125 * self.fRec76[1]);
-			self.fRec76[0] = (if ((fTemp328).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp328} else {0.0});
-			let mut fTemp329: F64 = fSlow130 * (self.fRec76[2] + (self.fRec76[0] - 2.0 * self.fRec76[1])) - fSlow132 * (fSlow133 * self.fRec77[2] + fSlow125 * self.fRec77[1]);
-			self.fRec77[0] = (if ((fTemp329).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp329} else {0.0});
-			let mut fTemp330: F64 = fTemp325 - (fSlow135 * self.fRec79[1] + self.fRec81[1]);
-			let mut fTemp331: F64 = self.fRec79[1] + fSlow136 * fTemp330;
-			let mut fRec78: F64 = (if ((fTemp331).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp331} else {0.0});
-			let mut fTemp332: F64 = self.fRec79[1] + fSlow137 * fTemp330;
-			self.fRec79[0] = (if ((fTemp332).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp332} else {0.0});
-			let mut fTemp333: F64 = self.fRec81[1] + fSlow134 * fTemp331;
-			let mut fRec80: F64 = (if ((fTemp333).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp333} else {0.0});
-			let mut fTemp334: F64 = self.fRec81[1] + fSlow138 * fTemp331;
-			self.fRec81[0] = (if ((fTemp334).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp334} else {0.0});
-			let mut fTemp335: F64 = 1.9318516525781364 * fRec78 + fRec80;
-			let mut fTemp336: F64 = fRec74 - fTemp335;
-			let mut fRec82: F64 = (if ((fTemp336).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp336} else {0.0});
-			let mut fTemp337: F64 = fRec74 - (fTemp335 + fSlow139 * self.fRec84[1] + self.fRec86[1]);
-			let mut fTemp338: F64 = self.fRec84[1] + fSlow140 * fTemp337;
-			let mut fRec83: F64 = (if ((fTemp338).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp338} else {0.0});
-			let mut fTemp339: F64 = self.fRec84[1] + fSlow141 * fTemp337;
-			self.fRec84[0] = (if ((fTemp339).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp339} else {0.0});
-			let mut fTemp340: F64 = self.fRec86[1] + fSlow134 * fTemp338;
-			let mut fRec85: F64 = (if ((fTemp340).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp340} else {0.0});
-			let mut fTemp341: F64 = self.fRec86[1] + fSlow138 * fTemp338;
-			self.fRec86[0] = (if ((fTemp341).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp341} else {0.0});
-			let mut fTemp342: F64 = 1.414213562373095 * fRec83 + fRec85;
-			let mut fTemp343: F64 = fRec82 - (fTemp342 + fSlow142 * self.fRec87[1] + self.fRec88[1]);
-			let mut fTemp344: F64 = self.fRec87[1] + fSlow144 * fTemp343;
-			self.fRec87[0] = (if ((fTemp344).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp344} else {0.0});
-			let mut fTemp345: F64 = self.fRec87[1] + fSlow143 * fTemp343;
-			let mut fTemp346: F64 = self.fRec88[1] + fSlow138 * fTemp345;
-			self.fRec88[0] = (if ((fTemp346).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp346} else {0.0});
-			let mut fTemp347: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow147 * (self.fRec77[2] + (self.fRec77[0] - 2.0 * self.fRec77[1])))));
-			let mut iTemp348: i32 = ((fTemp347 > fSlow156) as i32) + ((fTemp347 > fSlow157) as i32);
-			let mut fTemp349: F64 = F64::max(0.0, (if (iTemp348 == 0) as i32 != 0 {0.0} else {(if (iTemp348 == 1) as i32 != 0 {fSlow158 * MasterMe_faustpower2_f(fSlow159 + fTemp347)} else {fTemp347 - fSlow151})}));
-			let mut fTemp350: F64 = (if ((fSlow146 * fTemp349) > self.fRec89[1]) as i32 != 0 {fSlow163} else {fSlow162});
-			let mut fTemp351: F64 = fSlow146 * fTemp349 * (1.0 - fTemp350) + self.fRec89[1] * fTemp350;
-			self.fRec89[0] = (if ((fTemp351).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp351} else {0.0});
-			let mut fTemp352: F64 = fSlow122 * (self.fRec52[2] + self.fRec52[0] + fTemp289) - fSlow128 * (fSlow129 * self.fRec90[2] + fSlow125 * self.fRec90[1]);
-			self.fRec90[0] = (if ((fTemp352).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp352} else {0.0});
-			let mut fTemp353: F64 = fSlow128 * (self.fRec90[2] + self.fRec90[0] + 2.0 * self.fRec90[1]) - fSlow132 * (fSlow133 * self.fRec91[2] + fSlow125 * self.fRec91[1]);
-			self.fRec91[0] = (if ((fTemp353).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp353} else {0.0});
-			let mut fTemp354: F64 = fRec57 - (fSlow139 * self.fRec92[1] + self.fRec94[1]);
-			let mut fTemp355: F64 = self.fRec92[1] + fSlow141 * fTemp354;
-			self.fRec92[0] = (if ((fTemp355).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp355} else {0.0});
-			let mut fTemp356: F64 = self.fRec92[1] + fSlow140 * fTemp354;
-			let mut fTemp357: F64 = self.fRec94[1] + fSlow134 * fTemp356;
-			let mut fRec93: F64 = (if ((fTemp357).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp357} else {0.0});
-			let mut fTemp358: F64 = self.fRec94[1] + fSlow138 * fTemp356;
-			self.fRec94[0] = (if ((fTemp358).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp358} else {0.0});
-			let mut fTemp359: F64 = fRec93 - (fSlow142 * self.fRec95[1] + self.fRec96[1]);
-			let mut fTemp360: F64 = self.fRec95[1] + fSlow144 * fTemp359;
-			self.fRec95[0] = (if ((fTemp360).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp360} else {0.0});
-			let mut fTemp361: F64 = self.fRec95[1] + fSlow143 * fTemp359;
-			let mut fTemp362: F64 = self.fRec96[1] + fSlow138 * fTemp361;
-			self.fRec96[0] = (if ((fTemp362).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp362} else {0.0});
-			let mut fTemp363: F64 = fSlow132 * (self.fRec91[2] + self.fRec91[0] + 2.0 * self.fRec91[1]);
-			let mut fRec97: F64 = (if ((fTemp363).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp363} else {0.0});
-			let mut fTemp364: F64 = fTemp363 - fSlow168 * (fSlow169 * self.fRec98[2] + fSlow171 * self.fRec98[1]);
-			self.fRec98[0] = (if ((fTemp364).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp364} else {0.0});
-			let mut fTemp365: F64 = 2.0 * self.fRec98[1];
-			let mut fTemp366: F64 = fSlow172 * (self.fRec98[2] + (self.fRec98[0] - fTemp365)) - fSlow174 * (fSlow175 * self.fRec99[2] + fSlow171 * self.fRec99[1]);
-			self.fRec99[0] = (if ((fTemp366).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp366} else {0.0});
-			let mut fTemp367: F64 = fSlow176 * (self.fRec99[2] + (self.fRec99[0] - 2.0 * self.fRec99[1])) - fSlow178 * (fSlow179 * self.fRec100[2] + fSlow171 * self.fRec100[1]);
-			self.fRec100[0] = (if ((fTemp367).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp367} else {0.0});
-			let mut fTemp368: F64 = fTemp363 - (fSlow181 * self.fRec102[1] + self.fRec104[1]);
-			let mut fTemp369: F64 = self.fRec102[1] + fSlow182 * fTemp368;
-			let mut fRec101: F64 = (if ((fTemp369).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp369} else {0.0});
-			let mut fTemp370: F64 = self.fRec102[1] + fSlow183 * fTemp368;
-			self.fRec102[0] = (if ((fTemp370).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp370} else {0.0});
-			let mut fTemp371: F64 = self.fRec104[1] + fSlow180 * fTemp369;
-			let mut fRec103: F64 = (if ((fTemp371).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp371} else {0.0});
-			let mut fTemp372: F64 = self.fRec104[1] + fSlow184 * fTemp369;
-			self.fRec104[0] = (if ((fTemp372).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp372} else {0.0});
-			let mut fTemp373: F64 = 1.9318516525781364 * fRec101 + fRec103;
-			let mut fTemp374: F64 = fRec97 - fTemp373;
-			let mut fRec105: F64 = (if ((fTemp374).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp374} else {0.0});
-			let mut fTemp375: F64 = fRec97 - (fTemp373 + fSlow185 * self.fRec107[1] + self.fRec109[1]);
-			let mut fTemp376: F64 = self.fRec107[1] + fSlow186 * fTemp375;
-			let mut fRec106: F64 = (if ((fTemp376).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp376} else {0.0});
-			let mut fTemp377: F64 = self.fRec107[1] + fSlow187 * fTemp375;
-			self.fRec107[0] = (if ((fTemp377).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp377} else {0.0});
-			let mut fTemp378: F64 = self.fRec109[1] + fSlow180 * fTemp376;
-			let mut fRec108: F64 = (if ((fTemp378).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp378} else {0.0});
-			let mut fTemp379: F64 = self.fRec109[1] + fSlow184 * fTemp376;
-			self.fRec109[0] = (if ((fTemp379).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp379} else {0.0});
-			let mut fTemp380: F64 = 1.414213562373095 * fRec106 + fRec108;
-			let mut fTemp381: F64 = fRec105 - (fTemp380 + fSlow188 * self.fRec110[1] + self.fRec111[1]);
-			let mut fTemp382: F64 = self.fRec110[1] + fSlow190 * fTemp381;
-			self.fRec110[0] = (if ((fTemp382).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp382} else {0.0});
-			let mut fTemp383: F64 = self.fRec110[1] + fSlow189 * fTemp381;
-			let mut fTemp384: F64 = self.fRec111[1] + fSlow184 * fTemp383;
-			self.fRec111[0] = (if ((fTemp384).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp384} else {0.0});
-			let mut fTemp385: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow192 * (self.fRec100[2] + (self.fRec100[0] - 2.0 * self.fRec100[1])))));
-			let mut iTemp386: i32 = ((fTemp385 > fSlow196) as i32) + ((fTemp385 > fSlow197) as i32);
-			let mut fTemp387: F64 = F64::max(0.0, (if (iTemp386 == 0) as i32 != 0 {0.0} else {(if (iTemp386 == 1) as i32 != 0 {fSlow198 * MasterMe_faustpower2_f(fSlow199 + fTemp385)} else {fTemp385 - fSlow193})}));
-			let mut fTemp388: F64 = (if ((fSlow191 * fTemp387) > self.fRec112[1]) as i32 != 0 {fSlow203} else {fSlow202});
-			let mut fTemp389: F64 = fSlow191 * fTemp387 * (1.0 - fTemp388) + self.fRec112[1] * fTemp388;
-			self.fRec112[0] = (if ((fTemp389).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp389} else {0.0});
-			let mut fTemp390: F64 = fSlow122 * (self.fRec75[2] + self.fRec75[0] + fTemp327) - fSlow128 * (fSlow129 * self.fRec113[2] + fSlow125 * self.fRec113[1]);
-			self.fRec113[0] = (if ((fTemp390).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp390} else {0.0});
-			let mut fTemp391: F64 = fSlow128 * (self.fRec113[2] + self.fRec113[0] + 2.0 * self.fRec113[1]) - fSlow132 * (fSlow133 * self.fRec114[2] + fSlow125 * self.fRec114[1]);
-			self.fRec114[0] = (if ((fTemp391).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp391} else {0.0});
-			let mut fTemp392: F64 = fRec80 - (fSlow139 * self.fRec115[1] + self.fRec117[1]);
-			let mut fTemp393: F64 = self.fRec115[1] + fSlow141 * fTemp392;
-			self.fRec115[0] = (if ((fTemp393).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp393} else {0.0});
-			let mut fTemp394: F64 = self.fRec115[1] + fSlow140 * fTemp392;
-			let mut fTemp395: F64 = self.fRec117[1] + fSlow134 * fTemp394;
-			let mut fRec116: F64 = (if ((fTemp395).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp395} else {0.0});
-			let mut fTemp396: F64 = self.fRec117[1] + fSlow138 * fTemp394;
-			self.fRec117[0] = (if ((fTemp396).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp396} else {0.0});
-			let mut fTemp397: F64 = fRec116 - (fSlow142 * self.fRec118[1] + self.fRec119[1]);
-			let mut fTemp398: F64 = self.fRec118[1] + fSlow144 * fTemp397;
-			self.fRec118[0] = (if ((fTemp398).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp398} else {0.0});
-			let mut fTemp399: F64 = self.fRec118[1] + fSlow143 * fTemp397;
-			let mut fTemp400: F64 = self.fRec119[1] + fSlow138 * fTemp399;
-			self.fRec119[0] = (if ((fTemp400).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp400} else {0.0});
-			let mut fTemp401: F64 = fSlow132 * (self.fRec114[2] + self.fRec114[0] + 2.0 * self.fRec114[1]);
-			let mut fRec120: F64 = (if ((fTemp401).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp401} else {0.0});
-			let mut fTemp402: F64 = fTemp401 - fSlow168 * (fSlow169 * self.fRec121[2] + fSlow171 * self.fRec121[1]);
-			self.fRec121[0] = (if ((fTemp402).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp402} else {0.0});
-			let mut fTemp403: F64 = 2.0 * self.fRec121[1];
-			let mut fTemp404: F64 = fSlow172 * (self.fRec121[2] + (self.fRec121[0] - fTemp403)) - fSlow174 * (fSlow175 * self.fRec122[2] + fSlow171 * self.fRec122[1]);
-			self.fRec122[0] = (if ((fTemp404).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp404} else {0.0});
-			let mut fTemp405: F64 = fSlow176 * (self.fRec122[2] + (self.fRec122[0] - 2.0 * self.fRec122[1])) - fSlow178 * (fSlow179 * self.fRec123[2] + fSlow171 * self.fRec123[1]);
-			self.fRec123[0] = (if ((fTemp405).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp405} else {0.0});
-			let mut fTemp406: F64 = fTemp401 - (fSlow181 * self.fRec125[1] + self.fRec127[1]);
-			let mut fTemp407: F64 = self.fRec125[1] + fSlow182 * fTemp406;
-			let mut fRec124: F64 = (if ((fTemp407).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp407} else {0.0});
-			let mut fTemp408: F64 = self.fRec125[1] + fSlow183 * fTemp406;
-			self.fRec125[0] = (if ((fTemp408).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp408} else {0.0});
-			let mut fTemp409: F64 = self.fRec127[1] + fSlow180 * fTemp407;
-			let mut fRec126: F64 = (if ((fTemp409).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp409} else {0.0});
-			let mut fTemp410: F64 = self.fRec127[1] + fSlow184 * fTemp407;
-			self.fRec127[0] = (if ((fTemp410).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp410} else {0.0});
-			let mut fTemp411: F64 = 1.9318516525781364 * fRec124 + fRec126;
-			let mut fTemp412: F64 = fRec120 - fTemp411;
-			let mut fRec128: F64 = (if ((fTemp412).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp412} else {0.0});
-			let mut fTemp413: F64 = fRec120 - (fTemp411 + fSlow185 * self.fRec130[1] + self.fRec132[1]);
-			let mut fTemp414: F64 = self.fRec130[1] + fSlow186 * fTemp413;
-			let mut fRec129: F64 = (if ((fTemp414).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp414} else {0.0});
-			let mut fTemp415: F64 = self.fRec130[1] + fSlow187 * fTemp413;
-			self.fRec130[0] = (if ((fTemp415).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp415} else {0.0});
-			let mut fTemp416: F64 = self.fRec132[1] + fSlow180 * fTemp414;
-			let mut fRec131: F64 = (if ((fTemp416).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp416} else {0.0});
-			let mut fTemp417: F64 = self.fRec132[1] + fSlow184 * fTemp414;
-			self.fRec132[0] = (if ((fTemp417).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp417} else {0.0});
-			let mut fTemp418: F64 = 1.414213562373095 * fRec129 + fRec131;
-			let mut fTemp419: F64 = fRec128 - (fTemp418 + fSlow188 * self.fRec133[1] + self.fRec134[1]);
-			let mut fTemp420: F64 = self.fRec133[1] + fSlow190 * fTemp419;
-			self.fRec133[0] = (if ((fTemp420).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp420} else {0.0});
-			let mut fTemp421: F64 = self.fRec133[1] + fSlow189 * fTemp419;
-			let mut fTemp422: F64 = self.fRec134[1] + fSlow184 * fTemp421;
-			self.fRec134[0] = (if ((fTemp422).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp422} else {0.0});
-			let mut fTemp423: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow192 * (self.fRec123[2] + (self.fRec123[0] - 2.0 * self.fRec123[1])))));
-			let mut iTemp424: i32 = ((fTemp423 > fSlow196) as i32) + ((fTemp423 > fSlow197) as i32);
-			let mut fTemp425: F64 = F64::max(0.0, (if (iTemp424 == 0) as i32 != 0 {0.0} else {(if (iTemp424 == 1) as i32 != 0 {fSlow198 * MasterMe_faustpower2_f(fSlow199 + fTemp423)} else {fTemp423 - fSlow193})}));
-			let mut fTemp426: F64 = (if ((fSlow191 * fTemp425) > self.fRec135[1]) as i32 != 0 {fSlow203} else {fSlow202});
-			let mut fTemp427: F64 = fSlow191 * fTemp425 * (1.0 - fTemp426) + self.fRec135[1] * fTemp426;
-			self.fRec135[0] = (if ((fTemp427).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp427} else {0.0});
-			let mut fTemp428: F64 = fSlow168 * (self.fRec98[2] + self.fRec98[0] + fTemp365) - fSlow174 * (fSlow175 * self.fRec136[2] + fSlow171 * self.fRec136[1]);
-			self.fRec136[0] = (if ((fTemp428).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp428} else {0.0});
-			let mut fTemp429: F64 = fSlow174 * (self.fRec136[2] + self.fRec136[0] + 2.0 * self.fRec136[1]) - fSlow178 * (fSlow179 * self.fRec137[2] + fSlow171 * self.fRec137[1]);
-			self.fRec137[0] = (if ((fTemp429).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp429} else {0.0});
-			let mut fTemp430: F64 = fRec103 - (fSlow185 * self.fRec138[1] + self.fRec140[1]);
-			let mut fTemp431: F64 = self.fRec138[1] + fSlow187 * fTemp430;
-			self.fRec138[0] = (if ((fTemp431).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp431} else {0.0});
-			let mut fTemp432: F64 = self.fRec138[1] + fSlow186 * fTemp430;
-			let mut fTemp433: F64 = self.fRec140[1] + fSlow180 * fTemp432;
-			let mut fRec139: F64 = (if ((fTemp433).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp433} else {0.0});
-			let mut fTemp434: F64 = self.fRec140[1] + fSlow184 * fTemp432;
-			self.fRec140[0] = (if ((fTemp434).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp434} else {0.0});
-			let mut fTemp435: F64 = fRec139 - (fSlow188 * self.fRec141[1] + self.fRec142[1]);
-			let mut fTemp436: F64 = self.fRec141[1] + fSlow190 * fTemp435;
-			self.fRec141[0] = (if ((fTemp436).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp436} else {0.0});
-			let mut fTemp437: F64 = self.fRec141[1] + fSlow189 * fTemp435;
-			let mut fTemp438: F64 = self.fRec142[1] + fSlow184 * fTemp437;
-			self.fRec142[0] = (if ((fTemp438).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp438} else {0.0});
-			let mut fTemp439: F64 = fSlow178 * (self.fRec137[2] + self.fRec137[0] + 2.0 * self.fRec137[1]);
-			let mut fRec143: F64 = (if ((fTemp439).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp439} else {0.0});
-			let mut fTemp440: F64 = fTemp439 - fSlow208 * (fSlow209 * self.fRec144[2] + fSlow211 * self.fRec144[1]);
-			self.fRec144[0] = (if ((fTemp440).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp440} else {0.0});
-			let mut fTemp441: F64 = 2.0 * self.fRec144[1];
-			let mut fTemp442: F64 = fSlow212 * (self.fRec144[2] + (self.fRec144[0] - fTemp441)) - fSlow214 * (fSlow215 * self.fRec145[2] + fSlow211 * self.fRec145[1]);
-			self.fRec145[0] = (if ((fTemp442).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp442} else {0.0});
-			let mut fTemp443: F64 = fSlow216 * (self.fRec145[2] + (self.fRec145[0] - 2.0 * self.fRec145[1])) - fSlow218 * (fSlow219 * self.fRec146[2] + fSlow211 * self.fRec146[1]);
-			self.fRec146[0] = (if ((fTemp443).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp443} else {0.0});
-			let mut fTemp444: F64 = fTemp439 - (fSlow221 * self.fRec148[1] + self.fRec150[1]);
-			let mut fTemp445: F64 = self.fRec148[1] + fSlow222 * fTemp444;
-			let mut fRec147: F64 = (if ((fTemp445).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp445} else {0.0});
-			let mut fTemp446: F64 = self.fRec148[1] + fSlow223 * fTemp444;
-			self.fRec148[0] = (if ((fTemp446).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp446} else {0.0});
-			let mut fTemp447: F64 = self.fRec150[1] + fSlow220 * fTemp445;
-			let mut fRec149: F64 = (if ((fTemp447).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp447} else {0.0});
-			let mut fTemp448: F64 = self.fRec150[1] + fSlow224 * fTemp445;
-			self.fRec150[0] = (if ((fTemp448).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp448} else {0.0});
-			let mut fTemp449: F64 = 1.9318516525781364 * fRec147 + fRec149;
-			let mut fTemp450: F64 = fRec143 - fTemp449;
-			let mut fRec151: F64 = (if ((fTemp450).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp450} else {0.0});
-			let mut fTemp451: F64 = fRec143 - (fTemp449 + fSlow225 * self.fRec153[1] + self.fRec155[1]);
-			let mut fTemp452: F64 = self.fRec153[1] + fSlow226 * fTemp451;
-			let mut fRec152: F64 = (if ((fTemp452).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp452} else {0.0});
-			let mut fTemp453: F64 = self.fRec153[1] + fSlow227 * fTemp451;
-			self.fRec153[0] = (if ((fTemp453).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp453} else {0.0});
-			let mut fTemp454: F64 = self.fRec155[1] + fSlow220 * fTemp452;
-			let mut fRec154: F64 = (if ((fTemp454).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp454} else {0.0});
-			let mut fTemp455: F64 = self.fRec155[1] + fSlow224 * fTemp452;
-			self.fRec155[0] = (if ((fTemp455).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp455} else {0.0});
-			let mut fTemp456: F64 = 1.414213562373095 * fRec152 + fRec154;
-			let mut fTemp457: F64 = fRec151 - (fTemp456 + fSlow228 * self.fRec156[1] + self.fRec157[1]);
-			let mut fTemp458: F64 = self.fRec156[1] + fSlow230 * fTemp457;
-			self.fRec156[0] = (if ((fTemp458).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp458} else {0.0});
-			let mut fTemp459: F64 = self.fRec156[1] + fSlow229 * fTemp457;
-			let mut fTemp460: F64 = self.fRec157[1] + fSlow224 * fTemp459;
-			self.fRec157[0] = (if ((fTemp460).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp460} else {0.0});
-			let mut fTemp461: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow232 * (self.fRec146[2] + (self.fRec146[0] - 2.0 * self.fRec146[1])))));
-			let mut iTemp462: i32 = ((fTemp461 > fSlow236) as i32) + ((fTemp461 > fSlow237) as i32);
-			let mut fTemp463: F64 = F64::max(0.0, (if (iTemp462 == 0) as i32 != 0 {0.0} else {(if (iTemp462 == 1) as i32 != 0 {fSlow238 * MasterMe_faustpower2_f(fSlow239 + fTemp461)} else {fTemp461 - fSlow233})}));
-			let mut fTemp464: F64 = (if ((fSlow231 * fTemp463) > self.fRec158[1]) as i32 != 0 {fSlow243} else {fSlow242});
-			let mut fTemp465: F64 = fSlow231 * fTemp463 * (1.0 - fTemp464) + self.fRec158[1] * fTemp464;
-			self.fRec158[0] = (if ((fTemp465).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp465} else {0.0});
-			let mut fTemp466: F64 = fSlow168 * (self.fRec121[2] + self.fRec121[0] + fTemp403) - fSlow174 * (fSlow175 * self.fRec159[2] + fSlow171 * self.fRec159[1]);
-			self.fRec159[0] = (if ((fTemp466).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp466} else {0.0});
-			let mut fTemp467: F64 = fSlow174 * (self.fRec159[2] + self.fRec159[0] + 2.0 * self.fRec159[1]) - fSlow178 * (fSlow179 * self.fRec160[2] + fSlow171 * self.fRec160[1]);
-			self.fRec160[0] = (if ((fTemp467).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp467} else {0.0});
-			let mut fTemp468: F64 = fRec126 - (fSlow185 * self.fRec161[1] + self.fRec163[1]);
-			let mut fTemp469: F64 = self.fRec161[1] + fSlow187 * fTemp468;
-			self.fRec161[0] = (if ((fTemp469).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp469} else {0.0});
-			let mut fTemp470: F64 = self.fRec161[1] + fSlow186 * fTemp468;
-			let mut fTemp471: F64 = self.fRec163[1] + fSlow180 * fTemp470;
-			let mut fRec162: F64 = (if ((fTemp471).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp471} else {0.0});
-			let mut fTemp472: F64 = self.fRec163[1] + fSlow184 * fTemp470;
-			self.fRec163[0] = (if ((fTemp472).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp472} else {0.0});
-			let mut fTemp473: F64 = fRec162 - (fSlow188 * self.fRec164[1] + self.fRec165[1]);
-			let mut fTemp474: F64 = self.fRec164[1] + fSlow190 * fTemp473;
-			self.fRec164[0] = (if ((fTemp474).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp474} else {0.0});
-			let mut fTemp475: F64 = self.fRec164[1] + fSlow189 * fTemp473;
-			let mut fTemp476: F64 = self.fRec165[1] + fSlow184 * fTemp475;
-			self.fRec165[0] = (if ((fTemp476).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp476} else {0.0});
-			let mut fTemp477: F64 = fSlow178 * (self.fRec160[2] + self.fRec160[0] + 2.0 * self.fRec160[1]);
-			let mut fRec166: F64 = (if ((fTemp477).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp477} else {0.0});
-			let mut fTemp478: F64 = fTemp477 - fSlow208 * (fSlow209 * self.fRec167[2] + fSlow211 * self.fRec167[1]);
-			self.fRec167[0] = (if ((fTemp478).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp478} else {0.0});
-			let mut fTemp479: F64 = 2.0 * self.fRec167[1];
-			let mut fTemp480: F64 = fSlow212 * (self.fRec167[2] + (self.fRec167[0] - fTemp479)) - fSlow214 * (fSlow215 * self.fRec168[2] + fSlow211 * self.fRec168[1]);
-			self.fRec168[0] = (if ((fTemp480).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp480} else {0.0});
-			let mut fTemp481: F64 = fSlow216 * (self.fRec168[2] + (self.fRec168[0] - 2.0 * self.fRec168[1])) - fSlow218 * (fSlow219 * self.fRec169[2] + fSlow211 * self.fRec169[1]);
-			self.fRec169[0] = (if ((fTemp481).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp481} else {0.0});
-			let mut fTemp482: F64 = fTemp477 - (fSlow221 * self.fRec171[1] + self.fRec173[1]);
-			let mut fTemp483: F64 = self.fRec171[1] + fSlow222 * fTemp482;
-			let mut fRec170: F64 = (if ((fTemp483).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp483} else {0.0});
-			let mut fTemp484: F64 = self.fRec171[1] + fSlow223 * fTemp482;
-			self.fRec171[0] = (if ((fTemp484).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp484} else {0.0});
-			let mut fTemp485: F64 = self.fRec173[1] + fSlow220 * fTemp483;
-			let mut fRec172: F64 = (if ((fTemp485).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp485} else {0.0});
-			let mut fTemp486: F64 = self.fRec173[1] + fSlow224 * fTemp483;
-			self.fRec173[0] = (if ((fTemp486).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp486} else {0.0});
-			let mut fTemp487: F64 = 1.9318516525781364 * fRec170 + fRec172;
-			let mut fTemp488: F64 = fRec166 - fTemp487;
-			let mut fRec174: F64 = (if ((fTemp488).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp488} else {0.0});
-			let mut fTemp489: F64 = fRec166 - (fTemp487 + fSlow225 * self.fRec176[1] + self.fRec178[1]);
-			let mut fTemp490: F64 = self.fRec176[1] + fSlow226 * fTemp489;
-			let mut fRec175: F64 = (if ((fTemp490).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp490} else {0.0});
-			let mut fTemp491: F64 = self.fRec176[1] + fSlow227 * fTemp489;
-			self.fRec176[0] = (if ((fTemp491).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp491} else {0.0});
-			let mut fTemp492: F64 = self.fRec178[1] + fSlow220 * fTemp490;
-			let mut fRec177: F64 = (if ((fTemp492).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp492} else {0.0});
-			let mut fTemp493: F64 = self.fRec178[1] + fSlow224 * fTemp490;
-			self.fRec178[0] = (if ((fTemp493).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp493} else {0.0});
-			let mut fTemp494: F64 = 1.414213562373095 * fRec175 + fRec177;
-			let mut fTemp495: F64 = fRec174 - (fTemp494 + fSlow228 * self.fRec179[1] + self.fRec180[1]);
-			let mut fTemp496: F64 = self.fRec179[1] + fSlow230 * fTemp495;
-			self.fRec179[0] = (if ((fTemp496).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp496} else {0.0});
-			let mut fTemp497: F64 = self.fRec179[1] + fSlow229 * fTemp495;
-			let mut fTemp498: F64 = self.fRec180[1] + fSlow224 * fTemp497;
-			self.fRec180[0] = (if ((fTemp498).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp498} else {0.0});
-			let mut fTemp499: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow232 * (self.fRec169[2] + (self.fRec169[0] - 2.0 * self.fRec169[1])))));
-			let mut iTemp500: i32 = ((fTemp499 > fSlow236) as i32) + ((fTemp499 > fSlow237) as i32);
-			let mut fTemp501: F64 = F64::max(0.0, (if (iTemp500 == 0) as i32 != 0 {0.0} else {(if (iTemp500 == 1) as i32 != 0 {fSlow238 * MasterMe_faustpower2_f(fSlow239 + fTemp499)} else {fTemp499 - fSlow233})}));
-			let mut fTemp502: F64 = (if ((fSlow231 * fTemp501) > self.fRec181[1]) as i32 != 0 {fSlow243} else {fSlow242});
-			let mut fTemp503: F64 = fSlow231 * fTemp501 * (1.0 - fTemp502) + self.fRec181[1] * fTemp502;
-			self.fRec181[0] = (if ((fTemp503).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp503} else {0.0});
-			let mut fTemp504: F64 = fSlow208 * (self.fRec144[2] + self.fRec144[0] + fTemp441) - fSlow214 * (fSlow215 * self.fRec182[2] + fSlow211 * self.fRec182[1]);
-			self.fRec182[0] = (if ((fTemp504).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp504} else {0.0});
-			let mut fTemp505: F64 = fSlow214 * (self.fRec182[2] + self.fRec182[0] + 2.0 * self.fRec182[1]) - fSlow218 * (fSlow219 * self.fRec183[2] + fSlow211 * self.fRec183[1]);
-			self.fRec183[0] = (if ((fTemp505).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp505} else {0.0});
-			let mut fTemp506: F64 = fRec149 - (fSlow225 * self.fRec184[1] + self.fRec186[1]);
-			let mut fTemp507: F64 = self.fRec184[1] + fSlow227 * fTemp506;
-			self.fRec184[0] = (if ((fTemp507).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp507} else {0.0});
-			let mut fTemp508: F64 = self.fRec184[1] + fSlow226 * fTemp506;
-			let mut fTemp509: F64 = self.fRec186[1] + fSlow220 * fTemp508;
-			let mut fRec185: F64 = (if ((fTemp509).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp509} else {0.0});
-			let mut fTemp510: F64 = self.fRec186[1] + fSlow224 * fTemp508;
-			self.fRec186[0] = (if ((fTemp510).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp510} else {0.0});
-			let mut fTemp511: F64 = fRec185 - (fSlow228 * self.fRec187[1] + self.fRec188[1]);
-			let mut fTemp512: F64 = self.fRec187[1] + fSlow230 * fTemp511;
-			self.fRec187[0] = (if ((fTemp512).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp512} else {0.0});
-			let mut fTemp513: F64 = self.fRec187[1] + fSlow229 * fTemp511;
-			let mut fTemp514: F64 = self.fRec188[1] + fSlow224 * fTemp513;
-			self.fRec188[0] = (if ((fTemp514).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp514} else {0.0});
-			let mut fTemp515: F64 = fSlow218 * (self.fRec183[2] + self.fRec183[0] + 2.0 * self.fRec183[1]);
-			let mut fRec189: F64 = (if ((fTemp515).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp515} else {0.0});
-			let mut fTemp516: F64 = fTemp515 - fSlow248 * (fSlow249 * self.fRec190[2] + fSlow251 * self.fRec190[1]);
-			self.fRec190[0] = (if ((fTemp516).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp516} else {0.0});
-			let mut fTemp517: F64 = 2.0 * self.fRec190[1];
-			let mut fTemp518: F64 = fSlow252 * (self.fRec190[2] + (self.fRec190[0] - fTemp517)) - fSlow254 * (fSlow255 * self.fRec191[2] + fSlow251 * self.fRec191[1]);
-			self.fRec191[0] = (if ((fTemp518).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp518} else {0.0});
-			let mut fTemp519: F64 = fSlow256 * (self.fRec191[2] + (self.fRec191[0] - 2.0 * self.fRec191[1])) - fSlow258 * (fSlow259 * self.fRec192[2] + fSlow251 * self.fRec192[1]);
-			self.fRec192[0] = (if ((fTemp519).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp519} else {0.0});
-			let mut fTemp520: F64 = fTemp515 - (fSlow261 * self.fRec194[1] + self.fRec196[1]);
-			let mut fTemp521: F64 = self.fRec194[1] + fSlow262 * fTemp520;
-			let mut fRec193: F64 = (if ((fTemp521).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp521} else {0.0});
-			let mut fTemp522: F64 = self.fRec194[1] + fSlow263 * fTemp520;
-			self.fRec194[0] = (if ((fTemp522).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp522} else {0.0});
-			let mut fTemp523: F64 = self.fRec196[1] + fSlow260 * fTemp521;
-			let mut fRec195: F64 = (if ((fTemp523).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp523} else {0.0});
-			let mut fTemp524: F64 = self.fRec196[1] + fSlow264 * fTemp521;
-			self.fRec196[0] = (if ((fTemp524).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp524} else {0.0});
-			let mut fTemp525: F64 = 1.9318516525781364 * fRec193 + fRec195;
-			let mut fTemp526: F64 = fRec189 - fTemp525;
-			let mut fRec197: F64 = (if ((fTemp526).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp526} else {0.0});
-			let mut fTemp527: F64 = fRec189 - (fTemp525 + fSlow265 * self.fRec199[1] + self.fRec201[1]);
-			let mut fTemp528: F64 = self.fRec199[1] + fSlow266 * fTemp527;
-			let mut fRec198: F64 = (if ((fTemp528).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp528} else {0.0});
-			let mut fTemp529: F64 = self.fRec199[1] + fSlow267 * fTemp527;
-			self.fRec199[0] = (if ((fTemp529).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp529} else {0.0});
-			let mut fTemp530: F64 = self.fRec201[1] + fSlow260 * fTemp528;
-			let mut fRec200: F64 = (if ((fTemp530).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp530} else {0.0});
-			let mut fTemp531: F64 = self.fRec201[1] + fSlow264 * fTemp528;
-			self.fRec201[0] = (if ((fTemp531).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp531} else {0.0});
-			let mut fTemp532: F64 = 1.414213562373095 * fRec198 + fRec200;
-			let mut fTemp533: F64 = fRec197 - (fTemp532 + fSlow268 * self.fRec202[1] + self.fRec203[1]);
-			let mut fTemp534: F64 = self.fRec202[1] + fSlow270 * fTemp533;
-			self.fRec202[0] = (if ((fTemp534).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp534} else {0.0});
-			let mut fTemp535: F64 = self.fRec202[1] + fSlow269 * fTemp533;
-			let mut fTemp536: F64 = self.fRec203[1] + fSlow264 * fTemp535;
-			self.fRec203[0] = (if ((fTemp536).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp536} else {0.0});
-			let mut fTemp537: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow272 * (self.fRec192[2] + (self.fRec192[0] - 2.0 * self.fRec192[1])))));
-			let mut iTemp538: i32 = ((fTemp537 > fSlow276) as i32) + ((fTemp537 > fSlow277) as i32);
-			let mut fTemp539: F64 = F64::max(0.0, (if (iTemp538 == 0) as i32 != 0 {0.0} else {(if (iTemp538 == 1) as i32 != 0 {fSlow278 * MasterMe_faustpower2_f(fSlow279 + fTemp537)} else {fTemp537 - fSlow273})}));
-			let mut fTemp540: F64 = (if ((fSlow271 * fTemp539) > self.fRec204[1]) as i32 != 0 {fSlow283} else {fSlow282});
-			let mut fTemp541: F64 = fSlow271 * fTemp539 * (1.0 - fTemp540) + self.fRec204[1] * fTemp540;
-			self.fRec204[0] = (if ((fTemp541).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp541} else {0.0});
-			let mut fTemp542: F64 = fSlow208 * (self.fRec167[2] + self.fRec167[0] + fTemp479) - fSlow214 * (fSlow215 * self.fRec205[2] + fSlow211 * self.fRec205[1]);
-			self.fRec205[0] = (if ((fTemp542).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp542} else {0.0});
-			let mut fTemp543: F64 = fSlow214 * (self.fRec205[2] + self.fRec205[0] + 2.0 * self.fRec205[1]) - fSlow218 * (fSlow219 * self.fRec206[2] + fSlow211 * self.fRec206[1]);
-			self.fRec206[0] = (if ((fTemp543).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp543} else {0.0});
-			let mut fTemp544: F64 = fRec172 - (fSlow225 * self.fRec207[1] + self.fRec209[1]);
-			let mut fTemp545: F64 = self.fRec207[1] + fSlow227 * fTemp544;
-			self.fRec207[0] = (if ((fTemp545).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp545} else {0.0});
-			let mut fTemp546: F64 = self.fRec207[1] + fSlow226 * fTemp544;
-			let mut fTemp547: F64 = self.fRec209[1] + fSlow220 * fTemp546;
-			let mut fRec208: F64 = (if ((fTemp547).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp547} else {0.0});
-			let mut fTemp548: F64 = self.fRec209[1] + fSlow224 * fTemp546;
-			self.fRec209[0] = (if ((fTemp548).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp548} else {0.0});
-			let mut fTemp549: F64 = fRec208 - (fSlow228 * self.fRec210[1] + self.fRec211[1]);
-			let mut fTemp550: F64 = self.fRec210[1] + fSlow230 * fTemp549;
-			self.fRec210[0] = (if ((fTemp550).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp550} else {0.0});
-			let mut fTemp551: F64 = self.fRec210[1] + fSlow229 * fTemp549;
-			let mut fTemp552: F64 = self.fRec211[1] + fSlow224 * fTemp551;
-			self.fRec211[0] = (if ((fTemp552).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp552} else {0.0});
-			let mut fTemp553: F64 = fSlow218 * (self.fRec206[2] + self.fRec206[0] + 2.0 * self.fRec206[1]);
-			let mut fRec212: F64 = (if ((fTemp553).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp553} else {0.0});
-			let mut fTemp554: F64 = fTemp553 - fSlow248 * (fSlow249 * self.fRec213[2] + fSlow251 * self.fRec213[1]);
-			self.fRec213[0] = (if ((fTemp554).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp554} else {0.0});
-			let mut fTemp555: F64 = 2.0 * self.fRec213[1];
-			let mut fTemp556: F64 = fSlow252 * (self.fRec213[2] + (self.fRec213[0] - fTemp555)) - fSlow254 * (fSlow255 * self.fRec214[2] + fSlow251 * self.fRec214[1]);
-			self.fRec214[0] = (if ((fTemp556).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp556} else {0.0});
-			let mut fTemp557: F64 = fSlow256 * (self.fRec214[2] + (self.fRec214[0] - 2.0 * self.fRec214[1])) - fSlow258 * (fSlow259 * self.fRec215[2] + fSlow251 * self.fRec215[1]);
-			self.fRec215[0] = (if ((fTemp557).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp557} else {0.0});
-			let mut fTemp558: F64 = fTemp553 - (fSlow261 * self.fRec217[1] + self.fRec219[1]);
-			let mut fTemp559: F64 = self.fRec217[1] + fSlow262 * fTemp558;
-			let mut fRec216: F64 = (if ((fTemp559).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp559} else {0.0});
-			let mut fTemp560: F64 = self.fRec217[1] + fSlow263 * fTemp558;
-			self.fRec217[0] = (if ((fTemp560).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp560} else {0.0});
-			let mut fTemp561: F64 = self.fRec219[1] + fSlow260 * fTemp559;
-			let mut fRec218: F64 = (if ((fTemp561).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp561} else {0.0});
-			let mut fTemp562: F64 = self.fRec219[1] + fSlow264 * fTemp559;
-			self.fRec219[0] = (if ((fTemp562).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp562} else {0.0});
-			let mut fTemp563: F64 = 1.9318516525781364 * fRec216 + fRec218;
-			let mut fTemp564: F64 = fRec212 - fTemp563;
-			let mut fRec220: F64 = (if ((fTemp564).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp564} else {0.0});
-			let mut fTemp565: F64 = fRec212 - (fTemp563 + fSlow265 * self.fRec222[1] + self.fRec224[1]);
-			let mut fTemp566: F64 = self.fRec222[1] + fSlow266 * fTemp565;
-			let mut fRec221: F64 = (if ((fTemp566).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp566} else {0.0});
-			let mut fTemp567: F64 = self.fRec222[1] + fSlow267 * fTemp565;
-			self.fRec222[0] = (if ((fTemp567).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp567} else {0.0});
-			let mut fTemp568: F64 = self.fRec224[1] + fSlow260 * fTemp566;
-			let mut fRec223: F64 = (if ((fTemp568).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp568} else {0.0});
-			let mut fTemp569: F64 = self.fRec224[1] + fSlow264 * fTemp566;
-			self.fRec224[0] = (if ((fTemp569).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp569} else {0.0});
-			let mut fTemp570: F64 = 1.414213562373095 * fRec221 + fRec223;
-			let mut fTemp571: F64 = fRec220 - (fTemp570 + fSlow268 * self.fRec225[1] + self.fRec226[1]);
-			let mut fTemp572: F64 = self.fRec225[1] + fSlow270 * fTemp571;
-			self.fRec225[0] = (if ((fTemp572).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp572} else {0.0});
-			let mut fTemp573: F64 = self.fRec225[1] + fSlow269 * fTemp571;
-			let mut fTemp574: F64 = self.fRec226[1] + fSlow264 * fTemp573;
-			self.fRec226[0] = (if ((fTemp574).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp574} else {0.0});
-			let mut fTemp575: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow272 * (self.fRec215[2] + (self.fRec215[0] - 2.0 * self.fRec215[1])))));
-			let mut iTemp576: i32 = ((fTemp575 > fSlow276) as i32) + ((fTemp575 > fSlow277) as i32);
-			let mut fTemp577: F64 = F64::max(0.0, (if (iTemp576 == 0) as i32 != 0 {0.0} else {(if (iTemp576 == 1) as i32 != 0 {fSlow278 * MasterMe_faustpower2_f(fSlow279 + fTemp575)} else {fTemp575 - fSlow273})}));
-			let mut fTemp578: F64 = (if ((fSlow271 * fTemp577) > self.fRec227[1]) as i32 != 0 {fSlow283} else {fSlow282});
-			let mut fTemp579: F64 = fSlow271 * fTemp577 * (1.0 - fTemp578) + self.fRec227[1] * fTemp578;
-			self.fRec227[0] = (if ((fTemp579).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp579} else {0.0});
-			let mut fTemp580: F64 = fSlow248 * (self.fRec190[2] + self.fRec190[0] + fTemp517) - fSlow254 * (fSlow255 * self.fRec228[2] + fSlow251 * self.fRec228[1]);
-			self.fRec228[0] = (if ((fTemp580).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp580} else {0.0});
-			let mut fTemp581: F64 = fSlow254 * (self.fRec228[2] + self.fRec228[0] + 2.0 * self.fRec228[1]) - fSlow258 * (fSlow259 * self.fRec229[2] + fSlow251 * self.fRec229[1]);
-			self.fRec229[0] = (if ((fTemp581).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp581} else {0.0});
-			let mut fTemp582: F64 = fRec195 - (fSlow265 * self.fRec230[1] + self.fRec232[1]);
-			let mut fTemp583: F64 = self.fRec230[1] + fSlow267 * fTemp582;
-			self.fRec230[0] = (if ((fTemp583).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp583} else {0.0});
-			let mut fTemp584: F64 = self.fRec230[1] + fSlow266 * fTemp582;
-			let mut fTemp585: F64 = self.fRec232[1] + fSlow260 * fTemp584;
-			let mut fRec231: F64 = (if ((fTemp585).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp585} else {0.0});
-			let mut fTemp586: F64 = self.fRec232[1] + fSlow264 * fTemp584;
-			self.fRec232[0] = (if ((fTemp586).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp586} else {0.0});
-			let mut fTemp587: F64 = fRec231 - (fSlow268 * self.fRec233[1] + self.fRec234[1]);
-			let mut fTemp588: F64 = self.fRec233[1] + fSlow270 * fTemp587;
-			self.fRec233[0] = (if ((fTemp588).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp588} else {0.0});
-			let mut fTemp589: F64 = self.fRec233[1] + fSlow269 * fTemp587;
-			let mut fTemp590: F64 = self.fRec234[1] + fSlow264 * fTemp589;
-			self.fRec234[0] = (if ((fTemp590).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp590} else {0.0});
-			let mut fTemp591: F64 = fSlow258 * (self.fRec229[2] + self.fRec229[0] + 2.0 * self.fRec229[1]);
-			let mut fRec235: F64 = (if ((fTemp591).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp591} else {0.0});
-			let mut fTemp592: F64 = fTemp591 - fSlow288 * (fSlow289 * self.fRec236[2] + fSlow291 * self.fRec236[1]);
-			self.fRec236[0] = (if ((fTemp592).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp592} else {0.0});
-			let mut fTemp593: F64 = 2.0 * self.fRec236[1];
-			let mut fTemp594: F64 = fSlow292 * (self.fRec236[2] + (self.fRec236[0] - fTemp593)) - fSlow294 * (fSlow295 * self.fRec237[2] + fSlow291 * self.fRec237[1]);
-			self.fRec237[0] = (if ((fTemp594).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp594} else {0.0});
-			let mut fTemp595: F64 = fSlow296 * (self.fRec237[2] + (self.fRec237[0] - 2.0 * self.fRec237[1])) - fSlow298 * (fSlow299 * self.fRec238[2] + fSlow291 * self.fRec238[1]);
-			self.fRec238[0] = (if ((fTemp595).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp595} else {0.0});
-			let mut fTemp596: F64 = fTemp591 - (fSlow301 * self.fRec240[1] + self.fRec242[1]);
-			let mut fTemp597: F64 = self.fRec240[1] + fSlow302 * fTemp596;
-			let mut fRec239: F64 = (if ((fTemp597).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp597} else {0.0});
-			let mut fTemp598: F64 = self.fRec240[1] + fSlow303 * fTemp596;
-			self.fRec240[0] = (if ((fTemp598).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp598} else {0.0});
-			let mut fTemp599: F64 = self.fRec242[1] + fSlow300 * fTemp597;
-			let mut fRec241: F64 = (if ((fTemp599).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp599} else {0.0});
-			let mut fTemp600: F64 = self.fRec242[1] + fSlow304 * fTemp597;
-			self.fRec242[0] = (if ((fTemp600).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp600} else {0.0});
-			let mut fTemp601: F64 = 1.9318516525781364 * fRec239 + fRec241;
-			let mut fTemp602: F64 = fRec235 - fTemp601;
-			let mut fRec243: F64 = (if ((fTemp602).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp602} else {0.0});
-			let mut fTemp603: F64 = fRec235 - (fTemp601 + fSlow305 * self.fRec245[1] + self.fRec247[1]);
-			let mut fTemp604: F64 = self.fRec245[1] + fSlow306 * fTemp603;
-			let mut fRec244: F64 = (if ((fTemp604).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp604} else {0.0});
-			let mut fTemp605: F64 = self.fRec245[1] + fSlow307 * fTemp603;
-			self.fRec245[0] = (if ((fTemp605).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp605} else {0.0});
-			let mut fTemp606: F64 = self.fRec247[1] + fSlow300 * fTemp604;
-			let mut fRec246: F64 = (if ((fTemp606).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp606} else {0.0});
-			let mut fTemp607: F64 = self.fRec247[1] + fSlow304 * fTemp604;
-			self.fRec247[0] = (if ((fTemp607).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp607} else {0.0});
-			let mut fTemp608: F64 = 1.414213562373095 * fRec244 + fRec246;
-			let mut fTemp609: F64 = fRec243 - (fTemp608 + fSlow308 * self.fRec248[1] + self.fRec249[1]);
-			let mut fTemp610: F64 = self.fRec248[1] + fSlow310 * fTemp609;
-			self.fRec248[0] = (if ((fTemp610).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp610} else {0.0});
-			let mut fTemp611: F64 = self.fRec248[1] + fSlow309 * fTemp609;
-			let mut fTemp612: F64 = self.fRec249[1] + fSlow304 * fTemp611;
-			self.fRec249[0] = (if ((fTemp612).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp612} else {0.0});
-			let mut fTemp613: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow312 * (self.fRec238[2] + (self.fRec238[0] - 2.0 * self.fRec238[1])))));
-			let mut iTemp614: i32 = ((fTemp613 > fSlow316) as i32) + ((fTemp613 > fSlow317) as i32);
-			let mut fTemp615: F64 = F64::max(0.0, (if (iTemp614 == 0) as i32 != 0 {0.0} else {(if (iTemp614 == 1) as i32 != 0 {fSlow318 * MasterMe_faustpower2_f(fSlow319 + fTemp613)} else {fTemp613 - fSlow313})}));
-			let mut fTemp616: F64 = (if ((fSlow311 * fTemp615) > self.fRec250[1]) as i32 != 0 {fSlow323} else {fSlow322});
-			let mut fTemp617: F64 = fSlow311 * fTemp615 * (1.0 - fTemp616) + self.fRec250[1] * fTemp616;
-			self.fRec250[0] = (if ((fTemp617).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp617} else {0.0});
-			let mut fTemp618: F64 = fSlow248 * (self.fRec213[2] + self.fRec213[0] + fTemp555) - fSlow254 * (fSlow255 * self.fRec251[2] + fSlow251 * self.fRec251[1]);
-			self.fRec251[0] = (if ((fTemp618).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp618} else {0.0});
-			let mut fTemp619: F64 = fSlow254 * (self.fRec251[2] + self.fRec251[0] + 2.0 * self.fRec251[1]) - fSlow258 * (fSlow259 * self.fRec252[2] + fSlow251 * self.fRec252[1]);
-			self.fRec252[0] = (if ((fTemp619).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp619} else {0.0});
-			let mut fTemp620: F64 = fRec218 - (fSlow265 * self.fRec253[1] + self.fRec255[1]);
-			let mut fTemp621: F64 = self.fRec253[1] + fSlow267 * fTemp620;
-			self.fRec253[0] = (if ((fTemp621).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp621} else {0.0});
-			let mut fTemp622: F64 = self.fRec253[1] + fSlow266 * fTemp620;
-			let mut fTemp623: F64 = self.fRec255[1] + fSlow260 * fTemp622;
-			let mut fRec254: F64 = (if ((fTemp623).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp623} else {0.0});
-			let mut fTemp624: F64 = self.fRec255[1] + fSlow264 * fTemp622;
-			self.fRec255[0] = (if ((fTemp624).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp624} else {0.0});
-			let mut fTemp625: F64 = fRec254 - (fSlow268 * self.fRec256[1] + self.fRec257[1]);
-			let mut fTemp626: F64 = self.fRec256[1] + fSlow270 * fTemp625;
-			self.fRec256[0] = (if ((fTemp626).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp626} else {0.0});
-			let mut fTemp627: F64 = self.fRec256[1] + fSlow269 * fTemp625;
-			let mut fTemp628: F64 = self.fRec257[1] + fSlow264 * fTemp627;
-			self.fRec257[0] = (if ((fTemp628).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp628} else {0.0});
-			let mut fTemp629: F64 = fSlow258 * (self.fRec252[2] + self.fRec252[0] + 2.0 * self.fRec252[1]);
-			let mut fRec258: F64 = (if ((fTemp629).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp629} else {0.0});
-			let mut fTemp630: F64 = fTemp629 - fSlow288 * (fSlow289 * self.fRec259[2] + fSlow291 * self.fRec259[1]);
-			self.fRec259[0] = (if ((fTemp630).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp630} else {0.0});
-			let mut fTemp631: F64 = 2.0 * self.fRec259[1];
-			let mut fTemp632: F64 = fSlow292 * (self.fRec259[2] + (self.fRec259[0] - fTemp631)) - fSlow294 * (fSlow295 * self.fRec260[2] + fSlow291 * self.fRec260[1]);
-			self.fRec260[0] = (if ((fTemp632).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp632} else {0.0});
-			let mut fTemp633: F64 = fSlow296 * (self.fRec260[2] + (self.fRec260[0] - 2.0 * self.fRec260[1])) - fSlow298 * (fSlow299 * self.fRec261[2] + fSlow291 * self.fRec261[1]);
-			self.fRec261[0] = (if ((fTemp633).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp633} else {0.0});
-			let mut fTemp634: F64 = fTemp629 - (fSlow301 * self.fRec263[1] + self.fRec265[1]);
-			let mut fTemp635: F64 = self.fRec263[1] + fSlow302 * fTemp634;
-			let mut fRec262: F64 = (if ((fTemp635).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp635} else {0.0});
-			let mut fTemp636: F64 = self.fRec263[1] + fSlow303 * fTemp634;
-			self.fRec263[0] = (if ((fTemp636).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp636} else {0.0});
-			let mut fTemp637: F64 = self.fRec265[1] + fSlow300 * fTemp635;
-			let mut fRec264: F64 = (if ((fTemp637).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp637} else {0.0});
-			let mut fTemp638: F64 = self.fRec265[1] + fSlow304 * fTemp635;
-			self.fRec265[0] = (if ((fTemp638).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp638} else {0.0});
-			let mut fTemp639: F64 = 1.9318516525781364 * fRec262 + fRec264;
-			let mut fTemp640: F64 = fRec258 - fTemp639;
-			let mut fRec266: F64 = (if ((fTemp640).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp640} else {0.0});
-			let mut fTemp641: F64 = fRec258 - (fTemp639 + fSlow305 * self.fRec268[1] + self.fRec270[1]);
-			let mut fTemp642: F64 = self.fRec268[1] + fSlow306 * fTemp641;
-			let mut fRec267: F64 = (if ((fTemp642).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp642} else {0.0});
-			let mut fTemp643: F64 = self.fRec268[1] + fSlow307 * fTemp641;
-			self.fRec268[0] = (if ((fTemp643).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp643} else {0.0});
-			let mut fTemp644: F64 = self.fRec270[1] + fSlow300 * fTemp642;
-			let mut fRec269: F64 = (if ((fTemp644).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp644} else {0.0});
-			let mut fTemp645: F64 = self.fRec270[1] + fSlow304 * fTemp642;
-			self.fRec270[0] = (if ((fTemp645).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp645} else {0.0});
-			let mut fTemp646: F64 = 1.414213562373095 * fRec267 + fRec269;
-			let mut fTemp647: F64 = fRec266 - (fTemp646 + fSlow308 * self.fRec271[1] + self.fRec272[1]);
-			let mut fTemp648: F64 = self.fRec271[1] + fSlow310 * fTemp647;
-			self.fRec271[0] = (if ((fTemp648).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp648} else {0.0});
-			let mut fTemp649: F64 = self.fRec271[1] + fSlow309 * fTemp647;
-			let mut fTemp650: F64 = self.fRec272[1] + fSlow304 * fTemp649;
-			self.fRec272[0] = (if ((fTemp650).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp650} else {0.0});
-			let mut fTemp651: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow312 * (self.fRec261[2] + (self.fRec261[0] - 2.0 * self.fRec261[1])))));
-			let mut iTemp652: i32 = ((fTemp651 > fSlow316) as i32) + ((fTemp651 > fSlow317) as i32);
-			let mut fTemp653: F64 = F64::max(0.0, (if (iTemp652 == 0) as i32 != 0 {0.0} else {(if (iTemp652 == 1) as i32 != 0 {fSlow318 * MasterMe_faustpower2_f(fSlow319 + fTemp651)} else {fTemp651 - fSlow313})}));
-			let mut fTemp654: F64 = (if ((fSlow311 * fTemp653) > self.fRec273[1]) as i32 != 0 {fSlow323} else {fSlow322});
-			let mut fTemp655: F64 = fSlow311 * fTemp653 * (1.0 - fTemp654) + self.fRec273[1] * fTemp654;
-			self.fRec273[0] = (if ((fTemp655).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp655} else {0.0});
-			let mut fTemp656: F64 = fSlow288 * (self.fRec236[2] + self.fRec236[0] + fTemp593) - fSlow294 * (fSlow295 * self.fRec274[2] + fSlow291 * self.fRec274[1]);
-			self.fRec274[0] = (if ((fTemp656).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp656} else {0.0});
-			let mut fTemp657: F64 = fSlow294 * (self.fRec274[2] + self.fRec274[0] + 2.0 * self.fRec274[1]) - fSlow298 * (fSlow299 * self.fRec275[2] + fSlow291 * self.fRec275[1]);
-			self.fRec275[0] = (if ((fTemp657).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp657} else {0.0});
-			let mut fTemp658: F64 = fRec241 - (fSlow305 * self.fRec276[1] + self.fRec278[1]);
-			let mut fTemp659: F64 = self.fRec276[1] + fSlow307 * fTemp658;
-			self.fRec276[0] = (if ((fTemp659).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp659} else {0.0});
-			let mut fTemp660: F64 = self.fRec276[1] + fSlow306 * fTemp658;
-			let mut fTemp661: F64 = self.fRec278[1] + fSlow300 * fTemp660;
-			let mut fRec277: F64 = (if ((fTemp661).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp661} else {0.0});
-			let mut fTemp662: F64 = self.fRec278[1] + fSlow304 * fTemp660;
-			self.fRec278[0] = (if ((fTemp662).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp662} else {0.0});
-			let mut fTemp663: F64 = fRec277 - (fSlow308 * self.fRec279[1] + self.fRec280[1]);
-			let mut fTemp664: F64 = self.fRec279[1] + fSlow310 * fTemp663;
-			self.fRec279[0] = (if ((fTemp664).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp664} else {0.0});
-			let mut fTemp665: F64 = self.fRec279[1] + fSlow309 * fTemp663;
-			let mut fTemp666: F64 = self.fRec280[1] + fSlow304 * fTemp665;
-			self.fRec280[0] = (if ((fTemp666).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp666} else {0.0});
-			let mut fTemp667: F64 = fSlow298 * (self.fRec275[2] + self.fRec275[0] + 2.0 * self.fRec275[1]);
-			let mut fRec281: F64 = (if ((fTemp667).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp667} else {0.0});
-			let mut fTemp668: F64 = fTemp667 - fSlow327 * (fSlow328 * self.fRec282[2] + fSlow330 * self.fRec282[1]);
-			self.fRec282[0] = (if ((fTemp668).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp668} else {0.0});
-			let mut fTemp669: F64 = 2.0 * self.fRec282[1];
-			let mut fTemp670: F64 = fSlow331 * (self.fRec282[2] + (self.fRec282[0] - fTemp669)) - fSlow333 * (fSlow334 * self.fRec283[2] + fSlow330 * self.fRec283[1]);
-			self.fRec283[0] = (if ((fTemp670).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp670} else {0.0});
-			let mut fTemp671: F64 = fSlow335 * (self.fRec283[2] + (self.fRec283[0] - 2.0 * self.fRec283[1])) - fSlow337 * (fSlow338 * self.fRec284[2] + fSlow330 * self.fRec284[1]);
-			self.fRec284[0] = (if ((fTemp671).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp671} else {0.0});
-			let mut fTemp672: F64 = fTemp667 - (fSlow340 * self.fRec286[1] + self.fRec288[1]);
-			let mut fTemp673: F64 = self.fRec286[1] + fSlow341 * fTemp672;
-			let mut fRec285: F64 = (if ((fTemp673).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp673} else {0.0});
-			let mut fTemp674: F64 = self.fRec286[1] + fSlow342 * fTemp672;
-			self.fRec286[0] = (if ((fTemp674).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp674} else {0.0});
-			let mut fTemp675: F64 = self.fRec288[1] + fSlow339 * fTemp673;
-			let mut fRec287: F64 = (if ((fTemp675).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp675} else {0.0});
-			let mut fTemp676: F64 = self.fRec288[1] + fSlow343 * fTemp673;
-			self.fRec288[0] = (if ((fTemp676).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp676} else {0.0});
-			let mut fTemp677: F64 = 1.9318516525781364 * fRec285 + fRec287;
-			let mut fTemp678: F64 = fRec281 - fTemp677;
-			let mut fRec289: F64 = (if ((fTemp678).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp678} else {0.0});
-			let mut fTemp679: F64 = fRec281 - (fTemp677 + fSlow344 * self.fRec291[1] + self.fRec293[1]);
-			let mut fTemp680: F64 = self.fRec291[1] + fSlow345 * fTemp679;
-			let mut fRec290: F64 = (if ((fTemp680).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp680} else {0.0});
-			let mut fTemp681: F64 = self.fRec291[1] + fSlow346 * fTemp679;
-			self.fRec291[0] = (if ((fTemp681).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp681} else {0.0});
-			let mut fTemp682: F64 = self.fRec293[1] + fSlow339 * fTemp680;
-			let mut fRec292: F64 = (if ((fTemp682).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp682} else {0.0});
-			let mut fTemp683: F64 = self.fRec293[1] + fSlow343 * fTemp680;
-			self.fRec293[0] = (if ((fTemp683).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp683} else {0.0});
-			let mut fTemp684: F64 = 1.414213562373095 * fRec290 + fRec292;
-			let mut fTemp685: F64 = fRec289 - (fTemp684 + fSlow347 * self.fRec294[1] + self.fRec295[1]);
-			let mut fTemp686: F64 = self.fRec294[1] + fSlow349 * fTemp685;
-			self.fRec294[0] = (if ((fTemp686).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp686} else {0.0});
-			let mut fTemp687: F64 = self.fRec294[1] + fSlow348 * fTemp685;
-			let mut fTemp688: F64 = self.fRec295[1] + fSlow343 * fTemp687;
-			self.fRec295[0] = (if ((fTemp688).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp688} else {0.0});
-			let mut fTemp689: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow351 * (self.fRec284[2] + (self.fRec284[0] - 2.0 * self.fRec284[1])))));
-			let mut iTemp690: i32 = ((fTemp689 > fSlow355) as i32) + ((fTemp689 > fSlow356) as i32);
-			let mut fTemp691: F64 = F64::max(0.0, (if (iTemp690 == 0) as i32 != 0 {0.0} else {(if (iTemp690 == 1) as i32 != 0 {fSlow357 * MasterMe_faustpower2_f(fSlow358 + fTemp689)} else {fTemp689 - fSlow352})}));
-			let mut fTemp692: F64 = (if ((fSlow350 * fTemp691) > self.fRec296[1]) as i32 != 0 {fSlow362} else {fSlow361});
-			let mut fTemp693: F64 = fSlow350 * fTemp691 * (1.0 - fTemp692) + self.fRec296[1] * fTemp692;
-			self.fRec296[0] = (if ((fTemp693).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp693} else {0.0});
-			let mut fTemp694: F64 = fSlow288 * (self.fRec259[2] + self.fRec259[0] + fTemp631) - fSlow294 * (fSlow295 * self.fRec297[2] + fSlow291 * self.fRec297[1]);
-			self.fRec297[0] = (if ((fTemp694).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp694} else {0.0});
-			let mut fTemp695: F64 = fSlow294 * (self.fRec297[2] + self.fRec297[0] + 2.0 * self.fRec297[1]) - fSlow298 * (fSlow299 * self.fRec298[2] + fSlow291 * self.fRec298[1]);
-			self.fRec298[0] = (if ((fTemp695).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp695} else {0.0});
-			let mut fTemp696: F64 = fRec264 - (fSlow305 * self.fRec299[1] + self.fRec301[1]);
-			let mut fTemp697: F64 = self.fRec299[1] + fSlow307 * fTemp696;
-			self.fRec299[0] = (if ((fTemp697).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp697} else {0.0});
-			let mut fTemp698: F64 = self.fRec299[1] + fSlow306 * fTemp696;
-			let mut fTemp699: F64 = self.fRec301[1] + fSlow300 * fTemp698;
-			let mut fRec300: F64 = (if ((fTemp699).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp699} else {0.0});
-			let mut fTemp700: F64 = self.fRec301[1] + fSlow304 * fTemp698;
-			self.fRec301[0] = (if ((fTemp700).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp700} else {0.0});
-			let mut fTemp701: F64 = fRec300 - (fSlow308 * self.fRec302[1] + self.fRec303[1]);
-			let mut fTemp702: F64 = self.fRec302[1] + fSlow310 * fTemp701;
-			self.fRec302[0] = (if ((fTemp702).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp702} else {0.0});
-			let mut fTemp703: F64 = self.fRec302[1] + fSlow309 * fTemp701;
-			let mut fTemp704: F64 = self.fRec303[1] + fSlow304 * fTemp703;
-			self.fRec303[0] = (if ((fTemp704).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp704} else {0.0});
-			let mut fTemp705: F64 = fSlow298 * (self.fRec298[2] + self.fRec298[0] + 2.0 * self.fRec298[1]);
-			let mut fRec304: F64 = (if ((fTemp705).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp705} else {0.0});
-			let mut fTemp706: F64 = fTemp705 - fSlow327 * (fSlow328 * self.fRec305[2] + fSlow330 * self.fRec305[1]);
-			self.fRec305[0] = (if ((fTemp706).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp706} else {0.0});
-			let mut fTemp707: F64 = 2.0 * self.fRec305[1];
-			let mut fTemp708: F64 = fSlow331 * (self.fRec305[2] + (self.fRec305[0] - fTemp707)) - fSlow333 * (fSlow334 * self.fRec306[2] + fSlow330 * self.fRec306[1]);
-			self.fRec306[0] = (if ((fTemp708).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp708} else {0.0});
-			let mut fTemp709: F64 = fSlow335 * (self.fRec306[2] + (self.fRec306[0] - 2.0 * self.fRec306[1])) - fSlow337 * (fSlow338 * self.fRec307[2] + fSlow330 * self.fRec307[1]);
-			self.fRec307[0] = (if ((fTemp709).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp709} else {0.0});
-			let mut fTemp710: F64 = fTemp705 - (fSlow340 * self.fRec309[1] + self.fRec311[1]);
-			let mut fTemp711: F64 = self.fRec309[1] + fSlow341 * fTemp710;
-			let mut fRec308: F64 = (if ((fTemp711).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp711} else {0.0});
-			let mut fTemp712: F64 = self.fRec309[1] + fSlow342 * fTemp710;
-			self.fRec309[0] = (if ((fTemp712).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp712} else {0.0});
-			let mut fTemp713: F64 = self.fRec311[1] + fSlow339 * fTemp711;
-			let mut fRec310: F64 = (if ((fTemp713).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp713} else {0.0});
-			let mut fTemp714: F64 = self.fRec311[1] + fSlow343 * fTemp711;
-			self.fRec311[0] = (if ((fTemp714).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp714} else {0.0});
-			let mut fTemp715: F64 = 1.9318516525781364 * fRec308 + fRec310;
-			let mut fTemp716: F64 = fRec304 - fTemp715;
-			let mut fRec312: F64 = (if ((fTemp716).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp716} else {0.0});
-			let mut fTemp717: F64 = fRec304 - (fTemp715 + fSlow344 * self.fRec314[1] + self.fRec316[1]);
-			let mut fTemp718: F64 = self.fRec314[1] + fSlow345 * fTemp717;
-			let mut fRec313: F64 = (if ((fTemp718).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp718} else {0.0});
-			let mut fTemp719: F64 = self.fRec314[1] + fSlow346 * fTemp717;
-			self.fRec314[0] = (if ((fTemp719).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp719} else {0.0});
-			let mut fTemp720: F64 = self.fRec316[1] + fSlow339 * fTemp718;
-			let mut fRec315: F64 = (if ((fTemp720).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp720} else {0.0});
-			let mut fTemp721: F64 = self.fRec316[1] + fSlow343 * fTemp718;
-			self.fRec316[0] = (if ((fTemp721).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp721} else {0.0});
-			let mut fTemp722: F64 = 1.414213562373095 * fRec313 + fRec315;
-			let mut fTemp723: F64 = fRec312 - (fTemp722 + fSlow347 * self.fRec317[1] + self.fRec318[1]);
-			let mut fTemp724: F64 = self.fRec317[1] + fSlow349 * fTemp723;
-			self.fRec317[0] = (if ((fTemp724).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp724} else {0.0});
-			let mut fTemp725: F64 = self.fRec317[1] + fSlow348 * fTemp723;
-			let mut fTemp726: F64 = self.fRec318[1] + fSlow343 * fTemp725;
-			self.fRec318[0] = (if ((fTemp726).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp726} else {0.0});
-			let mut fTemp727: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow351 * (self.fRec307[2] + (self.fRec307[0] - 2.0 * self.fRec307[1])))));
-			let mut iTemp728: i32 = ((fTemp727 > fSlow355) as i32) + ((fTemp727 > fSlow356) as i32);
-			let mut fTemp729: F64 = F64::max(0.0, (if (iTemp728 == 0) as i32 != 0 {0.0} else {(if (iTemp728 == 1) as i32 != 0 {fSlow357 * MasterMe_faustpower2_f(fSlow358 + fTemp727)} else {fTemp727 - fSlow352})}));
-			let mut fTemp730: F64 = (if ((fSlow350 * fTemp729) > self.fRec319[1]) as i32 != 0 {fSlow362} else {fSlow361});
-			let mut fTemp731: F64 = fSlow350 * fTemp729 * (1.0 - fTemp730) + self.fRec319[1] * fTemp730;
-			self.fRec319[0] = (if ((fTemp731).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp731} else {0.0});
-			let mut fTemp732: F64 = fSlow327 * (self.fRec282[2] + self.fRec282[0] + fTemp669) - fSlow333 * (fSlow334 * self.fRec320[2] + fSlow330 * self.fRec320[1]);
-			self.fRec320[0] = (if ((fTemp732).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp732} else {0.0});
-			let mut fTemp733: F64 = fSlow333 * (self.fRec320[2] + self.fRec320[0] + 2.0 * self.fRec320[1]) - fSlow337 * (fSlow338 * self.fRec321[2] + fSlow330 * self.fRec321[1]);
-			self.fRec321[0] = (if ((fTemp733).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp733} else {0.0});
-			let mut fTemp734: F64 = fRec287 - (fSlow344 * self.fRec322[1] + self.fRec324[1]);
-			let mut fTemp735: F64 = self.fRec322[1] + fSlow346 * fTemp734;
-			self.fRec322[0] = (if ((fTemp735).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp735} else {0.0});
-			let mut fTemp736: F64 = self.fRec322[1] + fSlow345 * fTemp734;
-			let mut fTemp737: F64 = self.fRec324[1] + fSlow339 * fTemp736;
-			let mut fRec323: F64 = (if ((fTemp737).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp737} else {0.0});
-			let mut fTemp738: F64 = self.fRec324[1] + fSlow343 * fTemp736;
-			self.fRec324[0] = (if ((fTemp738).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp738} else {0.0});
-			let mut fTemp739: F64 = fRec323 - (fSlow347 * self.fRec325[1] + self.fRec326[1]);
-			let mut fTemp740: F64 = self.fRec325[1] + fSlow349 * fTemp739;
-			self.fRec325[0] = (if ((fTemp740).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp740} else {0.0});
-			let mut fTemp741: F64 = self.fRec325[1] + fSlow348 * fTemp739;
-			let mut fTemp742: F64 = self.fRec326[1] + fSlow343 * fTemp741;
-			self.fRec326[0] = (if ((fTemp742).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp742} else {0.0});
-			let mut fTemp743: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow337 * (self.fRec321[2] + self.fRec321[0] + 2.0 * self.fRec321[1]))));
-			let mut iTemp744: i32 = ((fTemp743 > fSlow364) as i32) + ((fTemp743 > fSlow365) as i32);
-			let mut fTemp745: F64 = F64::max(0.0, (if (iTemp744 == 0) as i32 != 0 {0.0} else {(if (iTemp744 == 1) as i32 != 0 {fSlow366 * MasterMe_faustpower2_f(fSlow367 + fTemp743)} else {fTemp743 - fSlow149})}));
-			let mut fTemp746: F64 = (if (-(fSlow145 * fTemp745) > self.fRec327[1]) as i32 != 0 {fSlow369} else {fSlow368});
-			let mut fTemp747: F64 = self.fRec327[1] * fTemp746 - fSlow145 * fTemp745 * (1.0 - fTemp746);
-			self.fRec327[0] = (if ((fTemp747).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp747} else {0.0});
-			let mut fTemp748: F64 = fSlow327 * (self.fRec305[2] + self.fRec305[0] + fTemp707) - fSlow333 * (fSlow334 * self.fRec328[2] + fSlow330 * self.fRec328[1]);
-			self.fRec328[0] = (if ((fTemp748).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp748} else {0.0});
-			let mut fTemp749: F64 = fSlow333 * (self.fRec328[2] + self.fRec328[0] + 2.0 * self.fRec328[1]) - fSlow337 * (fSlow338 * self.fRec329[2] + fSlow330 * self.fRec329[1]);
-			self.fRec329[0] = (if ((fTemp749).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp749} else {0.0});
-			let mut fTemp750: F64 = fRec310 - (fSlow344 * self.fRec330[1] + self.fRec332[1]);
-			let mut fTemp751: F64 = self.fRec330[1] + fSlow346 * fTemp750;
-			self.fRec330[0] = (if ((fTemp751).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp751} else {0.0});
-			let mut fTemp752: F64 = self.fRec330[1] + fSlow345 * fTemp750;
-			let mut fTemp753: F64 = self.fRec332[1] + fSlow339 * fTemp752;
-			let mut fRec331: F64 = (if ((fTemp753).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp753} else {0.0});
-			let mut fTemp754: F64 = self.fRec332[1] + fSlow343 * fTemp752;
-			self.fRec332[0] = (if ((fTemp754).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp754} else {0.0});
-			let mut fTemp755: F64 = fRec331 - (fSlow347 * self.fRec333[1] + self.fRec334[1]);
-			let mut fTemp756: F64 = self.fRec333[1] + fSlow349 * fTemp755;
-			self.fRec333[0] = (if ((fTemp756).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp756} else {0.0});
-			let mut fTemp757: F64 = self.fRec333[1] + fSlow348 * fTemp755;
-			let mut fTemp758: F64 = self.fRec334[1] + fSlow343 * fTemp757;
-			self.fRec334[0] = (if ((fTemp758).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp758} else {0.0});
-			let mut fTemp759: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow337 * (self.fRec329[2] + self.fRec329[0] + 2.0 * self.fRec329[1]))));
-			let mut iTemp760: i32 = ((fTemp759 > fSlow364) as i32) + ((fTemp759 > fSlow365) as i32);
-			let mut fTemp761: F64 = F64::max(0.0, (if (iTemp760 == 0) as i32 != 0 {0.0} else {(if (iTemp760 == 1) as i32 != 0 {fSlow366 * MasterMe_faustpower2_f(fSlow367 + fTemp759)} else {fTemp759 - fSlow149})}));
-			let mut fTemp762: F64 = (if (-(fSlow145 * fTemp761) > self.fRec335[1]) as i32 != 0 {fSlow369} else {fSlow368});
-			let mut fTemp763: F64 = self.fRec335[1] * fTemp762 - fSlow145 * fTemp761 * (1.0 - fTemp762);
-			self.fRec335[0] = (if ((fTemp763).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp763} else {0.0});
-			let mut fTemp764: F64 = F64::min(self.fRec327[0], self.fRec335[0]);
-			let mut fTemp765: F64 = F64::powf(1e+01, 0.008333333333333333 * (self.fRec327[0] + fSlow371 * (fTemp764 - self.fRec327[0])));
-			let mut fTemp766: F64 = F64::sqrt(fTemp765);
-			let mut fTemp767: F64 = fSlow339 / fTemp766;
-			let mut fTemp768: F64 = 2.0 + fTemp767;
-			let mut fTemp769: F64 = (fTemp220 - (fTemp768 * self.fRec337[1] + self.fRec339[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp768 / fTemp766))) / fTemp766;
-			let mut fTemp770: F64 = self.fRec337[1] + fSlow339 * fTemp769;
-			let mut fRec336: F64 = (if ((fTemp770).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp770} else {0.0});
-			let mut fTemp771: F64 = self.fRec337[1] + fSlow343 * fTemp769;
-			self.fRec337[0] = (if ((fTemp771).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp771} else {0.0});
-			let mut fTemp772: F64 = fTemp770 / fTemp766;
-			let mut fTemp773: F64 = self.fRec339[1] + fSlow339 * fTemp772;
-			let mut fRec338: F64 = (if ((fTemp773).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp773} else {0.0});
-			let mut fTemp774: F64 = self.fRec339[1] + fSlow343 * fTemp772;
-			self.fRec339[0] = (if ((fTemp774).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp774} else {0.0});
-			let mut fTemp775: F64 = -1.0 + fTemp765;
-			let mut fTemp776: F64 = -1.0 + MasterMe_faustpower2_f(fTemp765);
-			let mut fTemp777: F64 = fRec10 + 2.0 * fTemp775 * fRec336 + fTemp776 * fRec338;
-			let mut fRec340: F64 = (if ((fTemp777).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp777} else {0.0});
-			let mut fTemp778: F64 = 1.4144271570014144 + fTemp767;
-			let mut fTemp779: F64 = (fTemp777 - (fTemp778 * self.fRec342[1] + self.fRec344[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp778 / fTemp766))) / fTemp766;
-			let mut fTemp780: F64 = self.fRec342[1] + fSlow339 * fTemp779;
-			let mut fRec341: F64 = (if ((fTemp780).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp780} else {0.0});
-			let mut fTemp781: F64 = self.fRec342[1] + fSlow343 * fTemp779;
-			self.fRec342[0] = (if ((fTemp781).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp781} else {0.0});
-			let mut fTemp782: F64 = fTemp780 / fTemp766;
-			let mut fTemp783: F64 = self.fRec344[1] + fSlow339 * fTemp782;
-			let mut fRec343: F64 = (if ((fTemp783).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp783} else {0.0});
-			let mut fTemp784: F64 = self.fRec344[1] + fSlow343 * fTemp782;
-			self.fRec344[0] = (if ((fTemp784).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp784} else {0.0});
-			let mut fTemp785: F64 = fRec340 + 1.4144271570014144 * fTemp775 * fRec341 + fTemp776 * fRec343;
-			let mut fRec345: F64 = (if ((fTemp785).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp785} else {0.0});
-			let mut fTemp786: F64 = 0.5 + fTemp767;
-			let mut fTemp787: F64 = (fTemp785 - (fTemp786 * self.fRec347[1] + self.fRec349[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp786 / fTemp766))) / fTemp766;
-			let mut fTemp788: F64 = self.fRec347[1] + fSlow339 * fTemp787;
-			let mut fRec346: F64 = (if ((fTemp788).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp788} else {0.0});
-			let mut fTemp789: F64 = self.fRec347[1] + fSlow343 * fTemp787;
-			self.fRec347[0] = (if ((fTemp789).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp789} else {0.0});
-			let mut fTemp790: F64 = fTemp788 / fTemp766;
-			let mut fTemp791: F64 = self.fRec349[1] + fSlow339 * fTemp790;
-			let mut fRec348: F64 = (if ((fTemp791).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp791} else {0.0});
-			let mut fTemp792: F64 = self.fRec349[1] + fSlow343 * fTemp790;
-			self.fRec349[0] = (if ((fTemp792).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp792} else {0.0});
-			let mut fTemp793: F64 = fRec345 + 0.5 * fTemp775 * fRec346 + fTemp776 * fRec348;
-			let mut fRec350: F64 = (if ((fTemp793).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp793} else {0.0});
-			let mut fTemp794: F64 = F64::min(self.fRec296[0], self.fRec319[0]);
-			let mut fTemp795: F64 = 0.008333333333333333 * (self.fRec296[0] + fSlow373 * (fTemp794 - self.fRec296[0]));
-			let mut fTemp796: F64 = F64::powf(1e+01, -fTemp795);
-			let mut fTemp797: F64 = F64::sqrt(fTemp796);
-			let mut fTemp798: F64 = fSlow339 / fTemp797;
-			let mut fTemp799: F64 = 2.0 + fTemp798;
-			let mut fTemp800: F64 = (fTemp793 - (fTemp799 * self.fRec352[1] + self.fRec354[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp799 / fTemp797))) / fTemp797;
-			let mut fTemp801: F64 = self.fRec352[1] + fSlow339 * fTemp800;
-			let mut fRec351: F64 = (if ((fTemp801).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp801} else {0.0});
-			let mut fTemp802: F64 = self.fRec352[1] + fSlow343 * fTemp800;
-			self.fRec352[0] = (if ((fTemp802).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp802} else {0.0});
-			let mut fTemp803: F64 = fTemp801 / fTemp797;
-			let mut fTemp804: F64 = self.fRec354[1] + fSlow339 * fTemp803;
-			let mut fRec353: F64 = (if ((fTemp804).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp804} else {0.0});
-			let mut fTemp805: F64 = self.fRec354[1] + fSlow343 * fTemp803;
-			self.fRec354[0] = (if ((fTemp805).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp805} else {0.0});
-			let mut fTemp806: F64 = -1.0 + fTemp796;
-			let mut fTemp807: F64 = -1.0 + MasterMe_faustpower2_f(fTemp796);
-			let mut fTemp808: F64 = fRec350 + 2.0 * fTemp806 * fRec351 + fTemp807 * fRec353;
-			let mut fRec355: F64 = (if ((fTemp808).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp808} else {0.0});
-			let mut fTemp809: F64 = 1.4144271570014144 + fTemp798;
-			let mut fTemp810: F64 = (fTemp808 - (fTemp809 * self.fRec357[1] + self.fRec359[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp809 / fTemp797))) / fTemp797;
-			let mut fTemp811: F64 = self.fRec357[1] + fSlow339 * fTemp810;
-			let mut fRec356: F64 = (if ((fTemp811).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp811} else {0.0});
-			let mut fTemp812: F64 = self.fRec357[1] + fSlow343 * fTemp810;
-			self.fRec357[0] = (if ((fTemp812).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp812} else {0.0});
-			let mut fTemp813: F64 = fTemp811 / fTemp797;
-			let mut fTemp814: F64 = self.fRec359[1] + fSlow339 * fTemp813;
-			let mut fRec358: F64 = (if ((fTemp814).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp814} else {0.0});
-			let mut fTemp815: F64 = self.fRec359[1] + fSlow343 * fTemp813;
-			self.fRec359[0] = (if ((fTemp815).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp815} else {0.0});
-			let mut fTemp816: F64 = fRec355 + 1.4144271570014144 * fTemp806 * fRec356 + fTemp807 * fRec358;
-			let mut fRec360: F64 = (if ((fTemp816).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp816} else {0.0});
-			let mut fTemp817: F64 = 0.5 + fTemp798;
-			let mut fTemp818: F64 = (fTemp816 - (fTemp817 * self.fRec362[1] + self.fRec364[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp817 / fTemp797))) / fTemp797;
-			let mut fTemp819: F64 = self.fRec362[1] + fSlow339 * fTemp818;
-			let mut fRec361: F64 = (if ((fTemp819).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp819} else {0.0});
-			let mut fTemp820: F64 = self.fRec362[1] + fSlow343 * fTemp818;
-			self.fRec362[0] = (if ((fTemp820).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp820} else {0.0});
-			let mut fTemp821: F64 = fTemp819 / fTemp797;
-			let mut fTemp822: F64 = self.fRec364[1] + fSlow339 * fTemp821;
-			let mut fRec363: F64 = (if ((fTemp822).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp822} else {0.0});
-			let mut fTemp823: F64 = self.fRec364[1] + fSlow343 * fTemp821;
-			self.fRec364[0] = (if ((fTemp823).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp823} else {0.0});
-			let mut fTemp824: F64 = fRec360 + 0.5 * fTemp806 * fRec361 + fTemp807 * fRec363;
-			let mut fRec365: F64 = (if ((fTemp824).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp824} else {0.0});
-			let mut fTemp825: F64 = F64::powf(1e+01, fTemp795);
-			let mut fTemp826: F64 = F64::sqrt(fTemp825);
-			let mut fTemp827: F64 = fSlow300 / fTemp826;
-			let mut fTemp828: F64 = 2.0 + fTemp827;
-			let mut fTemp829: F64 = (fTemp824 - (fTemp828 * self.fRec367[1] + self.fRec369[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp828 / fTemp826))) / fTemp826;
-			let mut fTemp830: F64 = self.fRec367[1] + fSlow300 * fTemp829;
-			let mut fRec366: F64 = (if ((fTemp830).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp830} else {0.0});
-			let mut fTemp831: F64 = self.fRec367[1] + fSlow304 * fTemp829;
-			self.fRec367[0] = (if ((fTemp831).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp831} else {0.0});
-			let mut fTemp832: F64 = fTemp830 / fTemp826;
-			let mut fTemp833: F64 = self.fRec369[1] + fSlow300 * fTemp832;
-			let mut fRec368: F64 = (if ((fTemp833).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp833} else {0.0});
-			let mut fTemp834: F64 = self.fRec369[1] + fSlow304 * fTemp832;
-			self.fRec369[0] = (if ((fTemp834).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp834} else {0.0});
-			let mut fTemp835: F64 = -1.0 + fTemp825;
-			let mut fTemp836: F64 = -1.0 + MasterMe_faustpower2_f(fTemp825);
-			let mut fTemp837: F64 = fRec365 + 2.0 * fTemp835 * fRec366 + fTemp836 * fRec368;
-			let mut fRec370: F64 = (if ((fTemp837).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp837} else {0.0});
-			let mut fTemp838: F64 = 1.4144271570014144 + fTemp827;
-			let mut fTemp839: F64 = (fTemp837 - (fTemp838 * self.fRec372[1] + self.fRec374[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp838 / fTemp826))) / fTemp826;
-			let mut fTemp840: F64 = self.fRec372[1] + fSlow300 * fTemp839;
-			let mut fRec371: F64 = (if ((fTemp840).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp840} else {0.0});
-			let mut fTemp841: F64 = self.fRec372[1] + fSlow304 * fTemp839;
-			self.fRec372[0] = (if ((fTemp841).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp841} else {0.0});
-			let mut fTemp842: F64 = fTemp840 / fTemp826;
-			let mut fTemp843: F64 = self.fRec374[1] + fSlow300 * fTemp842;
-			let mut fRec373: F64 = (if ((fTemp843).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp843} else {0.0});
-			let mut fTemp844: F64 = self.fRec374[1] + fSlow304 * fTemp842;
-			self.fRec374[0] = (if ((fTemp844).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp844} else {0.0});
-			let mut fTemp845: F64 = fRec370 + 1.4144271570014144 * fTemp835 * fRec371 + fTemp836 * fRec373;
-			let mut fRec375: F64 = (if ((fTemp845).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp845} else {0.0});
-			let mut fTemp846: F64 = 0.5 + fTemp827;
-			let mut fTemp847: F64 = (fTemp845 - (fTemp846 * self.fRec377[1] + self.fRec379[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp846 / fTemp826))) / fTemp826;
-			let mut fTemp848: F64 = self.fRec377[1] + fSlow300 * fTemp847;
-			let mut fRec376: F64 = (if ((fTemp848).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp848} else {0.0});
-			let mut fTemp849: F64 = self.fRec377[1] + fSlow304 * fTemp847;
-			self.fRec377[0] = (if ((fTemp849).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp849} else {0.0});
-			let mut fTemp850: F64 = fTemp848 / fTemp826;
-			let mut fTemp851: F64 = self.fRec379[1] + fSlow300 * fTemp850;
-			let mut fRec378: F64 = (if ((fTemp851).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp851} else {0.0});
-			let mut fTemp852: F64 = self.fRec379[1] + fSlow304 * fTemp850;
-			self.fRec379[0] = (if ((fTemp852).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp852} else {0.0});
-			let mut fTemp853: F64 = fRec375 + 0.5 * fTemp835 * fRec376 + fTemp836 * fRec378;
-			let mut fRec380: F64 = (if ((fTemp853).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp853} else {0.0});
-			let mut fTemp854: F64 = F64::min(self.fRec250[0], self.fRec273[0]);
-			let mut fTemp855: F64 = 0.008333333333333333 * (self.fRec250[0] + fSlow374 * (fTemp854 - self.fRec250[0]));
-			let mut fTemp856: F64 = F64::powf(1e+01, -fTemp855);
-			let mut fTemp857: F64 = F64::sqrt(fTemp856);
-			let mut fTemp858: F64 = fSlow300 / fTemp857;
-			let mut fTemp859: F64 = 2.0 + fTemp858;
-			let mut fTemp860: F64 = (fTemp853 - (fTemp859 * self.fRec382[1] + self.fRec384[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp859 / fTemp857))) / fTemp857;
-			let mut fTemp861: F64 = self.fRec382[1] + fSlow300 * fTemp860;
-			let mut fRec381: F64 = (if ((fTemp861).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp861} else {0.0});
-			let mut fTemp862: F64 = self.fRec382[1] + fSlow304 * fTemp860;
-			self.fRec382[0] = (if ((fTemp862).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp862} else {0.0});
-			let mut fTemp863: F64 = fTemp861 / fTemp857;
-			let mut fTemp864: F64 = self.fRec384[1] + fSlow300 * fTemp863;
-			let mut fRec383: F64 = (if ((fTemp864).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp864} else {0.0});
-			let mut fTemp865: F64 = self.fRec384[1] + fSlow304 * fTemp863;
-			self.fRec384[0] = (if ((fTemp865).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp865} else {0.0});
-			let mut fTemp866: F64 = -1.0 + fTemp856;
-			let mut fTemp867: F64 = -1.0 + MasterMe_faustpower2_f(fTemp856);
-			let mut fTemp868: F64 = fRec380 + 2.0 * fTemp866 * fRec381 + fTemp867 * fRec383;
-			let mut fRec385: F64 = (if ((fTemp868).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp868} else {0.0});
-			let mut fTemp869: F64 = 1.4144271570014144 + fTemp858;
-			let mut fTemp870: F64 = (fTemp868 - (fTemp869 * self.fRec387[1] + self.fRec389[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp869 / fTemp857))) / fTemp857;
-			let mut fTemp871: F64 = self.fRec387[1] + fSlow300 * fTemp870;
-			let mut fRec386: F64 = (if ((fTemp871).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp871} else {0.0});
-			let mut fTemp872: F64 = self.fRec387[1] + fSlow304 * fTemp870;
-			self.fRec387[0] = (if ((fTemp872).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp872} else {0.0});
-			let mut fTemp873: F64 = fTemp871 / fTemp857;
-			let mut fTemp874: F64 = self.fRec389[1] + fSlow300 * fTemp873;
-			let mut fRec388: F64 = (if ((fTemp874).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp874} else {0.0});
-			let mut fTemp875: F64 = self.fRec389[1] + fSlow304 * fTemp873;
-			self.fRec389[0] = (if ((fTemp875).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp875} else {0.0});
-			let mut fTemp876: F64 = fRec385 + 1.4144271570014144 * fTemp866 * fRec386 + fTemp867 * fRec388;
-			let mut fRec390: F64 = (if ((fTemp876).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp876} else {0.0});
-			let mut fTemp877: F64 = 0.5 + fTemp858;
-			let mut fTemp878: F64 = (fTemp876 - (fTemp877 * self.fRec392[1] + self.fRec394[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp877 / fTemp857))) / fTemp857;
-			let mut fTemp879: F64 = self.fRec392[1] + fSlow300 * fTemp878;
-			let mut fRec391: F64 = (if ((fTemp879).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp879} else {0.0});
-			let mut fTemp880: F64 = self.fRec392[1] + fSlow304 * fTemp878;
-			self.fRec392[0] = (if ((fTemp880).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp880} else {0.0});
-			let mut fTemp881: F64 = fTemp879 / fTemp857;
-			let mut fTemp882: F64 = self.fRec394[1] + fSlow300 * fTemp881;
-			let mut fRec393: F64 = (if ((fTemp882).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp882} else {0.0});
-			let mut fTemp883: F64 = self.fRec394[1] + fSlow304 * fTemp881;
-			self.fRec394[0] = (if ((fTemp883).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp883} else {0.0});
-			let mut fTemp884: F64 = fRec390 + 0.5 * fTemp866 * fRec391 + fTemp867 * fRec393;
-			let mut fRec395: F64 = (if ((fTemp884).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp884} else {0.0});
-			let mut fTemp885: F64 = F64::powf(1e+01, fTemp855);
-			let mut fTemp886: F64 = F64::sqrt(fTemp885);
-			let mut fTemp887: F64 = fSlow260 / fTemp886;
-			let mut fTemp888: F64 = 2.0 + fTemp887;
-			let mut fTemp889: F64 = (fTemp884 - (fTemp888 * self.fRec397[1] + self.fRec399[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp888 / fTemp886))) / fTemp886;
-			let mut fTemp890: F64 = self.fRec397[1] + fSlow260 * fTemp889;
-			let mut fRec396: F64 = (if ((fTemp890).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp890} else {0.0});
-			let mut fTemp891: F64 = self.fRec397[1] + fSlow264 * fTemp889;
-			self.fRec397[0] = (if ((fTemp891).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp891} else {0.0});
-			let mut fTemp892: F64 = fTemp890 / fTemp886;
-			let mut fTemp893: F64 = self.fRec399[1] + fSlow260 * fTemp892;
-			let mut fRec398: F64 = (if ((fTemp893).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp893} else {0.0});
-			let mut fTemp894: F64 = self.fRec399[1] + fSlow264 * fTemp892;
-			self.fRec399[0] = (if ((fTemp894).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp894} else {0.0});
-			let mut fTemp895: F64 = -1.0 + fTemp885;
-			let mut fTemp896: F64 = -1.0 + MasterMe_faustpower2_f(fTemp885);
-			let mut fTemp897: F64 = fRec395 + 2.0 * fTemp895 * fRec396 + fTemp896 * fRec398;
-			let mut fRec400: F64 = (if ((fTemp897).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp897} else {0.0});
-			let mut fTemp898: F64 = 1.4144271570014144 + fTemp887;
-			let mut fTemp899: F64 = (fTemp897 - (fTemp898 * self.fRec402[1] + self.fRec404[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp898 / fTemp886))) / fTemp886;
-			let mut fTemp900: F64 = self.fRec402[1] + fSlow260 * fTemp899;
-			let mut fRec401: F64 = (if ((fTemp900).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp900} else {0.0});
-			let mut fTemp901: F64 = self.fRec402[1] + fSlow264 * fTemp899;
-			self.fRec402[0] = (if ((fTemp901).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp901} else {0.0});
-			let mut fTemp902: F64 = fTemp900 / fTemp886;
-			let mut fTemp903: F64 = self.fRec404[1] + fSlow260 * fTemp902;
-			let mut fRec403: F64 = (if ((fTemp903).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp903} else {0.0});
-			let mut fTemp904: F64 = self.fRec404[1] + fSlow264 * fTemp902;
-			self.fRec404[0] = (if ((fTemp904).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp904} else {0.0});
-			let mut fTemp905: F64 = fRec400 + 1.4144271570014144 * fTemp895 * fRec401 + fTemp896 * fRec403;
-			let mut fRec405: F64 = (if ((fTemp905).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp905} else {0.0});
-			let mut fTemp906: F64 = 0.5 + fTemp887;
-			let mut fTemp907: F64 = (fTemp905 - (fTemp906 * self.fRec407[1] + self.fRec409[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp906 / fTemp886))) / fTemp886;
-			let mut fTemp908: F64 = self.fRec407[1] + fSlow260 * fTemp907;
-			let mut fRec406: F64 = (if ((fTemp908).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp908} else {0.0});
-			let mut fTemp909: F64 = self.fRec407[1] + fSlow264 * fTemp907;
-			self.fRec407[0] = (if ((fTemp909).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp909} else {0.0});
-			let mut fTemp910: F64 = fTemp908 / fTemp886;
-			let mut fTemp911: F64 = self.fRec409[1] + fSlow260 * fTemp910;
-			let mut fRec408: F64 = (if ((fTemp911).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp911} else {0.0});
-			let mut fTemp912: F64 = self.fRec409[1] + fSlow264 * fTemp910;
-			self.fRec409[0] = (if ((fTemp912).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp912} else {0.0});
-			let mut fTemp913: F64 = fRec405 + 0.5 * fTemp895 * fRec406 + fTemp896 * fRec408;
-			let mut fRec410: F64 = (if ((fTemp913).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp913} else {0.0});
-			let mut fTemp914: F64 = F64::min(self.fRec204[0], self.fRec227[0]);
-			let mut fTemp915: F64 = 0.008333333333333333 * (self.fRec204[0] + fSlow375 * (fTemp914 - self.fRec204[0]));
-			let mut fTemp916: F64 = F64::powf(1e+01, -fTemp915);
-			let mut fTemp917: F64 = F64::sqrt(fTemp916);
-			let mut fTemp918: F64 = fSlow260 / fTemp917;
-			let mut fTemp919: F64 = 2.0 + fTemp918;
-			let mut fTemp920: F64 = (fTemp913 - (fTemp919 * self.fRec412[1] + self.fRec414[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp919 / fTemp917))) / fTemp917;
-			let mut fTemp921: F64 = self.fRec412[1] + fSlow260 * fTemp920;
-			let mut fRec411: F64 = (if ((fTemp921).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp921} else {0.0});
-			let mut fTemp922: F64 = self.fRec412[1] + fSlow264 * fTemp920;
-			self.fRec412[0] = (if ((fTemp922).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp922} else {0.0});
-			let mut fTemp923: F64 = fTemp921 / fTemp917;
-			let mut fTemp924: F64 = self.fRec414[1] + fSlow260 * fTemp923;
-			let mut fRec413: F64 = (if ((fTemp924).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp924} else {0.0});
-			let mut fTemp925: F64 = self.fRec414[1] + fSlow264 * fTemp923;
-			self.fRec414[0] = (if ((fTemp925).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp925} else {0.0});
-			let mut fTemp926: F64 = -1.0 + fTemp916;
-			let mut fTemp927: F64 = -1.0 + MasterMe_faustpower2_f(fTemp916);
-			let mut fTemp928: F64 = fRec410 + 2.0 * fTemp926 * fRec411 + fTemp927 * fRec413;
-			let mut fRec415: F64 = (if ((fTemp928).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp928} else {0.0});
-			let mut fTemp929: F64 = 1.4144271570014144 + fTemp918;
-			let mut fTemp930: F64 = (fTemp928 - (fTemp929 * self.fRec417[1] + self.fRec419[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp929 / fTemp917))) / fTemp917;
-			let mut fTemp931: F64 = self.fRec417[1] + fSlow260 * fTemp930;
-			let mut fRec416: F64 = (if ((fTemp931).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp931} else {0.0});
-			let mut fTemp932: F64 = self.fRec417[1] + fSlow264 * fTemp930;
-			self.fRec417[0] = (if ((fTemp932).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp932} else {0.0});
-			let mut fTemp933: F64 = fTemp931 / fTemp917;
-			let mut fTemp934: F64 = self.fRec419[1] + fSlow260 * fTemp933;
-			let mut fRec418: F64 = (if ((fTemp934).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp934} else {0.0});
-			let mut fTemp935: F64 = self.fRec419[1] + fSlow264 * fTemp933;
-			self.fRec419[0] = (if ((fTemp935).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp935} else {0.0});
-			let mut fTemp936: F64 = fRec415 + 1.4144271570014144 * fTemp926 * fRec416 + fTemp927 * fRec418;
-			let mut fRec420: F64 = (if ((fTemp936).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp936} else {0.0});
-			let mut fTemp937: F64 = 0.5 + fTemp918;
-			let mut fTemp938: F64 = (fTemp936 - (fTemp937 * self.fRec422[1] + self.fRec424[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp937 / fTemp917))) / fTemp917;
-			let mut fTemp939: F64 = self.fRec422[1] + fSlow260 * fTemp938;
-			let mut fRec421: F64 = (if ((fTemp939).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp939} else {0.0});
-			let mut fTemp940: F64 = self.fRec422[1] + fSlow264 * fTemp938;
-			self.fRec422[0] = (if ((fTemp940).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp940} else {0.0});
-			let mut fTemp941: F64 = fTemp939 / fTemp917;
-			let mut fTemp942: F64 = self.fRec424[1] + fSlow260 * fTemp941;
-			let mut fRec423: F64 = (if ((fTemp942).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp942} else {0.0});
-			let mut fTemp943: F64 = self.fRec424[1] + fSlow264 * fTemp941;
-			self.fRec424[0] = (if ((fTemp943).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp943} else {0.0});
-			let mut fTemp944: F64 = fRec420 + 0.5 * fTemp926 * fRec421 + fTemp927 * fRec423;
-			let mut fRec425: F64 = (if ((fTemp944).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp944} else {0.0});
-			let mut fTemp945: F64 = F64::powf(1e+01, fTemp915);
-			let mut fTemp946: F64 = F64::sqrt(fTemp945);
-			let mut fTemp947: F64 = fSlow220 / fTemp946;
-			let mut fTemp948: F64 = 2.0 + fTemp947;
-			let mut fTemp949: F64 = (fTemp944 - (fTemp948 * self.fRec427[1] + self.fRec429[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp948 / fTemp946))) / fTemp946;
-			let mut fTemp950: F64 = self.fRec427[1] + fSlow220 * fTemp949;
-			let mut fRec426: F64 = (if ((fTemp950).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp950} else {0.0});
-			let mut fTemp951: F64 = self.fRec427[1] + fSlow224 * fTemp949;
-			self.fRec427[0] = (if ((fTemp951).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp951} else {0.0});
-			let mut fTemp952: F64 = fTemp950 / fTemp946;
-			let mut fTemp953: F64 = self.fRec429[1] + fSlow220 * fTemp952;
-			let mut fRec428: F64 = (if ((fTemp953).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp953} else {0.0});
-			let mut fTemp954: F64 = self.fRec429[1] + fSlow224 * fTemp952;
-			self.fRec429[0] = (if ((fTemp954).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp954} else {0.0});
-			let mut fTemp955: F64 = -1.0 + fTemp945;
-			let mut fTemp956: F64 = -1.0 + MasterMe_faustpower2_f(fTemp945);
-			let mut fTemp957: F64 = fRec425 + 2.0 * fTemp955 * fRec426 + fTemp956 * fRec428;
-			let mut fRec430: F64 = (if ((fTemp957).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp957} else {0.0});
-			let mut fTemp958: F64 = 1.4144271570014144 + fTemp947;
-			let mut fTemp959: F64 = (fTemp957 - (fTemp958 * self.fRec432[1] + self.fRec434[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp958 / fTemp946))) / fTemp946;
-			let mut fTemp960: F64 = self.fRec432[1] + fSlow220 * fTemp959;
-			let mut fRec431: F64 = (if ((fTemp960).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp960} else {0.0});
-			let mut fTemp961: F64 = self.fRec432[1] + fSlow224 * fTemp959;
-			self.fRec432[0] = (if ((fTemp961).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp961} else {0.0});
-			let mut fTemp962: F64 = fTemp960 / fTemp946;
-			let mut fTemp963: F64 = self.fRec434[1] + fSlow220 * fTemp962;
-			let mut fRec433: F64 = (if ((fTemp963).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp963} else {0.0});
-			let mut fTemp964: F64 = self.fRec434[1] + fSlow224 * fTemp962;
-			self.fRec434[0] = (if ((fTemp964).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp964} else {0.0});
-			let mut fTemp965: F64 = fRec430 + 1.4144271570014144 * fTemp955 * fRec431 + fTemp956 * fRec433;
-			let mut fRec435: F64 = (if ((fTemp965).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp965} else {0.0});
-			let mut fTemp966: F64 = 0.5 + fTemp947;
-			let mut fTemp967: F64 = (fTemp965 - (fTemp966 * self.fRec437[1] + self.fRec439[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp966 / fTemp946))) / fTemp946;
-			let mut fTemp968: F64 = self.fRec437[1] + fSlow220 * fTemp967;
-			let mut fRec436: F64 = (if ((fTemp968).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp968} else {0.0});
-			let mut fTemp969: F64 = self.fRec437[1] + fSlow224 * fTemp967;
-			self.fRec437[0] = (if ((fTemp969).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp969} else {0.0});
-			let mut fTemp970: F64 = fTemp968 / fTemp946;
-			let mut fTemp971: F64 = self.fRec439[1] + fSlow220 * fTemp970;
-			let mut fRec438: F64 = (if ((fTemp971).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp971} else {0.0});
-			let mut fTemp972: F64 = self.fRec439[1] + fSlow224 * fTemp970;
-			self.fRec439[0] = (if ((fTemp972).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp972} else {0.0});
-			let mut fTemp973: F64 = fRec435 + 0.5 * fTemp955 * fRec436 + fTemp956 * fRec438;
-			let mut fRec440: F64 = (if ((fTemp973).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp973} else {0.0});
-			let mut fTemp974: F64 = F64::min(self.fRec158[0], self.fRec181[0]);
-			let mut fTemp975: F64 = 0.008333333333333333 * (self.fRec158[0] + fSlow376 * (fTemp974 - self.fRec158[0]));
-			let mut fTemp976: F64 = F64::powf(1e+01, -fTemp975);
-			let mut fTemp977: F64 = F64::sqrt(fTemp976);
-			let mut fTemp978: F64 = fSlow220 / fTemp977;
-			let mut fTemp979: F64 = 2.0 + fTemp978;
-			let mut fTemp980: F64 = (fTemp973 - (fTemp979 * self.fRec442[1] + self.fRec444[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp979 / fTemp977))) / fTemp977;
-			let mut fTemp981: F64 = self.fRec442[1] + fSlow220 * fTemp980;
-			let mut fRec441: F64 = (if ((fTemp981).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp981} else {0.0});
-			let mut fTemp982: F64 = self.fRec442[1] + fSlow224 * fTemp980;
-			self.fRec442[0] = (if ((fTemp982).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp982} else {0.0});
-			let mut fTemp983: F64 = fTemp981 / fTemp977;
-			let mut fTemp984: F64 = self.fRec444[1] + fSlow220 * fTemp983;
-			let mut fRec443: F64 = (if ((fTemp984).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp984} else {0.0});
-			let mut fTemp985: F64 = self.fRec444[1] + fSlow224 * fTemp983;
-			self.fRec444[0] = (if ((fTemp985).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp985} else {0.0});
-			let mut fTemp986: F64 = -1.0 + fTemp976;
-			let mut fTemp987: F64 = -1.0 + MasterMe_faustpower2_f(fTemp976);
-			let mut fTemp988: F64 = fRec440 + 2.0 * fTemp986 * fRec441 + fTemp987 * fRec443;
-			let mut fRec445: F64 = (if ((fTemp988).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp988} else {0.0});
-			let mut fTemp989: F64 = 1.4144271570014144 + fTemp978;
-			let mut fTemp990: F64 = (fTemp988 - (fTemp989 * self.fRec447[1] + self.fRec449[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp989 / fTemp977))) / fTemp977;
-			let mut fTemp991: F64 = self.fRec447[1] + fSlow220 * fTemp990;
-			let mut fRec446: F64 = (if ((fTemp991).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp991} else {0.0});
-			let mut fTemp992: F64 = self.fRec447[1] + fSlow224 * fTemp990;
-			self.fRec447[0] = (if ((fTemp992).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp992} else {0.0});
-			let mut fTemp993: F64 = fTemp991 / fTemp977;
-			let mut fTemp994: F64 = self.fRec449[1] + fSlow220 * fTemp993;
-			let mut fRec448: F64 = (if ((fTemp994).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp994} else {0.0});
-			let mut fTemp995: F64 = self.fRec449[1] + fSlow224 * fTemp993;
-			self.fRec449[0] = (if ((fTemp995).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp995} else {0.0});
-			let mut fTemp996: F64 = fRec445 + 1.4144271570014144 * fTemp986 * fRec446 + fTemp987 * fRec448;
-			let mut fRec450: F64 = (if ((fTemp996).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp996} else {0.0});
-			let mut fTemp997: F64 = 0.5 + fTemp978;
-			let mut fTemp998: F64 = (fTemp996 - (fTemp997 * self.fRec452[1] + self.fRec454[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp997 / fTemp977))) / fTemp977;
-			let mut fTemp999: F64 = self.fRec452[1] + fSlow220 * fTemp998;
-			let mut fRec451: F64 = (if ((fTemp999).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp999} else {0.0});
-			let mut fTemp1000: F64 = self.fRec452[1] + fSlow224 * fTemp998;
-			self.fRec452[0] = (if ((fTemp1000).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1000} else {0.0});
-			let mut fTemp1001: F64 = fTemp999 / fTemp977;
-			let mut fTemp1002: F64 = self.fRec454[1] + fSlow220 * fTemp1001;
-			let mut fRec453: F64 = (if ((fTemp1002).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1002} else {0.0});
-			let mut fTemp1003: F64 = self.fRec454[1] + fSlow224 * fTemp1001;
-			self.fRec454[0] = (if ((fTemp1003).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1003} else {0.0});
-			let mut fTemp1004: F64 = fRec450 + 0.5 * fTemp986 * fRec451 + fTemp987 * fRec453;
-			let mut fRec455: F64 = (if ((fTemp1004).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1004} else {0.0});
-			let mut fTemp1005: F64 = F64::powf(1e+01, fTemp975);
-			let mut fTemp1006: F64 = F64::sqrt(fTemp1005);
-			let mut fTemp1007: F64 = fSlow180 / fTemp1006;
-			let mut fTemp1008: F64 = 2.0 + fTemp1007;
-			let mut fTemp1009: F64 = (fTemp1004 - (fTemp1008 * self.fRec457[1] + self.fRec459[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1008 / fTemp1006))) / fTemp1006;
-			let mut fTemp1010: F64 = self.fRec457[1] + fSlow180 * fTemp1009;
-			let mut fRec456: F64 = (if ((fTemp1010).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1010} else {0.0});
-			let mut fTemp1011: F64 = self.fRec457[1] + fSlow184 * fTemp1009;
-			self.fRec457[0] = (if ((fTemp1011).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1011} else {0.0});
-			let mut fTemp1012: F64 = fTemp1010 / fTemp1006;
-			let mut fTemp1013: F64 = self.fRec459[1] + fSlow180 * fTemp1012;
-			let mut fRec458: F64 = (if ((fTemp1013).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1013} else {0.0});
-			let mut fTemp1014: F64 = self.fRec459[1] + fSlow184 * fTemp1012;
-			self.fRec459[0] = (if ((fTemp1014).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1014} else {0.0});
-			let mut fTemp1015: F64 = -1.0 + fTemp1005;
-			let mut fTemp1016: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1005);
-			let mut fTemp1017: F64 = fRec455 + 2.0 * fTemp1015 * fRec456 + fTemp1016 * fRec458;
-			let mut fRec460: F64 = (if ((fTemp1017).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1017} else {0.0});
-			let mut fTemp1018: F64 = 1.4144271570014144 + fTemp1007;
-			let mut fTemp1019: F64 = (fTemp1017 - (fTemp1018 * self.fRec462[1] + self.fRec464[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1018 / fTemp1006))) / fTemp1006;
-			let mut fTemp1020: F64 = self.fRec462[1] + fSlow180 * fTemp1019;
-			let mut fRec461: F64 = (if ((fTemp1020).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1020} else {0.0});
-			let mut fTemp1021: F64 = self.fRec462[1] + fSlow184 * fTemp1019;
-			self.fRec462[0] = (if ((fTemp1021).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1021} else {0.0});
-			let mut fTemp1022: F64 = fTemp1020 / fTemp1006;
-			let mut fTemp1023: F64 = self.fRec464[1] + fSlow180 * fTemp1022;
-			let mut fRec463: F64 = (if ((fTemp1023).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1023} else {0.0});
-			let mut fTemp1024: F64 = self.fRec464[1] + fSlow184 * fTemp1022;
-			self.fRec464[0] = (if ((fTemp1024).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1024} else {0.0});
-			let mut fTemp1025: F64 = fRec460 + 1.4144271570014144 * fTemp1015 * fRec461 + fTemp1016 * fRec463;
-			let mut fRec465: F64 = (if ((fTemp1025).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1025} else {0.0});
-			let mut fTemp1026: F64 = 0.5 + fTemp1007;
-			let mut fTemp1027: F64 = (fTemp1025 - (fTemp1026 * self.fRec467[1] + self.fRec469[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1026 / fTemp1006))) / fTemp1006;
-			let mut fTemp1028: F64 = self.fRec467[1] + fSlow180 * fTemp1027;
-			let mut fRec466: F64 = (if ((fTemp1028).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1028} else {0.0});
-			let mut fTemp1029: F64 = self.fRec467[1] + fSlow184 * fTemp1027;
-			self.fRec467[0] = (if ((fTemp1029).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1029} else {0.0});
-			let mut fTemp1030: F64 = fTemp1028 / fTemp1006;
-			let mut fTemp1031: F64 = self.fRec469[1] + fSlow180 * fTemp1030;
-			let mut fRec468: F64 = (if ((fTemp1031).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1031} else {0.0});
-			let mut fTemp1032: F64 = self.fRec469[1] + fSlow184 * fTemp1030;
-			self.fRec469[0] = (if ((fTemp1032).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1032} else {0.0});
-			let mut fTemp1033: F64 = fRec465 + 0.5 * fTemp1015 * fRec466 + fTemp1016 * fRec468;
-			let mut fRec470: F64 = (if ((fTemp1033).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1033} else {0.0});
-			let mut fTemp1034: F64 = F64::min(self.fRec112[0], self.fRec135[0]);
-			let mut fTemp1035: F64 = 0.008333333333333333 * (self.fRec112[0] + fSlow377 * (fTemp1034 - self.fRec112[0]));
-			let mut fTemp1036: F64 = F64::powf(1e+01, -fTemp1035);
-			let mut fTemp1037: F64 = F64::sqrt(fTemp1036);
-			let mut fTemp1038: F64 = fSlow180 / fTemp1037;
-			let mut fTemp1039: F64 = 2.0 + fTemp1038;
-			let mut fTemp1040: F64 = (fTemp1033 - (fTemp1039 * self.fRec472[1] + self.fRec474[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1039 / fTemp1037))) / fTemp1037;
-			let mut fTemp1041: F64 = self.fRec472[1] + fSlow180 * fTemp1040;
-			let mut fRec471: F64 = (if ((fTemp1041).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1041} else {0.0});
-			let mut fTemp1042: F64 = self.fRec472[1] + fSlow184 * fTemp1040;
-			self.fRec472[0] = (if ((fTemp1042).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1042} else {0.0});
-			let mut fTemp1043: F64 = fTemp1041 / fTemp1037;
-			let mut fTemp1044: F64 = self.fRec474[1] + fSlow180 * fTemp1043;
-			let mut fRec473: F64 = (if ((fTemp1044).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1044} else {0.0});
-			let mut fTemp1045: F64 = self.fRec474[1] + fSlow184 * fTemp1043;
-			self.fRec474[0] = (if ((fTemp1045).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1045} else {0.0});
-			let mut fTemp1046: F64 = -1.0 + fTemp1036;
-			let mut fTemp1047: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1036);
-			let mut fTemp1048: F64 = fRec470 + 2.0 * fTemp1046 * fRec471 + fTemp1047 * fRec473;
-			let mut fRec475: F64 = (if ((fTemp1048).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1048} else {0.0});
-			let mut fTemp1049: F64 = 1.4144271570014144 + fTemp1038;
-			let mut fTemp1050: F64 = (fTemp1048 - (fTemp1049 * self.fRec477[1] + self.fRec479[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1049 / fTemp1037))) / fTemp1037;
-			let mut fTemp1051: F64 = self.fRec477[1] + fSlow180 * fTemp1050;
-			let mut fRec476: F64 = (if ((fTemp1051).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1051} else {0.0});
-			let mut fTemp1052: F64 = self.fRec477[1] + fSlow184 * fTemp1050;
-			self.fRec477[0] = (if ((fTemp1052).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1052} else {0.0});
-			let mut fTemp1053: F64 = fTemp1051 / fTemp1037;
-			let mut fTemp1054: F64 = self.fRec479[1] + fSlow180 * fTemp1053;
-			let mut fRec478: F64 = (if ((fTemp1054).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1054} else {0.0});
-			let mut fTemp1055: F64 = self.fRec479[1] + fSlow184 * fTemp1053;
-			self.fRec479[0] = (if ((fTemp1055).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1055} else {0.0});
-			let mut fTemp1056: F64 = fRec475 + 1.4144271570014144 * fTemp1046 * fRec476 + fTemp1047 * fRec478;
-			let mut fRec480: F64 = (if ((fTemp1056).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1056} else {0.0});
-			let mut fTemp1057: F64 = 0.5 + fTemp1038;
-			let mut fTemp1058: F64 = (fTemp1056 - (fTemp1057 * self.fRec482[1] + self.fRec484[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1057 / fTemp1037))) / fTemp1037;
-			let mut fTemp1059: F64 = self.fRec482[1] + fSlow180 * fTemp1058;
-			let mut fRec481: F64 = (if ((fTemp1059).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1059} else {0.0});
-			let mut fTemp1060: F64 = self.fRec482[1] + fSlow184 * fTemp1058;
-			self.fRec482[0] = (if ((fTemp1060).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1060} else {0.0});
-			let mut fTemp1061: F64 = fTemp1059 / fTemp1037;
-			let mut fTemp1062: F64 = self.fRec484[1] + fSlow180 * fTemp1061;
-			let mut fRec483: F64 = (if ((fTemp1062).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1062} else {0.0});
-			let mut fTemp1063: F64 = self.fRec484[1] + fSlow184 * fTemp1061;
-			self.fRec484[0] = (if ((fTemp1063).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1063} else {0.0});
-			let mut fTemp1064: F64 = fRec480 + 0.5 * fTemp1046 * fRec481 + fTemp1047 * fRec483;
-			let mut fRec485: F64 = (if ((fTemp1064).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1064} else {0.0});
-			let mut fTemp1065: F64 = F64::powf(1e+01, fTemp1035);
-			let mut fTemp1066: F64 = F64::sqrt(fTemp1065);
-			let mut fTemp1067: F64 = fSlow134 / fTemp1066;
-			let mut fTemp1068: F64 = 2.0 + fTemp1067;
-			let mut fTemp1069: F64 = (fTemp1064 - (fTemp1068 * self.fRec487[1] + self.fRec489[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1068 / fTemp1066))) / fTemp1066;
-			let mut fTemp1070: F64 = self.fRec487[1] + fSlow134 * fTemp1069;
-			let mut fRec486: F64 = (if ((fTemp1070).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1070} else {0.0});
-			let mut fTemp1071: F64 = self.fRec487[1] + fSlow138 * fTemp1069;
-			self.fRec487[0] = (if ((fTemp1071).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1071} else {0.0});
-			let mut fTemp1072: F64 = fTemp1070 / fTemp1066;
-			let mut fTemp1073: F64 = self.fRec489[1] + fSlow134 * fTemp1072;
-			let mut fRec488: F64 = (if ((fTemp1073).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1073} else {0.0});
-			let mut fTemp1074: F64 = self.fRec489[1] + fSlow138 * fTemp1072;
-			self.fRec489[0] = (if ((fTemp1074).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1074} else {0.0});
-			let mut fTemp1075: F64 = -1.0 + fTemp1065;
-			let mut fTemp1076: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1065);
-			let mut fTemp1077: F64 = fRec485 + 2.0 * fTemp1075 * fRec486 + fTemp1076 * fRec488;
-			let mut fRec490: F64 = (if ((fTemp1077).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1077} else {0.0});
-			let mut fTemp1078: F64 = 1.4144271570014144 + fTemp1067;
-			let mut fTemp1079: F64 = (fTemp1077 - (fTemp1078 * self.fRec492[1] + self.fRec494[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1078 / fTemp1066))) / fTemp1066;
-			let mut fTemp1080: F64 = self.fRec492[1] + fSlow134 * fTemp1079;
-			let mut fRec491: F64 = (if ((fTemp1080).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1080} else {0.0});
-			let mut fTemp1081: F64 = self.fRec492[1] + fSlow138 * fTemp1079;
-			self.fRec492[0] = (if ((fTemp1081).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1081} else {0.0});
-			let mut fTemp1082: F64 = fTemp1080 / fTemp1066;
-			let mut fTemp1083: F64 = self.fRec494[1] + fSlow134 * fTemp1082;
-			let mut fRec493: F64 = (if ((fTemp1083).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1083} else {0.0});
-			let mut fTemp1084: F64 = self.fRec494[1] + fSlow138 * fTemp1082;
-			self.fRec494[0] = (if ((fTemp1084).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1084} else {0.0});
-			let mut fTemp1085: F64 = fRec490 + 1.4144271570014144 * fTemp1075 * fRec491 + fTemp1076 * fRec493;
-			let mut fRec495: F64 = (if ((fTemp1085).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1085} else {0.0});
-			let mut fTemp1086: F64 = 0.5 + fTemp1067;
-			let mut fTemp1087: F64 = (fTemp1085 - (fTemp1086 * self.fRec497[1] + self.fRec499[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1086 / fTemp1066))) / fTemp1066;
-			let mut fTemp1088: F64 = self.fRec497[1] + fSlow134 * fTemp1087;
-			let mut fRec496: F64 = (if ((fTemp1088).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1088} else {0.0});
-			let mut fTemp1089: F64 = self.fRec497[1] + fSlow138 * fTemp1087;
-			self.fRec497[0] = (if ((fTemp1089).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1089} else {0.0});
-			let mut fTemp1090: F64 = fTemp1088 / fTemp1066;
-			let mut fTemp1091: F64 = self.fRec499[1] + fSlow134 * fTemp1090;
-			let mut fRec498: F64 = (if ((fTemp1091).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1091} else {0.0});
-			let mut fTemp1092: F64 = self.fRec499[1] + fSlow138 * fTemp1090;
-			self.fRec499[0] = (if ((fTemp1092).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1092} else {0.0});
-			let mut fTemp1093: F64 = fRec495 + 0.5 * fTemp1075 * fRec496 + fTemp1076 * fRec498;
-			let mut fRec500: F64 = (if ((fTemp1093).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1093} else {0.0});
-			let mut fTemp1094: F64 = F64::min(self.fRec66[0], self.fRec89[0]);
-			let mut fTemp1095: F64 = 0.008333333333333333 * (self.fRec66[0] + fSlow378 * (fTemp1094 - self.fRec66[0]));
-			let mut fTemp1096: F64 = F64::powf(1e+01, -fTemp1095);
-			let mut fTemp1097: F64 = F64::sqrt(fTemp1096);
-			let mut fTemp1098: F64 = fSlow134 / fTemp1097;
-			let mut fTemp1099: F64 = 2.0 + fTemp1098;
-			let mut fTemp1100: F64 = (fTemp1093 - (fTemp1099 * self.fRec502[1] + self.fRec504[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1099 / fTemp1097))) / fTemp1097;
-			let mut fTemp1101: F64 = self.fRec502[1] + fSlow134 * fTemp1100;
-			let mut fRec501: F64 = (if ((fTemp1101).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1101} else {0.0});
-			let mut fTemp1102: F64 = self.fRec502[1] + fSlow138 * fTemp1100;
-			self.fRec502[0] = (if ((fTemp1102).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1102} else {0.0});
-			let mut fTemp1103: F64 = fTemp1101 / fTemp1097;
-			let mut fTemp1104: F64 = self.fRec504[1] + fSlow134 * fTemp1103;
-			let mut fRec503: F64 = (if ((fTemp1104).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1104} else {0.0});
-			let mut fTemp1105: F64 = self.fRec504[1] + fSlow138 * fTemp1103;
-			self.fRec504[0] = (if ((fTemp1105).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1105} else {0.0});
-			let mut fTemp1106: F64 = -1.0 + fTemp1096;
-			let mut fTemp1107: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1096);
-			let mut fTemp1108: F64 = fRec500 + 2.0 * fTemp1106 * fRec501 + fTemp1107 * fRec503;
-			let mut fRec505: F64 = (if ((fTemp1108).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1108} else {0.0});
-			let mut fTemp1109: F64 = 1.4144271570014144 + fTemp1098;
-			let mut fTemp1110: F64 = (fTemp1108 - (fTemp1109 * self.fRec507[1] + self.fRec509[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1109 / fTemp1097))) / fTemp1097;
-			let mut fTemp1111: F64 = self.fRec507[1] + fSlow134 * fTemp1110;
-			let mut fRec506: F64 = (if ((fTemp1111).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1111} else {0.0});
-			let mut fTemp1112: F64 = self.fRec507[1] + fSlow138 * fTemp1110;
-			self.fRec507[0] = (if ((fTemp1112).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1112} else {0.0});
-			let mut fTemp1113: F64 = fTemp1111 / fTemp1097;
-			let mut fTemp1114: F64 = self.fRec509[1] + fSlow134 * fTemp1113;
-			let mut fRec508: F64 = (if ((fTemp1114).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1114} else {0.0});
-			let mut fTemp1115: F64 = self.fRec509[1] + fSlow138 * fTemp1113;
-			self.fRec509[0] = (if ((fTemp1115).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1115} else {0.0});
-			let mut fTemp1116: F64 = fRec505 + 1.4144271570014144 * fTemp1106 * fRec506 + fTemp1107 * fRec508;
-			let mut fRec510: F64 = (if ((fTemp1116).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1116} else {0.0});
-			let mut fTemp1117: F64 = 0.5 + fTemp1098;
-			let mut fTemp1118: F64 = (fTemp1116 - (fTemp1117 * self.fRec512[1] + self.fRec514[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1117 / fTemp1097))) / fTemp1097;
-			let mut fTemp1119: F64 = self.fRec512[1] + fSlow134 * fTemp1118;
-			let mut fRec511: F64 = (if ((fTemp1119).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1119} else {0.0});
-			let mut fTemp1120: F64 = self.fRec512[1] + fSlow138 * fTemp1118;
-			self.fRec512[0] = (if ((fTemp1120).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1120} else {0.0});
-			let mut fTemp1121: F64 = fTemp1119 / fTemp1097;
-			let mut fTemp1122: F64 = self.fRec514[1] + fSlow134 * fTemp1121;
-			let mut fRec513: F64 = (if ((fTemp1122).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1122} else {0.0});
-			let mut fTemp1123: F64 = self.fRec514[1] + fSlow138 * fTemp1121;
-			self.fRec514[0] = (if ((fTemp1123).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1123} else {0.0});
-			let mut fTemp1124: F64 = fRec510 + 0.5 * fTemp1106 * fRec511 + fTemp1107 * fRec513;
-			let mut fRec515: F64 = (if ((fTemp1124).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1124} else {0.0});
-			let mut fTemp1125: F64 = F64::powf(1e+01, fTemp1095);
-			let mut fTemp1126: F64 = F64::sqrt(fTemp1125);
-			let mut fTemp1127: F64 = fSlow87 / fTemp1126;
-			let mut fTemp1128: F64 = 2.0 + fTemp1127;
-			let mut fTemp1129: F64 = (fTemp1124 - (fTemp1128 * self.fRec517[1] + self.fRec519[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1128 / fTemp1126))) / fTemp1126;
-			let mut fTemp1130: F64 = self.fRec517[1] + fSlow87 * fTemp1129;
-			let mut fRec516: F64 = (if ((fTemp1130).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1130} else {0.0});
-			let mut fTemp1131: F64 = self.fRec517[1] + fSlow91 * fTemp1129;
-			self.fRec517[0] = (if ((fTemp1131).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1131} else {0.0});
-			let mut fTemp1132: F64 = fTemp1130 / fTemp1126;
-			let mut fTemp1133: F64 = self.fRec519[1] + fSlow87 * fTemp1132;
-			let mut fRec518: F64 = (if ((fTemp1133).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1133} else {0.0});
-			let mut fTemp1134: F64 = self.fRec519[1] + fSlow91 * fTemp1132;
-			self.fRec519[0] = (if ((fTemp1134).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1134} else {0.0});
-			let mut fTemp1135: F64 = -1.0 + fTemp1125;
-			let mut fTemp1136: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1125);
-			let mut fTemp1137: F64 = fRec515 + 2.0 * fTemp1135 * fRec516 + fTemp1136 * fRec518;
-			let mut fRec520: F64 = (if ((fTemp1137).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1137} else {0.0});
-			let mut fTemp1138: F64 = 1.4144271570014144 + fTemp1127;
-			let mut fTemp1139: F64 = (fTemp1137 - (fTemp1138 * self.fRec522[1] + self.fRec524[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1138 / fTemp1126))) / fTemp1126;
-			let mut fTemp1140: F64 = self.fRec522[1] + fSlow87 * fTemp1139;
-			let mut fRec521: F64 = (if ((fTemp1140).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1140} else {0.0});
-			let mut fTemp1141: F64 = self.fRec522[1] + fSlow91 * fTemp1139;
-			self.fRec522[0] = (if ((fTemp1141).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1141} else {0.0});
-			let mut fTemp1142: F64 = fTemp1140 / fTemp1126;
-			let mut fTemp1143: F64 = self.fRec524[1] + fSlow87 * fTemp1142;
-			let mut fRec523: F64 = (if ((fTemp1143).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1143} else {0.0});
-			let mut fTemp1144: F64 = self.fRec524[1] + fSlow91 * fTemp1142;
-			self.fRec524[0] = (if ((fTemp1144).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1144} else {0.0});
-			let mut fTemp1145: F64 = fRec520 + 1.4144271570014144 * fTemp1135 * fRec521 + fTemp1136 * fRec523;
-			let mut fRec525: F64 = (if ((fTemp1145).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1145} else {0.0});
-			let mut fTemp1146: F64 = 0.5 + fTemp1127;
-			let mut fTemp1147: F64 = (fTemp1145 - (fTemp1146 * self.fRec527[1] + self.fRec529[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1146 / fTemp1126))) / fTemp1126;
-			let mut fTemp1148: F64 = self.fRec527[1] + fSlow87 * fTemp1147;
-			let mut fRec526: F64 = (if ((fTemp1148).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1148} else {0.0});
-			let mut fTemp1149: F64 = self.fRec527[1] + fSlow91 * fTemp1147;
-			self.fRec527[0] = (if ((fTemp1149).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1149} else {0.0});
-			let mut fTemp1150: F64 = fTemp1148 / fTemp1126;
-			let mut fTemp1151: F64 = self.fRec529[1] + fSlow87 * fTemp1150;
-			let mut fRec528: F64 = (if ((fTemp1151).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1151} else {0.0});
-			let mut fTemp1152: F64 = self.fRec529[1] + fSlow91 * fTemp1150;
-			self.fRec529[0] = (if ((fTemp1152).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1152} else {0.0});
-			let mut fTemp1153: F64 = fRec525 + 0.5 * fTemp1135 * fRec526 + fTemp1136 * fRec528;
-			let mut fRec530: F64 = (if ((fTemp1153).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1153} else {0.0});
-			let mut fTemp1154: F64 = F64::min(self.fRec26[0], self.fRec43[0]);
-			let mut fTemp1155: F64 = F64::powf(1e+01, 0.008333333333333333 * (self.fRec26[0] + fSlow379 * (fTemp1154 - self.fRec26[0])));
-			let mut fTemp1156: F64 = F64::sqrt(fTemp1155);
-			let mut fTemp1157: F64 = fSlow87 * fTemp1156;
-			let mut fTemp1158: F64 = 2.0 + fTemp1157;
-			let mut fTemp1159: F64 = fTemp1156 * (fTemp1153 - (fTemp1158 * self.fRec532[1] + self.fRec534[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1156 * fTemp1158));
-			let mut fTemp1160: F64 = self.fRec532[1] + fSlow87 * fTemp1159;
-			let mut fRec531: F64 = (if ((fTemp1160).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1160} else {0.0});
-			let mut fTemp1161: F64 = self.fRec532[1] + fSlow91 * fTemp1159;
-			self.fRec532[0] = (if ((fTemp1161).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1161} else {0.0});
-			let mut fTemp1162: F64 = fTemp1156 * fTemp1160;
-			let mut fTemp1163: F64 = self.fRec534[1] + fSlow87 * fTemp1162;
-			let mut fRec533: F64 = (if ((fTemp1163).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1163} else {0.0});
-			let mut fTemp1164: F64 = self.fRec534[1] + fSlow91 * fTemp1162;
-			self.fRec534[0] = (if ((fTemp1164).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1164} else {0.0});
-			let mut fTemp1165: F64 = 1.0 - fTemp1155;
-			let mut fTemp1166: F64 = 1.0 - MasterMe_faustpower2_f(fTemp1155);
-			let mut fTemp1167: F64 = fTemp1155 * (fTemp1155 * fRec530 + 2.0 * fTemp1165 * fRec531) + fTemp1166 * fRec533;
-			let mut fRec535: F64 = (if ((fTemp1167).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1167} else {0.0});
-			let mut fTemp1168: F64 = 1.4144271570014144 + fTemp1157;
-			let mut fTemp1169: F64 = fTemp1156 * (fTemp1167 - (fTemp1168 * self.fRec537[1] + self.fRec539[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1156 * fTemp1168));
-			let mut fTemp1170: F64 = self.fRec537[1] + fSlow87 * fTemp1169;
-			let mut fRec536: F64 = (if ((fTemp1170).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1170} else {0.0});
-			let mut fTemp1171: F64 = self.fRec537[1] + fSlow91 * fTemp1169;
-			self.fRec537[0] = (if ((fTemp1171).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1171} else {0.0});
-			let mut fTemp1172: F64 = fTemp1156 * fTemp1170;
-			let mut fTemp1173: F64 = self.fRec539[1] + fSlow87 * fTemp1172;
-			let mut fRec538: F64 = (if ((fTemp1173).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1173} else {0.0});
-			let mut fTemp1174: F64 = self.fRec539[1] + fSlow91 * fTemp1172;
-			self.fRec539[0] = (if ((fTemp1174).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1174} else {0.0});
-			let mut fTemp1175: F64 = fTemp1155 * (fTemp1155 * fRec535 + 1.4144271570014144 * fTemp1165 * fRec536) + fTemp1166 * fRec538;
-			let mut fRec540: F64 = (if ((fTemp1175).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1175} else {0.0});
-			let mut fTemp1176: F64 = 0.5 + fTemp1157;
-			let mut fTemp1177: F64 = fTemp1156 * (fTemp1175 - (fTemp1176 * self.fRec542[1] + self.fRec544[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1156 * fTemp1176));
-			let mut fTemp1178: F64 = self.fRec542[1] + fSlow87 * fTemp1177;
-			let mut fRec541: F64 = (if ((fTemp1178).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1178} else {0.0});
-			let mut fTemp1179: F64 = self.fRec542[1] + fSlow91 * fTemp1177;
-			self.fRec542[0] = (if ((fTemp1179).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1179} else {0.0});
-			let mut fTemp1180: F64 = fTemp1156 * fTemp1178;
-			let mut fTemp1181: F64 = self.fRec544[1] + fSlow87 * fTemp1180;
-			let mut fRec543: F64 = (if ((fTemp1181).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1181} else {0.0});
-			let mut fTemp1182: F64 = self.fRec544[1] + fSlow91 * fTemp1180;
-			self.fRec544[0] = (if ((fTemp1182).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1182} else {0.0});
-			let mut fTemp1183: F64 = F64::powf(1e+01, 0.008333333333333333 * (self.fRec335[0] + fSlow371 * (fTemp764 - self.fRec335[0])));
-			let mut fTemp1184: F64 = F64::sqrt(fTemp1183);
-			let mut fTemp1185: F64 = fSlow339 / fTemp1184;
-			let mut fTemp1186: F64 = 2.0 + fTemp1185;
-			let mut fTemp1187: F64 = (fTemp248 - (fTemp1186 * self.fRec546[1] + self.fRec548[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1186 / fTemp1184))) / fTemp1184;
-			let mut fTemp1188: F64 = self.fRec546[1] + fSlow339 * fTemp1187;
-			let mut fRec545: F64 = (if ((fTemp1188).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1188} else {0.0});
-			let mut fTemp1189: F64 = self.fRec546[1] + fSlow343 * fTemp1187;
-			self.fRec546[0] = (if ((fTemp1189).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1189} else {0.0});
-			let mut fTemp1190: F64 = fTemp1188 / fTemp1184;
-			let mut fTemp1191: F64 = self.fRec548[1] + fSlow339 * fTemp1190;
-			let mut fRec547: F64 = (if ((fTemp1191).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1191} else {0.0});
-			let mut fTemp1192: F64 = self.fRec548[1] + fSlow343 * fTemp1190;
-			self.fRec548[0] = (if ((fTemp1192).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1192} else {0.0});
-			let mut fTemp1193: F64 = -1.0 + fTemp1183;
-			let mut fTemp1194: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1183);
-			let mut fTemp1195: F64 = fRec27 + 2.0 * fTemp1193 * fRec545 + fTemp1194 * fRec547;
-			let mut fRec549: F64 = (if ((fTemp1195).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1195} else {0.0});
-			let mut fTemp1196: F64 = 1.4144271570014144 + fTemp1185;
-			let mut fTemp1197: F64 = (fTemp1195 - (fTemp1196 * self.fRec551[1] + self.fRec553[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1196 / fTemp1184))) / fTemp1184;
-			let mut fTemp1198: F64 = self.fRec551[1] + fSlow339 * fTemp1197;
-			let mut fRec550: F64 = (if ((fTemp1198).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1198} else {0.0});
-			let mut fTemp1199: F64 = self.fRec551[1] + fSlow343 * fTemp1197;
-			self.fRec551[0] = (if ((fTemp1199).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1199} else {0.0});
-			let mut fTemp1200: F64 = fTemp1198 / fTemp1184;
-			let mut fTemp1201: F64 = self.fRec553[1] + fSlow339 * fTemp1200;
-			let mut fRec552: F64 = (if ((fTemp1201).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1201} else {0.0});
-			let mut fTemp1202: F64 = self.fRec553[1] + fSlow343 * fTemp1200;
-			self.fRec553[0] = (if ((fTemp1202).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1202} else {0.0});
-			let mut fTemp1203: F64 = fRec549 + 1.4144271570014144 * fTemp1193 * fRec550 + fTemp1194 * fRec552;
-			let mut fRec554: F64 = (if ((fTemp1203).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1203} else {0.0});
-			let mut fTemp1204: F64 = 0.5 + fTemp1185;
-			let mut fTemp1205: F64 = (fTemp1203 - (fTemp1204 * self.fRec556[1] + self.fRec558[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1204 / fTemp1184))) / fTemp1184;
-			let mut fTemp1206: F64 = self.fRec556[1] + fSlow339 * fTemp1205;
-			let mut fRec555: F64 = (if ((fTemp1206).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1206} else {0.0});
-			let mut fTemp1207: F64 = self.fRec556[1] + fSlow343 * fTemp1205;
-			self.fRec556[0] = (if ((fTemp1207).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1207} else {0.0});
-			let mut fTemp1208: F64 = fTemp1206 / fTemp1184;
-			let mut fTemp1209: F64 = self.fRec558[1] + fSlow339 * fTemp1208;
-			let mut fRec557: F64 = (if ((fTemp1209).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1209} else {0.0});
-			let mut fTemp1210: F64 = self.fRec558[1] + fSlow343 * fTemp1208;
-			self.fRec558[0] = (if ((fTemp1210).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1210} else {0.0});
-			let mut fTemp1211: F64 = fRec554 + 0.5 * fTemp1193 * fRec555 + fTemp1194 * fRec557;
-			let mut fRec559: F64 = (if ((fTemp1211).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1211} else {0.0});
-			let mut fTemp1212: F64 = 0.008333333333333333 * (self.fRec319[0] + fSlow373 * (fTemp794 - self.fRec319[0]));
-			let mut fTemp1213: F64 = F64::powf(1e+01, -fTemp1212);
-			let mut fTemp1214: F64 = F64::sqrt(fTemp1213);
-			let mut fTemp1215: F64 = fSlow339 / fTemp1214;
-			let mut fTemp1216: F64 = 2.0 + fTemp1215;
-			let mut fTemp1217: F64 = (fTemp1211 - (fTemp1216 * self.fRec561[1] + self.fRec563[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1216 / fTemp1214))) / fTemp1214;
-			let mut fTemp1218: F64 = self.fRec561[1] + fSlow339 * fTemp1217;
-			let mut fRec560: F64 = (if ((fTemp1218).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1218} else {0.0});
-			let mut fTemp1219: F64 = self.fRec561[1] + fSlow343 * fTemp1217;
-			self.fRec561[0] = (if ((fTemp1219).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1219} else {0.0});
-			let mut fTemp1220: F64 = fTemp1218 / fTemp1214;
-			let mut fTemp1221: F64 = self.fRec563[1] + fSlow339 * fTemp1220;
-			let mut fRec562: F64 = (if ((fTemp1221).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1221} else {0.0});
-			let mut fTemp1222: F64 = self.fRec563[1] + fSlow343 * fTemp1220;
-			self.fRec563[0] = (if ((fTemp1222).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1222} else {0.0});
-			let mut fTemp1223: F64 = -1.0 + fTemp1213;
-			let mut fTemp1224: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1213);
-			let mut fTemp1225: F64 = fRec559 + 2.0 * fTemp1223 * fRec560 + fTemp1224 * fRec562;
-			let mut fRec564: F64 = (if ((fTemp1225).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1225} else {0.0});
-			let mut fTemp1226: F64 = 1.4144271570014144 + fTemp1215;
-			let mut fTemp1227: F64 = (fTemp1225 - (fTemp1226 * self.fRec566[1] + self.fRec568[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1226 / fTemp1214))) / fTemp1214;
-			let mut fTemp1228: F64 = self.fRec566[1] + fSlow339 * fTemp1227;
-			let mut fRec565: F64 = (if ((fTemp1228).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1228} else {0.0});
-			let mut fTemp1229: F64 = self.fRec566[1] + fSlow343 * fTemp1227;
-			self.fRec566[0] = (if ((fTemp1229).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1229} else {0.0});
-			let mut fTemp1230: F64 = fTemp1228 / fTemp1214;
-			let mut fTemp1231: F64 = self.fRec568[1] + fSlow339 * fTemp1230;
-			let mut fRec567: F64 = (if ((fTemp1231).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1231} else {0.0});
-			let mut fTemp1232: F64 = self.fRec568[1] + fSlow343 * fTemp1230;
-			self.fRec568[0] = (if ((fTemp1232).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1232} else {0.0});
-			let mut fTemp1233: F64 = fRec564 + 1.4144271570014144 * fTemp1223 * fRec565 + fTemp1224 * fRec567;
-			let mut fRec569: F64 = (if ((fTemp1233).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1233} else {0.0});
-			let mut fTemp1234: F64 = 0.5 + fTemp1215;
-			let mut fTemp1235: F64 = (fTemp1233 - (fTemp1234 * self.fRec571[1] + self.fRec573[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1234 / fTemp1214))) / fTemp1214;
-			let mut fTemp1236: F64 = self.fRec571[1] + fSlow339 * fTemp1235;
-			let mut fRec570: F64 = (if ((fTemp1236).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1236} else {0.0});
-			let mut fTemp1237: F64 = self.fRec571[1] + fSlow343 * fTemp1235;
-			self.fRec571[0] = (if ((fTemp1237).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1237} else {0.0});
-			let mut fTemp1238: F64 = fTemp1236 / fTemp1214;
-			let mut fTemp1239: F64 = self.fRec573[1] + fSlow339 * fTemp1238;
-			let mut fRec572: F64 = (if ((fTemp1239).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1239} else {0.0});
-			let mut fTemp1240: F64 = self.fRec573[1] + fSlow343 * fTemp1238;
-			self.fRec573[0] = (if ((fTemp1240).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1240} else {0.0});
-			let mut fTemp1241: F64 = fRec569 + 0.5 * fTemp1223 * fRec570 + fTemp1224 * fRec572;
-			let mut fRec574: F64 = (if ((fTemp1241).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1241} else {0.0});
-			let mut fTemp1242: F64 = F64::powf(1e+01, fTemp1212);
-			let mut fTemp1243: F64 = F64::sqrt(fTemp1242);
-			let mut fTemp1244: F64 = fSlow300 / fTemp1243;
-			let mut fTemp1245: F64 = 2.0 + fTemp1244;
-			let mut fTemp1246: F64 = (fTemp1241 - (fTemp1245 * self.fRec576[1] + self.fRec578[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1245 / fTemp1243))) / fTemp1243;
-			let mut fTemp1247: F64 = self.fRec576[1] + fSlow300 * fTemp1246;
-			let mut fRec575: F64 = (if ((fTemp1247).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1247} else {0.0});
-			let mut fTemp1248: F64 = self.fRec576[1] + fSlow304 * fTemp1246;
-			self.fRec576[0] = (if ((fTemp1248).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1248} else {0.0});
-			let mut fTemp1249: F64 = fTemp1247 / fTemp1243;
-			let mut fTemp1250: F64 = self.fRec578[1] + fSlow300 * fTemp1249;
-			let mut fRec577: F64 = (if ((fTemp1250).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1250} else {0.0});
-			let mut fTemp1251: F64 = self.fRec578[1] + fSlow304 * fTemp1249;
-			self.fRec578[0] = (if ((fTemp1251).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1251} else {0.0});
-			let mut fTemp1252: F64 = -1.0 + fTemp1242;
-			let mut fTemp1253: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1242);
-			let mut fTemp1254: F64 = fRec574 + 2.0 * fTemp1252 * fRec575 + fTemp1253 * fRec577;
-			let mut fRec579: F64 = (if ((fTemp1254).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1254} else {0.0});
-			let mut fTemp1255: F64 = 1.4144271570014144 + fTemp1244;
-			let mut fTemp1256: F64 = (fTemp1254 - (fTemp1255 * self.fRec581[1] + self.fRec583[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1255 / fTemp1243))) / fTemp1243;
-			let mut fTemp1257: F64 = self.fRec581[1] + fSlow300 * fTemp1256;
-			let mut fRec580: F64 = (if ((fTemp1257).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1257} else {0.0});
-			let mut fTemp1258: F64 = self.fRec581[1] + fSlow304 * fTemp1256;
-			self.fRec581[0] = (if ((fTemp1258).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1258} else {0.0});
-			let mut fTemp1259: F64 = fTemp1257 / fTemp1243;
-			let mut fTemp1260: F64 = self.fRec583[1] + fSlow300 * fTemp1259;
-			let mut fRec582: F64 = (if ((fTemp1260).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1260} else {0.0});
-			let mut fTemp1261: F64 = self.fRec583[1] + fSlow304 * fTemp1259;
-			self.fRec583[0] = (if ((fTemp1261).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1261} else {0.0});
-			let mut fTemp1262: F64 = fRec579 + 1.4144271570014144 * fTemp1252 * fRec580 + fTemp1253 * fRec582;
-			let mut fRec584: F64 = (if ((fTemp1262).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1262} else {0.0});
-			let mut fTemp1263: F64 = 0.5 + fTemp1244;
-			let mut fTemp1264: F64 = (fTemp1262 - (fTemp1263 * self.fRec586[1] + self.fRec588[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1263 / fTemp1243))) / fTemp1243;
-			let mut fTemp1265: F64 = self.fRec586[1] + fSlow300 * fTemp1264;
-			let mut fRec585: F64 = (if ((fTemp1265).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1265} else {0.0});
-			let mut fTemp1266: F64 = self.fRec586[1] + fSlow304 * fTemp1264;
-			self.fRec586[0] = (if ((fTemp1266).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1266} else {0.0});
-			let mut fTemp1267: F64 = fTemp1265 / fTemp1243;
-			let mut fTemp1268: F64 = self.fRec588[1] + fSlow300 * fTemp1267;
-			let mut fRec587: F64 = (if ((fTemp1268).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1268} else {0.0});
-			let mut fTemp1269: F64 = self.fRec588[1] + fSlow304 * fTemp1267;
-			self.fRec588[0] = (if ((fTemp1269).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1269} else {0.0});
-			let mut fTemp1270: F64 = fRec584 + 0.5 * fTemp1252 * fRec585 + fTemp1253 * fRec587;
-			let mut fRec589: F64 = (if ((fTemp1270).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1270} else {0.0});
-			let mut fTemp1271: F64 = 0.008333333333333333 * (self.fRec273[0] + fSlow374 * (fTemp854 - self.fRec273[0]));
-			let mut fTemp1272: F64 = F64::powf(1e+01, -fTemp1271);
-			let mut fTemp1273: F64 = F64::sqrt(fTemp1272);
-			let mut fTemp1274: F64 = fSlow300 / fTemp1273;
-			let mut fTemp1275: F64 = 2.0 + fTemp1274;
-			let mut fTemp1276: F64 = (fTemp1270 - (fTemp1275 * self.fRec591[1] + self.fRec593[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1275 / fTemp1273))) / fTemp1273;
-			let mut fTemp1277: F64 = self.fRec591[1] + fSlow300 * fTemp1276;
-			let mut fRec590: F64 = (if ((fTemp1277).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1277} else {0.0});
-			let mut fTemp1278: F64 = self.fRec591[1] + fSlow304 * fTemp1276;
-			self.fRec591[0] = (if ((fTemp1278).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1278} else {0.0});
-			let mut fTemp1279: F64 = fTemp1277 / fTemp1273;
-			let mut fTemp1280: F64 = self.fRec593[1] + fSlow300 * fTemp1279;
-			let mut fRec592: F64 = (if ((fTemp1280).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1280} else {0.0});
-			let mut fTemp1281: F64 = self.fRec593[1] + fSlow304 * fTemp1279;
-			self.fRec593[0] = (if ((fTemp1281).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1281} else {0.0});
-			let mut fTemp1282: F64 = -1.0 + fTemp1272;
-			let mut fTemp1283: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1272);
-			let mut fTemp1284: F64 = fRec589 + 2.0 * fTemp1282 * fRec590 + fTemp1283 * fRec592;
-			let mut fRec594: F64 = (if ((fTemp1284).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1284} else {0.0});
-			let mut fTemp1285: F64 = 1.4144271570014144 + fTemp1274;
-			let mut fTemp1286: F64 = (fTemp1284 - (fTemp1285 * self.fRec596[1] + self.fRec598[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1285 / fTemp1273))) / fTemp1273;
-			let mut fTemp1287: F64 = self.fRec596[1] + fSlow300 * fTemp1286;
-			let mut fRec595: F64 = (if ((fTemp1287).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1287} else {0.0});
-			let mut fTemp1288: F64 = self.fRec596[1] + fSlow304 * fTemp1286;
-			self.fRec596[0] = (if ((fTemp1288).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1288} else {0.0});
-			let mut fTemp1289: F64 = fTemp1287 / fTemp1273;
-			let mut fTemp1290: F64 = self.fRec598[1] + fSlow300 * fTemp1289;
-			let mut fRec597: F64 = (if ((fTemp1290).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1290} else {0.0});
-			let mut fTemp1291: F64 = self.fRec598[1] + fSlow304 * fTemp1289;
-			self.fRec598[0] = (if ((fTemp1291).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1291} else {0.0});
-			let mut fTemp1292: F64 = fRec594 + 1.4144271570014144 * fTemp1282 * fRec595 + fTemp1283 * fRec597;
-			let mut fRec599: F64 = (if ((fTemp1292).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1292} else {0.0});
-			let mut fTemp1293: F64 = 0.5 + fTemp1274;
-			let mut fTemp1294: F64 = (fTemp1292 - (fTemp1293 * self.fRec601[1] + self.fRec603[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1293 / fTemp1273))) / fTemp1273;
-			let mut fTemp1295: F64 = self.fRec601[1] + fSlow300 * fTemp1294;
-			let mut fRec600: F64 = (if ((fTemp1295).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1295} else {0.0});
-			let mut fTemp1296: F64 = self.fRec601[1] + fSlow304 * fTemp1294;
-			self.fRec601[0] = (if ((fTemp1296).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1296} else {0.0});
-			let mut fTemp1297: F64 = fTemp1295 / fTemp1273;
-			let mut fTemp1298: F64 = self.fRec603[1] + fSlow300 * fTemp1297;
-			let mut fRec602: F64 = (if ((fTemp1298).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1298} else {0.0});
-			let mut fTemp1299: F64 = self.fRec603[1] + fSlow304 * fTemp1297;
-			self.fRec603[0] = (if ((fTemp1299).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1299} else {0.0});
-			let mut fTemp1300: F64 = fRec599 + 0.5 * fTemp1282 * fRec600 + fTemp1283 * fRec602;
-			let mut fRec604: F64 = (if ((fTemp1300).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1300} else {0.0});
-			let mut fTemp1301: F64 = F64::powf(1e+01, fTemp1271);
-			let mut fTemp1302: F64 = F64::sqrt(fTemp1301);
-			let mut fTemp1303: F64 = fSlow260 / fTemp1302;
-			let mut fTemp1304: F64 = 2.0 + fTemp1303;
-			let mut fTemp1305: F64 = (fTemp1300 - (fTemp1304 * self.fRec606[1] + self.fRec608[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1304 / fTemp1302))) / fTemp1302;
-			let mut fTemp1306: F64 = self.fRec606[1] + fSlow260 * fTemp1305;
-			let mut fRec605: F64 = (if ((fTemp1306).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1306} else {0.0});
-			let mut fTemp1307: F64 = self.fRec606[1] + fSlow264 * fTemp1305;
-			self.fRec606[0] = (if ((fTemp1307).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1307} else {0.0});
-			let mut fTemp1308: F64 = fTemp1306 / fTemp1302;
-			let mut fTemp1309: F64 = self.fRec608[1] + fSlow260 * fTemp1308;
-			let mut fRec607: F64 = (if ((fTemp1309).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1309} else {0.0});
-			let mut fTemp1310: F64 = self.fRec608[1] + fSlow264 * fTemp1308;
-			self.fRec608[0] = (if ((fTemp1310).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1310} else {0.0});
-			let mut fTemp1311: F64 = -1.0 + fTemp1301;
-			let mut fTemp1312: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1301);
-			let mut fTemp1313: F64 = fRec604 + 2.0 * fTemp1311 * fRec605 + fTemp1312 * fRec607;
-			let mut fRec609: F64 = (if ((fTemp1313).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1313} else {0.0});
-			let mut fTemp1314: F64 = 1.4144271570014144 + fTemp1303;
-			let mut fTemp1315: F64 = (fTemp1313 - (fTemp1314 * self.fRec611[1] + self.fRec613[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1314 / fTemp1302))) / fTemp1302;
-			let mut fTemp1316: F64 = self.fRec611[1] + fSlow260 * fTemp1315;
-			let mut fRec610: F64 = (if ((fTemp1316).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1316} else {0.0});
-			let mut fTemp1317: F64 = self.fRec611[1] + fSlow264 * fTemp1315;
-			self.fRec611[0] = (if ((fTemp1317).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1317} else {0.0});
-			let mut fTemp1318: F64 = fTemp1316 / fTemp1302;
-			let mut fTemp1319: F64 = self.fRec613[1] + fSlow260 * fTemp1318;
-			let mut fRec612: F64 = (if ((fTemp1319).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1319} else {0.0});
-			let mut fTemp1320: F64 = self.fRec613[1] + fSlow264 * fTemp1318;
-			self.fRec613[0] = (if ((fTemp1320).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1320} else {0.0});
-			let mut fTemp1321: F64 = fRec609 + 1.4144271570014144 * fTemp1311 * fRec610 + fTemp1312 * fRec612;
-			let mut fRec614: F64 = (if ((fTemp1321).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1321} else {0.0});
-			let mut fTemp1322: F64 = 0.5 + fTemp1303;
-			let mut fTemp1323: F64 = (fTemp1321 - (fTemp1322 * self.fRec616[1] + self.fRec618[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1322 / fTemp1302))) / fTemp1302;
-			let mut fTemp1324: F64 = self.fRec616[1] + fSlow260 * fTemp1323;
-			let mut fRec615: F64 = (if ((fTemp1324).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1324} else {0.0});
-			let mut fTemp1325: F64 = self.fRec616[1] + fSlow264 * fTemp1323;
-			self.fRec616[0] = (if ((fTemp1325).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1325} else {0.0});
-			let mut fTemp1326: F64 = fTemp1324 / fTemp1302;
-			let mut fTemp1327: F64 = self.fRec618[1] + fSlow260 * fTemp1326;
-			let mut fRec617: F64 = (if ((fTemp1327).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1327} else {0.0});
-			let mut fTemp1328: F64 = self.fRec618[1] + fSlow264 * fTemp1326;
-			self.fRec618[0] = (if ((fTemp1328).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1328} else {0.0});
-			let mut fTemp1329: F64 = fRec614 + 0.5 * fTemp1311 * fRec615 + fTemp1312 * fRec617;
-			let mut fRec619: F64 = (if ((fTemp1329).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1329} else {0.0});
-			let mut fTemp1330: F64 = 0.008333333333333333 * (self.fRec227[0] + fSlow375 * (fTemp914 - self.fRec227[0]));
-			let mut fTemp1331: F64 = F64::powf(1e+01, -fTemp1330);
-			let mut fTemp1332: F64 = F64::sqrt(fTemp1331);
-			let mut fTemp1333: F64 = fSlow260 / fTemp1332;
-			let mut fTemp1334: F64 = 2.0 + fTemp1333;
-			let mut fTemp1335: F64 = (fTemp1329 - (fTemp1334 * self.fRec621[1] + self.fRec623[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1334 / fTemp1332))) / fTemp1332;
-			let mut fTemp1336: F64 = self.fRec621[1] + fSlow260 * fTemp1335;
-			let mut fRec620: F64 = (if ((fTemp1336).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1336} else {0.0});
-			let mut fTemp1337: F64 = self.fRec621[1] + fSlow264 * fTemp1335;
-			self.fRec621[0] = (if ((fTemp1337).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1337} else {0.0});
-			let mut fTemp1338: F64 = fTemp1336 / fTemp1332;
-			let mut fTemp1339: F64 = self.fRec623[1] + fSlow260 * fTemp1338;
-			let mut fRec622: F64 = (if ((fTemp1339).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1339} else {0.0});
-			let mut fTemp1340: F64 = self.fRec623[1] + fSlow264 * fTemp1338;
-			self.fRec623[0] = (if ((fTemp1340).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1340} else {0.0});
-			let mut fTemp1341: F64 = -1.0 + fTemp1331;
-			let mut fTemp1342: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1331);
-			let mut fTemp1343: F64 = fRec619 + 2.0 * fTemp1341 * fRec620 + fTemp1342 * fRec622;
-			let mut fRec624: F64 = (if ((fTemp1343).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1343} else {0.0});
-			let mut fTemp1344: F64 = 1.4144271570014144 + fTemp1333;
-			let mut fTemp1345: F64 = (fTemp1343 - (fTemp1344 * self.fRec626[1] + self.fRec628[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1344 / fTemp1332))) / fTemp1332;
-			let mut fTemp1346: F64 = self.fRec626[1] + fSlow260 * fTemp1345;
-			let mut fRec625: F64 = (if ((fTemp1346).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1346} else {0.0});
-			let mut fTemp1347: F64 = self.fRec626[1] + fSlow264 * fTemp1345;
-			self.fRec626[0] = (if ((fTemp1347).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1347} else {0.0});
-			let mut fTemp1348: F64 = fTemp1346 / fTemp1332;
-			let mut fTemp1349: F64 = self.fRec628[1] + fSlow260 * fTemp1348;
-			let mut fRec627: F64 = (if ((fTemp1349).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1349} else {0.0});
-			let mut fTemp1350: F64 = self.fRec628[1] + fSlow264 * fTemp1348;
-			self.fRec628[0] = (if ((fTemp1350).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1350} else {0.0});
-			let mut fTemp1351: F64 = fRec624 + 1.4144271570014144 * fTemp1341 * fRec625 + fTemp1342 * fRec627;
-			let mut fRec629: F64 = (if ((fTemp1351).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1351} else {0.0});
-			let mut fTemp1352: F64 = 0.5 + fTemp1333;
-			let mut fTemp1353: F64 = (fTemp1351 - (fTemp1352 * self.fRec631[1] + self.fRec633[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1352 / fTemp1332))) / fTemp1332;
-			let mut fTemp1354: F64 = self.fRec631[1] + fSlow260 * fTemp1353;
-			let mut fRec630: F64 = (if ((fTemp1354).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1354} else {0.0});
-			let mut fTemp1355: F64 = self.fRec631[1] + fSlow264 * fTemp1353;
-			self.fRec631[0] = (if ((fTemp1355).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1355} else {0.0});
-			let mut fTemp1356: F64 = fTemp1354 / fTemp1332;
-			let mut fTemp1357: F64 = self.fRec633[1] + fSlow260 * fTemp1356;
-			let mut fRec632: F64 = (if ((fTemp1357).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1357} else {0.0});
-			let mut fTemp1358: F64 = self.fRec633[1] + fSlow264 * fTemp1356;
-			self.fRec633[0] = (if ((fTemp1358).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1358} else {0.0});
-			let mut fTemp1359: F64 = fRec629 + 0.5 * fTemp1341 * fRec630 + fTemp1342 * fRec632;
-			let mut fRec634: F64 = (if ((fTemp1359).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1359} else {0.0});
-			let mut fTemp1360: F64 = F64::powf(1e+01, fTemp1330);
-			let mut fTemp1361: F64 = F64::sqrt(fTemp1360);
-			let mut fTemp1362: F64 = fSlow220 / fTemp1361;
-			let mut fTemp1363: F64 = 2.0 + fTemp1362;
-			let mut fTemp1364: F64 = (fTemp1359 - (fTemp1363 * self.fRec636[1] + self.fRec638[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1363 / fTemp1361))) / fTemp1361;
-			let mut fTemp1365: F64 = self.fRec636[1] + fSlow220 * fTemp1364;
-			let mut fRec635: F64 = (if ((fTemp1365).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1365} else {0.0});
-			let mut fTemp1366: F64 = self.fRec636[1] + fSlow224 * fTemp1364;
-			self.fRec636[0] = (if ((fTemp1366).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1366} else {0.0});
-			let mut fTemp1367: F64 = fTemp1365 / fTemp1361;
-			let mut fTemp1368: F64 = self.fRec638[1] + fSlow220 * fTemp1367;
-			let mut fRec637: F64 = (if ((fTemp1368).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1368} else {0.0});
-			let mut fTemp1369: F64 = self.fRec638[1] + fSlow224 * fTemp1367;
-			self.fRec638[0] = (if ((fTemp1369).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1369} else {0.0});
-			let mut fTemp1370: F64 = -1.0 + fTemp1360;
-			let mut fTemp1371: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1360);
-			let mut fTemp1372: F64 = fRec634 + 2.0 * fTemp1370 * fRec635 + fTemp1371 * fRec637;
-			let mut fRec639: F64 = (if ((fTemp1372).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1372} else {0.0});
-			let mut fTemp1373: F64 = 1.4144271570014144 + fTemp1362;
-			let mut fTemp1374: F64 = (fTemp1372 - (fTemp1373 * self.fRec641[1] + self.fRec643[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1373 / fTemp1361))) / fTemp1361;
-			let mut fTemp1375: F64 = self.fRec641[1] + fSlow220 * fTemp1374;
-			let mut fRec640: F64 = (if ((fTemp1375).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1375} else {0.0});
-			let mut fTemp1376: F64 = self.fRec641[1] + fSlow224 * fTemp1374;
-			self.fRec641[0] = (if ((fTemp1376).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1376} else {0.0});
-			let mut fTemp1377: F64 = fTemp1375 / fTemp1361;
-			let mut fTemp1378: F64 = self.fRec643[1] + fSlow220 * fTemp1377;
-			let mut fRec642: F64 = (if ((fTemp1378).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1378} else {0.0});
-			let mut fTemp1379: F64 = self.fRec643[1] + fSlow224 * fTemp1377;
-			self.fRec643[0] = (if ((fTemp1379).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1379} else {0.0});
-			let mut fTemp1380: F64 = fRec639 + 1.4144271570014144 * fTemp1370 * fRec640 + fTemp1371 * fRec642;
-			let mut fRec644: F64 = (if ((fTemp1380).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1380} else {0.0});
-			let mut fTemp1381: F64 = 0.5 + fTemp1362;
-			let mut fTemp1382: F64 = (fTemp1380 - (fTemp1381 * self.fRec646[1] + self.fRec648[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1381 / fTemp1361))) / fTemp1361;
-			let mut fTemp1383: F64 = self.fRec646[1] + fSlow220 * fTemp1382;
-			let mut fRec645: F64 = (if ((fTemp1383).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1383} else {0.0});
-			let mut fTemp1384: F64 = self.fRec646[1] + fSlow224 * fTemp1382;
-			self.fRec646[0] = (if ((fTemp1384).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1384} else {0.0});
-			let mut fTemp1385: F64 = fTemp1383 / fTemp1361;
-			let mut fTemp1386: F64 = self.fRec648[1] + fSlow220 * fTemp1385;
-			let mut fRec647: F64 = (if ((fTemp1386).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1386} else {0.0});
-			let mut fTemp1387: F64 = self.fRec648[1] + fSlow224 * fTemp1385;
-			self.fRec648[0] = (if ((fTemp1387).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1387} else {0.0});
-			let mut fTemp1388: F64 = fRec644 + 0.5 * fTemp1370 * fRec645 + fTemp1371 * fRec647;
-			let mut fRec649: F64 = (if ((fTemp1388).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1388} else {0.0});
-			let mut fTemp1389: F64 = 0.008333333333333333 * (self.fRec181[0] + fSlow376 * (fTemp974 - self.fRec181[0]));
-			let mut fTemp1390: F64 = F64::powf(1e+01, -fTemp1389);
-			let mut fTemp1391: F64 = F64::sqrt(fTemp1390);
-			let mut fTemp1392: F64 = fSlow220 / fTemp1391;
-			let mut fTemp1393: F64 = 2.0 + fTemp1392;
-			let mut fTemp1394: F64 = (fTemp1388 - (fTemp1393 * self.fRec651[1] + self.fRec653[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1393 / fTemp1391))) / fTemp1391;
-			let mut fTemp1395: F64 = self.fRec651[1] + fSlow220 * fTemp1394;
-			let mut fRec650: F64 = (if ((fTemp1395).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1395} else {0.0});
-			let mut fTemp1396: F64 = self.fRec651[1] + fSlow224 * fTemp1394;
-			self.fRec651[0] = (if ((fTemp1396).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1396} else {0.0});
-			let mut fTemp1397: F64 = fTemp1395 / fTemp1391;
-			let mut fTemp1398: F64 = self.fRec653[1] + fSlow220 * fTemp1397;
-			let mut fRec652: F64 = (if ((fTemp1398).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1398} else {0.0});
-			let mut fTemp1399: F64 = self.fRec653[1] + fSlow224 * fTemp1397;
-			self.fRec653[0] = (if ((fTemp1399).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1399} else {0.0});
-			let mut fTemp1400: F64 = -1.0 + fTemp1390;
-			let mut fTemp1401: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1390);
-			let mut fTemp1402: F64 = fRec649 + 2.0 * fTemp1400 * fRec650 + fTemp1401 * fRec652;
-			let mut fRec654: F64 = (if ((fTemp1402).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1402} else {0.0});
-			let mut fTemp1403: F64 = 1.4144271570014144 + fTemp1392;
-			let mut fTemp1404: F64 = (fTemp1402 - (fTemp1403 * self.fRec656[1] + self.fRec658[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1403 / fTemp1391))) / fTemp1391;
-			let mut fTemp1405: F64 = self.fRec656[1] + fSlow220 * fTemp1404;
-			let mut fRec655: F64 = (if ((fTemp1405).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1405} else {0.0});
-			let mut fTemp1406: F64 = self.fRec656[1] + fSlow224 * fTemp1404;
-			self.fRec656[0] = (if ((fTemp1406).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1406} else {0.0});
-			let mut fTemp1407: F64 = fTemp1405 / fTemp1391;
-			let mut fTemp1408: F64 = self.fRec658[1] + fSlow220 * fTemp1407;
-			let mut fRec657: F64 = (if ((fTemp1408).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1408} else {0.0});
-			let mut fTemp1409: F64 = self.fRec658[1] + fSlow224 * fTemp1407;
-			self.fRec658[0] = (if ((fTemp1409).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1409} else {0.0});
-			let mut fTemp1410: F64 = fRec654 + 1.4144271570014144 * fTemp1400 * fRec655 + fTemp1401 * fRec657;
-			let mut fRec659: F64 = (if ((fTemp1410).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1410} else {0.0});
-			let mut fTemp1411: F64 = 0.5 + fTemp1392;
-			let mut fTemp1412: F64 = (fTemp1410 - (fTemp1411 * self.fRec661[1] + self.fRec663[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1411 / fTemp1391))) / fTemp1391;
-			let mut fTemp1413: F64 = self.fRec661[1] + fSlow220 * fTemp1412;
-			let mut fRec660: F64 = (if ((fTemp1413).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1413} else {0.0});
-			let mut fTemp1414: F64 = self.fRec661[1] + fSlow224 * fTemp1412;
-			self.fRec661[0] = (if ((fTemp1414).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1414} else {0.0});
-			let mut fTemp1415: F64 = fTemp1413 / fTemp1391;
-			let mut fTemp1416: F64 = self.fRec663[1] + fSlow220 * fTemp1415;
-			let mut fRec662: F64 = (if ((fTemp1416).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1416} else {0.0});
-			let mut fTemp1417: F64 = self.fRec663[1] + fSlow224 * fTemp1415;
-			self.fRec663[0] = (if ((fTemp1417).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1417} else {0.0});
-			let mut fTemp1418: F64 = fRec659 + 0.5 * fTemp1400 * fRec660 + fTemp1401 * fRec662;
-			let mut fRec664: F64 = (if ((fTemp1418).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1418} else {0.0});
-			let mut fTemp1419: F64 = F64::powf(1e+01, fTemp1389);
-			let mut fTemp1420: F64 = F64::sqrt(fTemp1419);
-			let mut fTemp1421: F64 = fSlow180 / fTemp1420;
-			let mut fTemp1422: F64 = 2.0 + fTemp1421;
-			let mut fTemp1423: F64 = (fTemp1418 - (fTemp1422 * self.fRec666[1] + self.fRec668[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1422 / fTemp1420))) / fTemp1420;
-			let mut fTemp1424: F64 = self.fRec666[1] + fSlow180 * fTemp1423;
-			let mut fRec665: F64 = (if ((fTemp1424).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1424} else {0.0});
-			let mut fTemp1425: F64 = self.fRec666[1] + fSlow184 * fTemp1423;
-			self.fRec666[0] = (if ((fTemp1425).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1425} else {0.0});
-			let mut fTemp1426: F64 = fTemp1424 / fTemp1420;
-			let mut fTemp1427: F64 = self.fRec668[1] + fSlow180 * fTemp1426;
-			let mut fRec667: F64 = (if ((fTemp1427).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1427} else {0.0});
-			let mut fTemp1428: F64 = self.fRec668[1] + fSlow184 * fTemp1426;
-			self.fRec668[0] = (if ((fTemp1428).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1428} else {0.0});
-			let mut fTemp1429: F64 = -1.0 + fTemp1419;
-			let mut fTemp1430: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1419);
-			let mut fTemp1431: F64 = fRec664 + 2.0 * fTemp1429 * fRec665 + fTemp1430 * fRec667;
-			let mut fRec669: F64 = (if ((fTemp1431).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1431} else {0.0});
-			let mut fTemp1432: F64 = 1.4144271570014144 + fTemp1421;
-			let mut fTemp1433: F64 = (fTemp1431 - (fTemp1432 * self.fRec671[1] + self.fRec673[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1432 / fTemp1420))) / fTemp1420;
-			let mut fTemp1434: F64 = self.fRec671[1] + fSlow180 * fTemp1433;
-			let mut fRec670: F64 = (if ((fTemp1434).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1434} else {0.0});
-			let mut fTemp1435: F64 = self.fRec671[1] + fSlow184 * fTemp1433;
-			self.fRec671[0] = (if ((fTemp1435).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1435} else {0.0});
-			let mut fTemp1436: F64 = fTemp1434 / fTemp1420;
-			let mut fTemp1437: F64 = self.fRec673[1] + fSlow180 * fTemp1436;
-			let mut fRec672: F64 = (if ((fTemp1437).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1437} else {0.0});
-			let mut fTemp1438: F64 = self.fRec673[1] + fSlow184 * fTemp1436;
-			self.fRec673[0] = (if ((fTemp1438).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1438} else {0.0});
-			let mut fTemp1439: F64 = fRec669 + 1.4144271570014144 * fTemp1429 * fRec670 + fTemp1430 * fRec672;
-			let mut fRec674: F64 = (if ((fTemp1439).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1439} else {0.0});
-			let mut fTemp1440: F64 = 0.5 + fTemp1421;
-			let mut fTemp1441: F64 = (fTemp1439 - (fTemp1440 * self.fRec676[1] + self.fRec678[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1440 / fTemp1420))) / fTemp1420;
-			let mut fTemp1442: F64 = self.fRec676[1] + fSlow180 * fTemp1441;
-			let mut fRec675: F64 = (if ((fTemp1442).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1442} else {0.0});
-			let mut fTemp1443: F64 = self.fRec676[1] + fSlow184 * fTemp1441;
-			self.fRec676[0] = (if ((fTemp1443).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1443} else {0.0});
-			let mut fTemp1444: F64 = fTemp1442 / fTemp1420;
-			let mut fTemp1445: F64 = self.fRec678[1] + fSlow180 * fTemp1444;
-			let mut fRec677: F64 = (if ((fTemp1445).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1445} else {0.0});
-			let mut fTemp1446: F64 = self.fRec678[1] + fSlow184 * fTemp1444;
-			self.fRec678[0] = (if ((fTemp1446).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1446} else {0.0});
-			let mut fTemp1447: F64 = fRec674 + 0.5 * fTemp1429 * fRec675 + fTemp1430 * fRec677;
-			let mut fRec679: F64 = (if ((fTemp1447).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1447} else {0.0});
-			let mut fTemp1448: F64 = 0.008333333333333333 * (self.fRec135[0] + fSlow377 * (fTemp1034 - self.fRec135[0]));
-			let mut fTemp1449: F64 = F64::powf(1e+01, -fTemp1448);
-			let mut fTemp1450: F64 = F64::sqrt(fTemp1449);
-			let mut fTemp1451: F64 = fSlow180 / fTemp1450;
-			let mut fTemp1452: F64 = 2.0 + fTemp1451;
-			let mut fTemp1453: F64 = (fTemp1447 - (fTemp1452 * self.fRec681[1] + self.fRec683[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1452 / fTemp1450))) / fTemp1450;
-			let mut fTemp1454: F64 = self.fRec681[1] + fSlow180 * fTemp1453;
-			let mut fRec680: F64 = (if ((fTemp1454).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1454} else {0.0});
-			let mut fTemp1455: F64 = self.fRec681[1] + fSlow184 * fTemp1453;
-			self.fRec681[0] = (if ((fTemp1455).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1455} else {0.0});
-			let mut fTemp1456: F64 = fTemp1454 / fTemp1450;
-			let mut fTemp1457: F64 = self.fRec683[1] + fSlow180 * fTemp1456;
-			let mut fRec682: F64 = (if ((fTemp1457).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1457} else {0.0});
-			let mut fTemp1458: F64 = self.fRec683[1] + fSlow184 * fTemp1456;
-			self.fRec683[0] = (if ((fTemp1458).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1458} else {0.0});
-			let mut fTemp1459: F64 = -1.0 + fTemp1449;
-			let mut fTemp1460: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1449);
-			let mut fTemp1461: F64 = fRec679 + 2.0 * fTemp1459 * fRec680 + fTemp1460 * fRec682;
-			let mut fRec684: F64 = (if ((fTemp1461).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1461} else {0.0});
-			let mut fTemp1462: F64 = 1.4144271570014144 + fTemp1451;
-			let mut fTemp1463: F64 = (fTemp1461 - (fTemp1462 * self.fRec686[1] + self.fRec688[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1462 / fTemp1450))) / fTemp1450;
-			let mut fTemp1464: F64 = self.fRec686[1] + fSlow180 * fTemp1463;
-			let mut fRec685: F64 = (if ((fTemp1464).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1464} else {0.0});
-			let mut fTemp1465: F64 = self.fRec686[1] + fSlow184 * fTemp1463;
-			self.fRec686[0] = (if ((fTemp1465).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1465} else {0.0});
-			let mut fTemp1466: F64 = fTemp1464 / fTemp1450;
-			let mut fTemp1467: F64 = self.fRec688[1] + fSlow180 * fTemp1466;
-			let mut fRec687: F64 = (if ((fTemp1467).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1467} else {0.0});
-			let mut fTemp1468: F64 = self.fRec688[1] + fSlow184 * fTemp1466;
-			self.fRec688[0] = (if ((fTemp1468).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1468} else {0.0});
-			let mut fTemp1469: F64 = fRec684 + 1.4144271570014144 * fTemp1459 * fRec685 + fTemp1460 * fRec687;
-			let mut fRec689: F64 = (if ((fTemp1469).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1469} else {0.0});
-			let mut fTemp1470: F64 = 0.5 + fTemp1451;
-			let mut fTemp1471: F64 = (fTemp1469 - (fTemp1470 * self.fRec691[1] + self.fRec693[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1470 / fTemp1450))) / fTemp1450;
-			let mut fTemp1472: F64 = self.fRec691[1] + fSlow180 * fTemp1471;
-			let mut fRec690: F64 = (if ((fTemp1472).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1472} else {0.0});
-			let mut fTemp1473: F64 = self.fRec691[1] + fSlow184 * fTemp1471;
-			self.fRec691[0] = (if ((fTemp1473).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1473} else {0.0});
-			let mut fTemp1474: F64 = fTemp1472 / fTemp1450;
-			let mut fTemp1475: F64 = self.fRec693[1] + fSlow180 * fTemp1474;
-			let mut fRec692: F64 = (if ((fTemp1475).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1475} else {0.0});
-			let mut fTemp1476: F64 = self.fRec693[1] + fSlow184 * fTemp1474;
-			self.fRec693[0] = (if ((fTemp1476).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1476} else {0.0});
-			let mut fTemp1477: F64 = fRec689 + 0.5 * fTemp1459 * fRec690 + fTemp1460 * fRec692;
-			let mut fRec694: F64 = (if ((fTemp1477).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1477} else {0.0});
-			let mut fTemp1478: F64 = F64::powf(1e+01, fTemp1448);
-			let mut fTemp1479: F64 = F64::sqrt(fTemp1478);
-			let mut fTemp1480: F64 = fSlow134 / fTemp1479;
-			let mut fTemp1481: F64 = 2.0 + fTemp1480;
-			let mut fTemp1482: F64 = (fTemp1477 - (fTemp1481 * self.fRec696[1] + self.fRec698[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1481 / fTemp1479))) / fTemp1479;
-			let mut fTemp1483: F64 = self.fRec696[1] + fSlow134 * fTemp1482;
-			let mut fRec695: F64 = (if ((fTemp1483).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1483} else {0.0});
-			let mut fTemp1484: F64 = self.fRec696[1] + fSlow138 * fTemp1482;
-			self.fRec696[0] = (if ((fTemp1484).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1484} else {0.0});
-			let mut fTemp1485: F64 = fTemp1483 / fTemp1479;
-			let mut fTemp1486: F64 = self.fRec698[1] + fSlow134 * fTemp1485;
-			let mut fRec697: F64 = (if ((fTemp1486).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1486} else {0.0});
-			let mut fTemp1487: F64 = self.fRec698[1] + fSlow138 * fTemp1485;
-			self.fRec698[0] = (if ((fTemp1487).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1487} else {0.0});
-			let mut fTemp1488: F64 = -1.0 + fTemp1478;
-			let mut fTemp1489: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1478);
-			let mut fTemp1490: F64 = fRec694 + 2.0 * fTemp1488 * fRec695 + fTemp1489 * fRec697;
-			let mut fRec699: F64 = (if ((fTemp1490).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1490} else {0.0});
-			let mut fTemp1491: F64 = 1.4144271570014144 + fTemp1480;
-			let mut fTemp1492: F64 = (fTemp1490 - (fTemp1491 * self.fRec701[1] + self.fRec703[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1491 / fTemp1479))) / fTemp1479;
-			let mut fTemp1493: F64 = self.fRec701[1] + fSlow134 * fTemp1492;
-			let mut fRec700: F64 = (if ((fTemp1493).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1493} else {0.0});
-			let mut fTemp1494: F64 = self.fRec701[1] + fSlow138 * fTemp1492;
-			self.fRec701[0] = (if ((fTemp1494).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1494} else {0.0});
-			let mut fTemp1495: F64 = fTemp1493 / fTemp1479;
-			let mut fTemp1496: F64 = self.fRec703[1] + fSlow134 * fTemp1495;
-			let mut fRec702: F64 = (if ((fTemp1496).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1496} else {0.0});
-			let mut fTemp1497: F64 = self.fRec703[1] + fSlow138 * fTemp1495;
-			self.fRec703[0] = (if ((fTemp1497).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1497} else {0.0});
-			let mut fTemp1498: F64 = fRec699 + 1.4144271570014144 * fTemp1488 * fRec700 + fTemp1489 * fRec702;
-			let mut fRec704: F64 = (if ((fTemp1498).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1498} else {0.0});
-			let mut fTemp1499: F64 = 0.5 + fTemp1480;
-			let mut fTemp1500: F64 = (fTemp1498 - (fTemp1499 * self.fRec706[1] + self.fRec708[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1499 / fTemp1479))) / fTemp1479;
-			let mut fTemp1501: F64 = self.fRec706[1] + fSlow134 * fTemp1500;
-			let mut fRec705: F64 = (if ((fTemp1501).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1501} else {0.0});
-			let mut fTemp1502: F64 = self.fRec706[1] + fSlow138 * fTemp1500;
-			self.fRec706[0] = (if ((fTemp1502).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1502} else {0.0});
-			let mut fTemp1503: F64 = fTemp1501 / fTemp1479;
-			let mut fTemp1504: F64 = self.fRec708[1] + fSlow134 * fTemp1503;
-			let mut fRec707: F64 = (if ((fTemp1504).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1504} else {0.0});
-			let mut fTemp1505: F64 = self.fRec708[1] + fSlow138 * fTemp1503;
-			self.fRec708[0] = (if ((fTemp1505).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1505} else {0.0});
-			let mut fTemp1506: F64 = fRec704 + 0.5 * fTemp1488 * fRec705 + fTemp1489 * fRec707;
-			let mut fRec709: F64 = (if ((fTemp1506).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1506} else {0.0});
-			let mut fTemp1507: F64 = 0.008333333333333333 * (self.fRec89[0] + fSlow378 * (fTemp1094 - self.fRec89[0]));
-			let mut fTemp1508: F64 = F64::powf(1e+01, -fTemp1507);
-			let mut fTemp1509: F64 = F64::sqrt(fTemp1508);
-			let mut fTemp1510: F64 = fSlow134 / fTemp1509;
-			let mut fTemp1511: F64 = 2.0 + fTemp1510;
-			let mut fTemp1512: F64 = (fTemp1506 - (fTemp1511 * self.fRec711[1] + self.fRec713[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1511 / fTemp1509))) / fTemp1509;
-			let mut fTemp1513: F64 = self.fRec711[1] + fSlow134 * fTemp1512;
-			let mut fRec710: F64 = (if ((fTemp1513).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1513} else {0.0});
-			let mut fTemp1514: F64 = self.fRec711[1] + fSlow138 * fTemp1512;
-			self.fRec711[0] = (if ((fTemp1514).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1514} else {0.0});
-			let mut fTemp1515: F64 = fTemp1513 / fTemp1509;
-			let mut fTemp1516: F64 = self.fRec713[1] + fSlow134 * fTemp1515;
-			let mut fRec712: F64 = (if ((fTemp1516).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1516} else {0.0});
-			let mut fTemp1517: F64 = self.fRec713[1] + fSlow138 * fTemp1515;
-			self.fRec713[0] = (if ((fTemp1517).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1517} else {0.0});
-			let mut fTemp1518: F64 = -1.0 + fTemp1508;
-			let mut fTemp1519: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1508);
-			let mut fTemp1520: F64 = fRec709 + 2.0 * fTemp1518 * fRec710 + fTemp1519 * fRec712;
-			let mut fRec714: F64 = (if ((fTemp1520).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1520} else {0.0});
-			let mut fTemp1521: F64 = 1.4144271570014144 + fTemp1510;
-			let mut fTemp1522: F64 = (fTemp1520 - (fTemp1521 * self.fRec716[1] + self.fRec718[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1521 / fTemp1509))) / fTemp1509;
-			let mut fTemp1523: F64 = self.fRec716[1] + fSlow134 * fTemp1522;
-			let mut fRec715: F64 = (if ((fTemp1523).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1523} else {0.0});
-			let mut fTemp1524: F64 = self.fRec716[1] + fSlow138 * fTemp1522;
-			self.fRec716[0] = (if ((fTemp1524).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1524} else {0.0});
-			let mut fTemp1525: F64 = fTemp1523 / fTemp1509;
-			let mut fTemp1526: F64 = self.fRec718[1] + fSlow134 * fTemp1525;
-			let mut fRec717: F64 = (if ((fTemp1526).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1526} else {0.0});
-			let mut fTemp1527: F64 = self.fRec718[1] + fSlow138 * fTemp1525;
-			self.fRec718[0] = (if ((fTemp1527).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1527} else {0.0});
-			let mut fTemp1528: F64 = fRec714 + 1.4144271570014144 * fTemp1518 * fRec715 + fTemp1519 * fRec717;
-			let mut fRec719: F64 = (if ((fTemp1528).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1528} else {0.0});
-			let mut fTemp1529: F64 = 0.5 + fTemp1510;
-			let mut fTemp1530: F64 = (fTemp1528 - (fTemp1529 * self.fRec721[1] + self.fRec723[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1529 / fTemp1509))) / fTemp1509;
-			let mut fTemp1531: F64 = self.fRec721[1] + fSlow134 * fTemp1530;
-			let mut fRec720: F64 = (if ((fTemp1531).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1531} else {0.0});
-			let mut fTemp1532: F64 = self.fRec721[1] + fSlow138 * fTemp1530;
-			self.fRec721[0] = (if ((fTemp1532).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1532} else {0.0});
-			let mut fTemp1533: F64 = fTemp1531 / fTemp1509;
-			let mut fTemp1534: F64 = self.fRec723[1] + fSlow134 * fTemp1533;
-			let mut fRec722: F64 = (if ((fTemp1534).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1534} else {0.0});
-			let mut fTemp1535: F64 = self.fRec723[1] + fSlow138 * fTemp1533;
-			self.fRec723[0] = (if ((fTemp1535).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1535} else {0.0});
-			let mut fTemp1536: F64 = fRec719 + 0.5 * fTemp1518 * fRec720 + fTemp1519 * fRec722;
-			let mut fRec724: F64 = (if ((fTemp1536).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1536} else {0.0});
-			let mut fTemp1537: F64 = F64::powf(1e+01, fTemp1507);
+			let mut fTemp85: F64 = fTemp59 * fTemp62 + fTemp83 * (fTemp76 + fTemp62 * fTemp79 + fTemp62 * fTemp82);
+			let mut fTemp86: F64 = F64::abs(-fTemp85);
+			let mut fTemp87: F64 = fSlow6 * F64::abs(F64::abs(-fTemp84) + fTemp86) + fSlow5 * self.fRec766[1];
+			self.fRec766[0] = (if ((fTemp87).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp87} else {0.0});
+			let mut iTemp88: i32 = (self.fRec766[0] > fSlow18) as i32;
+			self.iVec51[0] = iTemp88;
+			self.iRec792[0] = core::cmp::max(i32::wrapping_mul(iSlow19, (iTemp88 < self.iVec51[1]) as i32), i32::wrapping_add(-1, self.iRec792[1]));
+			let mut fTemp89: F64 = F64::abs(F64::max((iTemp88) as F64, ((self.iRec792[0] > 0) as i32) as u64 as F64));
+			let mut fTemp90: F64 = (if (fTemp89 > self.fRec765[1]) as i32 != 0 {fSlow22} else {fSlow20});
+			let mut fTemp91: F64 = fTemp89 * (1.0 - fTemp90) + self.fRec765[1] * fTemp90;
+			self.fRec765[0] = (if ((fTemp91).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp91} else {0.0});
+			self.fVbargraph1 = (self.fRec765[0]) as FaustFloat;
+			let mut fTemp92: F64 = -fTemp84;
+			let mut fTemp93: F64 = fSlow6 * F64::abs(fTemp86 + F64::abs(fTemp92)) + fSlow5 * self.fRec794[1];
+			self.fRec794[0] = (if ((fTemp93).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp93} else {0.0});
+			let mut iTemp94: i32 = (self.fRec794[0] > fSlow18) as i32;
+			self.iVec52[0] = iTemp94;
+			self.iRec795[0] = core::cmp::max(i32::wrapping_mul(iSlow19, (iTemp94 < self.iVec52[1]) as i32), i32::wrapping_add(-1, self.iRec795[1]));
+			let mut fTemp95: F64 = F64::abs(F64::max((iTemp94) as F64, ((self.iRec795[0] > 0) as i32) as u64 as F64));
+			let mut fTemp96: F64 = (if (fTemp95 > self.fRec793[1]) as i32 != 0 {fSlow22} else {fSlow20});
+			let mut fTemp97: F64 = fTemp95 * (1.0 - fTemp96) + self.fRec793[1] * fTemp96;
+			self.fRec793[0] = (if ((fTemp97).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp97} else {0.0});
+			self.fVec53[0] = fSlow23;
+			let mut fTemp98: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec53[1] - fSlow23) + self.fRec796[1]);
+			self.fRec796[0] = (if ((fTemp98).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp98} else {0.0});
+			let mut fTemp99: F64 = fSlow24 - self.fRec796[0];
+			let mut fTemp100: F64 = fTemp92 * self.fRec793[0] * fTemp99;
+			let mut fTemp101: F64 = fSlow23 + self.fRec796[0];
+			let mut fTemp102: F64 = fTemp84 * fTemp101;
+			self.fVec54[0] = fSlow25;
+			let mut fTemp103: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec54[1] - fSlow25) + self.fRec797[1]);
+			self.fRec797[0] = (if ((fTemp103).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp103} else {0.0});
+			let mut fTemp104: F64 = fSlow25 + self.fRec797[0];
+			let mut fTemp105: F64 = fTemp100 - (fTemp102 + self.fRec799[1]);
+			let mut fTemp106: F64 = self.fRec799[1] + fSlow28 * fTemp105;
+			self.fRec799[0] = (if ((fTemp106).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp106} else {0.0});
+			let mut fTemp107: F64 = fSlow27 * fTemp105 - self.fRec800[1];
+			let mut fTemp108: F64 = self.fRec800[1] + self.fConst66 * fTemp107;
+			self.fRec800[0] = (if ((fTemp108).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp108} else {0.0});
+			self.fVec55[0] = fSlow29;
+			let mut fTemp109: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec55[1] - fSlow29) + self.fRec801[1]);
+			self.fRec801[0] = (if ((fTemp109).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp109} else {0.0});
+			let mut fTemp110: F64 = 0.05 * (fSlow29 + self.fRec801[0]);
+			let mut fTemp111: F64 = F64::powf(1e+01, -fTemp110);
+			let mut fTemp112: F64 = self.fConst64 * fTemp107 + (self.fRec800[1] + self.fConst65 * fTemp107) * fTemp111 - self.fRec798[1];
+			let mut fTemp113: F64 = self.fRec798[1] + self.fConst66 * fTemp112;
+			self.fRec798[0] = (if ((fTemp113).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp113} else {0.0});
+			let mut fTemp114: F64 = self.fConst63 + F64::powf(1e+01, fTemp110);
+			let mut fTemp115: F64 = self.fRec798[1] + self.fConst64 * fTemp112 * fTemp114;
+			let mut fTemp116: F64 = fTemp101 + self.fRec793[0] * fTemp99;
+			let mut fTemp117: F64 = fTemp85 * fTemp116 + self.fRec804[1];
+			let mut fTemp118: F64 = self.fRec804[1] - fSlow28 * fTemp117;
+			self.fRec804[0] = (if ((fTemp118).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp118} else {0.0});
+			let mut fTemp119: F64 = fSlow27 * fTemp117 + self.fRec803[1];
+			let mut fTemp120: F64 = self.fRec803[1] - self.fConst66 * fTemp119;
+			self.fRec803[0] = (if ((fTemp120).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp120} else {0.0});
+			let mut fTemp121: F64 = fTemp111 * (self.fRec803[1] - self.fConst65 * fTemp119) - (self.fConst64 * fTemp119 + self.fRec802[1]);
+			let mut fTemp122: F64 = self.fRec802[1] + self.fConst66 * fTemp121;
+			self.fRec802[0] = (if ((fTemp122).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp122} else {0.0});
+			let mut fTemp123: F64 = self.fRec802[1] + self.fConst64 * fTemp114 * fTemp121;
+			let mut fTemp124: F64 = fTemp115 + fTemp123;
+			let mut fTemp125: F64 = fTemp115 - fTemp123;
+			let mut fTemp126: F64 = 0.5 * fTemp125;
+			self.fVec56[0] = fSlow34;
+			let mut fTemp127: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec56[1] - fSlow34) + self.fRec807[1]);
+			self.fRec807[0] = (if ((fTemp127).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp127} else {0.0});
+			let mut fTemp128: F64 = 0.025 * (fSlow34 + self.fRec807[0]);
+			let mut fTemp129: F64 = F64::powf(1e+01, -fTemp128);
+			let mut fTemp130: F64 = F64::sqrt(fTemp129);
+			let mut fTemp131: F64 = 1.4285714285714286 + fSlow35 / fTemp130;
+			let mut fTemp132: F64 = (fTemp126 - (fTemp131 * self.fRec808[1] + self.fRec809[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow35 * (fTemp131 / fTemp130))) / fTemp130;
+			let mut fTemp133: F64 = self.fRec808[1] + fSlow36 * fTemp132;
+			self.fRec808[0] = (if ((fTemp133).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp133} else {0.0});
+			let mut fTemp134: F64 = self.fRec808[1] + fSlow35 * fTemp132;
+			let mut fTemp135: F64 = fTemp134 / fTemp130;
+			let mut fTemp136: F64 = self.fRec809[1] + fSlow36 * fTemp135;
+			self.fRec809[0] = (if ((fTemp136).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp136} else {0.0});
+			let mut fTemp137: F64 = (-1.0 + fTemp129) * fTemp134;
+			let mut fTemp138: F64 = (self.fRec809[1] + fSlow35 * fTemp135) * (-1.0 + MasterMe_faustpower2_f(fTemp129));
+			let mut fTemp139: F64 = F64::powf(1e+01, fTemp128);
+			let mut fTemp140: F64 = F64::sqrt(fTemp139);
+			let mut fTemp141: F64 = 1.4285714285714286 + fSlow32 / fTemp140;
+			let mut fTemp142: F64 = (fTemp126 + 1.4285714285714286 * fTemp137 + fTemp138 - (fTemp141 * self.fRec805[1] + self.fRec806[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow32 * (fTemp141 / fTemp140))) / fTemp140;
+			let mut fTemp143: F64 = self.fRec805[1] + fSlow33 * fTemp142;
+			self.fRec805[0] = (if ((fTemp143).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp143} else {0.0});
+			let mut fTemp144: F64 = self.fRec805[1] + fSlow32 * fTemp142;
+			let mut fTemp145: F64 = fTemp144 / fTemp140;
+			let mut fTemp146: F64 = self.fRec806[1] + fSlow33 * fTemp145;
+			self.fRec806[0] = (if ((fTemp146).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp146} else {0.0});
+			let mut fTemp147: F64 = (self.fRec806[1] + fSlow32 * fTemp145) * (-1.0 + MasterMe_faustpower2_f(fTemp139)) + fTemp138 + 1.4285714285714286 * (fTemp137 + (-1.0 + fTemp139) * fTemp144);
+			let mut fTemp148: F64 = fSlow37 - self.fRec797[0];
+			let mut fTemp149: F64 = (fTemp100 - fTemp102) * fTemp104 + (0.5 * (fTemp124 + fTemp125) + fTemp147) * fTemp148;
+			let mut fTemp150: F64 = fTemp148 * (0.5 * (fTemp124 - fTemp125) - fTemp147) - fTemp85 * fTemp104 * fTemp116;
+			let mut fTemp151: F64 = F64::abs(F64::abs(fTemp149) + F64::abs(fTemp150));
+			self.fVec57[0] = fTemp151;
+			let mut fTemp152: F64 = F64::max(fTemp151, self.fVec57[1]);
+			self.fVec58[0] = fTemp152;
+			let mut fTemp153: F64 = F64::max(fTemp152, self.fVec58[2]);
+			self.fVec59[0] = fTemp153;
+			let mut fTemp154: F64 = F64::max(fTemp153, self.fVec59[4]);
+			self.fVec60[0] = fTemp154;
+			let mut fTemp155: F64 = F64::max(fTemp154, self.fVec60[8]);
+			self.fVec61[(self.IOTA0 & 31) as usize] = fTemp155;
+			let mut fTemp156: F64 = F64::max(fTemp155, self.fVec61[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize]);
+			self.fVec62[(self.IOTA0 & 63) as usize] = fTemp156;
+			let mut fTemp157: F64 = F64::max(fTemp156, self.fVec62[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize]);
+			self.fVec63[(self.IOTA0 & 127) as usize] = fTemp157;
+			let mut fTemp158: F64 = F64::max(fTemp157, self.fVec63[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize]);
+			self.fVec64[(self.IOTA0 & 255) as usize] = fTemp158;
+			let mut fTemp159: F64 = F64::max(fTemp158, self.fVec64[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize]);
+			self.fVec65[(self.IOTA0 & 511) as usize] = fTemp159;
+			let mut fTemp160: F64 = F64::max(fTemp159, self.fVec65[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize]);
+			self.fVec66[(self.IOTA0 & 1023) as usize] = fTemp160;
+			let mut fTemp161: F64 = F64::max(fTemp160, self.fVec66[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize]);
+			self.fVec67[(self.IOTA0 & 2047) as usize] = fTemp161;
+			let mut fTemp162: F64 = F64::max(fTemp161, self.fVec67[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize]);
+			self.fVec68[(self.IOTA0 & 4095) as usize] = fTemp162;
+			self.fVec69[(self.IOTA0 & 4095) as usize] = F64::max(fTemp162, self.fVec68[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize]);
+			let mut fTemp163: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max(F64::max((if self.iConst17 != 0 {fTemp151} else {-1.7976931348623157e+308}), (if self.iConst68 != 0 {self.fVec58[self.iConst17 as usize]} else {-1.7976931348623157e+308})), (if self.iConst69 != 0 {self.fVec59[self.iConst70 as usize]} else {-1.7976931348623157e+308})), (if self.iConst71 != 0 {self.fVec60[self.iConst72 as usize]} else {-1.7976931348623157e+308})), (if self.iConst73 != 0 {self.fVec61[((i32::wrapping_sub(self.IOTA0, self.iConst74)) & 31) as usize]} else {-1.7976931348623157e+308})), (if self.iConst75 != 0 {self.fVec62[((i32::wrapping_sub(self.IOTA0, self.iConst76)) & 63) as usize]} else {-1.7976931348623157e+308})), (if self.iConst77 != 0 {self.fVec63[((i32::wrapping_sub(self.IOTA0, self.iConst78)) & 127) as usize]} else {-1.7976931348623157e+308})), (if self.iConst79 != 0 {self.fVec64[((i32::wrapping_sub(self.IOTA0, self.iConst80)) & 255) as usize]} else {-1.7976931348623157e+308})), (if self.iConst81 != 0 {self.fVec65[((i32::wrapping_sub(self.IOTA0, self.iConst82)) & 511) as usize]} else {-1.7976931348623157e+308})), (if self.iConst83 != 0 {self.fVec66[((i32::wrapping_sub(self.IOTA0, self.iConst84)) & 1023) as usize]} else {-1.7976931348623157e+308})), (if self.iConst85 != 0 {self.fVec67[((i32::wrapping_sub(self.IOTA0, self.iConst86)) & 2047) as usize]} else {-1.7976931348623157e+308})), (if self.iConst87 != 0 {self.fVec68[((i32::wrapping_sub(self.IOTA0, self.iConst88)) & 4095) as usize]} else {-1.7976931348623157e+308})), (if self.iConst89 != 0 {self.fVec69[((i32::wrapping_sub(self.IOTA0, self.iConst90)) & 4095) as usize]} else {-1.7976931348623157e+308}))));
+			let mut iTemp164: i32 = ((fTemp163 > fSlow39) as i32) + ((fTemp163 > fSlow40) as i32);
+			let mut fTemp165: F64 = F64::max(-1.2e+02, 2.0 * (if (iTemp164 == 0) as i32 != 0 {fTemp163 - fSlow38} else {(if (iTemp164 == 1) as i32 != 0 {-(0.041666666666666664 * MasterMe_faustpower2_f(fSlow41 + fTemp163))} else {0.0})}));
+			let mut fTemp166: F64 = (if (fTemp165 > self.fRec764[1]) as i32 != 0 {self.fConst92} else {self.fConst91});
+			let mut fTemp167: F64 = fTemp165 * (1.0 - fTemp166) + self.fRec764[1] * fTemp166;
+			self.fRec764[0] = (if ((fTemp167).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp167} else {0.0});
+			let mut fTemp168: F64 = F64::min(1.0, F64::max(0.0, F64::powf(1e+01, 0.05 * self.fRec764[0])));
+			self.fVbargraph2 = (1e+02 * (1.0 - fTemp168)) as FaustFloat;
+			let mut fTemp169: F64 = fSlow0 / fTemp168;
+			let mut iTemp170: i32 = (F64::abs(fTemp169) < 2.220446049250313e-16) as i32;
+			let mut fTemp171: F64 = MasterMe_faustpower2_f(self.fRec1[0]);
+			self.fVec70[0] = fTemp171;
+			let mut fTemp172: F64 = fTemp171 + self.fVec70[1];
+			self.fVec71[0] = fTemp172;
+			let mut fTemp173: F64 = fTemp172 + self.fVec71[2];
+			self.fVec72[0] = fTemp173;
+			let mut fTemp174: F64 = fTemp173 + self.fVec72[4];
+			self.fVec73[0] = fTemp174;
+			let mut fTemp175: F64 = fTemp174 + self.fVec73[8];
+			self.fVec74[(self.IOTA0 & 31) as usize] = fTemp175;
+			let mut fTemp176: F64 = fTemp175 + self.fVec74[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
+			self.fVec75[(self.IOTA0 & 63) as usize] = fTemp176;
+			let mut fTemp177: F64 = fTemp176 + self.fVec75[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
+			self.fVec76[(self.IOTA0 & 127) as usize] = fTemp177;
+			let mut fTemp178: F64 = fTemp177 + self.fVec76[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
+			self.fVec77[(self.IOTA0 & 255) as usize] = fTemp178;
+			let mut fTemp179: F64 = fTemp178 + self.fVec77[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
+			self.fVec78[(self.IOTA0 & 511) as usize] = fTemp179;
+			let mut fTemp180: F64 = fTemp179 + self.fVec78[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
+			self.fVec79[(self.IOTA0 & 1023) as usize] = fTemp180;
+			let mut fTemp181: F64 = fTemp180 + self.fVec79[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
+			self.fVec80[(self.IOTA0 & 2047) as usize] = fTemp181;
+			let mut fTemp182: F64 = fTemp181 + self.fVec80[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
+			self.fVec81[(self.IOTA0 & 4095) as usize] = fTemp182;
+			let mut fTemp183: F64 = fTemp182 + self.fVec81[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
+			self.fVec82[(self.IOTA0 & 8191) as usize] = fTemp183;
+			let mut fTemp184: F64 = fTemp183 + self.fVec82[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
+			self.fVec83[(self.IOTA0 & 16383) as usize] = fTemp184;
+			self.fVec84[(self.IOTA0 & 16383) as usize] = fTemp184 + self.fVec83[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
+			let mut fTemp185: F64 = MasterMe_faustpower2_f(self.fRec3[0]);
+			self.fVec85[0] = fTemp185;
+			let mut fTemp186: F64 = fTemp185 + self.fVec85[1];
+			self.fVec86[0] = fTemp186;
+			let mut fTemp187: F64 = fTemp186 + self.fVec86[2];
+			self.fVec87[0] = fTemp187;
+			let mut fTemp188: F64 = fTemp187 + self.fVec87[4];
+			self.fVec88[0] = fTemp188;
+			let mut fTemp189: F64 = fTemp188 + self.fVec88[8];
+			self.fVec89[(self.IOTA0 & 31) as usize] = fTemp189;
+			let mut fTemp190: F64 = fTemp189 + self.fVec89[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
+			self.fVec90[(self.IOTA0 & 63) as usize] = fTemp190;
+			let mut fTemp191: F64 = fTemp190 + self.fVec90[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
+			self.fVec91[(self.IOTA0 & 127) as usize] = fTemp191;
+			let mut fTemp192: F64 = fTemp191 + self.fVec91[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
+			self.fVec92[(self.IOTA0 & 255) as usize] = fTemp192;
+			let mut fTemp193: F64 = fTemp192 + self.fVec92[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
+			self.fVec93[(self.IOTA0 & 511) as usize] = fTemp193;
+			let mut fTemp194: F64 = fTemp193 + self.fVec93[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
+			self.fVec94[(self.IOTA0 & 1023) as usize] = fTemp194;
+			let mut fTemp195: F64 = fTemp194 + self.fVec94[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
+			self.fVec95[(self.IOTA0 & 2047) as usize] = fTemp195;
+			let mut fTemp196: F64 = fTemp195 + self.fVec95[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
+			self.fVec96[(self.IOTA0 & 4095) as usize] = fTemp196;
+			let mut fTemp197: F64 = fTemp196 + self.fVec96[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
+			self.fVec97[(self.IOTA0 & 8191) as usize] = fTemp197;
+			let mut fTemp198: F64 = fTemp197 + self.fVec97[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
+			self.fVec98[(self.IOTA0 & 16383) as usize] = fTemp198;
+			self.fVec99[(self.IOTA0 & 16383) as usize] = fTemp198 + self.fVec98[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
+			let mut fTemp199: F64 = F64::max(-fSlow42, F64::min(fSlow43, fSlow45 - 4.342944819 * F64::log(F64::max(1e-12, self.fConst94 * ((if self.iConst95 != 0 {self.fVec84[((i32::wrapping_sub(self.IOTA0, self.iConst122)) & 16383) as usize]} else {0.0}) + (if self.iConst121 != 0 {self.fVec83[((i32::wrapping_sub(self.IOTA0, self.iConst120)) & 16383) as usize]} else {0.0}) + (if self.iConst119 != 0 {self.fVec82[((i32::wrapping_sub(self.IOTA0, self.iConst118)) & 8191) as usize]} else {0.0}) + (if self.iConst117 != 0 {self.fVec81[((i32::wrapping_sub(self.IOTA0, self.iConst116)) & 4095) as usize]} else {0.0}) + (if self.iConst115 != 0 {self.fVec80[((i32::wrapping_sub(self.IOTA0, self.iConst114)) & 2047) as usize]} else {0.0}) + (if self.iConst113 != 0 {self.fVec79[((i32::wrapping_sub(self.IOTA0, self.iConst112)) & 1023) as usize]} else {0.0}) + (if self.iConst111 != 0 {self.fVec78[((i32::wrapping_sub(self.IOTA0, self.iConst110)) & 511) as usize]} else {0.0}) + (if self.iConst109 != 0 {self.fVec77[((i32::wrapping_sub(self.IOTA0, self.iConst108)) & 255) as usize]} else {0.0}) + (if self.iConst107 != 0 {self.fVec76[((i32::wrapping_sub(self.IOTA0, self.iConst106)) & 127) as usize]} else {0.0}) + (if self.iConst105 != 0 {self.fVec75[((i32::wrapping_sub(self.IOTA0, self.iConst104)) & 63) as usize]} else {0.0}) + (if self.iConst103 != 0 {self.fVec74[((i32::wrapping_sub(self.IOTA0, self.iConst102)) & 31) as usize]} else {0.0}) + (if self.iConst101 != 0 {self.fVec73[self.iConst100 as usize]} else {0.0}) + (if self.iConst99 != 0 {self.fVec72[self.iConst98 as usize]} else {0.0}) + (if self.iConst96 != 0 {fTemp171} else {0.0}) + (if self.iConst97 != 0 {self.fVec71[self.iConst96 as usize]} else {0.0}) + (if self.iConst95 != 0 {self.fVec99[((i32::wrapping_sub(self.IOTA0, self.iConst122)) & 16383) as usize]} else {0.0}) + (if self.iConst121 != 0 {self.fVec98[((i32::wrapping_sub(self.IOTA0, self.iConst120)) & 16383) as usize]} else {0.0}) + (if self.iConst119 != 0 {self.fVec97[((i32::wrapping_sub(self.IOTA0, self.iConst118)) & 8191) as usize]} else {0.0}) + (if self.iConst117 != 0 {self.fVec96[((i32::wrapping_sub(self.IOTA0, self.iConst116)) & 4095) as usize]} else {0.0}) + (if self.iConst115 != 0 {self.fVec95[((i32::wrapping_sub(self.IOTA0, self.iConst114)) & 2047) as usize]} else {0.0}) + (if self.iConst113 != 0 {self.fVec94[((i32::wrapping_sub(self.IOTA0, self.iConst112)) & 1023) as usize]} else {0.0}) + (if self.iConst111 != 0 {self.fVec93[((i32::wrapping_sub(self.IOTA0, self.iConst110)) & 511) as usize]} else {0.0}) + (if self.iConst109 != 0 {self.fVec92[((i32::wrapping_sub(self.IOTA0, self.iConst108)) & 255) as usize]} else {0.0}) + (if self.iConst107 != 0 {self.fVec91[((i32::wrapping_sub(self.IOTA0, self.iConst106)) & 127) as usize]} else {0.0}) + (if self.iConst105 != 0 {self.fVec90[((i32::wrapping_sub(self.IOTA0, self.iConst104)) & 63) as usize]} else {0.0}) + (if self.iConst103 != 0 {self.fVec89[((i32::wrapping_sub(self.IOTA0, self.iConst102)) & 31) as usize]} else {0.0}) + (if self.iConst101 != 0 {self.fVec88[self.iConst100 as usize]} else {0.0}) + (if self.iConst99 != 0 {self.fVec87[self.iConst98 as usize]} else {0.0}) + (if self.iConst96 != 0 {fTemp185} else {0.0}) + (if self.iConst97 != 0 {self.fVec86[self.iConst96 as usize]} else {0.0}))), std::f64::consts::E) + self.fRec5[1]));
+			self.fVec100[0] = fTemp199;
+			let mut fTemp200: F64 = (if iTemp170 != 0 {0.0} else {F64::exp(-(self.fConst18 / (if iTemp170 != 0 {1.0} else {fTemp169})))}) * (self.fRec4[1] + F64::min(1.7976931348623157e+308, self.fVec100[1] - fTemp199));
+			self.fRec4[0] = (if ((fTemp200).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp200} else {0.0});
+			self.fVbargraph3 = (fTemp199 + self.fRec4[0]) as FaustFloat;
+			let mut fTemp201: F64 = (self.fVbargraph3) as F64;
+			self.fRec5[0] = (if ((fTemp201).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp201} else {0.0});
+			self.fVec101[0] = fSlow48;
+			let mut fTemp202: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec101[1] - fSlow48) + self.fRec810[1]);
+			self.fRec810[0] = (if ((fTemp202).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp202} else {0.0});
+			let mut fTemp203: F64 = fSlow48 + self.fRec810[0] + F64::powf(1e+01, 0.05 * self.fRec5[0]) * (fSlow49 - self.fRec810[0]);
+			let mut fTemp204: F64 = fSlow46 * self.fRec762[1] + fSlow47 * fTemp149 * fTemp203;
+			let mut fTemp205: F64 = fSlow46 * self.fRec763[1] + fSlow47 * fTemp150 * fTemp203;
+			let mut fTemp206: F64 = self.fRec6[((i32::wrapping_sub(self.IOTA0, 1)) & 262143) as usize] + MasterMe_faustpower2_f(0.5 * (fTemp204 + fTemp205));
+			self.fRec6[(self.IOTA0 & 262143) as usize] = (if ((fTemp206).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp206} else {0.0});
+			let mut fTemp207: F64 = F64::sqrt(fSlow51 * (self.fRec6[(self.IOTA0 & 262143) as usize] - self.fRec6[((i32::wrapping_sub(self.IOTA0, iSlow52)) & 262143) as usize]));
+			let mut fTemp208: F64 = (if (fTemp207 > self.fRec7[1]) as i32 != 0 {fSlow53} else {0.0});
+			let mut fTemp209: F64 = fTemp207 * (1.0 - fTemp208) + self.fRec7[1] * fTemp208;
+			self.fRec7[0] = (if ((fTemp209).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp209} else {0.0});
+			let mut fTemp210: F64 = self.fRec8[((i32::wrapping_sub(self.IOTA0, 1)) & 262143) as usize] + MasterMe_faustpower2_f(0.5 * (fTemp204 - fTemp205));
+			self.fRec8[(self.IOTA0 & 262143) as usize] = (if ((fTemp210).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp210} else {0.0});
+			let mut fTemp211: F64 = F64::sqrt(fSlow51 * (self.fRec8[(self.IOTA0 & 262143) as usize] - self.fRec8[((i32::wrapping_sub(self.IOTA0, iSlow52)) & 262143) as usize]));
+			let mut fTemp212: F64 = (if (fTemp211 > self.fRec9[1]) as i32 != 0 {fSlow53} else {0.0});
+			let mut fTemp213: F64 = fTemp211 * (1.0 - fTemp212) + self.fRec9[1] * fTemp212;
+			self.fRec9[0] = (if ((fTemp213).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp213} else {0.0});
+			self.fVec102[0] = fSlow54;
+			let mut fTemp214: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, -(0.01 * (fSlow54 - self.fVec102[1]))) + self.fRec811[1]);
+			self.fRec811[0] = (if ((fTemp214).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp214} else {0.0});
+			let mut fTemp215: F64 = fSlow55 + self.fRec811[0];
+			self.fVec103[0] = fSlow56;
+			let mut fTemp216: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec103[1] - fSlow56) + self.fRec812[1]);
+			self.fRec812[0] = (if ((fTemp216).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp216} else {0.0});
+			self.fVec104[0] = fSlow57;
+			let mut fTemp217: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec7[0]));
+			let mut iTemp218: i32 = ((fTemp217 > fSlow62) as i32) + ((fTemp217 > fSlow63) as i32);
+			let mut fTemp219: F64 = F64::max(0.0, (if (iTemp218 == 0) as i32 != 0 {0.0} else {(if (iTemp218 == 1) as i32 != 0 {fSlow64 * MasterMe_faustpower2_f(fSlow65 + fTemp217)} else {fTemp217 - fSlow59})}));
+			let mut fTemp220: F64 = fSlow67 * fTemp219;
+			let mut fTemp221: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec9[0]));
+			let mut iTemp222: i32 = ((fTemp221 > fSlow62) as i32) + ((fTemp221 > fSlow63) as i32);
+			let mut fTemp223: F64 = F64::max(0.0, (if (iTemp222 == 0) as i32 != 0 {0.0} else {(if (iTemp222 == 1) as i32 != 0 {fSlow64 * MasterMe_faustpower2_f(fSlow65 + fTemp221)} else {fTemp221 - fSlow59})}));
+			let mut fTemp224: F64 = fSlow67 * fTemp223;
+			let mut fTemp225: F64 = F64::min(-fTemp220, -fTemp224);
+			let mut fTemp226: F64 = 0.01 * (fSlow58 * fTemp219 - fSlow66 * (fTemp220 + fTemp225));
+			self.fVbargraph4 = (-fTemp226) as FaustFloat;
+			let mut fTemp227: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec104[1] - fSlow57) + self.fRec813[1]);
+			self.fRec813[0] = (if ((fTemp227).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp227} else {0.0});
+			let mut fTemp228: F64 = fSlow68 - self.fRec812[0];
+			let mut fTemp229: F64 = (fSlow56 + self.fRec812[0] + F64::powf(1e+01, 0.05 * (fSlow57 + -fTemp226 + self.fRec813[0])) * fTemp228) * (fTemp149 + fTemp150);
+			let mut fTemp230: F64 = 0.01 * (fSlow58 * fTemp223 - fSlow66 * (fTemp224 + fTemp225));
+			self.fVbargraph5 = (-fTemp230) as FaustFloat;
+			let mut fTemp231: F64 = (fSlow56 + self.fRec812[0] + fTemp228 * F64::powf(1e+01, 0.05 * (fSlow57 + self.fRec813[0] + -fTemp230))) * (fTemp149 - fTemp150);
+			let mut fTemp232: F64 = fTemp149 + fTemp215 * (0.5 * (fTemp229 + fTemp231) - fTemp149);
+			let mut fTemp233: F64 = fTemp150 + fTemp215 * (0.5 * (fTemp229 - fTemp231) - fTemp150);
+			let mut fTemp234: F64 = 0.5 * fTemp203 * (fTemp232 + fTemp233);
+			let mut fTemp235: F64 = (if ((fTemp234).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp234} else {0.0});
+			let mut fRec10: F64 = fTemp235;
+			let mut fRec11: F64 = fTemp235;
+			let mut fTemp236: F64 = fTemp234 - fSlow75 * (fSlow76 * self.fRec12[2] + fSlow78 * self.fRec12[1]);
+			self.fRec12[0] = (if ((fTemp236).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp236} else {0.0});
+			let mut fTemp237: F64 = 2.0 * self.fRec12[1];
+			let mut fTemp238: F64 = fSlow79 * (self.fRec12[2] + (self.fRec12[0] - fTemp237)) - fSlow81 * (fSlow82 * self.fRec13[2] + fSlow78 * self.fRec13[1]);
+			self.fRec13[0] = (if ((fTemp238).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp238} else {0.0});
+			let mut fTemp239: F64 = fSlow83 * (self.fRec13[2] + (self.fRec13[0] - 2.0 * self.fRec13[1])) - fSlow85 * (fSlow86 * self.fRec14[2] + fSlow78 * self.fRec14[1]);
+			self.fRec14[0] = (if ((fTemp239).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp239} else {0.0});
+			let mut fTemp240: F64 = fTemp234 - (fSlow88 * self.fRec16[1] + self.fRec18[1]);
+			let mut fTemp241: F64 = self.fRec16[1] + fSlow89 * fTemp240;
+			let mut fRec15: F64 = (if ((fTemp241).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp241} else {0.0});
+			let mut fTemp242: F64 = self.fRec16[1] + fSlow90 * fTemp240;
+			self.fRec16[0] = (if ((fTemp242).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp242} else {0.0});
+			let mut fTemp243: F64 = self.fRec18[1] + fSlow87 * fTemp241;
+			let mut fRec17: F64 = (if ((fTemp243).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp243} else {0.0});
+			let mut fTemp244: F64 = self.fRec18[1] + fSlow91 * fTemp241;
+			self.fRec18[0] = (if ((fTemp244).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp244} else {0.0});
+			let mut fTemp245: F64 = 1.9318516525781364 * fRec15 + fRec17;
+			let mut fTemp246: F64 = fRec11 - fTemp245;
+			let mut fRec19: F64 = (if ((fTemp246).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp246} else {0.0});
+			let mut fTemp247: F64 = fRec11 - (fTemp245 + fSlow92 * self.fRec21[1] + self.fRec23[1]);
+			let mut fTemp248: F64 = self.fRec21[1] + fSlow93 * fTemp247;
+			let mut fRec20: F64 = (if ((fTemp248).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp248} else {0.0});
+			let mut fTemp249: F64 = self.fRec21[1] + fSlow94 * fTemp247;
+			self.fRec21[0] = (if ((fTemp249).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp249} else {0.0});
+			let mut fTemp250: F64 = self.fRec23[1] + fSlow87 * fTemp248;
+			let mut fRec22: F64 = (if ((fTemp250).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp250} else {0.0});
+			let mut fTemp251: F64 = self.fRec23[1] + fSlow91 * fTemp248;
+			self.fRec23[0] = (if ((fTemp251).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp251} else {0.0});
+			let mut fTemp252: F64 = 1.414213562373095 * fRec20 + fRec22;
+			let mut fTemp253: F64 = fRec19 - (fTemp252 + fSlow95 * self.fRec24[1] + self.fRec25[1]);
+			let mut fTemp254: F64 = self.fRec24[1] + fSlow97 * fTemp253;
+			self.fRec24[0] = (if ((fTemp254).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp254} else {0.0});
+			let mut fTemp255: F64 = self.fRec24[1] + fSlow96 * fTemp253;
+			let mut fTemp256: F64 = self.fRec25[1] + fSlow91 * fTemp255;
+			self.fRec25[0] = (if ((fTemp256).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp256} else {0.0});
+			let mut fTemp257: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow101 * (self.fRec14[2] + (self.fRec14[0] - 2.0 * self.fRec14[1])))));
+			let mut iTemp258: i32 = ((fTemp257 > fSlow106) as i32) + ((fTemp257 > fSlow107) as i32);
+			let mut fTemp259: F64 = F64::max(0.0, (if (iTemp258 == 0) as i32 != 0 {0.0} else {(if (iTemp258 == 1) as i32 != 0 {fSlow108 * MasterMe_faustpower2_f(fSlow109 + fTemp257)} else {fTemp257 - fSlow103})}));
+			let mut fTemp260: F64 = (if (-(fSlow100 * fTemp259) > self.fRec26[1]) as i32 != 0 {fSlow117} else {fSlow114});
+			let mut fTemp261: F64 = self.fRec26[1] * fTemp260 - fSlow100 * fTemp259 * (1.0 - fTemp260);
+			self.fRec26[0] = (if ((fTemp261).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp261} else {0.0});
+			let mut fTemp262: F64 = 0.5 * fTemp203 * (fTemp232 - fTemp233);
+			let mut fTemp263: F64 = (if ((fTemp262).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp262} else {0.0});
+			let mut fRec27: F64 = fTemp263;
+			let mut fRec28: F64 = fTemp263;
+			let mut fTemp264: F64 = fTemp262 - fSlow75 * (fSlow76 * self.fRec29[2] + fSlow78 * self.fRec29[1]);
+			self.fRec29[0] = (if ((fTemp264).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp264} else {0.0});
+			let mut fTemp265: F64 = 2.0 * self.fRec29[1];
+			let mut fTemp266: F64 = fSlow79 * (self.fRec29[2] + (self.fRec29[0] - fTemp265)) - fSlow81 * (fSlow82 * self.fRec30[2] + fSlow78 * self.fRec30[1]);
+			self.fRec30[0] = (if ((fTemp266).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp266} else {0.0});
+			let mut fTemp267: F64 = fSlow83 * (self.fRec30[2] + (self.fRec30[0] - 2.0 * self.fRec30[1])) - fSlow85 * (fSlow86 * self.fRec31[2] + fSlow78 * self.fRec31[1]);
+			self.fRec31[0] = (if ((fTemp267).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp267} else {0.0});
+			let mut fTemp268: F64 = fTemp262 - (fSlow88 * self.fRec33[1] + self.fRec35[1]);
+			let mut fTemp269: F64 = self.fRec33[1] + fSlow89 * fTemp268;
+			let mut fRec32: F64 = (if ((fTemp269).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp269} else {0.0});
+			let mut fTemp270: F64 = self.fRec33[1] + fSlow90 * fTemp268;
+			self.fRec33[0] = (if ((fTemp270).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp270} else {0.0});
+			let mut fTemp271: F64 = self.fRec35[1] + fSlow87 * fTemp269;
+			let mut fRec34: F64 = (if ((fTemp271).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp271} else {0.0});
+			let mut fTemp272: F64 = self.fRec35[1] + fSlow91 * fTemp269;
+			self.fRec35[0] = (if ((fTemp272).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp272} else {0.0});
+			let mut fTemp273: F64 = 1.9318516525781364 * fRec32 + fRec34;
+			let mut fTemp274: F64 = fRec28 - fTemp273;
+			let mut fRec36: F64 = (if ((fTemp274).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp274} else {0.0});
+			let mut fTemp275: F64 = fRec28 - (fTemp273 + fSlow92 * self.fRec38[1] + self.fRec40[1]);
+			let mut fTemp276: F64 = self.fRec38[1] + fSlow93 * fTemp275;
+			let mut fRec37: F64 = (if ((fTemp276).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp276} else {0.0});
+			let mut fTemp277: F64 = self.fRec38[1] + fSlow94 * fTemp275;
+			self.fRec38[0] = (if ((fTemp277).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp277} else {0.0});
+			let mut fTemp278: F64 = self.fRec40[1] + fSlow87 * fTemp276;
+			let mut fRec39: F64 = (if ((fTemp278).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp278} else {0.0});
+			let mut fTemp279: F64 = self.fRec40[1] + fSlow91 * fTemp276;
+			self.fRec40[0] = (if ((fTemp279).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp279} else {0.0});
+			let mut fTemp280: F64 = 1.414213562373095 * fRec37 + fRec39;
+			let mut fTemp281: F64 = fRec36 - (fTemp280 + fSlow95 * self.fRec41[1] + self.fRec42[1]);
+			let mut fTemp282: F64 = self.fRec41[1] + fSlow97 * fTemp281;
+			self.fRec41[0] = (if ((fTemp282).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp282} else {0.0});
+			let mut fTemp283: F64 = self.fRec41[1] + fSlow96 * fTemp281;
+			let mut fTemp284: F64 = self.fRec42[1] + fSlow91 * fTemp283;
+			self.fRec42[0] = (if ((fTemp284).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp284} else {0.0});
+			let mut fTemp285: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow101 * (self.fRec31[2] + (self.fRec31[0] - 2.0 * self.fRec31[1])))));
+			let mut iTemp286: i32 = ((fTemp285 > fSlow106) as i32) + ((fTemp285 > fSlow107) as i32);
+			let mut fTemp287: F64 = F64::max(0.0, (if (iTemp286 == 0) as i32 != 0 {0.0} else {(if (iTemp286 == 1) as i32 != 0 {fSlow108 * MasterMe_faustpower2_f(fSlow109 + fTemp285)} else {fTemp285 - fSlow103})}));
+			let mut fTemp288: F64 = (if (-(fSlow100 * fTemp287) > self.fRec43[1]) as i32 != 0 {fSlow117} else {fSlow114});
+			let mut fTemp289: F64 = self.fRec43[1] * fTemp288 - fSlow100 * fTemp287 * (1.0 - fTemp288);
+			self.fRec43[0] = (if ((fTemp289).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp289} else {0.0});
+			let mut fTemp290: F64 = fSlow75 * (self.fRec12[2] + self.fRec12[0] + fTemp237) - fSlow81 * (fSlow82 * self.fRec44[2] + fSlow78 * self.fRec44[1]);
+			self.fRec44[0] = (if ((fTemp290).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp290} else {0.0});
+			let mut fTemp291: F64 = fSlow81 * (self.fRec44[2] + self.fRec44[0] + 2.0 * self.fRec44[1]) - fSlow85 * (fSlow86 * self.fRec45[2] + fSlow78 * self.fRec45[1]);
+			self.fRec45[0] = (if ((fTemp291).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp291} else {0.0});
+			let mut fTemp292: F64 = fRec17 - (fSlow92 * self.fRec46[1] + self.fRec48[1]);
+			let mut fTemp293: F64 = self.fRec46[1] + fSlow94 * fTemp292;
+			self.fRec46[0] = (if ((fTemp293).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp293} else {0.0});
+			let mut fTemp294: F64 = self.fRec46[1] + fSlow93 * fTemp292;
+			let mut fTemp295: F64 = self.fRec48[1] + fSlow87 * fTemp294;
+			let mut fRec47: F64 = (if ((fTemp295).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp295} else {0.0});
+			let mut fTemp296: F64 = self.fRec48[1] + fSlow91 * fTemp294;
+			self.fRec48[0] = (if ((fTemp296).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp296} else {0.0});
+			let mut fTemp297: F64 = fRec47 - (fSlow95 * self.fRec49[1] + self.fRec50[1]);
+			let mut fTemp298: F64 = self.fRec49[1] + fSlow97 * fTemp297;
+			self.fRec49[0] = (if ((fTemp298).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp298} else {0.0});
+			let mut fTemp299: F64 = self.fRec49[1] + fSlow96 * fTemp297;
+			let mut fTemp300: F64 = self.fRec50[1] + fSlow91 * fTemp299;
+			self.fRec50[0] = (if ((fTemp300).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp300} else {0.0});
+			let mut fTemp301: F64 = fSlow85 * (self.fRec45[2] + self.fRec45[0] + 2.0 * self.fRec45[1]);
+			let mut fRec51: F64 = (if ((fTemp301).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp301} else {0.0});
+			let mut fTemp302: F64 = fTemp301 - fSlow122 * (fSlow123 * self.fRec52[2] + fSlow125 * self.fRec52[1]);
+			self.fRec52[0] = (if ((fTemp302).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp302} else {0.0});
+			let mut fTemp303: F64 = 2.0 * self.fRec52[1];
+			let mut fTemp304: F64 = fSlow126 * (self.fRec52[2] + (self.fRec52[0] - fTemp303)) - fSlow128 * (fSlow129 * self.fRec53[2] + fSlow125 * self.fRec53[1]);
+			self.fRec53[0] = (if ((fTemp304).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp304} else {0.0});
+			let mut fTemp305: F64 = fSlow130 * (self.fRec53[2] + (self.fRec53[0] - 2.0 * self.fRec53[1])) - fSlow132 * (fSlow133 * self.fRec54[2] + fSlow125 * self.fRec54[1]);
+			self.fRec54[0] = (if ((fTemp305).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp305} else {0.0});
+			let mut fTemp306: F64 = fTemp301 - (fSlow135 * self.fRec56[1] + self.fRec58[1]);
+			let mut fTemp307: F64 = self.fRec56[1] + fSlow136 * fTemp306;
+			let mut fRec55: F64 = (if ((fTemp307).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp307} else {0.0});
+			let mut fTemp308: F64 = self.fRec56[1] + fSlow137 * fTemp306;
+			self.fRec56[0] = (if ((fTemp308).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp308} else {0.0});
+			let mut fTemp309: F64 = self.fRec58[1] + fSlow134 * fTemp307;
+			let mut fRec57: F64 = (if ((fTemp309).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp309} else {0.0});
+			let mut fTemp310: F64 = self.fRec58[1] + fSlow138 * fTemp307;
+			self.fRec58[0] = (if ((fTemp310).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp310} else {0.0});
+			let mut fTemp311: F64 = 1.9318516525781364 * fRec55 + fRec57;
+			let mut fTemp312: F64 = fRec51 - fTemp311;
+			let mut fRec59: F64 = (if ((fTemp312).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp312} else {0.0});
+			let mut fTemp313: F64 = fRec51 - (fTemp311 + fSlow139 * self.fRec61[1] + self.fRec63[1]);
+			let mut fTemp314: F64 = self.fRec61[1] + fSlow140 * fTemp313;
+			let mut fRec60: F64 = (if ((fTemp314).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp314} else {0.0});
+			let mut fTemp315: F64 = self.fRec61[1] + fSlow141 * fTemp313;
+			self.fRec61[0] = (if ((fTemp315).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp315} else {0.0});
+			let mut fTemp316: F64 = self.fRec63[1] + fSlow134 * fTemp314;
+			let mut fRec62: F64 = (if ((fTemp316).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp316} else {0.0});
+			let mut fTemp317: F64 = self.fRec63[1] + fSlow138 * fTemp314;
+			self.fRec63[0] = (if ((fTemp317).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp317} else {0.0});
+			let mut fTemp318: F64 = 1.414213562373095 * fRec60 + fRec62;
+			let mut fTemp319: F64 = fRec59 - (fTemp318 + fSlow142 * self.fRec64[1] + self.fRec65[1]);
+			let mut fTemp320: F64 = self.fRec64[1] + fSlow144 * fTemp319;
+			self.fRec64[0] = (if ((fTemp320).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp320} else {0.0});
+			let mut fTemp321: F64 = self.fRec64[1] + fSlow143 * fTemp319;
+			let mut fTemp322: F64 = self.fRec65[1] + fSlow138 * fTemp321;
+			self.fRec65[0] = (if ((fTemp322).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp322} else {0.0});
+			let mut fTemp323: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow147 * (self.fRec54[2] + (self.fRec54[0] - 2.0 * self.fRec54[1])))));
+			let mut iTemp324: i32 = ((fTemp323 > fSlow156) as i32) + ((fTemp323 > fSlow157) as i32);
+			let mut fTemp325: F64 = F64::max(0.0, (if (iTemp324 == 0) as i32 != 0 {0.0} else {(if (iTemp324 == 1) as i32 != 0 {fSlow158 * MasterMe_faustpower2_f(fSlow159 + fTemp323)} else {fTemp323 - fSlow151})}));
+			let mut fTemp326: F64 = (if ((fSlow146 * fTemp325) > self.fRec66[1]) as i32 != 0 {fSlow163} else {fSlow162});
+			let mut fTemp327: F64 = fSlow146 * fTemp325 * (1.0 - fTemp326) + self.fRec66[1] * fTemp326;
+			self.fRec66[0] = (if ((fTemp327).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp327} else {0.0});
+			let mut fTemp328: F64 = fSlow75 * (self.fRec29[2] + self.fRec29[0] + fTemp265) - fSlow81 * (fSlow82 * self.fRec67[2] + fSlow78 * self.fRec67[1]);
+			self.fRec67[0] = (if ((fTemp328).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp328} else {0.0});
+			let mut fTemp329: F64 = fSlow81 * (self.fRec67[2] + self.fRec67[0] + 2.0 * self.fRec67[1]) - fSlow85 * (fSlow86 * self.fRec68[2] + fSlow78 * self.fRec68[1]);
+			self.fRec68[0] = (if ((fTemp329).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp329} else {0.0});
+			let mut fTemp330: F64 = fRec34 - (fSlow92 * self.fRec69[1] + self.fRec71[1]);
+			let mut fTemp331: F64 = self.fRec69[1] + fSlow94 * fTemp330;
+			self.fRec69[0] = (if ((fTemp331).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp331} else {0.0});
+			let mut fTemp332: F64 = self.fRec69[1] + fSlow93 * fTemp330;
+			let mut fTemp333: F64 = self.fRec71[1] + fSlow87 * fTemp332;
+			let mut fRec70: F64 = (if ((fTemp333).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp333} else {0.0});
+			let mut fTemp334: F64 = self.fRec71[1] + fSlow91 * fTemp332;
+			self.fRec71[0] = (if ((fTemp334).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp334} else {0.0});
+			let mut fTemp335: F64 = fRec70 - (fSlow95 * self.fRec72[1] + self.fRec73[1]);
+			let mut fTemp336: F64 = self.fRec72[1] + fSlow97 * fTemp335;
+			self.fRec72[0] = (if ((fTemp336).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp336} else {0.0});
+			let mut fTemp337: F64 = self.fRec72[1] + fSlow96 * fTemp335;
+			let mut fTemp338: F64 = self.fRec73[1] + fSlow91 * fTemp337;
+			self.fRec73[0] = (if ((fTemp338).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp338} else {0.0});
+			let mut fTemp339: F64 = fSlow85 * (self.fRec68[2] + self.fRec68[0] + 2.0 * self.fRec68[1]);
+			let mut fRec74: F64 = (if ((fTemp339).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp339} else {0.0});
+			let mut fTemp340: F64 = fTemp339 - fSlow122 * (fSlow123 * self.fRec75[2] + fSlow125 * self.fRec75[1]);
+			self.fRec75[0] = (if ((fTemp340).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp340} else {0.0});
+			let mut fTemp341: F64 = 2.0 * self.fRec75[1];
+			let mut fTemp342: F64 = fSlow126 * (self.fRec75[2] + (self.fRec75[0] - fTemp341)) - fSlow128 * (fSlow129 * self.fRec76[2] + fSlow125 * self.fRec76[1]);
+			self.fRec76[0] = (if ((fTemp342).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp342} else {0.0});
+			let mut fTemp343: F64 = fSlow130 * (self.fRec76[2] + (self.fRec76[0] - 2.0 * self.fRec76[1])) - fSlow132 * (fSlow133 * self.fRec77[2] + fSlow125 * self.fRec77[1]);
+			self.fRec77[0] = (if ((fTemp343).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp343} else {0.0});
+			let mut fTemp344: F64 = fTemp339 - (fSlow135 * self.fRec79[1] + self.fRec81[1]);
+			let mut fTemp345: F64 = self.fRec79[1] + fSlow136 * fTemp344;
+			let mut fRec78: F64 = (if ((fTemp345).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp345} else {0.0});
+			let mut fTemp346: F64 = self.fRec79[1] + fSlow137 * fTemp344;
+			self.fRec79[0] = (if ((fTemp346).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp346} else {0.0});
+			let mut fTemp347: F64 = self.fRec81[1] + fSlow134 * fTemp345;
+			let mut fRec80: F64 = (if ((fTemp347).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp347} else {0.0});
+			let mut fTemp348: F64 = self.fRec81[1] + fSlow138 * fTemp345;
+			self.fRec81[0] = (if ((fTemp348).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp348} else {0.0});
+			let mut fTemp349: F64 = 1.9318516525781364 * fRec78 + fRec80;
+			let mut fTemp350: F64 = fRec74 - fTemp349;
+			let mut fRec82: F64 = (if ((fTemp350).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp350} else {0.0});
+			let mut fTemp351: F64 = fRec74 - (fTemp349 + fSlow139 * self.fRec84[1] + self.fRec86[1]);
+			let mut fTemp352: F64 = self.fRec84[1] + fSlow140 * fTemp351;
+			let mut fRec83: F64 = (if ((fTemp352).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp352} else {0.0});
+			let mut fTemp353: F64 = self.fRec84[1] + fSlow141 * fTemp351;
+			self.fRec84[0] = (if ((fTemp353).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp353} else {0.0});
+			let mut fTemp354: F64 = self.fRec86[1] + fSlow134 * fTemp352;
+			let mut fRec85: F64 = (if ((fTemp354).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp354} else {0.0});
+			let mut fTemp355: F64 = self.fRec86[1] + fSlow138 * fTemp352;
+			self.fRec86[0] = (if ((fTemp355).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp355} else {0.0});
+			let mut fTemp356: F64 = 1.414213562373095 * fRec83 + fRec85;
+			let mut fTemp357: F64 = fRec82 - (fTemp356 + fSlow142 * self.fRec87[1] + self.fRec88[1]);
+			let mut fTemp358: F64 = self.fRec87[1] + fSlow144 * fTemp357;
+			self.fRec87[0] = (if ((fTemp358).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp358} else {0.0});
+			let mut fTemp359: F64 = self.fRec87[1] + fSlow143 * fTemp357;
+			let mut fTemp360: F64 = self.fRec88[1] + fSlow138 * fTemp359;
+			self.fRec88[0] = (if ((fTemp360).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp360} else {0.0});
+			let mut fTemp361: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow147 * (self.fRec77[2] + (self.fRec77[0] - 2.0 * self.fRec77[1])))));
+			let mut iTemp362: i32 = ((fTemp361 > fSlow156) as i32) + ((fTemp361 > fSlow157) as i32);
+			let mut fTemp363: F64 = F64::max(0.0, (if (iTemp362 == 0) as i32 != 0 {0.0} else {(if (iTemp362 == 1) as i32 != 0 {fSlow158 * MasterMe_faustpower2_f(fSlow159 + fTemp361)} else {fTemp361 - fSlow151})}));
+			let mut fTemp364: F64 = (if ((fSlow146 * fTemp363) > self.fRec89[1]) as i32 != 0 {fSlow163} else {fSlow162});
+			let mut fTemp365: F64 = fSlow146 * fTemp363 * (1.0 - fTemp364) + self.fRec89[1] * fTemp364;
+			self.fRec89[0] = (if ((fTemp365).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp365} else {0.0});
+			let mut fTemp366: F64 = fSlow122 * (self.fRec52[2] + self.fRec52[0] + fTemp303) - fSlow128 * (fSlow129 * self.fRec90[2] + fSlow125 * self.fRec90[1]);
+			self.fRec90[0] = (if ((fTemp366).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp366} else {0.0});
+			let mut fTemp367: F64 = fSlow128 * (self.fRec90[2] + self.fRec90[0] + 2.0 * self.fRec90[1]) - fSlow132 * (fSlow133 * self.fRec91[2] + fSlow125 * self.fRec91[1]);
+			self.fRec91[0] = (if ((fTemp367).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp367} else {0.0});
+			let mut fTemp368: F64 = fRec57 - (fSlow139 * self.fRec92[1] + self.fRec94[1]);
+			let mut fTemp369: F64 = self.fRec92[1] + fSlow141 * fTemp368;
+			self.fRec92[0] = (if ((fTemp369).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp369} else {0.0});
+			let mut fTemp370: F64 = self.fRec92[1] + fSlow140 * fTemp368;
+			let mut fTemp371: F64 = self.fRec94[1] + fSlow134 * fTemp370;
+			let mut fRec93: F64 = (if ((fTemp371).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp371} else {0.0});
+			let mut fTemp372: F64 = self.fRec94[1] + fSlow138 * fTemp370;
+			self.fRec94[0] = (if ((fTemp372).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp372} else {0.0});
+			let mut fTemp373: F64 = fRec93 - (fSlow142 * self.fRec95[1] + self.fRec96[1]);
+			let mut fTemp374: F64 = self.fRec95[1] + fSlow144 * fTemp373;
+			self.fRec95[0] = (if ((fTemp374).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp374} else {0.0});
+			let mut fTemp375: F64 = self.fRec95[1] + fSlow143 * fTemp373;
+			let mut fTemp376: F64 = self.fRec96[1] + fSlow138 * fTemp375;
+			self.fRec96[0] = (if ((fTemp376).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp376} else {0.0});
+			let mut fTemp377: F64 = fSlow132 * (self.fRec91[2] + self.fRec91[0] + 2.0 * self.fRec91[1]);
+			let mut fRec97: F64 = (if ((fTemp377).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp377} else {0.0});
+			let mut fTemp378: F64 = fTemp377 - fSlow168 * (fSlow169 * self.fRec98[2] + fSlow171 * self.fRec98[1]);
+			self.fRec98[0] = (if ((fTemp378).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp378} else {0.0});
+			let mut fTemp379: F64 = 2.0 * self.fRec98[1];
+			let mut fTemp380: F64 = fSlow172 * (self.fRec98[2] + (self.fRec98[0] - fTemp379)) - fSlow174 * (fSlow175 * self.fRec99[2] + fSlow171 * self.fRec99[1]);
+			self.fRec99[0] = (if ((fTemp380).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp380} else {0.0});
+			let mut fTemp381: F64 = fSlow176 * (self.fRec99[2] + (self.fRec99[0] - 2.0 * self.fRec99[1])) - fSlow178 * (fSlow179 * self.fRec100[2] + fSlow171 * self.fRec100[1]);
+			self.fRec100[0] = (if ((fTemp381).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp381} else {0.0});
+			let mut fTemp382: F64 = fTemp377 - (fSlow181 * self.fRec102[1] + self.fRec104[1]);
+			let mut fTemp383: F64 = self.fRec102[1] + fSlow182 * fTemp382;
+			let mut fRec101: F64 = (if ((fTemp383).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp383} else {0.0});
+			let mut fTemp384: F64 = self.fRec102[1] + fSlow183 * fTemp382;
+			self.fRec102[0] = (if ((fTemp384).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp384} else {0.0});
+			let mut fTemp385: F64 = self.fRec104[1] + fSlow180 * fTemp383;
+			let mut fRec103: F64 = (if ((fTemp385).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp385} else {0.0});
+			let mut fTemp386: F64 = self.fRec104[1] + fSlow184 * fTemp383;
+			self.fRec104[0] = (if ((fTemp386).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp386} else {0.0});
+			let mut fTemp387: F64 = 1.9318516525781364 * fRec101 + fRec103;
+			let mut fTemp388: F64 = fRec97 - fTemp387;
+			let mut fRec105: F64 = (if ((fTemp388).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp388} else {0.0});
+			let mut fTemp389: F64 = fRec97 - (fTemp387 + fSlow185 * self.fRec107[1] + self.fRec109[1]);
+			let mut fTemp390: F64 = self.fRec107[1] + fSlow186 * fTemp389;
+			let mut fRec106: F64 = (if ((fTemp390).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp390} else {0.0});
+			let mut fTemp391: F64 = self.fRec107[1] + fSlow187 * fTemp389;
+			self.fRec107[0] = (if ((fTemp391).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp391} else {0.0});
+			let mut fTemp392: F64 = self.fRec109[1] + fSlow180 * fTemp390;
+			let mut fRec108: F64 = (if ((fTemp392).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp392} else {0.0});
+			let mut fTemp393: F64 = self.fRec109[1] + fSlow184 * fTemp390;
+			self.fRec109[0] = (if ((fTemp393).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp393} else {0.0});
+			let mut fTemp394: F64 = 1.414213562373095 * fRec106 + fRec108;
+			let mut fTemp395: F64 = fRec105 - (fTemp394 + fSlow188 * self.fRec110[1] + self.fRec111[1]);
+			let mut fTemp396: F64 = self.fRec110[1] + fSlow190 * fTemp395;
+			self.fRec110[0] = (if ((fTemp396).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp396} else {0.0});
+			let mut fTemp397: F64 = self.fRec110[1] + fSlow189 * fTemp395;
+			let mut fTemp398: F64 = self.fRec111[1] + fSlow184 * fTemp397;
+			self.fRec111[0] = (if ((fTemp398).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp398} else {0.0});
+			let mut fTemp399: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow192 * (self.fRec100[2] + (self.fRec100[0] - 2.0 * self.fRec100[1])))));
+			let mut iTemp400: i32 = ((fTemp399 > fSlow196) as i32) + ((fTemp399 > fSlow197) as i32);
+			let mut fTemp401: F64 = F64::max(0.0, (if (iTemp400 == 0) as i32 != 0 {0.0} else {(if (iTemp400 == 1) as i32 != 0 {fSlow198 * MasterMe_faustpower2_f(fSlow199 + fTemp399)} else {fTemp399 - fSlow193})}));
+			let mut fTemp402: F64 = (if ((fSlow191 * fTemp401) > self.fRec112[1]) as i32 != 0 {fSlow203} else {fSlow202});
+			let mut fTemp403: F64 = fSlow191 * fTemp401 * (1.0 - fTemp402) + self.fRec112[1] * fTemp402;
+			self.fRec112[0] = (if ((fTemp403).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp403} else {0.0});
+			let mut fTemp404: F64 = fSlow122 * (self.fRec75[2] + self.fRec75[0] + fTemp341) - fSlow128 * (fSlow129 * self.fRec113[2] + fSlow125 * self.fRec113[1]);
+			self.fRec113[0] = (if ((fTemp404).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp404} else {0.0});
+			let mut fTemp405: F64 = fSlow128 * (self.fRec113[2] + self.fRec113[0] + 2.0 * self.fRec113[1]) - fSlow132 * (fSlow133 * self.fRec114[2] + fSlow125 * self.fRec114[1]);
+			self.fRec114[0] = (if ((fTemp405).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp405} else {0.0});
+			let mut fTemp406: F64 = fRec80 - (fSlow139 * self.fRec115[1] + self.fRec117[1]);
+			let mut fTemp407: F64 = self.fRec115[1] + fSlow141 * fTemp406;
+			self.fRec115[0] = (if ((fTemp407).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp407} else {0.0});
+			let mut fTemp408: F64 = self.fRec115[1] + fSlow140 * fTemp406;
+			let mut fTemp409: F64 = self.fRec117[1] + fSlow134 * fTemp408;
+			let mut fRec116: F64 = (if ((fTemp409).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp409} else {0.0});
+			let mut fTemp410: F64 = self.fRec117[1] + fSlow138 * fTemp408;
+			self.fRec117[0] = (if ((fTemp410).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp410} else {0.0});
+			let mut fTemp411: F64 = fRec116 - (fSlow142 * self.fRec118[1] + self.fRec119[1]);
+			let mut fTemp412: F64 = self.fRec118[1] + fSlow144 * fTemp411;
+			self.fRec118[0] = (if ((fTemp412).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp412} else {0.0});
+			let mut fTemp413: F64 = self.fRec118[1] + fSlow143 * fTemp411;
+			let mut fTemp414: F64 = self.fRec119[1] + fSlow138 * fTemp413;
+			self.fRec119[0] = (if ((fTemp414).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp414} else {0.0});
+			let mut fTemp415: F64 = fSlow132 * (self.fRec114[2] + self.fRec114[0] + 2.0 * self.fRec114[1]);
+			let mut fRec120: F64 = (if ((fTemp415).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp415} else {0.0});
+			let mut fTemp416: F64 = fTemp415 - fSlow168 * (fSlow169 * self.fRec121[2] + fSlow171 * self.fRec121[1]);
+			self.fRec121[0] = (if ((fTemp416).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp416} else {0.0});
+			let mut fTemp417: F64 = 2.0 * self.fRec121[1];
+			let mut fTemp418: F64 = fSlow172 * (self.fRec121[2] + (self.fRec121[0] - fTemp417)) - fSlow174 * (fSlow175 * self.fRec122[2] + fSlow171 * self.fRec122[1]);
+			self.fRec122[0] = (if ((fTemp418).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp418} else {0.0});
+			let mut fTemp419: F64 = fSlow176 * (self.fRec122[2] + (self.fRec122[0] - 2.0 * self.fRec122[1])) - fSlow178 * (fSlow179 * self.fRec123[2] + fSlow171 * self.fRec123[1]);
+			self.fRec123[0] = (if ((fTemp419).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp419} else {0.0});
+			let mut fTemp420: F64 = fTemp415 - (fSlow181 * self.fRec125[1] + self.fRec127[1]);
+			let mut fTemp421: F64 = self.fRec125[1] + fSlow182 * fTemp420;
+			let mut fRec124: F64 = (if ((fTemp421).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp421} else {0.0});
+			let mut fTemp422: F64 = self.fRec125[1] + fSlow183 * fTemp420;
+			self.fRec125[0] = (if ((fTemp422).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp422} else {0.0});
+			let mut fTemp423: F64 = self.fRec127[1] + fSlow180 * fTemp421;
+			let mut fRec126: F64 = (if ((fTemp423).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp423} else {0.0});
+			let mut fTemp424: F64 = self.fRec127[1] + fSlow184 * fTemp421;
+			self.fRec127[0] = (if ((fTemp424).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp424} else {0.0});
+			let mut fTemp425: F64 = 1.9318516525781364 * fRec124 + fRec126;
+			let mut fTemp426: F64 = fRec120 - fTemp425;
+			let mut fRec128: F64 = (if ((fTemp426).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp426} else {0.0});
+			let mut fTemp427: F64 = fRec120 - (fTemp425 + fSlow185 * self.fRec130[1] + self.fRec132[1]);
+			let mut fTemp428: F64 = self.fRec130[1] + fSlow186 * fTemp427;
+			let mut fRec129: F64 = (if ((fTemp428).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp428} else {0.0});
+			let mut fTemp429: F64 = self.fRec130[1] + fSlow187 * fTemp427;
+			self.fRec130[0] = (if ((fTemp429).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp429} else {0.0});
+			let mut fTemp430: F64 = self.fRec132[1] + fSlow180 * fTemp428;
+			let mut fRec131: F64 = (if ((fTemp430).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp430} else {0.0});
+			let mut fTemp431: F64 = self.fRec132[1] + fSlow184 * fTemp428;
+			self.fRec132[0] = (if ((fTemp431).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp431} else {0.0});
+			let mut fTemp432: F64 = 1.414213562373095 * fRec129 + fRec131;
+			let mut fTemp433: F64 = fRec128 - (fTemp432 + fSlow188 * self.fRec133[1] + self.fRec134[1]);
+			let mut fTemp434: F64 = self.fRec133[1] + fSlow190 * fTemp433;
+			self.fRec133[0] = (if ((fTemp434).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp434} else {0.0});
+			let mut fTemp435: F64 = self.fRec133[1] + fSlow189 * fTemp433;
+			let mut fTemp436: F64 = self.fRec134[1] + fSlow184 * fTemp435;
+			self.fRec134[0] = (if ((fTemp436).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp436} else {0.0});
+			let mut fTemp437: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow192 * (self.fRec123[2] + (self.fRec123[0] - 2.0 * self.fRec123[1])))));
+			let mut iTemp438: i32 = ((fTemp437 > fSlow196) as i32) + ((fTemp437 > fSlow197) as i32);
+			let mut fTemp439: F64 = F64::max(0.0, (if (iTemp438 == 0) as i32 != 0 {0.0} else {(if (iTemp438 == 1) as i32 != 0 {fSlow198 * MasterMe_faustpower2_f(fSlow199 + fTemp437)} else {fTemp437 - fSlow193})}));
+			let mut fTemp440: F64 = (if ((fSlow191 * fTemp439) > self.fRec135[1]) as i32 != 0 {fSlow203} else {fSlow202});
+			let mut fTemp441: F64 = fSlow191 * fTemp439 * (1.0 - fTemp440) + self.fRec135[1] * fTemp440;
+			self.fRec135[0] = (if ((fTemp441).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp441} else {0.0});
+			let mut fTemp442: F64 = fSlow168 * (self.fRec98[2] + self.fRec98[0] + fTemp379) - fSlow174 * (fSlow175 * self.fRec136[2] + fSlow171 * self.fRec136[1]);
+			self.fRec136[0] = (if ((fTemp442).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp442} else {0.0});
+			let mut fTemp443: F64 = fSlow174 * (self.fRec136[2] + self.fRec136[0] + 2.0 * self.fRec136[1]) - fSlow178 * (fSlow179 * self.fRec137[2] + fSlow171 * self.fRec137[1]);
+			self.fRec137[0] = (if ((fTemp443).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp443} else {0.0});
+			let mut fTemp444: F64 = fRec103 - (fSlow185 * self.fRec138[1] + self.fRec140[1]);
+			let mut fTemp445: F64 = self.fRec138[1] + fSlow187 * fTemp444;
+			self.fRec138[0] = (if ((fTemp445).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp445} else {0.0});
+			let mut fTemp446: F64 = self.fRec138[1] + fSlow186 * fTemp444;
+			let mut fTemp447: F64 = self.fRec140[1] + fSlow180 * fTemp446;
+			let mut fRec139: F64 = (if ((fTemp447).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp447} else {0.0});
+			let mut fTemp448: F64 = self.fRec140[1] + fSlow184 * fTemp446;
+			self.fRec140[0] = (if ((fTemp448).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp448} else {0.0});
+			let mut fTemp449: F64 = fRec139 - (fSlow188 * self.fRec141[1] + self.fRec142[1]);
+			let mut fTemp450: F64 = self.fRec141[1] + fSlow190 * fTemp449;
+			self.fRec141[0] = (if ((fTemp450).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp450} else {0.0});
+			let mut fTemp451: F64 = self.fRec141[1] + fSlow189 * fTemp449;
+			let mut fTemp452: F64 = self.fRec142[1] + fSlow184 * fTemp451;
+			self.fRec142[0] = (if ((fTemp452).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp452} else {0.0});
+			let mut fTemp453: F64 = fSlow178 * (self.fRec137[2] + self.fRec137[0] + 2.0 * self.fRec137[1]);
+			let mut fRec143: F64 = (if ((fTemp453).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp453} else {0.0});
+			let mut fTemp454: F64 = fTemp453 - fSlow208 * (fSlow209 * self.fRec144[2] + fSlow211 * self.fRec144[1]);
+			self.fRec144[0] = (if ((fTemp454).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp454} else {0.0});
+			let mut fTemp455: F64 = 2.0 * self.fRec144[1];
+			let mut fTemp456: F64 = fSlow212 * (self.fRec144[2] + (self.fRec144[0] - fTemp455)) - fSlow214 * (fSlow215 * self.fRec145[2] + fSlow211 * self.fRec145[1]);
+			self.fRec145[0] = (if ((fTemp456).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp456} else {0.0});
+			let mut fTemp457: F64 = fSlow216 * (self.fRec145[2] + (self.fRec145[0] - 2.0 * self.fRec145[1])) - fSlow218 * (fSlow219 * self.fRec146[2] + fSlow211 * self.fRec146[1]);
+			self.fRec146[0] = (if ((fTemp457).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp457} else {0.0});
+			let mut fTemp458: F64 = fTemp453 - (fSlow221 * self.fRec148[1] + self.fRec150[1]);
+			let mut fTemp459: F64 = self.fRec148[1] + fSlow222 * fTemp458;
+			let mut fRec147: F64 = (if ((fTemp459).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp459} else {0.0});
+			let mut fTemp460: F64 = self.fRec148[1] + fSlow223 * fTemp458;
+			self.fRec148[0] = (if ((fTemp460).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp460} else {0.0});
+			let mut fTemp461: F64 = self.fRec150[1] + fSlow220 * fTemp459;
+			let mut fRec149: F64 = (if ((fTemp461).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp461} else {0.0});
+			let mut fTemp462: F64 = self.fRec150[1] + fSlow224 * fTemp459;
+			self.fRec150[0] = (if ((fTemp462).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp462} else {0.0});
+			let mut fTemp463: F64 = 1.9318516525781364 * fRec147 + fRec149;
+			let mut fTemp464: F64 = fRec143 - fTemp463;
+			let mut fRec151: F64 = (if ((fTemp464).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp464} else {0.0});
+			let mut fTemp465: F64 = fRec143 - (fTemp463 + fSlow225 * self.fRec153[1] + self.fRec155[1]);
+			let mut fTemp466: F64 = self.fRec153[1] + fSlow226 * fTemp465;
+			let mut fRec152: F64 = (if ((fTemp466).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp466} else {0.0});
+			let mut fTemp467: F64 = self.fRec153[1] + fSlow227 * fTemp465;
+			self.fRec153[0] = (if ((fTemp467).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp467} else {0.0});
+			let mut fTemp468: F64 = self.fRec155[1] + fSlow220 * fTemp466;
+			let mut fRec154: F64 = (if ((fTemp468).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp468} else {0.0});
+			let mut fTemp469: F64 = self.fRec155[1] + fSlow224 * fTemp466;
+			self.fRec155[0] = (if ((fTemp469).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp469} else {0.0});
+			let mut fTemp470: F64 = 1.414213562373095 * fRec152 + fRec154;
+			let mut fTemp471: F64 = fRec151 - (fTemp470 + fSlow228 * self.fRec156[1] + self.fRec157[1]);
+			let mut fTemp472: F64 = self.fRec156[1] + fSlow230 * fTemp471;
+			self.fRec156[0] = (if ((fTemp472).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp472} else {0.0});
+			let mut fTemp473: F64 = self.fRec156[1] + fSlow229 * fTemp471;
+			let mut fTemp474: F64 = self.fRec157[1] + fSlow224 * fTemp473;
+			self.fRec157[0] = (if ((fTemp474).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp474} else {0.0});
+			let mut fTemp475: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow232 * (self.fRec146[2] + (self.fRec146[0] - 2.0 * self.fRec146[1])))));
+			let mut iTemp476: i32 = ((fTemp475 > fSlow236) as i32) + ((fTemp475 > fSlow237) as i32);
+			let mut fTemp477: F64 = F64::max(0.0, (if (iTemp476 == 0) as i32 != 0 {0.0} else {(if (iTemp476 == 1) as i32 != 0 {fSlow238 * MasterMe_faustpower2_f(fSlow239 + fTemp475)} else {fTemp475 - fSlow233})}));
+			let mut fTemp478: F64 = (if ((fSlow231 * fTemp477) > self.fRec158[1]) as i32 != 0 {fSlow243} else {fSlow242});
+			let mut fTemp479: F64 = fSlow231 * fTemp477 * (1.0 - fTemp478) + self.fRec158[1] * fTemp478;
+			self.fRec158[0] = (if ((fTemp479).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp479} else {0.0});
+			let mut fTemp480: F64 = fSlow168 * (self.fRec121[2] + self.fRec121[0] + fTemp417) - fSlow174 * (fSlow175 * self.fRec159[2] + fSlow171 * self.fRec159[1]);
+			self.fRec159[0] = (if ((fTemp480).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp480} else {0.0});
+			let mut fTemp481: F64 = fSlow174 * (self.fRec159[2] + self.fRec159[0] + 2.0 * self.fRec159[1]) - fSlow178 * (fSlow179 * self.fRec160[2] + fSlow171 * self.fRec160[1]);
+			self.fRec160[0] = (if ((fTemp481).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp481} else {0.0});
+			let mut fTemp482: F64 = fRec126 - (fSlow185 * self.fRec161[1] + self.fRec163[1]);
+			let mut fTemp483: F64 = self.fRec161[1] + fSlow187 * fTemp482;
+			self.fRec161[0] = (if ((fTemp483).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp483} else {0.0});
+			let mut fTemp484: F64 = self.fRec161[1] + fSlow186 * fTemp482;
+			let mut fTemp485: F64 = self.fRec163[1] + fSlow180 * fTemp484;
+			let mut fRec162: F64 = (if ((fTemp485).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp485} else {0.0});
+			let mut fTemp486: F64 = self.fRec163[1] + fSlow184 * fTemp484;
+			self.fRec163[0] = (if ((fTemp486).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp486} else {0.0});
+			let mut fTemp487: F64 = fRec162 - (fSlow188 * self.fRec164[1] + self.fRec165[1]);
+			let mut fTemp488: F64 = self.fRec164[1] + fSlow190 * fTemp487;
+			self.fRec164[0] = (if ((fTemp488).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp488} else {0.0});
+			let mut fTemp489: F64 = self.fRec164[1] + fSlow189 * fTemp487;
+			let mut fTemp490: F64 = self.fRec165[1] + fSlow184 * fTemp489;
+			self.fRec165[0] = (if ((fTemp490).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp490} else {0.0});
+			let mut fTemp491: F64 = fSlow178 * (self.fRec160[2] + self.fRec160[0] + 2.0 * self.fRec160[1]);
+			let mut fRec166: F64 = (if ((fTemp491).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp491} else {0.0});
+			let mut fTemp492: F64 = fTemp491 - fSlow208 * (fSlow209 * self.fRec167[2] + fSlow211 * self.fRec167[1]);
+			self.fRec167[0] = (if ((fTemp492).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp492} else {0.0});
+			let mut fTemp493: F64 = 2.0 * self.fRec167[1];
+			let mut fTemp494: F64 = fSlow212 * (self.fRec167[2] + (self.fRec167[0] - fTemp493)) - fSlow214 * (fSlow215 * self.fRec168[2] + fSlow211 * self.fRec168[1]);
+			self.fRec168[0] = (if ((fTemp494).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp494} else {0.0});
+			let mut fTemp495: F64 = fSlow216 * (self.fRec168[2] + (self.fRec168[0] - 2.0 * self.fRec168[1])) - fSlow218 * (fSlow219 * self.fRec169[2] + fSlow211 * self.fRec169[1]);
+			self.fRec169[0] = (if ((fTemp495).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp495} else {0.0});
+			let mut fTemp496: F64 = fTemp491 - (fSlow221 * self.fRec171[1] + self.fRec173[1]);
+			let mut fTemp497: F64 = self.fRec171[1] + fSlow222 * fTemp496;
+			let mut fRec170: F64 = (if ((fTemp497).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp497} else {0.0});
+			let mut fTemp498: F64 = self.fRec171[1] + fSlow223 * fTemp496;
+			self.fRec171[0] = (if ((fTemp498).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp498} else {0.0});
+			let mut fTemp499: F64 = self.fRec173[1] + fSlow220 * fTemp497;
+			let mut fRec172: F64 = (if ((fTemp499).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp499} else {0.0});
+			let mut fTemp500: F64 = self.fRec173[1] + fSlow224 * fTemp497;
+			self.fRec173[0] = (if ((fTemp500).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp500} else {0.0});
+			let mut fTemp501: F64 = 1.9318516525781364 * fRec170 + fRec172;
+			let mut fTemp502: F64 = fRec166 - fTemp501;
+			let mut fRec174: F64 = (if ((fTemp502).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp502} else {0.0});
+			let mut fTemp503: F64 = fRec166 - (fTemp501 + fSlow225 * self.fRec176[1] + self.fRec178[1]);
+			let mut fTemp504: F64 = self.fRec176[1] + fSlow226 * fTemp503;
+			let mut fRec175: F64 = (if ((fTemp504).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp504} else {0.0});
+			let mut fTemp505: F64 = self.fRec176[1] + fSlow227 * fTemp503;
+			self.fRec176[0] = (if ((fTemp505).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp505} else {0.0});
+			let mut fTemp506: F64 = self.fRec178[1] + fSlow220 * fTemp504;
+			let mut fRec177: F64 = (if ((fTemp506).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp506} else {0.0});
+			let mut fTemp507: F64 = self.fRec178[1] + fSlow224 * fTemp504;
+			self.fRec178[0] = (if ((fTemp507).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp507} else {0.0});
+			let mut fTemp508: F64 = 1.414213562373095 * fRec175 + fRec177;
+			let mut fTemp509: F64 = fRec174 - (fTemp508 + fSlow228 * self.fRec179[1] + self.fRec180[1]);
+			let mut fTemp510: F64 = self.fRec179[1] + fSlow230 * fTemp509;
+			self.fRec179[0] = (if ((fTemp510).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp510} else {0.0});
+			let mut fTemp511: F64 = self.fRec179[1] + fSlow229 * fTemp509;
+			let mut fTemp512: F64 = self.fRec180[1] + fSlow224 * fTemp511;
+			self.fRec180[0] = (if ((fTemp512).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp512} else {0.0});
+			let mut fTemp513: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow232 * (self.fRec169[2] + (self.fRec169[0] - 2.0 * self.fRec169[1])))));
+			let mut iTemp514: i32 = ((fTemp513 > fSlow236) as i32) + ((fTemp513 > fSlow237) as i32);
+			let mut fTemp515: F64 = F64::max(0.0, (if (iTemp514 == 0) as i32 != 0 {0.0} else {(if (iTemp514 == 1) as i32 != 0 {fSlow238 * MasterMe_faustpower2_f(fSlow239 + fTemp513)} else {fTemp513 - fSlow233})}));
+			let mut fTemp516: F64 = (if ((fSlow231 * fTemp515) > self.fRec181[1]) as i32 != 0 {fSlow243} else {fSlow242});
+			let mut fTemp517: F64 = fSlow231 * fTemp515 * (1.0 - fTemp516) + self.fRec181[1] * fTemp516;
+			self.fRec181[0] = (if ((fTemp517).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp517} else {0.0});
+			let mut fTemp518: F64 = fSlow208 * (self.fRec144[2] + self.fRec144[0] + fTemp455) - fSlow214 * (fSlow215 * self.fRec182[2] + fSlow211 * self.fRec182[1]);
+			self.fRec182[0] = (if ((fTemp518).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp518} else {0.0});
+			let mut fTemp519: F64 = fSlow214 * (self.fRec182[2] + self.fRec182[0] + 2.0 * self.fRec182[1]) - fSlow218 * (fSlow219 * self.fRec183[2] + fSlow211 * self.fRec183[1]);
+			self.fRec183[0] = (if ((fTemp519).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp519} else {0.0});
+			let mut fTemp520: F64 = fRec149 - (fSlow225 * self.fRec184[1] + self.fRec186[1]);
+			let mut fTemp521: F64 = self.fRec184[1] + fSlow227 * fTemp520;
+			self.fRec184[0] = (if ((fTemp521).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp521} else {0.0});
+			let mut fTemp522: F64 = self.fRec184[1] + fSlow226 * fTemp520;
+			let mut fTemp523: F64 = self.fRec186[1] + fSlow220 * fTemp522;
+			let mut fRec185: F64 = (if ((fTemp523).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp523} else {0.0});
+			let mut fTemp524: F64 = self.fRec186[1] + fSlow224 * fTemp522;
+			self.fRec186[0] = (if ((fTemp524).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp524} else {0.0});
+			let mut fTemp525: F64 = fRec185 - (fSlow228 * self.fRec187[1] + self.fRec188[1]);
+			let mut fTemp526: F64 = self.fRec187[1] + fSlow230 * fTemp525;
+			self.fRec187[0] = (if ((fTemp526).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp526} else {0.0});
+			let mut fTemp527: F64 = self.fRec187[1] + fSlow229 * fTemp525;
+			let mut fTemp528: F64 = self.fRec188[1] + fSlow224 * fTemp527;
+			self.fRec188[0] = (if ((fTemp528).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp528} else {0.0});
+			let mut fTemp529: F64 = fSlow218 * (self.fRec183[2] + self.fRec183[0] + 2.0 * self.fRec183[1]);
+			let mut fRec189: F64 = (if ((fTemp529).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp529} else {0.0});
+			let mut fTemp530: F64 = fTemp529 - fSlow248 * (fSlow249 * self.fRec190[2] + fSlow251 * self.fRec190[1]);
+			self.fRec190[0] = (if ((fTemp530).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp530} else {0.0});
+			let mut fTemp531: F64 = 2.0 * self.fRec190[1];
+			let mut fTemp532: F64 = fSlow252 * (self.fRec190[2] + (self.fRec190[0] - fTemp531)) - fSlow254 * (fSlow255 * self.fRec191[2] + fSlow251 * self.fRec191[1]);
+			self.fRec191[0] = (if ((fTemp532).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp532} else {0.0});
+			let mut fTemp533: F64 = fSlow256 * (self.fRec191[2] + (self.fRec191[0] - 2.0 * self.fRec191[1])) - fSlow258 * (fSlow259 * self.fRec192[2] + fSlow251 * self.fRec192[1]);
+			self.fRec192[0] = (if ((fTemp533).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp533} else {0.0});
+			let mut fTemp534: F64 = fTemp529 - (fSlow261 * self.fRec194[1] + self.fRec196[1]);
+			let mut fTemp535: F64 = self.fRec194[1] + fSlow262 * fTemp534;
+			let mut fRec193: F64 = (if ((fTemp535).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp535} else {0.0});
+			let mut fTemp536: F64 = self.fRec194[1] + fSlow263 * fTemp534;
+			self.fRec194[0] = (if ((fTemp536).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp536} else {0.0});
+			let mut fTemp537: F64 = self.fRec196[1] + fSlow260 * fTemp535;
+			let mut fRec195: F64 = (if ((fTemp537).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp537} else {0.0});
+			let mut fTemp538: F64 = self.fRec196[1] + fSlow264 * fTemp535;
+			self.fRec196[0] = (if ((fTemp538).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp538} else {0.0});
+			let mut fTemp539: F64 = 1.9318516525781364 * fRec193 + fRec195;
+			let mut fTemp540: F64 = fRec189 - fTemp539;
+			let mut fRec197: F64 = (if ((fTemp540).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp540} else {0.0});
+			let mut fTemp541: F64 = fRec189 - (fTemp539 + fSlow265 * self.fRec199[1] + self.fRec201[1]);
+			let mut fTemp542: F64 = self.fRec199[1] + fSlow266 * fTemp541;
+			let mut fRec198: F64 = (if ((fTemp542).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp542} else {0.0});
+			let mut fTemp543: F64 = self.fRec199[1] + fSlow267 * fTemp541;
+			self.fRec199[0] = (if ((fTemp543).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp543} else {0.0});
+			let mut fTemp544: F64 = self.fRec201[1] + fSlow260 * fTemp542;
+			let mut fRec200: F64 = (if ((fTemp544).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp544} else {0.0});
+			let mut fTemp545: F64 = self.fRec201[1] + fSlow264 * fTemp542;
+			self.fRec201[0] = (if ((fTemp545).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp545} else {0.0});
+			let mut fTemp546: F64 = 1.414213562373095 * fRec198 + fRec200;
+			let mut fTemp547: F64 = fRec197 - (fTemp546 + fSlow268 * self.fRec202[1] + self.fRec203[1]);
+			let mut fTemp548: F64 = self.fRec202[1] + fSlow270 * fTemp547;
+			self.fRec202[0] = (if ((fTemp548).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp548} else {0.0});
+			let mut fTemp549: F64 = self.fRec202[1] + fSlow269 * fTemp547;
+			let mut fTemp550: F64 = self.fRec203[1] + fSlow264 * fTemp549;
+			self.fRec203[0] = (if ((fTemp550).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp550} else {0.0});
+			let mut fTemp551: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow272 * (self.fRec192[2] + (self.fRec192[0] - 2.0 * self.fRec192[1])))));
+			let mut iTemp552: i32 = ((fTemp551 > fSlow276) as i32) + ((fTemp551 > fSlow277) as i32);
+			let mut fTemp553: F64 = F64::max(0.0, (if (iTemp552 == 0) as i32 != 0 {0.0} else {(if (iTemp552 == 1) as i32 != 0 {fSlow278 * MasterMe_faustpower2_f(fSlow279 + fTemp551)} else {fTemp551 - fSlow273})}));
+			let mut fTemp554: F64 = (if ((fSlow271 * fTemp553) > self.fRec204[1]) as i32 != 0 {fSlow283} else {fSlow282});
+			let mut fTemp555: F64 = fSlow271 * fTemp553 * (1.0 - fTemp554) + self.fRec204[1] * fTemp554;
+			self.fRec204[0] = (if ((fTemp555).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp555} else {0.0});
+			let mut fTemp556: F64 = fSlow208 * (self.fRec167[2] + self.fRec167[0] + fTemp493) - fSlow214 * (fSlow215 * self.fRec205[2] + fSlow211 * self.fRec205[1]);
+			self.fRec205[0] = (if ((fTemp556).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp556} else {0.0});
+			let mut fTemp557: F64 = fSlow214 * (self.fRec205[2] + self.fRec205[0] + 2.0 * self.fRec205[1]) - fSlow218 * (fSlow219 * self.fRec206[2] + fSlow211 * self.fRec206[1]);
+			self.fRec206[0] = (if ((fTemp557).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp557} else {0.0});
+			let mut fTemp558: F64 = fRec172 - (fSlow225 * self.fRec207[1] + self.fRec209[1]);
+			let mut fTemp559: F64 = self.fRec207[1] + fSlow227 * fTemp558;
+			self.fRec207[0] = (if ((fTemp559).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp559} else {0.0});
+			let mut fTemp560: F64 = self.fRec207[1] + fSlow226 * fTemp558;
+			let mut fTemp561: F64 = self.fRec209[1] + fSlow220 * fTemp560;
+			let mut fRec208: F64 = (if ((fTemp561).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp561} else {0.0});
+			let mut fTemp562: F64 = self.fRec209[1] + fSlow224 * fTemp560;
+			self.fRec209[0] = (if ((fTemp562).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp562} else {0.0});
+			let mut fTemp563: F64 = fRec208 - (fSlow228 * self.fRec210[1] + self.fRec211[1]);
+			let mut fTemp564: F64 = self.fRec210[1] + fSlow230 * fTemp563;
+			self.fRec210[0] = (if ((fTemp564).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp564} else {0.0});
+			let mut fTemp565: F64 = self.fRec210[1] + fSlow229 * fTemp563;
+			let mut fTemp566: F64 = self.fRec211[1] + fSlow224 * fTemp565;
+			self.fRec211[0] = (if ((fTemp566).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp566} else {0.0});
+			let mut fTemp567: F64 = fSlow218 * (self.fRec206[2] + self.fRec206[0] + 2.0 * self.fRec206[1]);
+			let mut fRec212: F64 = (if ((fTemp567).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp567} else {0.0});
+			let mut fTemp568: F64 = fTemp567 - fSlow248 * (fSlow249 * self.fRec213[2] + fSlow251 * self.fRec213[1]);
+			self.fRec213[0] = (if ((fTemp568).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp568} else {0.0});
+			let mut fTemp569: F64 = 2.0 * self.fRec213[1];
+			let mut fTemp570: F64 = fSlow252 * (self.fRec213[2] + (self.fRec213[0] - fTemp569)) - fSlow254 * (fSlow255 * self.fRec214[2] + fSlow251 * self.fRec214[1]);
+			self.fRec214[0] = (if ((fTemp570).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp570} else {0.0});
+			let mut fTemp571: F64 = fSlow256 * (self.fRec214[2] + (self.fRec214[0] - 2.0 * self.fRec214[1])) - fSlow258 * (fSlow259 * self.fRec215[2] + fSlow251 * self.fRec215[1]);
+			self.fRec215[0] = (if ((fTemp571).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp571} else {0.0});
+			let mut fTemp572: F64 = fTemp567 - (fSlow261 * self.fRec217[1] + self.fRec219[1]);
+			let mut fTemp573: F64 = self.fRec217[1] + fSlow262 * fTemp572;
+			let mut fRec216: F64 = (if ((fTemp573).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp573} else {0.0});
+			let mut fTemp574: F64 = self.fRec217[1] + fSlow263 * fTemp572;
+			self.fRec217[0] = (if ((fTemp574).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp574} else {0.0});
+			let mut fTemp575: F64 = self.fRec219[1] + fSlow260 * fTemp573;
+			let mut fRec218: F64 = (if ((fTemp575).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp575} else {0.0});
+			let mut fTemp576: F64 = self.fRec219[1] + fSlow264 * fTemp573;
+			self.fRec219[0] = (if ((fTemp576).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp576} else {0.0});
+			let mut fTemp577: F64 = 1.9318516525781364 * fRec216 + fRec218;
+			let mut fTemp578: F64 = fRec212 - fTemp577;
+			let mut fRec220: F64 = (if ((fTemp578).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp578} else {0.0});
+			let mut fTemp579: F64 = fRec212 - (fTemp577 + fSlow265 * self.fRec222[1] + self.fRec224[1]);
+			let mut fTemp580: F64 = self.fRec222[1] + fSlow266 * fTemp579;
+			let mut fRec221: F64 = (if ((fTemp580).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp580} else {0.0});
+			let mut fTemp581: F64 = self.fRec222[1] + fSlow267 * fTemp579;
+			self.fRec222[0] = (if ((fTemp581).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp581} else {0.0});
+			let mut fTemp582: F64 = self.fRec224[1] + fSlow260 * fTemp580;
+			let mut fRec223: F64 = (if ((fTemp582).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp582} else {0.0});
+			let mut fTemp583: F64 = self.fRec224[1] + fSlow264 * fTemp580;
+			self.fRec224[0] = (if ((fTemp583).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp583} else {0.0});
+			let mut fTemp584: F64 = 1.414213562373095 * fRec221 + fRec223;
+			let mut fTemp585: F64 = fRec220 - (fTemp584 + fSlow268 * self.fRec225[1] + self.fRec226[1]);
+			let mut fTemp586: F64 = self.fRec225[1] + fSlow270 * fTemp585;
+			self.fRec225[0] = (if ((fTemp586).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp586} else {0.0});
+			let mut fTemp587: F64 = self.fRec225[1] + fSlow269 * fTemp585;
+			let mut fTemp588: F64 = self.fRec226[1] + fSlow264 * fTemp587;
+			self.fRec226[0] = (if ((fTemp588).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp588} else {0.0});
+			let mut fTemp589: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow272 * (self.fRec215[2] + (self.fRec215[0] - 2.0 * self.fRec215[1])))));
+			let mut iTemp590: i32 = ((fTemp589 > fSlow276) as i32) + ((fTemp589 > fSlow277) as i32);
+			let mut fTemp591: F64 = F64::max(0.0, (if (iTemp590 == 0) as i32 != 0 {0.0} else {(if (iTemp590 == 1) as i32 != 0 {fSlow278 * MasterMe_faustpower2_f(fSlow279 + fTemp589)} else {fTemp589 - fSlow273})}));
+			let mut fTemp592: F64 = (if ((fSlow271 * fTemp591) > self.fRec227[1]) as i32 != 0 {fSlow283} else {fSlow282});
+			let mut fTemp593: F64 = fSlow271 * fTemp591 * (1.0 - fTemp592) + self.fRec227[1] * fTemp592;
+			self.fRec227[0] = (if ((fTemp593).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp593} else {0.0});
+			let mut fTemp594: F64 = fSlow248 * (self.fRec190[2] + self.fRec190[0] + fTemp531) - fSlow254 * (fSlow255 * self.fRec228[2] + fSlow251 * self.fRec228[1]);
+			self.fRec228[0] = (if ((fTemp594).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp594} else {0.0});
+			let mut fTemp595: F64 = fSlow254 * (self.fRec228[2] + self.fRec228[0] + 2.0 * self.fRec228[1]) - fSlow258 * (fSlow259 * self.fRec229[2] + fSlow251 * self.fRec229[1]);
+			self.fRec229[0] = (if ((fTemp595).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp595} else {0.0});
+			let mut fTemp596: F64 = fRec195 - (fSlow265 * self.fRec230[1] + self.fRec232[1]);
+			let mut fTemp597: F64 = self.fRec230[1] + fSlow267 * fTemp596;
+			self.fRec230[0] = (if ((fTemp597).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp597} else {0.0});
+			let mut fTemp598: F64 = self.fRec230[1] + fSlow266 * fTemp596;
+			let mut fTemp599: F64 = self.fRec232[1] + fSlow260 * fTemp598;
+			let mut fRec231: F64 = (if ((fTemp599).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp599} else {0.0});
+			let mut fTemp600: F64 = self.fRec232[1] + fSlow264 * fTemp598;
+			self.fRec232[0] = (if ((fTemp600).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp600} else {0.0});
+			let mut fTemp601: F64 = fRec231 - (fSlow268 * self.fRec233[1] + self.fRec234[1]);
+			let mut fTemp602: F64 = self.fRec233[1] + fSlow270 * fTemp601;
+			self.fRec233[0] = (if ((fTemp602).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp602} else {0.0});
+			let mut fTemp603: F64 = self.fRec233[1] + fSlow269 * fTemp601;
+			let mut fTemp604: F64 = self.fRec234[1] + fSlow264 * fTemp603;
+			self.fRec234[0] = (if ((fTemp604).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp604} else {0.0});
+			let mut fTemp605: F64 = fSlow258 * (self.fRec229[2] + self.fRec229[0] + 2.0 * self.fRec229[1]);
+			let mut fRec235: F64 = (if ((fTemp605).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp605} else {0.0});
+			let mut fTemp606: F64 = fTemp605 - fSlow288 * (fSlow289 * self.fRec236[2] + fSlow291 * self.fRec236[1]);
+			self.fRec236[0] = (if ((fTemp606).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp606} else {0.0});
+			let mut fTemp607: F64 = 2.0 * self.fRec236[1];
+			let mut fTemp608: F64 = fSlow292 * (self.fRec236[2] + (self.fRec236[0] - fTemp607)) - fSlow294 * (fSlow295 * self.fRec237[2] + fSlow291 * self.fRec237[1]);
+			self.fRec237[0] = (if ((fTemp608).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp608} else {0.0});
+			let mut fTemp609: F64 = fSlow296 * (self.fRec237[2] + (self.fRec237[0] - 2.0 * self.fRec237[1])) - fSlow298 * (fSlow299 * self.fRec238[2] + fSlow291 * self.fRec238[1]);
+			self.fRec238[0] = (if ((fTemp609).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp609} else {0.0});
+			let mut fTemp610: F64 = fTemp605 - (fSlow301 * self.fRec240[1] + self.fRec242[1]);
+			let mut fTemp611: F64 = self.fRec240[1] + fSlow302 * fTemp610;
+			let mut fRec239: F64 = (if ((fTemp611).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp611} else {0.0});
+			let mut fTemp612: F64 = self.fRec240[1] + fSlow303 * fTemp610;
+			self.fRec240[0] = (if ((fTemp612).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp612} else {0.0});
+			let mut fTemp613: F64 = self.fRec242[1] + fSlow300 * fTemp611;
+			let mut fRec241: F64 = (if ((fTemp613).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp613} else {0.0});
+			let mut fTemp614: F64 = self.fRec242[1] + fSlow304 * fTemp611;
+			self.fRec242[0] = (if ((fTemp614).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp614} else {0.0});
+			let mut fTemp615: F64 = 1.9318516525781364 * fRec239 + fRec241;
+			let mut fTemp616: F64 = fRec235 - fTemp615;
+			let mut fRec243: F64 = (if ((fTemp616).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp616} else {0.0});
+			let mut fTemp617: F64 = fRec235 - (fTemp615 + fSlow305 * self.fRec245[1] + self.fRec247[1]);
+			let mut fTemp618: F64 = self.fRec245[1] + fSlow306 * fTemp617;
+			let mut fRec244: F64 = (if ((fTemp618).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp618} else {0.0});
+			let mut fTemp619: F64 = self.fRec245[1] + fSlow307 * fTemp617;
+			self.fRec245[0] = (if ((fTemp619).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp619} else {0.0});
+			let mut fTemp620: F64 = self.fRec247[1] + fSlow300 * fTemp618;
+			let mut fRec246: F64 = (if ((fTemp620).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp620} else {0.0});
+			let mut fTemp621: F64 = self.fRec247[1] + fSlow304 * fTemp618;
+			self.fRec247[0] = (if ((fTemp621).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp621} else {0.0});
+			let mut fTemp622: F64 = 1.414213562373095 * fRec244 + fRec246;
+			let mut fTemp623: F64 = fRec243 - (fTemp622 + fSlow308 * self.fRec248[1] + self.fRec249[1]);
+			let mut fTemp624: F64 = self.fRec248[1] + fSlow310 * fTemp623;
+			self.fRec248[0] = (if ((fTemp624).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp624} else {0.0});
+			let mut fTemp625: F64 = self.fRec248[1] + fSlow309 * fTemp623;
+			let mut fTemp626: F64 = self.fRec249[1] + fSlow304 * fTemp625;
+			self.fRec249[0] = (if ((fTemp626).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp626} else {0.0});
+			let mut fTemp627: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow312 * (self.fRec238[2] + (self.fRec238[0] - 2.0 * self.fRec238[1])))));
+			let mut iTemp628: i32 = ((fTemp627 > fSlow316) as i32) + ((fTemp627 > fSlow317) as i32);
+			let mut fTemp629: F64 = F64::max(0.0, (if (iTemp628 == 0) as i32 != 0 {0.0} else {(if (iTemp628 == 1) as i32 != 0 {fSlow318 * MasterMe_faustpower2_f(fSlow319 + fTemp627)} else {fTemp627 - fSlow313})}));
+			let mut fTemp630: F64 = (if ((fSlow311 * fTemp629) > self.fRec250[1]) as i32 != 0 {fSlow323} else {fSlow322});
+			let mut fTemp631: F64 = fSlow311 * fTemp629 * (1.0 - fTemp630) + self.fRec250[1] * fTemp630;
+			self.fRec250[0] = (if ((fTemp631).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp631} else {0.0});
+			let mut fTemp632: F64 = fSlow248 * (self.fRec213[2] + self.fRec213[0] + fTemp569) - fSlow254 * (fSlow255 * self.fRec251[2] + fSlow251 * self.fRec251[1]);
+			self.fRec251[0] = (if ((fTemp632).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp632} else {0.0});
+			let mut fTemp633: F64 = fSlow254 * (self.fRec251[2] + self.fRec251[0] + 2.0 * self.fRec251[1]) - fSlow258 * (fSlow259 * self.fRec252[2] + fSlow251 * self.fRec252[1]);
+			self.fRec252[0] = (if ((fTemp633).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp633} else {0.0});
+			let mut fTemp634: F64 = fRec218 - (fSlow265 * self.fRec253[1] + self.fRec255[1]);
+			let mut fTemp635: F64 = self.fRec253[1] + fSlow267 * fTemp634;
+			self.fRec253[0] = (if ((fTemp635).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp635} else {0.0});
+			let mut fTemp636: F64 = self.fRec253[1] + fSlow266 * fTemp634;
+			let mut fTemp637: F64 = self.fRec255[1] + fSlow260 * fTemp636;
+			let mut fRec254: F64 = (if ((fTemp637).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp637} else {0.0});
+			let mut fTemp638: F64 = self.fRec255[1] + fSlow264 * fTemp636;
+			self.fRec255[0] = (if ((fTemp638).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp638} else {0.0});
+			let mut fTemp639: F64 = fRec254 - (fSlow268 * self.fRec256[1] + self.fRec257[1]);
+			let mut fTemp640: F64 = self.fRec256[1] + fSlow270 * fTemp639;
+			self.fRec256[0] = (if ((fTemp640).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp640} else {0.0});
+			let mut fTemp641: F64 = self.fRec256[1] + fSlow269 * fTemp639;
+			let mut fTemp642: F64 = self.fRec257[1] + fSlow264 * fTemp641;
+			self.fRec257[0] = (if ((fTemp642).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp642} else {0.0});
+			let mut fTemp643: F64 = fSlow258 * (self.fRec252[2] + self.fRec252[0] + 2.0 * self.fRec252[1]);
+			let mut fRec258: F64 = (if ((fTemp643).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp643} else {0.0});
+			let mut fTemp644: F64 = fTemp643 - fSlow288 * (fSlow289 * self.fRec259[2] + fSlow291 * self.fRec259[1]);
+			self.fRec259[0] = (if ((fTemp644).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp644} else {0.0});
+			let mut fTemp645: F64 = 2.0 * self.fRec259[1];
+			let mut fTemp646: F64 = fSlow292 * (self.fRec259[2] + (self.fRec259[0] - fTemp645)) - fSlow294 * (fSlow295 * self.fRec260[2] + fSlow291 * self.fRec260[1]);
+			self.fRec260[0] = (if ((fTemp646).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp646} else {0.0});
+			let mut fTemp647: F64 = fSlow296 * (self.fRec260[2] + (self.fRec260[0] - 2.0 * self.fRec260[1])) - fSlow298 * (fSlow299 * self.fRec261[2] + fSlow291 * self.fRec261[1]);
+			self.fRec261[0] = (if ((fTemp647).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp647} else {0.0});
+			let mut fTemp648: F64 = fTemp643 - (fSlow301 * self.fRec263[1] + self.fRec265[1]);
+			let mut fTemp649: F64 = self.fRec263[1] + fSlow302 * fTemp648;
+			let mut fRec262: F64 = (if ((fTemp649).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp649} else {0.0});
+			let mut fTemp650: F64 = self.fRec263[1] + fSlow303 * fTemp648;
+			self.fRec263[0] = (if ((fTemp650).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp650} else {0.0});
+			let mut fTemp651: F64 = self.fRec265[1] + fSlow300 * fTemp649;
+			let mut fRec264: F64 = (if ((fTemp651).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp651} else {0.0});
+			let mut fTemp652: F64 = self.fRec265[1] + fSlow304 * fTemp649;
+			self.fRec265[0] = (if ((fTemp652).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp652} else {0.0});
+			let mut fTemp653: F64 = 1.9318516525781364 * fRec262 + fRec264;
+			let mut fTemp654: F64 = fRec258 - fTemp653;
+			let mut fRec266: F64 = (if ((fTemp654).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp654} else {0.0});
+			let mut fTemp655: F64 = fRec258 - (fTemp653 + fSlow305 * self.fRec268[1] + self.fRec270[1]);
+			let mut fTemp656: F64 = self.fRec268[1] + fSlow306 * fTemp655;
+			let mut fRec267: F64 = (if ((fTemp656).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp656} else {0.0});
+			let mut fTemp657: F64 = self.fRec268[1] + fSlow307 * fTemp655;
+			self.fRec268[0] = (if ((fTemp657).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp657} else {0.0});
+			let mut fTemp658: F64 = self.fRec270[1] + fSlow300 * fTemp656;
+			let mut fRec269: F64 = (if ((fTemp658).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp658} else {0.0});
+			let mut fTemp659: F64 = self.fRec270[1] + fSlow304 * fTemp656;
+			self.fRec270[0] = (if ((fTemp659).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp659} else {0.0});
+			let mut fTemp660: F64 = 1.414213562373095 * fRec267 + fRec269;
+			let mut fTemp661: F64 = fRec266 - (fTemp660 + fSlow308 * self.fRec271[1] + self.fRec272[1]);
+			let mut fTemp662: F64 = self.fRec271[1] + fSlow310 * fTemp661;
+			self.fRec271[0] = (if ((fTemp662).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp662} else {0.0});
+			let mut fTemp663: F64 = self.fRec271[1] + fSlow309 * fTemp661;
+			let mut fTemp664: F64 = self.fRec272[1] + fSlow304 * fTemp663;
+			self.fRec272[0] = (if ((fTemp664).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp664} else {0.0});
+			let mut fTemp665: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow312 * (self.fRec261[2] + (self.fRec261[0] - 2.0 * self.fRec261[1])))));
+			let mut iTemp666: i32 = ((fTemp665 > fSlow316) as i32) + ((fTemp665 > fSlow317) as i32);
+			let mut fTemp667: F64 = F64::max(0.0, (if (iTemp666 == 0) as i32 != 0 {0.0} else {(if (iTemp666 == 1) as i32 != 0 {fSlow318 * MasterMe_faustpower2_f(fSlow319 + fTemp665)} else {fTemp665 - fSlow313})}));
+			let mut fTemp668: F64 = (if ((fSlow311 * fTemp667) > self.fRec273[1]) as i32 != 0 {fSlow323} else {fSlow322});
+			let mut fTemp669: F64 = fSlow311 * fTemp667 * (1.0 - fTemp668) + self.fRec273[1] * fTemp668;
+			self.fRec273[0] = (if ((fTemp669).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp669} else {0.0});
+			let mut fTemp670: F64 = fSlow288 * (self.fRec236[2] + self.fRec236[0] + fTemp607) - fSlow294 * (fSlow295 * self.fRec274[2] + fSlow291 * self.fRec274[1]);
+			self.fRec274[0] = (if ((fTemp670).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp670} else {0.0});
+			let mut fTemp671: F64 = fSlow294 * (self.fRec274[2] + self.fRec274[0] + 2.0 * self.fRec274[1]) - fSlow298 * (fSlow299 * self.fRec275[2] + fSlow291 * self.fRec275[1]);
+			self.fRec275[0] = (if ((fTemp671).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp671} else {0.0});
+			let mut fTemp672: F64 = fRec241 - (fSlow305 * self.fRec276[1] + self.fRec278[1]);
+			let mut fTemp673: F64 = self.fRec276[1] + fSlow307 * fTemp672;
+			self.fRec276[0] = (if ((fTemp673).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp673} else {0.0});
+			let mut fTemp674: F64 = self.fRec276[1] + fSlow306 * fTemp672;
+			let mut fTemp675: F64 = self.fRec278[1] + fSlow300 * fTemp674;
+			let mut fRec277: F64 = (if ((fTemp675).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp675} else {0.0});
+			let mut fTemp676: F64 = self.fRec278[1] + fSlow304 * fTemp674;
+			self.fRec278[0] = (if ((fTemp676).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp676} else {0.0});
+			let mut fTemp677: F64 = fRec277 - (fSlow308 * self.fRec279[1] + self.fRec280[1]);
+			let mut fTemp678: F64 = self.fRec279[1] + fSlow310 * fTemp677;
+			self.fRec279[0] = (if ((fTemp678).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp678} else {0.0});
+			let mut fTemp679: F64 = self.fRec279[1] + fSlow309 * fTemp677;
+			let mut fTemp680: F64 = self.fRec280[1] + fSlow304 * fTemp679;
+			self.fRec280[0] = (if ((fTemp680).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp680} else {0.0});
+			let mut fTemp681: F64 = fSlow298 * (self.fRec275[2] + self.fRec275[0] + 2.0 * self.fRec275[1]);
+			let mut fRec281: F64 = (if ((fTemp681).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp681} else {0.0});
+			let mut fTemp682: F64 = fTemp681 - fSlow327 * (fSlow328 * self.fRec282[2] + fSlow330 * self.fRec282[1]);
+			self.fRec282[0] = (if ((fTemp682).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp682} else {0.0});
+			let mut fTemp683: F64 = 2.0 * self.fRec282[1];
+			let mut fTemp684: F64 = fSlow331 * (self.fRec282[2] + (self.fRec282[0] - fTemp683)) - fSlow333 * (fSlow334 * self.fRec283[2] + fSlow330 * self.fRec283[1]);
+			self.fRec283[0] = (if ((fTemp684).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp684} else {0.0});
+			let mut fTemp685: F64 = fSlow335 * (self.fRec283[2] + (self.fRec283[0] - 2.0 * self.fRec283[1])) - fSlow337 * (fSlow338 * self.fRec284[2] + fSlow330 * self.fRec284[1]);
+			self.fRec284[0] = (if ((fTemp685).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp685} else {0.0});
+			let mut fTemp686: F64 = fTemp681 - (fSlow340 * self.fRec286[1] + self.fRec288[1]);
+			let mut fTemp687: F64 = self.fRec286[1] + fSlow341 * fTemp686;
+			let mut fRec285: F64 = (if ((fTemp687).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp687} else {0.0});
+			let mut fTemp688: F64 = self.fRec286[1] + fSlow342 * fTemp686;
+			self.fRec286[0] = (if ((fTemp688).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp688} else {0.0});
+			let mut fTemp689: F64 = self.fRec288[1] + fSlow339 * fTemp687;
+			let mut fRec287: F64 = (if ((fTemp689).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp689} else {0.0});
+			let mut fTemp690: F64 = self.fRec288[1] + fSlow343 * fTemp687;
+			self.fRec288[0] = (if ((fTemp690).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp690} else {0.0});
+			let mut fTemp691: F64 = 1.9318516525781364 * fRec285 + fRec287;
+			let mut fTemp692: F64 = fRec281 - fTemp691;
+			let mut fRec289: F64 = (if ((fTemp692).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp692} else {0.0});
+			let mut fTemp693: F64 = fRec281 - (fTemp691 + fSlow344 * self.fRec291[1] + self.fRec293[1]);
+			let mut fTemp694: F64 = self.fRec291[1] + fSlow345 * fTemp693;
+			let mut fRec290: F64 = (if ((fTemp694).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp694} else {0.0});
+			let mut fTemp695: F64 = self.fRec291[1] + fSlow346 * fTemp693;
+			self.fRec291[0] = (if ((fTemp695).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp695} else {0.0});
+			let mut fTemp696: F64 = self.fRec293[1] + fSlow339 * fTemp694;
+			let mut fRec292: F64 = (if ((fTemp696).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp696} else {0.0});
+			let mut fTemp697: F64 = self.fRec293[1] + fSlow343 * fTemp694;
+			self.fRec293[0] = (if ((fTemp697).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp697} else {0.0});
+			let mut fTemp698: F64 = 1.414213562373095 * fRec290 + fRec292;
+			let mut fTemp699: F64 = fRec289 - (fTemp698 + fSlow347 * self.fRec294[1] + self.fRec295[1]);
+			let mut fTemp700: F64 = self.fRec294[1] + fSlow349 * fTemp699;
+			self.fRec294[0] = (if ((fTemp700).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp700} else {0.0});
+			let mut fTemp701: F64 = self.fRec294[1] + fSlow348 * fTemp699;
+			let mut fTemp702: F64 = self.fRec295[1] + fSlow343 * fTemp701;
+			self.fRec295[0] = (if ((fTemp702).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp702} else {0.0});
+			let mut fTemp703: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow351 * (self.fRec284[2] + (self.fRec284[0] - 2.0 * self.fRec284[1])))));
+			let mut iTemp704: i32 = ((fTemp703 > fSlow355) as i32) + ((fTemp703 > fSlow356) as i32);
+			let mut fTemp705: F64 = F64::max(0.0, (if (iTemp704 == 0) as i32 != 0 {0.0} else {(if (iTemp704 == 1) as i32 != 0 {fSlow357 * MasterMe_faustpower2_f(fSlow358 + fTemp703)} else {fTemp703 - fSlow352})}));
+			let mut fTemp706: F64 = (if ((fSlow350 * fTemp705) > self.fRec296[1]) as i32 != 0 {fSlow362} else {fSlow361});
+			let mut fTemp707: F64 = fSlow350 * fTemp705 * (1.0 - fTemp706) + self.fRec296[1] * fTemp706;
+			self.fRec296[0] = (if ((fTemp707).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp707} else {0.0});
+			let mut fTemp708: F64 = fSlow288 * (self.fRec259[2] + self.fRec259[0] + fTemp645) - fSlow294 * (fSlow295 * self.fRec297[2] + fSlow291 * self.fRec297[1]);
+			self.fRec297[0] = (if ((fTemp708).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp708} else {0.0});
+			let mut fTemp709: F64 = fSlow294 * (self.fRec297[2] + self.fRec297[0] + 2.0 * self.fRec297[1]) - fSlow298 * (fSlow299 * self.fRec298[2] + fSlow291 * self.fRec298[1]);
+			self.fRec298[0] = (if ((fTemp709).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp709} else {0.0});
+			let mut fTemp710: F64 = fRec264 - (fSlow305 * self.fRec299[1] + self.fRec301[1]);
+			let mut fTemp711: F64 = self.fRec299[1] + fSlow307 * fTemp710;
+			self.fRec299[0] = (if ((fTemp711).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp711} else {0.0});
+			let mut fTemp712: F64 = self.fRec299[1] + fSlow306 * fTemp710;
+			let mut fTemp713: F64 = self.fRec301[1] + fSlow300 * fTemp712;
+			let mut fRec300: F64 = (if ((fTemp713).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp713} else {0.0});
+			let mut fTemp714: F64 = self.fRec301[1] + fSlow304 * fTemp712;
+			self.fRec301[0] = (if ((fTemp714).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp714} else {0.0});
+			let mut fTemp715: F64 = fRec300 - (fSlow308 * self.fRec302[1] + self.fRec303[1]);
+			let mut fTemp716: F64 = self.fRec302[1] + fSlow310 * fTemp715;
+			self.fRec302[0] = (if ((fTemp716).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp716} else {0.0});
+			let mut fTemp717: F64 = self.fRec302[1] + fSlow309 * fTemp715;
+			let mut fTemp718: F64 = self.fRec303[1] + fSlow304 * fTemp717;
+			self.fRec303[0] = (if ((fTemp718).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp718} else {0.0});
+			let mut fTemp719: F64 = fSlow298 * (self.fRec298[2] + self.fRec298[0] + 2.0 * self.fRec298[1]);
+			let mut fRec304: F64 = (if ((fTemp719).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp719} else {0.0});
+			let mut fTemp720: F64 = fTemp719 - fSlow327 * (fSlow328 * self.fRec305[2] + fSlow330 * self.fRec305[1]);
+			self.fRec305[0] = (if ((fTemp720).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp720} else {0.0});
+			let mut fTemp721: F64 = 2.0 * self.fRec305[1];
+			let mut fTemp722: F64 = fSlow331 * (self.fRec305[2] + (self.fRec305[0] - fTemp721)) - fSlow333 * (fSlow334 * self.fRec306[2] + fSlow330 * self.fRec306[1]);
+			self.fRec306[0] = (if ((fTemp722).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp722} else {0.0});
+			let mut fTemp723: F64 = fSlow335 * (self.fRec306[2] + (self.fRec306[0] - 2.0 * self.fRec306[1])) - fSlow337 * (fSlow338 * self.fRec307[2] + fSlow330 * self.fRec307[1]);
+			self.fRec307[0] = (if ((fTemp723).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp723} else {0.0});
+			let mut fTemp724: F64 = fTemp719 - (fSlow340 * self.fRec309[1] + self.fRec311[1]);
+			let mut fTemp725: F64 = self.fRec309[1] + fSlow341 * fTemp724;
+			let mut fRec308: F64 = (if ((fTemp725).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp725} else {0.0});
+			let mut fTemp726: F64 = self.fRec309[1] + fSlow342 * fTemp724;
+			self.fRec309[0] = (if ((fTemp726).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp726} else {0.0});
+			let mut fTemp727: F64 = self.fRec311[1] + fSlow339 * fTemp725;
+			let mut fRec310: F64 = (if ((fTemp727).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp727} else {0.0});
+			let mut fTemp728: F64 = self.fRec311[1] + fSlow343 * fTemp725;
+			self.fRec311[0] = (if ((fTemp728).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp728} else {0.0});
+			let mut fTemp729: F64 = 1.9318516525781364 * fRec308 + fRec310;
+			let mut fTemp730: F64 = fRec304 - fTemp729;
+			let mut fRec312: F64 = (if ((fTemp730).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp730} else {0.0});
+			let mut fTemp731: F64 = fRec304 - (fTemp729 + fSlow344 * self.fRec314[1] + self.fRec316[1]);
+			let mut fTemp732: F64 = self.fRec314[1] + fSlow345 * fTemp731;
+			let mut fRec313: F64 = (if ((fTemp732).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp732} else {0.0});
+			let mut fTemp733: F64 = self.fRec314[1] + fSlow346 * fTemp731;
+			self.fRec314[0] = (if ((fTemp733).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp733} else {0.0});
+			let mut fTemp734: F64 = self.fRec316[1] + fSlow339 * fTemp732;
+			let mut fRec315: F64 = (if ((fTemp734).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp734} else {0.0});
+			let mut fTemp735: F64 = self.fRec316[1] + fSlow343 * fTemp732;
+			self.fRec316[0] = (if ((fTemp735).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp735} else {0.0});
+			let mut fTemp736: F64 = 1.414213562373095 * fRec313 + fRec315;
+			let mut fTemp737: F64 = fRec312 - (fTemp736 + fSlow347 * self.fRec317[1] + self.fRec318[1]);
+			let mut fTemp738: F64 = self.fRec317[1] + fSlow349 * fTemp737;
+			self.fRec317[0] = (if ((fTemp738).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp738} else {0.0});
+			let mut fTemp739: F64 = self.fRec317[1] + fSlow348 * fTemp737;
+			let mut fTemp740: F64 = self.fRec318[1] + fSlow343 * fTemp739;
+			self.fRec318[0] = (if ((fTemp740).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp740} else {0.0});
+			let mut fTemp741: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow351 * (self.fRec307[2] + (self.fRec307[0] - 2.0 * self.fRec307[1])))));
+			let mut iTemp742: i32 = ((fTemp741 > fSlow355) as i32) + ((fTemp741 > fSlow356) as i32);
+			let mut fTemp743: F64 = F64::max(0.0, (if (iTemp742 == 0) as i32 != 0 {0.0} else {(if (iTemp742 == 1) as i32 != 0 {fSlow357 * MasterMe_faustpower2_f(fSlow358 + fTemp741)} else {fTemp741 - fSlow352})}));
+			let mut fTemp744: F64 = (if ((fSlow350 * fTemp743) > self.fRec319[1]) as i32 != 0 {fSlow362} else {fSlow361});
+			let mut fTemp745: F64 = fSlow350 * fTemp743 * (1.0 - fTemp744) + self.fRec319[1] * fTemp744;
+			self.fRec319[0] = (if ((fTemp745).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp745} else {0.0});
+			let mut fTemp746: F64 = fSlow327 * (self.fRec282[2] + self.fRec282[0] + fTemp683) - fSlow333 * (fSlow334 * self.fRec320[2] + fSlow330 * self.fRec320[1]);
+			self.fRec320[0] = (if ((fTemp746).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp746} else {0.0});
+			let mut fTemp747: F64 = fSlow333 * (self.fRec320[2] + self.fRec320[0] + 2.0 * self.fRec320[1]) - fSlow337 * (fSlow338 * self.fRec321[2] + fSlow330 * self.fRec321[1]);
+			self.fRec321[0] = (if ((fTemp747).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp747} else {0.0});
+			let mut fTemp748: F64 = fRec287 - (fSlow344 * self.fRec322[1] + self.fRec324[1]);
+			let mut fTemp749: F64 = self.fRec322[1] + fSlow346 * fTemp748;
+			self.fRec322[0] = (if ((fTemp749).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp749} else {0.0});
+			let mut fTemp750: F64 = self.fRec322[1] + fSlow345 * fTemp748;
+			let mut fTemp751: F64 = self.fRec324[1] + fSlow339 * fTemp750;
+			let mut fRec323: F64 = (if ((fTemp751).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp751} else {0.0});
+			let mut fTemp752: F64 = self.fRec324[1] + fSlow343 * fTemp750;
+			self.fRec324[0] = (if ((fTemp752).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp752} else {0.0});
+			let mut fTemp753: F64 = fRec323 - (fSlow347 * self.fRec325[1] + self.fRec326[1]);
+			let mut fTemp754: F64 = self.fRec325[1] + fSlow349 * fTemp753;
+			self.fRec325[0] = (if ((fTemp754).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp754} else {0.0});
+			let mut fTemp755: F64 = self.fRec325[1] + fSlow348 * fTemp753;
+			let mut fTemp756: F64 = self.fRec326[1] + fSlow343 * fTemp755;
+			self.fRec326[0] = (if ((fTemp756).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp756} else {0.0});
+			let mut fTemp757: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow337 * (self.fRec321[2] + self.fRec321[0] + 2.0 * self.fRec321[1]))));
+			let mut iTemp758: i32 = ((fTemp757 > fSlow364) as i32) + ((fTemp757 > fSlow365) as i32);
+			let mut fTemp759: F64 = F64::max(0.0, (if (iTemp758 == 0) as i32 != 0 {0.0} else {(if (iTemp758 == 1) as i32 != 0 {fSlow366 * MasterMe_faustpower2_f(fSlow367 + fTemp757)} else {fTemp757 - fSlow149})}));
+			let mut fTemp760: F64 = (if (-(fSlow145 * fTemp759) > self.fRec327[1]) as i32 != 0 {fSlow369} else {fSlow368});
+			let mut fTemp761: F64 = self.fRec327[1] * fTemp760 - fSlow145 * fTemp759 * (1.0 - fTemp760);
+			self.fRec327[0] = (if ((fTemp761).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp761} else {0.0});
+			let mut fTemp762: F64 = fSlow327 * (self.fRec305[2] + self.fRec305[0] + fTemp721) - fSlow333 * (fSlow334 * self.fRec328[2] + fSlow330 * self.fRec328[1]);
+			self.fRec328[0] = (if ((fTemp762).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp762} else {0.0});
+			let mut fTemp763: F64 = fSlow333 * (self.fRec328[2] + self.fRec328[0] + 2.0 * self.fRec328[1]) - fSlow337 * (fSlow338 * self.fRec329[2] + fSlow330 * self.fRec329[1]);
+			self.fRec329[0] = (if ((fTemp763).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp763} else {0.0});
+			let mut fTemp764: F64 = fRec310 - (fSlow344 * self.fRec330[1] + self.fRec332[1]);
+			let mut fTemp765: F64 = self.fRec330[1] + fSlow346 * fTemp764;
+			self.fRec330[0] = (if ((fTemp765).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp765} else {0.0});
+			let mut fTemp766: F64 = self.fRec330[1] + fSlow345 * fTemp764;
+			let mut fTemp767: F64 = self.fRec332[1] + fSlow339 * fTemp766;
+			let mut fRec331: F64 = (if ((fTemp767).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp767} else {0.0});
+			let mut fTemp768: F64 = self.fRec332[1] + fSlow343 * fTemp766;
+			self.fRec332[0] = (if ((fTemp768).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp768} else {0.0});
+			let mut fTemp769: F64 = fRec331 - (fSlow347 * self.fRec333[1] + self.fRec334[1]);
+			let mut fTemp770: F64 = self.fRec333[1] + fSlow349 * fTemp769;
+			self.fRec333[0] = (if ((fTemp770).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp770} else {0.0});
+			let mut fTemp771: F64 = self.fRec333[1] + fSlow348 * fTemp769;
+			let mut fTemp772: F64 = self.fRec334[1] + fSlow343 * fTemp771;
+			self.fRec334[0] = (if ((fTemp772).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp772} else {0.0});
+			let mut fTemp773: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, F64::abs(fSlow337 * (self.fRec329[2] + self.fRec329[0] + 2.0 * self.fRec329[1]))));
+			let mut iTemp774: i32 = ((fTemp773 > fSlow364) as i32) + ((fTemp773 > fSlow365) as i32);
+			let mut fTemp775: F64 = F64::max(0.0, (if (iTemp774 == 0) as i32 != 0 {0.0} else {(if (iTemp774 == 1) as i32 != 0 {fSlow366 * MasterMe_faustpower2_f(fSlow367 + fTemp773)} else {fTemp773 - fSlow149})}));
+			let mut fTemp776: F64 = (if (-(fSlow145 * fTemp775) > self.fRec335[1]) as i32 != 0 {fSlow369} else {fSlow368});
+			let mut fTemp777: F64 = self.fRec335[1] * fTemp776 - fSlow145 * fTemp775 * (1.0 - fTemp776);
+			self.fRec335[0] = (if ((fTemp777).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp777} else {0.0});
+			let mut fTemp778: F64 = F64::min(self.fRec327[0], self.fRec335[0]);
+			let mut fTemp779: F64 = self.fRec327[0] + fSlow371 * (fTemp778 - self.fRec327[0]);
+			self.fVbargraph6 = (fTemp779) as FaustFloat;
+			let mut fTemp780: F64 = F64::powf(1e+01, 0.008333333333333333 * fTemp779);
+			let mut fTemp781: F64 = F64::sqrt(fTemp780);
+			let mut fTemp782: F64 = fSlow339 / fTemp781;
+			let mut fTemp783: F64 = 2.0 + fTemp782;
+			let mut fTemp784: F64 = (fTemp234 - (fTemp783 * self.fRec337[1] + self.fRec339[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp783 / fTemp781))) / fTemp781;
+			let mut fTemp785: F64 = self.fRec337[1] + fSlow339 * fTemp784;
+			let mut fRec336: F64 = (if ((fTemp785).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp785} else {0.0});
+			let mut fTemp786: F64 = self.fRec337[1] + fSlow343 * fTemp784;
+			self.fRec337[0] = (if ((fTemp786).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp786} else {0.0});
+			let mut fTemp787: F64 = fTemp785 / fTemp781;
+			let mut fTemp788: F64 = self.fRec339[1] + fSlow339 * fTemp787;
+			let mut fRec338: F64 = (if ((fTemp788).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp788} else {0.0});
+			let mut fTemp789: F64 = self.fRec339[1] + fSlow343 * fTemp787;
+			self.fRec339[0] = (if ((fTemp789).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp789} else {0.0});
+			let mut fTemp790: F64 = -1.0 + fTemp780;
+			let mut fTemp791: F64 = -1.0 + MasterMe_faustpower2_f(fTemp780);
+			let mut fTemp792: F64 = fRec10 + 2.0 * fTemp790 * fRec336 + fTemp791 * fRec338;
+			let mut fRec340: F64 = (if ((fTemp792).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp792} else {0.0});
+			let mut fTemp793: F64 = 1.4144271570014144 + fTemp782;
+			let mut fTemp794: F64 = (fTemp792 - (fTemp793 * self.fRec342[1] + self.fRec344[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp793 / fTemp781))) / fTemp781;
+			let mut fTemp795: F64 = self.fRec342[1] + fSlow339 * fTemp794;
+			let mut fRec341: F64 = (if ((fTemp795).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp795} else {0.0});
+			let mut fTemp796: F64 = self.fRec342[1] + fSlow343 * fTemp794;
+			self.fRec342[0] = (if ((fTemp796).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp796} else {0.0});
+			let mut fTemp797: F64 = fTemp795 / fTemp781;
+			let mut fTemp798: F64 = self.fRec344[1] + fSlow339 * fTemp797;
+			let mut fRec343: F64 = (if ((fTemp798).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp798} else {0.0});
+			let mut fTemp799: F64 = self.fRec344[1] + fSlow343 * fTemp797;
+			self.fRec344[0] = (if ((fTemp799).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp799} else {0.0});
+			let mut fTemp800: F64 = fRec340 + 1.4144271570014144 * fTemp790 * fRec341 + fTemp791 * fRec343;
+			let mut fRec345: F64 = (if ((fTemp800).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp800} else {0.0});
+			let mut fTemp801: F64 = 0.5 + fTemp782;
+			let mut fTemp802: F64 = (fTemp800 - (fTemp801 * self.fRec347[1] + self.fRec349[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp801 / fTemp781))) / fTemp781;
+			let mut fTemp803: F64 = self.fRec347[1] + fSlow339 * fTemp802;
+			let mut fRec346: F64 = (if ((fTemp803).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp803} else {0.0});
+			let mut fTemp804: F64 = self.fRec347[1] + fSlow343 * fTemp802;
+			self.fRec347[0] = (if ((fTemp804).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp804} else {0.0});
+			let mut fTemp805: F64 = fTemp803 / fTemp781;
+			let mut fTemp806: F64 = self.fRec349[1] + fSlow339 * fTemp805;
+			let mut fRec348: F64 = (if ((fTemp806).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp806} else {0.0});
+			let mut fTemp807: F64 = self.fRec349[1] + fSlow343 * fTemp805;
+			self.fRec349[0] = (if ((fTemp807).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp807} else {0.0});
+			let mut fTemp808: F64 = fRec345 + 0.5 * fTemp790 * fRec346 + fTemp791 * fRec348;
+			let mut fRec350: F64 = (if ((fTemp808).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp808} else {0.0});
+			let mut fTemp809: F64 = F64::min(self.fRec296[0], self.fRec319[0]);
+			let mut fTemp810: F64 = self.fRec296[0] + fSlow373 * (fTemp809 - self.fRec296[0]);
+			self.fVbargraph7 = (fTemp810) as FaustFloat;
+			let mut fTemp811: F64 = 0.008333333333333333 * fTemp810;
+			let mut fTemp812: F64 = F64::powf(1e+01, -fTemp811);
+			let mut fTemp813: F64 = F64::sqrt(fTemp812);
+			let mut fTemp814: F64 = fSlow339 / fTemp813;
+			let mut fTemp815: F64 = 2.0 + fTemp814;
+			let mut fTemp816: F64 = (fTemp808 - (fTemp815 * self.fRec352[1] + self.fRec354[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp815 / fTemp813))) / fTemp813;
+			let mut fTemp817: F64 = self.fRec352[1] + fSlow339 * fTemp816;
+			let mut fRec351: F64 = (if ((fTemp817).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp817} else {0.0});
+			let mut fTemp818: F64 = self.fRec352[1] + fSlow343 * fTemp816;
+			self.fRec352[0] = (if ((fTemp818).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp818} else {0.0});
+			let mut fTemp819: F64 = fTemp817 / fTemp813;
+			let mut fTemp820: F64 = self.fRec354[1] + fSlow339 * fTemp819;
+			let mut fRec353: F64 = (if ((fTemp820).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp820} else {0.0});
+			let mut fTemp821: F64 = self.fRec354[1] + fSlow343 * fTemp819;
+			self.fRec354[0] = (if ((fTemp821).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp821} else {0.0});
+			let mut fTemp822: F64 = -1.0 + fTemp812;
+			let mut fTemp823: F64 = -1.0 + MasterMe_faustpower2_f(fTemp812);
+			let mut fTemp824: F64 = fRec350 + 2.0 * fTemp822 * fRec351 + fTemp823 * fRec353;
+			let mut fRec355: F64 = (if ((fTemp824).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp824} else {0.0});
+			let mut fTemp825: F64 = 1.4144271570014144 + fTemp814;
+			let mut fTemp826: F64 = (fTemp824 - (fTemp825 * self.fRec357[1] + self.fRec359[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp825 / fTemp813))) / fTemp813;
+			let mut fTemp827: F64 = self.fRec357[1] + fSlow339 * fTemp826;
+			let mut fRec356: F64 = (if ((fTemp827).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp827} else {0.0});
+			let mut fTemp828: F64 = self.fRec357[1] + fSlow343 * fTemp826;
+			self.fRec357[0] = (if ((fTemp828).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp828} else {0.0});
+			let mut fTemp829: F64 = fTemp827 / fTemp813;
+			let mut fTemp830: F64 = self.fRec359[1] + fSlow339 * fTemp829;
+			let mut fRec358: F64 = (if ((fTemp830).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp830} else {0.0});
+			let mut fTemp831: F64 = self.fRec359[1] + fSlow343 * fTemp829;
+			self.fRec359[0] = (if ((fTemp831).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp831} else {0.0});
+			let mut fTemp832: F64 = fRec355 + 1.4144271570014144 * fTemp822 * fRec356 + fTemp823 * fRec358;
+			let mut fRec360: F64 = (if ((fTemp832).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp832} else {0.0});
+			let mut fTemp833: F64 = 0.5 + fTemp814;
+			let mut fTemp834: F64 = (fTemp832 - (fTemp833 * self.fRec362[1] + self.fRec364[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp833 / fTemp813))) / fTemp813;
+			let mut fTemp835: F64 = self.fRec362[1] + fSlow339 * fTemp834;
+			let mut fRec361: F64 = (if ((fTemp835).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp835} else {0.0});
+			let mut fTemp836: F64 = self.fRec362[1] + fSlow343 * fTemp834;
+			self.fRec362[0] = (if ((fTemp836).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp836} else {0.0});
+			let mut fTemp837: F64 = fTemp835 / fTemp813;
+			let mut fTemp838: F64 = self.fRec364[1] + fSlow339 * fTemp837;
+			let mut fRec363: F64 = (if ((fTemp838).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp838} else {0.0});
+			let mut fTemp839: F64 = self.fRec364[1] + fSlow343 * fTemp837;
+			self.fRec364[0] = (if ((fTemp839).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp839} else {0.0});
+			let mut fTemp840: F64 = fRec360 + 0.5 * fTemp822 * fRec361 + fTemp823 * fRec363;
+			let mut fRec365: F64 = (if ((fTemp840).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp840} else {0.0});
+			let mut fTemp841: F64 = F64::powf(1e+01, fTemp811);
+			let mut fTemp842: F64 = F64::sqrt(fTemp841);
+			let mut fTemp843: F64 = fSlow300 / fTemp842;
+			let mut fTemp844: F64 = 2.0 + fTemp843;
+			let mut fTemp845: F64 = (fTemp840 - (fTemp844 * self.fRec367[1] + self.fRec369[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp844 / fTemp842))) / fTemp842;
+			let mut fTemp846: F64 = self.fRec367[1] + fSlow300 * fTemp845;
+			let mut fRec366: F64 = (if ((fTemp846).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp846} else {0.0});
+			let mut fTemp847: F64 = self.fRec367[1] + fSlow304 * fTemp845;
+			self.fRec367[0] = (if ((fTemp847).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp847} else {0.0});
+			let mut fTemp848: F64 = fTemp846 / fTemp842;
+			let mut fTemp849: F64 = self.fRec369[1] + fSlow300 * fTemp848;
+			let mut fRec368: F64 = (if ((fTemp849).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp849} else {0.0});
+			let mut fTemp850: F64 = self.fRec369[1] + fSlow304 * fTemp848;
+			self.fRec369[0] = (if ((fTemp850).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp850} else {0.0});
+			let mut fTemp851: F64 = -1.0 + fTemp841;
+			let mut fTemp852: F64 = -1.0 + MasterMe_faustpower2_f(fTemp841);
+			let mut fTemp853: F64 = fRec365 + 2.0 * fTemp851 * fRec366 + fTemp852 * fRec368;
+			let mut fRec370: F64 = (if ((fTemp853).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp853} else {0.0});
+			let mut fTemp854: F64 = 1.4144271570014144 + fTemp843;
+			let mut fTemp855: F64 = (fTemp853 - (fTemp854 * self.fRec372[1] + self.fRec374[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp854 / fTemp842))) / fTemp842;
+			let mut fTemp856: F64 = self.fRec372[1] + fSlow300 * fTemp855;
+			let mut fRec371: F64 = (if ((fTemp856).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp856} else {0.0});
+			let mut fTemp857: F64 = self.fRec372[1] + fSlow304 * fTemp855;
+			self.fRec372[0] = (if ((fTemp857).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp857} else {0.0});
+			let mut fTemp858: F64 = fTemp856 / fTemp842;
+			let mut fTemp859: F64 = self.fRec374[1] + fSlow300 * fTemp858;
+			let mut fRec373: F64 = (if ((fTemp859).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp859} else {0.0});
+			let mut fTemp860: F64 = self.fRec374[1] + fSlow304 * fTemp858;
+			self.fRec374[0] = (if ((fTemp860).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp860} else {0.0});
+			let mut fTemp861: F64 = fRec370 + 1.4144271570014144 * fTemp851 * fRec371 + fTemp852 * fRec373;
+			let mut fRec375: F64 = (if ((fTemp861).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp861} else {0.0});
+			let mut fTemp862: F64 = 0.5 + fTemp843;
+			let mut fTemp863: F64 = (fTemp861 - (fTemp862 * self.fRec377[1] + self.fRec379[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp862 / fTemp842))) / fTemp842;
+			let mut fTemp864: F64 = self.fRec377[1] + fSlow300 * fTemp863;
+			let mut fRec376: F64 = (if ((fTemp864).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp864} else {0.0});
+			let mut fTemp865: F64 = self.fRec377[1] + fSlow304 * fTemp863;
+			self.fRec377[0] = (if ((fTemp865).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp865} else {0.0});
+			let mut fTemp866: F64 = fTemp864 / fTemp842;
+			let mut fTemp867: F64 = self.fRec379[1] + fSlow300 * fTemp866;
+			let mut fRec378: F64 = (if ((fTemp867).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp867} else {0.0});
+			let mut fTemp868: F64 = self.fRec379[1] + fSlow304 * fTemp866;
+			self.fRec379[0] = (if ((fTemp868).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp868} else {0.0});
+			let mut fTemp869: F64 = fRec375 + 0.5 * fTemp851 * fRec376 + fTemp852 * fRec378;
+			let mut fRec380: F64 = (if ((fTemp869).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp869} else {0.0});
+			let mut fTemp870: F64 = F64::min(self.fRec250[0], self.fRec273[0]);
+			let mut fTemp871: F64 = self.fRec250[0] + fSlow374 * (fTemp870 - self.fRec250[0]);
+			self.fVbargraph8 = (fTemp871) as FaustFloat;
+			let mut fTemp872: F64 = 0.008333333333333333 * fTemp871;
+			let mut fTemp873: F64 = F64::powf(1e+01, -fTemp872);
+			let mut fTemp874: F64 = F64::sqrt(fTemp873);
+			let mut fTemp875: F64 = fSlow300 / fTemp874;
+			let mut fTemp876: F64 = 2.0 + fTemp875;
+			let mut fTemp877: F64 = (fTemp869 - (fTemp876 * self.fRec382[1] + self.fRec384[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp876 / fTemp874))) / fTemp874;
+			let mut fTemp878: F64 = self.fRec382[1] + fSlow300 * fTemp877;
+			let mut fRec381: F64 = (if ((fTemp878).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp878} else {0.0});
+			let mut fTemp879: F64 = self.fRec382[1] + fSlow304 * fTemp877;
+			self.fRec382[0] = (if ((fTemp879).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp879} else {0.0});
+			let mut fTemp880: F64 = fTemp878 / fTemp874;
+			let mut fTemp881: F64 = self.fRec384[1] + fSlow300 * fTemp880;
+			let mut fRec383: F64 = (if ((fTemp881).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp881} else {0.0});
+			let mut fTemp882: F64 = self.fRec384[1] + fSlow304 * fTemp880;
+			self.fRec384[0] = (if ((fTemp882).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp882} else {0.0});
+			let mut fTemp883: F64 = -1.0 + fTemp873;
+			let mut fTemp884: F64 = -1.0 + MasterMe_faustpower2_f(fTemp873);
+			let mut fTemp885: F64 = fRec380 + 2.0 * fTemp883 * fRec381 + fTemp884 * fRec383;
+			let mut fRec385: F64 = (if ((fTemp885).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp885} else {0.0});
+			let mut fTemp886: F64 = 1.4144271570014144 + fTemp875;
+			let mut fTemp887: F64 = (fTemp885 - (fTemp886 * self.fRec387[1] + self.fRec389[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp886 / fTemp874))) / fTemp874;
+			let mut fTemp888: F64 = self.fRec387[1] + fSlow300 * fTemp887;
+			let mut fRec386: F64 = (if ((fTemp888).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp888} else {0.0});
+			let mut fTemp889: F64 = self.fRec387[1] + fSlow304 * fTemp887;
+			self.fRec387[0] = (if ((fTemp889).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp889} else {0.0});
+			let mut fTemp890: F64 = fTemp888 / fTemp874;
+			let mut fTemp891: F64 = self.fRec389[1] + fSlow300 * fTemp890;
+			let mut fRec388: F64 = (if ((fTemp891).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp891} else {0.0});
+			let mut fTemp892: F64 = self.fRec389[1] + fSlow304 * fTemp890;
+			self.fRec389[0] = (if ((fTemp892).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp892} else {0.0});
+			let mut fTemp893: F64 = fRec385 + 1.4144271570014144 * fTemp883 * fRec386 + fTemp884 * fRec388;
+			let mut fRec390: F64 = (if ((fTemp893).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp893} else {0.0});
+			let mut fTemp894: F64 = 0.5 + fTemp875;
+			let mut fTemp895: F64 = (fTemp893 - (fTemp894 * self.fRec392[1] + self.fRec394[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp894 / fTemp874))) / fTemp874;
+			let mut fTemp896: F64 = self.fRec392[1] + fSlow300 * fTemp895;
+			let mut fRec391: F64 = (if ((fTemp896).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp896} else {0.0});
+			let mut fTemp897: F64 = self.fRec392[1] + fSlow304 * fTemp895;
+			self.fRec392[0] = (if ((fTemp897).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp897} else {0.0});
+			let mut fTemp898: F64 = fTemp896 / fTemp874;
+			let mut fTemp899: F64 = self.fRec394[1] + fSlow300 * fTemp898;
+			let mut fRec393: F64 = (if ((fTemp899).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp899} else {0.0});
+			let mut fTemp900: F64 = self.fRec394[1] + fSlow304 * fTemp898;
+			self.fRec394[0] = (if ((fTemp900).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp900} else {0.0});
+			let mut fTemp901: F64 = fRec390 + 0.5 * fTemp883 * fRec391 + fTemp884 * fRec393;
+			let mut fRec395: F64 = (if ((fTemp901).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp901} else {0.0});
+			let mut fTemp902: F64 = F64::powf(1e+01, fTemp872);
+			let mut fTemp903: F64 = F64::sqrt(fTemp902);
+			let mut fTemp904: F64 = fSlow260 / fTemp903;
+			let mut fTemp905: F64 = 2.0 + fTemp904;
+			let mut fTemp906: F64 = (fTemp901 - (fTemp905 * self.fRec397[1] + self.fRec399[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp905 / fTemp903))) / fTemp903;
+			let mut fTemp907: F64 = self.fRec397[1] + fSlow260 * fTemp906;
+			let mut fRec396: F64 = (if ((fTemp907).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp907} else {0.0});
+			let mut fTemp908: F64 = self.fRec397[1] + fSlow264 * fTemp906;
+			self.fRec397[0] = (if ((fTemp908).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp908} else {0.0});
+			let mut fTemp909: F64 = fTemp907 / fTemp903;
+			let mut fTemp910: F64 = self.fRec399[1] + fSlow260 * fTemp909;
+			let mut fRec398: F64 = (if ((fTemp910).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp910} else {0.0});
+			let mut fTemp911: F64 = self.fRec399[1] + fSlow264 * fTemp909;
+			self.fRec399[0] = (if ((fTemp911).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp911} else {0.0});
+			let mut fTemp912: F64 = -1.0 + fTemp902;
+			let mut fTemp913: F64 = -1.0 + MasterMe_faustpower2_f(fTemp902);
+			let mut fTemp914: F64 = fRec395 + 2.0 * fTemp912 * fRec396 + fTemp913 * fRec398;
+			let mut fRec400: F64 = (if ((fTemp914).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp914} else {0.0});
+			let mut fTemp915: F64 = 1.4144271570014144 + fTemp904;
+			let mut fTemp916: F64 = (fTemp914 - (fTemp915 * self.fRec402[1] + self.fRec404[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp915 / fTemp903))) / fTemp903;
+			let mut fTemp917: F64 = self.fRec402[1] + fSlow260 * fTemp916;
+			let mut fRec401: F64 = (if ((fTemp917).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp917} else {0.0});
+			let mut fTemp918: F64 = self.fRec402[1] + fSlow264 * fTemp916;
+			self.fRec402[0] = (if ((fTemp918).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp918} else {0.0});
+			let mut fTemp919: F64 = fTemp917 / fTemp903;
+			let mut fTemp920: F64 = self.fRec404[1] + fSlow260 * fTemp919;
+			let mut fRec403: F64 = (if ((fTemp920).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp920} else {0.0});
+			let mut fTemp921: F64 = self.fRec404[1] + fSlow264 * fTemp919;
+			self.fRec404[0] = (if ((fTemp921).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp921} else {0.0});
+			let mut fTemp922: F64 = fRec400 + 1.4144271570014144 * fTemp912 * fRec401 + fTemp913 * fRec403;
+			let mut fRec405: F64 = (if ((fTemp922).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp922} else {0.0});
+			let mut fTemp923: F64 = 0.5 + fTemp904;
+			let mut fTemp924: F64 = (fTemp922 - (fTemp923 * self.fRec407[1] + self.fRec409[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp923 / fTemp903))) / fTemp903;
+			let mut fTemp925: F64 = self.fRec407[1] + fSlow260 * fTemp924;
+			let mut fRec406: F64 = (if ((fTemp925).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp925} else {0.0});
+			let mut fTemp926: F64 = self.fRec407[1] + fSlow264 * fTemp924;
+			self.fRec407[0] = (if ((fTemp926).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp926} else {0.0});
+			let mut fTemp927: F64 = fTemp925 / fTemp903;
+			let mut fTemp928: F64 = self.fRec409[1] + fSlow260 * fTemp927;
+			let mut fRec408: F64 = (if ((fTemp928).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp928} else {0.0});
+			let mut fTemp929: F64 = self.fRec409[1] + fSlow264 * fTemp927;
+			self.fRec409[0] = (if ((fTemp929).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp929} else {0.0});
+			let mut fTemp930: F64 = fRec405 + 0.5 * fTemp912 * fRec406 + fTemp913 * fRec408;
+			let mut fRec410: F64 = (if ((fTemp930).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp930} else {0.0});
+			let mut fTemp931: F64 = F64::min(self.fRec204[0], self.fRec227[0]);
+			let mut fTemp932: F64 = self.fRec204[0] + fSlow375 * (fTemp931 - self.fRec204[0]);
+			self.fVbargraph9 = (fTemp932) as FaustFloat;
+			let mut fTemp933: F64 = 0.008333333333333333 * fTemp932;
+			let mut fTemp934: F64 = F64::powf(1e+01, -fTemp933);
+			let mut fTemp935: F64 = F64::sqrt(fTemp934);
+			let mut fTemp936: F64 = fSlow260 / fTemp935;
+			let mut fTemp937: F64 = 2.0 + fTemp936;
+			let mut fTemp938: F64 = (fTemp930 - (fTemp937 * self.fRec412[1] + self.fRec414[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp937 / fTemp935))) / fTemp935;
+			let mut fTemp939: F64 = self.fRec412[1] + fSlow260 * fTemp938;
+			let mut fRec411: F64 = (if ((fTemp939).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp939} else {0.0});
+			let mut fTemp940: F64 = self.fRec412[1] + fSlow264 * fTemp938;
+			self.fRec412[0] = (if ((fTemp940).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp940} else {0.0});
+			let mut fTemp941: F64 = fTemp939 / fTemp935;
+			let mut fTemp942: F64 = self.fRec414[1] + fSlow260 * fTemp941;
+			let mut fRec413: F64 = (if ((fTemp942).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp942} else {0.0});
+			let mut fTemp943: F64 = self.fRec414[1] + fSlow264 * fTemp941;
+			self.fRec414[0] = (if ((fTemp943).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp943} else {0.0});
+			let mut fTemp944: F64 = -1.0 + fTemp934;
+			let mut fTemp945: F64 = -1.0 + MasterMe_faustpower2_f(fTemp934);
+			let mut fTemp946: F64 = fRec410 + 2.0 * fTemp944 * fRec411 + fTemp945 * fRec413;
+			let mut fRec415: F64 = (if ((fTemp946).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp946} else {0.0});
+			let mut fTemp947: F64 = 1.4144271570014144 + fTemp936;
+			let mut fTemp948: F64 = (fTemp946 - (fTemp947 * self.fRec417[1] + self.fRec419[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp947 / fTemp935))) / fTemp935;
+			let mut fTemp949: F64 = self.fRec417[1] + fSlow260 * fTemp948;
+			let mut fRec416: F64 = (if ((fTemp949).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp949} else {0.0});
+			let mut fTemp950: F64 = self.fRec417[1] + fSlow264 * fTemp948;
+			self.fRec417[0] = (if ((fTemp950).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp950} else {0.0});
+			let mut fTemp951: F64 = fTemp949 / fTemp935;
+			let mut fTemp952: F64 = self.fRec419[1] + fSlow260 * fTemp951;
+			let mut fRec418: F64 = (if ((fTemp952).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp952} else {0.0});
+			let mut fTemp953: F64 = self.fRec419[1] + fSlow264 * fTemp951;
+			self.fRec419[0] = (if ((fTemp953).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp953} else {0.0});
+			let mut fTemp954: F64 = fRec415 + 1.4144271570014144 * fTemp944 * fRec416 + fTemp945 * fRec418;
+			let mut fRec420: F64 = (if ((fTemp954).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp954} else {0.0});
+			let mut fTemp955: F64 = 0.5 + fTemp936;
+			let mut fTemp956: F64 = (fTemp954 - (fTemp955 * self.fRec422[1] + self.fRec424[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp955 / fTemp935))) / fTemp935;
+			let mut fTemp957: F64 = self.fRec422[1] + fSlow260 * fTemp956;
+			let mut fRec421: F64 = (if ((fTemp957).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp957} else {0.0});
+			let mut fTemp958: F64 = self.fRec422[1] + fSlow264 * fTemp956;
+			self.fRec422[0] = (if ((fTemp958).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp958} else {0.0});
+			let mut fTemp959: F64 = fTemp957 / fTemp935;
+			let mut fTemp960: F64 = self.fRec424[1] + fSlow260 * fTemp959;
+			let mut fRec423: F64 = (if ((fTemp960).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp960} else {0.0});
+			let mut fTemp961: F64 = self.fRec424[1] + fSlow264 * fTemp959;
+			self.fRec424[0] = (if ((fTemp961).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp961} else {0.0});
+			let mut fTemp962: F64 = fRec420 + 0.5 * fTemp944 * fRec421 + fTemp945 * fRec423;
+			let mut fRec425: F64 = (if ((fTemp962).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp962} else {0.0});
+			let mut fTemp963: F64 = F64::powf(1e+01, fTemp933);
+			let mut fTemp964: F64 = F64::sqrt(fTemp963);
+			let mut fTemp965: F64 = fSlow220 / fTemp964;
+			let mut fTemp966: F64 = 2.0 + fTemp965;
+			let mut fTemp967: F64 = (fTemp962 - (fTemp966 * self.fRec427[1] + self.fRec429[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp966 / fTemp964))) / fTemp964;
+			let mut fTemp968: F64 = self.fRec427[1] + fSlow220 * fTemp967;
+			let mut fRec426: F64 = (if ((fTemp968).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp968} else {0.0});
+			let mut fTemp969: F64 = self.fRec427[1] + fSlow224 * fTemp967;
+			self.fRec427[0] = (if ((fTemp969).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp969} else {0.0});
+			let mut fTemp970: F64 = fTemp968 / fTemp964;
+			let mut fTemp971: F64 = self.fRec429[1] + fSlow220 * fTemp970;
+			let mut fRec428: F64 = (if ((fTemp971).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp971} else {0.0});
+			let mut fTemp972: F64 = self.fRec429[1] + fSlow224 * fTemp970;
+			self.fRec429[0] = (if ((fTemp972).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp972} else {0.0});
+			let mut fTemp973: F64 = -1.0 + fTemp963;
+			let mut fTemp974: F64 = -1.0 + MasterMe_faustpower2_f(fTemp963);
+			let mut fTemp975: F64 = fRec425 + 2.0 * fTemp973 * fRec426 + fTemp974 * fRec428;
+			let mut fRec430: F64 = (if ((fTemp975).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp975} else {0.0});
+			let mut fTemp976: F64 = 1.4144271570014144 + fTemp965;
+			let mut fTemp977: F64 = (fTemp975 - (fTemp976 * self.fRec432[1] + self.fRec434[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp976 / fTemp964))) / fTemp964;
+			let mut fTemp978: F64 = self.fRec432[1] + fSlow220 * fTemp977;
+			let mut fRec431: F64 = (if ((fTemp978).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp978} else {0.0});
+			let mut fTemp979: F64 = self.fRec432[1] + fSlow224 * fTemp977;
+			self.fRec432[0] = (if ((fTemp979).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp979} else {0.0});
+			let mut fTemp980: F64 = fTemp978 / fTemp964;
+			let mut fTemp981: F64 = self.fRec434[1] + fSlow220 * fTemp980;
+			let mut fRec433: F64 = (if ((fTemp981).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp981} else {0.0});
+			let mut fTemp982: F64 = self.fRec434[1] + fSlow224 * fTemp980;
+			self.fRec434[0] = (if ((fTemp982).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp982} else {0.0});
+			let mut fTemp983: F64 = fRec430 + 1.4144271570014144 * fTemp973 * fRec431 + fTemp974 * fRec433;
+			let mut fRec435: F64 = (if ((fTemp983).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp983} else {0.0});
+			let mut fTemp984: F64 = 0.5 + fTemp965;
+			let mut fTemp985: F64 = (fTemp983 - (fTemp984 * self.fRec437[1] + self.fRec439[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp984 / fTemp964))) / fTemp964;
+			let mut fTemp986: F64 = self.fRec437[1] + fSlow220 * fTemp985;
+			let mut fRec436: F64 = (if ((fTemp986).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp986} else {0.0});
+			let mut fTemp987: F64 = self.fRec437[1] + fSlow224 * fTemp985;
+			self.fRec437[0] = (if ((fTemp987).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp987} else {0.0});
+			let mut fTemp988: F64 = fTemp986 / fTemp964;
+			let mut fTemp989: F64 = self.fRec439[1] + fSlow220 * fTemp988;
+			let mut fRec438: F64 = (if ((fTemp989).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp989} else {0.0});
+			let mut fTemp990: F64 = self.fRec439[1] + fSlow224 * fTemp988;
+			self.fRec439[0] = (if ((fTemp990).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp990} else {0.0});
+			let mut fTemp991: F64 = fRec435 + 0.5 * fTemp973 * fRec436 + fTemp974 * fRec438;
+			let mut fRec440: F64 = (if ((fTemp991).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp991} else {0.0});
+			let mut fTemp992: F64 = F64::min(self.fRec158[0], self.fRec181[0]);
+			let mut fTemp993: F64 = self.fRec158[0] + fSlow376 * (fTemp992 - self.fRec158[0]);
+			self.fVbargraph10 = (fTemp993) as FaustFloat;
+			let mut fTemp994: F64 = 0.008333333333333333 * fTemp993;
+			let mut fTemp995: F64 = F64::powf(1e+01, -fTemp994);
+			let mut fTemp996: F64 = F64::sqrt(fTemp995);
+			let mut fTemp997: F64 = fSlow220 / fTemp996;
+			let mut fTemp998: F64 = 2.0 + fTemp997;
+			let mut fTemp999: F64 = (fTemp991 - (fTemp998 * self.fRec442[1] + self.fRec444[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp998 / fTemp996))) / fTemp996;
+			let mut fTemp1000: F64 = self.fRec442[1] + fSlow220 * fTemp999;
+			let mut fRec441: F64 = (if ((fTemp1000).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1000} else {0.0});
+			let mut fTemp1001: F64 = self.fRec442[1] + fSlow224 * fTemp999;
+			self.fRec442[0] = (if ((fTemp1001).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1001} else {0.0});
+			let mut fTemp1002: F64 = fTemp1000 / fTemp996;
+			let mut fTemp1003: F64 = self.fRec444[1] + fSlow220 * fTemp1002;
+			let mut fRec443: F64 = (if ((fTemp1003).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1003} else {0.0});
+			let mut fTemp1004: F64 = self.fRec444[1] + fSlow224 * fTemp1002;
+			self.fRec444[0] = (if ((fTemp1004).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1004} else {0.0});
+			let mut fTemp1005: F64 = -1.0 + fTemp995;
+			let mut fTemp1006: F64 = -1.0 + MasterMe_faustpower2_f(fTemp995);
+			let mut fTemp1007: F64 = fRec440 + 2.0 * fTemp1005 * fRec441 + fTemp1006 * fRec443;
+			let mut fRec445: F64 = (if ((fTemp1007).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1007} else {0.0});
+			let mut fTemp1008: F64 = 1.4144271570014144 + fTemp997;
+			let mut fTemp1009: F64 = (fTemp1007 - (fTemp1008 * self.fRec447[1] + self.fRec449[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1008 / fTemp996))) / fTemp996;
+			let mut fTemp1010: F64 = self.fRec447[1] + fSlow220 * fTemp1009;
+			let mut fRec446: F64 = (if ((fTemp1010).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1010} else {0.0});
+			let mut fTemp1011: F64 = self.fRec447[1] + fSlow224 * fTemp1009;
+			self.fRec447[0] = (if ((fTemp1011).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1011} else {0.0});
+			let mut fTemp1012: F64 = fTemp1010 / fTemp996;
+			let mut fTemp1013: F64 = self.fRec449[1] + fSlow220 * fTemp1012;
+			let mut fRec448: F64 = (if ((fTemp1013).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1013} else {0.0});
+			let mut fTemp1014: F64 = self.fRec449[1] + fSlow224 * fTemp1012;
+			self.fRec449[0] = (if ((fTemp1014).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1014} else {0.0});
+			let mut fTemp1015: F64 = fRec445 + 1.4144271570014144 * fTemp1005 * fRec446 + fTemp1006 * fRec448;
+			let mut fRec450: F64 = (if ((fTemp1015).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1015} else {0.0});
+			let mut fTemp1016: F64 = 0.5 + fTemp997;
+			let mut fTemp1017: F64 = (fTemp1015 - (fTemp1016 * self.fRec452[1] + self.fRec454[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1016 / fTemp996))) / fTemp996;
+			let mut fTemp1018: F64 = self.fRec452[1] + fSlow220 * fTemp1017;
+			let mut fRec451: F64 = (if ((fTemp1018).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1018} else {0.0});
+			let mut fTemp1019: F64 = self.fRec452[1] + fSlow224 * fTemp1017;
+			self.fRec452[0] = (if ((fTemp1019).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1019} else {0.0});
+			let mut fTemp1020: F64 = fTemp1018 / fTemp996;
+			let mut fTemp1021: F64 = self.fRec454[1] + fSlow220 * fTemp1020;
+			let mut fRec453: F64 = (if ((fTemp1021).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1021} else {0.0});
+			let mut fTemp1022: F64 = self.fRec454[1] + fSlow224 * fTemp1020;
+			self.fRec454[0] = (if ((fTemp1022).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1022} else {0.0});
+			let mut fTemp1023: F64 = fRec450 + 0.5 * fTemp1005 * fRec451 + fTemp1006 * fRec453;
+			let mut fRec455: F64 = (if ((fTemp1023).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1023} else {0.0});
+			let mut fTemp1024: F64 = F64::powf(1e+01, fTemp994);
+			let mut fTemp1025: F64 = F64::sqrt(fTemp1024);
+			let mut fTemp1026: F64 = fSlow180 / fTemp1025;
+			let mut fTemp1027: F64 = 2.0 + fTemp1026;
+			let mut fTemp1028: F64 = (fTemp1023 - (fTemp1027 * self.fRec457[1] + self.fRec459[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1027 / fTemp1025))) / fTemp1025;
+			let mut fTemp1029: F64 = self.fRec457[1] + fSlow180 * fTemp1028;
+			let mut fRec456: F64 = (if ((fTemp1029).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1029} else {0.0});
+			let mut fTemp1030: F64 = self.fRec457[1] + fSlow184 * fTemp1028;
+			self.fRec457[0] = (if ((fTemp1030).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1030} else {0.0});
+			let mut fTemp1031: F64 = fTemp1029 / fTemp1025;
+			let mut fTemp1032: F64 = self.fRec459[1] + fSlow180 * fTemp1031;
+			let mut fRec458: F64 = (if ((fTemp1032).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1032} else {0.0});
+			let mut fTemp1033: F64 = self.fRec459[1] + fSlow184 * fTemp1031;
+			self.fRec459[0] = (if ((fTemp1033).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1033} else {0.0});
+			let mut fTemp1034: F64 = -1.0 + fTemp1024;
+			let mut fTemp1035: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1024);
+			let mut fTemp1036: F64 = fRec455 + 2.0 * fTemp1034 * fRec456 + fTemp1035 * fRec458;
+			let mut fRec460: F64 = (if ((fTemp1036).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1036} else {0.0});
+			let mut fTemp1037: F64 = 1.4144271570014144 + fTemp1026;
+			let mut fTemp1038: F64 = (fTemp1036 - (fTemp1037 * self.fRec462[1] + self.fRec464[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1037 / fTemp1025))) / fTemp1025;
+			let mut fTemp1039: F64 = self.fRec462[1] + fSlow180 * fTemp1038;
+			let mut fRec461: F64 = (if ((fTemp1039).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1039} else {0.0});
+			let mut fTemp1040: F64 = self.fRec462[1] + fSlow184 * fTemp1038;
+			self.fRec462[0] = (if ((fTemp1040).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1040} else {0.0});
+			let mut fTemp1041: F64 = fTemp1039 / fTemp1025;
+			let mut fTemp1042: F64 = self.fRec464[1] + fSlow180 * fTemp1041;
+			let mut fRec463: F64 = (if ((fTemp1042).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1042} else {0.0});
+			let mut fTemp1043: F64 = self.fRec464[1] + fSlow184 * fTemp1041;
+			self.fRec464[0] = (if ((fTemp1043).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1043} else {0.0});
+			let mut fTemp1044: F64 = fRec460 + 1.4144271570014144 * fTemp1034 * fRec461 + fTemp1035 * fRec463;
+			let mut fRec465: F64 = (if ((fTemp1044).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1044} else {0.0});
+			let mut fTemp1045: F64 = 0.5 + fTemp1026;
+			let mut fTemp1046: F64 = (fTemp1044 - (fTemp1045 * self.fRec467[1] + self.fRec469[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1045 / fTemp1025))) / fTemp1025;
+			let mut fTemp1047: F64 = self.fRec467[1] + fSlow180 * fTemp1046;
+			let mut fRec466: F64 = (if ((fTemp1047).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1047} else {0.0});
+			let mut fTemp1048: F64 = self.fRec467[1] + fSlow184 * fTemp1046;
+			self.fRec467[0] = (if ((fTemp1048).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1048} else {0.0});
+			let mut fTemp1049: F64 = fTemp1047 / fTemp1025;
+			let mut fTemp1050: F64 = self.fRec469[1] + fSlow180 * fTemp1049;
+			let mut fRec468: F64 = (if ((fTemp1050).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1050} else {0.0});
+			let mut fTemp1051: F64 = self.fRec469[1] + fSlow184 * fTemp1049;
+			self.fRec469[0] = (if ((fTemp1051).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1051} else {0.0});
+			let mut fTemp1052: F64 = fRec465 + 0.5 * fTemp1034 * fRec466 + fTemp1035 * fRec468;
+			let mut fRec470: F64 = (if ((fTemp1052).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1052} else {0.0});
+			let mut fTemp1053: F64 = F64::min(self.fRec112[0], self.fRec135[0]);
+			let mut fTemp1054: F64 = self.fRec112[0] + fSlow377 * (fTemp1053 - self.fRec112[0]);
+			self.fVbargraph11 = (fTemp1054) as FaustFloat;
+			let mut fTemp1055: F64 = 0.008333333333333333 * fTemp1054;
+			let mut fTemp1056: F64 = F64::powf(1e+01, -fTemp1055);
+			let mut fTemp1057: F64 = F64::sqrt(fTemp1056);
+			let mut fTemp1058: F64 = fSlow180 / fTemp1057;
+			let mut fTemp1059: F64 = 2.0 + fTemp1058;
+			let mut fTemp1060: F64 = (fTemp1052 - (fTemp1059 * self.fRec472[1] + self.fRec474[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1059 / fTemp1057))) / fTemp1057;
+			let mut fTemp1061: F64 = self.fRec472[1] + fSlow180 * fTemp1060;
+			let mut fRec471: F64 = (if ((fTemp1061).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1061} else {0.0});
+			let mut fTemp1062: F64 = self.fRec472[1] + fSlow184 * fTemp1060;
+			self.fRec472[0] = (if ((fTemp1062).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1062} else {0.0});
+			let mut fTemp1063: F64 = fTemp1061 / fTemp1057;
+			let mut fTemp1064: F64 = self.fRec474[1] + fSlow180 * fTemp1063;
+			let mut fRec473: F64 = (if ((fTemp1064).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1064} else {0.0});
+			let mut fTemp1065: F64 = self.fRec474[1] + fSlow184 * fTemp1063;
+			self.fRec474[0] = (if ((fTemp1065).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1065} else {0.0});
+			let mut fTemp1066: F64 = -1.0 + fTemp1056;
+			let mut fTemp1067: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1056);
+			let mut fTemp1068: F64 = fRec470 + 2.0 * fTemp1066 * fRec471 + fTemp1067 * fRec473;
+			let mut fRec475: F64 = (if ((fTemp1068).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1068} else {0.0});
+			let mut fTemp1069: F64 = 1.4144271570014144 + fTemp1058;
+			let mut fTemp1070: F64 = (fTemp1068 - (fTemp1069 * self.fRec477[1] + self.fRec479[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1069 / fTemp1057))) / fTemp1057;
+			let mut fTemp1071: F64 = self.fRec477[1] + fSlow180 * fTemp1070;
+			let mut fRec476: F64 = (if ((fTemp1071).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1071} else {0.0});
+			let mut fTemp1072: F64 = self.fRec477[1] + fSlow184 * fTemp1070;
+			self.fRec477[0] = (if ((fTemp1072).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1072} else {0.0});
+			let mut fTemp1073: F64 = fTemp1071 / fTemp1057;
+			let mut fTemp1074: F64 = self.fRec479[1] + fSlow180 * fTemp1073;
+			let mut fRec478: F64 = (if ((fTemp1074).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1074} else {0.0});
+			let mut fTemp1075: F64 = self.fRec479[1] + fSlow184 * fTemp1073;
+			self.fRec479[0] = (if ((fTemp1075).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1075} else {0.0});
+			let mut fTemp1076: F64 = fRec475 + 1.4144271570014144 * fTemp1066 * fRec476 + fTemp1067 * fRec478;
+			let mut fRec480: F64 = (if ((fTemp1076).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1076} else {0.0});
+			let mut fTemp1077: F64 = 0.5 + fTemp1058;
+			let mut fTemp1078: F64 = (fTemp1076 - (fTemp1077 * self.fRec482[1] + self.fRec484[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1077 / fTemp1057))) / fTemp1057;
+			let mut fTemp1079: F64 = self.fRec482[1] + fSlow180 * fTemp1078;
+			let mut fRec481: F64 = (if ((fTemp1079).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1079} else {0.0});
+			let mut fTemp1080: F64 = self.fRec482[1] + fSlow184 * fTemp1078;
+			self.fRec482[0] = (if ((fTemp1080).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1080} else {0.0});
+			let mut fTemp1081: F64 = fTemp1079 / fTemp1057;
+			let mut fTemp1082: F64 = self.fRec484[1] + fSlow180 * fTemp1081;
+			let mut fRec483: F64 = (if ((fTemp1082).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1082} else {0.0});
+			let mut fTemp1083: F64 = self.fRec484[1] + fSlow184 * fTemp1081;
+			self.fRec484[0] = (if ((fTemp1083).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1083} else {0.0});
+			let mut fTemp1084: F64 = fRec480 + 0.5 * fTemp1066 * fRec481 + fTemp1067 * fRec483;
+			let mut fRec485: F64 = (if ((fTemp1084).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1084} else {0.0});
+			let mut fTemp1085: F64 = F64::powf(1e+01, fTemp1055);
+			let mut fTemp1086: F64 = F64::sqrt(fTemp1085);
+			let mut fTemp1087: F64 = fSlow134 / fTemp1086;
+			let mut fTemp1088: F64 = 2.0 + fTemp1087;
+			let mut fTemp1089: F64 = (fTemp1084 - (fTemp1088 * self.fRec487[1] + self.fRec489[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1088 / fTemp1086))) / fTemp1086;
+			let mut fTemp1090: F64 = self.fRec487[1] + fSlow134 * fTemp1089;
+			let mut fRec486: F64 = (if ((fTemp1090).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1090} else {0.0});
+			let mut fTemp1091: F64 = self.fRec487[1] + fSlow138 * fTemp1089;
+			self.fRec487[0] = (if ((fTemp1091).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1091} else {0.0});
+			let mut fTemp1092: F64 = fTemp1090 / fTemp1086;
+			let mut fTemp1093: F64 = self.fRec489[1] + fSlow134 * fTemp1092;
+			let mut fRec488: F64 = (if ((fTemp1093).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1093} else {0.0});
+			let mut fTemp1094: F64 = self.fRec489[1] + fSlow138 * fTemp1092;
+			self.fRec489[0] = (if ((fTemp1094).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1094} else {0.0});
+			let mut fTemp1095: F64 = -1.0 + fTemp1085;
+			let mut fTemp1096: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1085);
+			let mut fTemp1097: F64 = fRec485 + 2.0 * fTemp1095 * fRec486 + fTemp1096 * fRec488;
+			let mut fRec490: F64 = (if ((fTemp1097).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1097} else {0.0});
+			let mut fTemp1098: F64 = 1.4144271570014144 + fTemp1087;
+			let mut fTemp1099: F64 = (fTemp1097 - (fTemp1098 * self.fRec492[1] + self.fRec494[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1098 / fTemp1086))) / fTemp1086;
+			let mut fTemp1100: F64 = self.fRec492[1] + fSlow134 * fTemp1099;
+			let mut fRec491: F64 = (if ((fTemp1100).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1100} else {0.0});
+			let mut fTemp1101: F64 = self.fRec492[1] + fSlow138 * fTemp1099;
+			self.fRec492[0] = (if ((fTemp1101).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1101} else {0.0});
+			let mut fTemp1102: F64 = fTemp1100 / fTemp1086;
+			let mut fTemp1103: F64 = self.fRec494[1] + fSlow134 * fTemp1102;
+			let mut fRec493: F64 = (if ((fTemp1103).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1103} else {0.0});
+			let mut fTemp1104: F64 = self.fRec494[1] + fSlow138 * fTemp1102;
+			self.fRec494[0] = (if ((fTemp1104).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1104} else {0.0});
+			let mut fTemp1105: F64 = fRec490 + 1.4144271570014144 * fTemp1095 * fRec491 + fTemp1096 * fRec493;
+			let mut fRec495: F64 = (if ((fTemp1105).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1105} else {0.0});
+			let mut fTemp1106: F64 = 0.5 + fTemp1087;
+			let mut fTemp1107: F64 = (fTemp1105 - (fTemp1106 * self.fRec497[1] + self.fRec499[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1106 / fTemp1086))) / fTemp1086;
+			let mut fTemp1108: F64 = self.fRec497[1] + fSlow134 * fTemp1107;
+			let mut fRec496: F64 = (if ((fTemp1108).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1108} else {0.0});
+			let mut fTemp1109: F64 = self.fRec497[1] + fSlow138 * fTemp1107;
+			self.fRec497[0] = (if ((fTemp1109).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1109} else {0.0});
+			let mut fTemp1110: F64 = fTemp1108 / fTemp1086;
+			let mut fTemp1111: F64 = self.fRec499[1] + fSlow134 * fTemp1110;
+			let mut fRec498: F64 = (if ((fTemp1111).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1111} else {0.0});
+			let mut fTemp1112: F64 = self.fRec499[1] + fSlow138 * fTemp1110;
+			self.fRec499[0] = (if ((fTemp1112).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1112} else {0.0});
+			let mut fTemp1113: F64 = fRec495 + 0.5 * fTemp1095 * fRec496 + fTemp1096 * fRec498;
+			let mut fRec500: F64 = (if ((fTemp1113).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1113} else {0.0});
+			let mut fTemp1114: F64 = F64::min(self.fRec66[0], self.fRec89[0]);
+			let mut fTemp1115: F64 = self.fRec66[0] + fSlow378 * (fTemp1114 - self.fRec66[0]);
+			self.fVbargraph12 = (fTemp1115) as FaustFloat;
+			let mut fTemp1116: F64 = 0.008333333333333333 * fTemp1115;
+			let mut fTemp1117: F64 = F64::powf(1e+01, -fTemp1116);
+			let mut fTemp1118: F64 = F64::sqrt(fTemp1117);
+			let mut fTemp1119: F64 = fSlow134 / fTemp1118;
+			let mut fTemp1120: F64 = 2.0 + fTemp1119;
+			let mut fTemp1121: F64 = (fTemp1113 - (fTemp1120 * self.fRec502[1] + self.fRec504[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1120 / fTemp1118))) / fTemp1118;
+			let mut fTemp1122: F64 = self.fRec502[1] + fSlow134 * fTemp1121;
+			let mut fRec501: F64 = (if ((fTemp1122).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1122} else {0.0});
+			let mut fTemp1123: F64 = self.fRec502[1] + fSlow138 * fTemp1121;
+			self.fRec502[0] = (if ((fTemp1123).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1123} else {0.0});
+			let mut fTemp1124: F64 = fTemp1122 / fTemp1118;
+			let mut fTemp1125: F64 = self.fRec504[1] + fSlow134 * fTemp1124;
+			let mut fRec503: F64 = (if ((fTemp1125).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1125} else {0.0});
+			let mut fTemp1126: F64 = self.fRec504[1] + fSlow138 * fTemp1124;
+			self.fRec504[0] = (if ((fTemp1126).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1126} else {0.0});
+			let mut fTemp1127: F64 = -1.0 + fTemp1117;
+			let mut fTemp1128: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1117);
+			let mut fTemp1129: F64 = fRec500 + 2.0 * fTemp1127 * fRec501 + fTemp1128 * fRec503;
+			let mut fRec505: F64 = (if ((fTemp1129).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1129} else {0.0});
+			let mut fTemp1130: F64 = 1.4144271570014144 + fTemp1119;
+			let mut fTemp1131: F64 = (fTemp1129 - (fTemp1130 * self.fRec507[1] + self.fRec509[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1130 / fTemp1118))) / fTemp1118;
+			let mut fTemp1132: F64 = self.fRec507[1] + fSlow134 * fTemp1131;
+			let mut fRec506: F64 = (if ((fTemp1132).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1132} else {0.0});
+			let mut fTemp1133: F64 = self.fRec507[1] + fSlow138 * fTemp1131;
+			self.fRec507[0] = (if ((fTemp1133).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1133} else {0.0});
+			let mut fTemp1134: F64 = fTemp1132 / fTemp1118;
+			let mut fTemp1135: F64 = self.fRec509[1] + fSlow134 * fTemp1134;
+			let mut fRec508: F64 = (if ((fTemp1135).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1135} else {0.0});
+			let mut fTemp1136: F64 = self.fRec509[1] + fSlow138 * fTemp1134;
+			self.fRec509[0] = (if ((fTemp1136).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1136} else {0.0});
+			let mut fTemp1137: F64 = fRec505 + 1.4144271570014144 * fTemp1127 * fRec506 + fTemp1128 * fRec508;
+			let mut fRec510: F64 = (if ((fTemp1137).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1137} else {0.0});
+			let mut fTemp1138: F64 = 0.5 + fTemp1119;
+			let mut fTemp1139: F64 = (fTemp1137 - (fTemp1138 * self.fRec512[1] + self.fRec514[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1138 / fTemp1118))) / fTemp1118;
+			let mut fTemp1140: F64 = self.fRec512[1] + fSlow134 * fTemp1139;
+			let mut fRec511: F64 = (if ((fTemp1140).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1140} else {0.0});
+			let mut fTemp1141: F64 = self.fRec512[1] + fSlow138 * fTemp1139;
+			self.fRec512[0] = (if ((fTemp1141).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1141} else {0.0});
+			let mut fTemp1142: F64 = fTemp1140 / fTemp1118;
+			let mut fTemp1143: F64 = self.fRec514[1] + fSlow134 * fTemp1142;
+			let mut fRec513: F64 = (if ((fTemp1143).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1143} else {0.0});
+			let mut fTemp1144: F64 = self.fRec514[1] + fSlow138 * fTemp1142;
+			self.fRec514[0] = (if ((fTemp1144).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1144} else {0.0});
+			let mut fTemp1145: F64 = fRec510 + 0.5 * fTemp1127 * fRec511 + fTemp1128 * fRec513;
+			let mut fRec515: F64 = (if ((fTemp1145).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1145} else {0.0});
+			let mut fTemp1146: F64 = F64::powf(1e+01, fTemp1116);
+			let mut fTemp1147: F64 = F64::sqrt(fTemp1146);
+			let mut fTemp1148: F64 = fSlow87 / fTemp1147;
+			let mut fTemp1149: F64 = 2.0 + fTemp1148;
+			let mut fTemp1150: F64 = (fTemp1145 - (fTemp1149 * self.fRec517[1] + self.fRec519[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1149 / fTemp1147))) / fTemp1147;
+			let mut fTemp1151: F64 = self.fRec517[1] + fSlow87 * fTemp1150;
+			let mut fRec516: F64 = (if ((fTemp1151).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1151} else {0.0});
+			let mut fTemp1152: F64 = self.fRec517[1] + fSlow91 * fTemp1150;
+			self.fRec517[0] = (if ((fTemp1152).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1152} else {0.0});
+			let mut fTemp1153: F64 = fTemp1151 / fTemp1147;
+			let mut fTemp1154: F64 = self.fRec519[1] + fSlow87 * fTemp1153;
+			let mut fRec518: F64 = (if ((fTemp1154).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1154} else {0.0});
+			let mut fTemp1155: F64 = self.fRec519[1] + fSlow91 * fTemp1153;
+			self.fRec519[0] = (if ((fTemp1155).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1155} else {0.0});
+			let mut fTemp1156: F64 = -1.0 + fTemp1146;
+			let mut fTemp1157: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1146);
+			let mut fTemp1158: F64 = fRec515 + 2.0 * fTemp1156 * fRec516 + fTemp1157 * fRec518;
+			let mut fRec520: F64 = (if ((fTemp1158).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1158} else {0.0});
+			let mut fTemp1159: F64 = 1.4144271570014144 + fTemp1148;
+			let mut fTemp1160: F64 = (fTemp1158 - (fTemp1159 * self.fRec522[1] + self.fRec524[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1159 / fTemp1147))) / fTemp1147;
+			let mut fTemp1161: F64 = self.fRec522[1] + fSlow87 * fTemp1160;
+			let mut fRec521: F64 = (if ((fTemp1161).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1161} else {0.0});
+			let mut fTemp1162: F64 = self.fRec522[1] + fSlow91 * fTemp1160;
+			self.fRec522[0] = (if ((fTemp1162).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1162} else {0.0});
+			let mut fTemp1163: F64 = fTemp1161 / fTemp1147;
+			let mut fTemp1164: F64 = self.fRec524[1] + fSlow87 * fTemp1163;
+			let mut fRec523: F64 = (if ((fTemp1164).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1164} else {0.0});
+			let mut fTemp1165: F64 = self.fRec524[1] + fSlow91 * fTemp1163;
+			self.fRec524[0] = (if ((fTemp1165).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1165} else {0.0});
+			let mut fTemp1166: F64 = fRec520 + 1.4144271570014144 * fTemp1156 * fRec521 + fTemp1157 * fRec523;
+			let mut fRec525: F64 = (if ((fTemp1166).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1166} else {0.0});
+			let mut fTemp1167: F64 = 0.5 + fTemp1148;
+			let mut fTemp1168: F64 = (fTemp1166 - (fTemp1167 * self.fRec527[1] + self.fRec529[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1167 / fTemp1147))) / fTemp1147;
+			let mut fTemp1169: F64 = self.fRec527[1] + fSlow87 * fTemp1168;
+			let mut fRec526: F64 = (if ((fTemp1169).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1169} else {0.0});
+			let mut fTemp1170: F64 = self.fRec527[1] + fSlow91 * fTemp1168;
+			self.fRec527[0] = (if ((fTemp1170).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1170} else {0.0});
+			let mut fTemp1171: F64 = fTemp1169 / fTemp1147;
+			let mut fTemp1172: F64 = self.fRec529[1] + fSlow87 * fTemp1171;
+			let mut fRec528: F64 = (if ((fTemp1172).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1172} else {0.0});
+			let mut fTemp1173: F64 = self.fRec529[1] + fSlow91 * fTemp1171;
+			self.fRec529[0] = (if ((fTemp1173).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1173} else {0.0});
+			let mut fTemp1174: F64 = fRec525 + 0.5 * fTemp1156 * fRec526 + fTemp1157 * fRec528;
+			let mut fRec530: F64 = (if ((fTemp1174).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1174} else {0.0});
+			let mut fTemp1175: F64 = F64::min(self.fRec26[0], self.fRec43[0]);
+			let mut fTemp1176: F64 = self.fRec26[0] + fSlow379 * (fTemp1175 - self.fRec26[0]);
+			self.fVbargraph13 = (fTemp1176) as FaustFloat;
+			let mut fTemp1177: F64 = F64::powf(1e+01, 0.008333333333333333 * fTemp1176);
+			let mut fTemp1178: F64 = F64::sqrt(fTemp1177);
+			let mut fTemp1179: F64 = fSlow87 * fTemp1178;
+			let mut fTemp1180: F64 = 2.0 + fTemp1179;
+			let mut fTemp1181: F64 = fTemp1178 * (fTemp1174 - (fTemp1180 * self.fRec532[1] + self.fRec534[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1178 * fTemp1180));
+			let mut fTemp1182: F64 = self.fRec532[1] + fSlow87 * fTemp1181;
+			let mut fRec531: F64 = (if ((fTemp1182).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1182} else {0.0});
+			let mut fTemp1183: F64 = self.fRec532[1] + fSlow91 * fTemp1181;
+			self.fRec532[0] = (if ((fTemp1183).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1183} else {0.0});
+			let mut fTemp1184: F64 = fTemp1178 * fTemp1182;
+			let mut fTemp1185: F64 = self.fRec534[1] + fSlow87 * fTemp1184;
+			let mut fRec533: F64 = (if ((fTemp1185).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1185} else {0.0});
+			let mut fTemp1186: F64 = self.fRec534[1] + fSlow91 * fTemp1184;
+			self.fRec534[0] = (if ((fTemp1186).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1186} else {0.0});
+			let mut fTemp1187: F64 = 1.0 - fTemp1177;
+			let mut fTemp1188: F64 = 1.0 - MasterMe_faustpower2_f(fTemp1177);
+			let mut fTemp1189: F64 = fTemp1177 * (fTemp1177 * fRec530 + 2.0 * fTemp1187 * fRec531) + fTemp1188 * fRec533;
+			let mut fRec535: F64 = (if ((fTemp1189).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1189} else {0.0});
+			let mut fTemp1190: F64 = 1.4144271570014144 + fTemp1179;
+			let mut fTemp1191: F64 = fTemp1178 * (fTemp1189 - (fTemp1190 * self.fRec537[1] + self.fRec539[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1178 * fTemp1190));
+			let mut fTemp1192: F64 = self.fRec537[1] + fSlow87 * fTemp1191;
+			let mut fRec536: F64 = (if ((fTemp1192).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1192} else {0.0});
+			let mut fTemp1193: F64 = self.fRec537[1] + fSlow91 * fTemp1191;
+			self.fRec537[0] = (if ((fTemp1193).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1193} else {0.0});
+			let mut fTemp1194: F64 = fTemp1178 * fTemp1192;
+			let mut fTemp1195: F64 = self.fRec539[1] + fSlow87 * fTemp1194;
+			let mut fRec538: F64 = (if ((fTemp1195).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1195} else {0.0});
+			let mut fTemp1196: F64 = self.fRec539[1] + fSlow91 * fTemp1194;
+			self.fRec539[0] = (if ((fTemp1196).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1196} else {0.0});
+			let mut fTemp1197: F64 = fTemp1177 * (fTemp1177 * fRec535 + 1.4144271570014144 * fTemp1187 * fRec536) + fTemp1188 * fRec538;
+			let mut fRec540: F64 = (if ((fTemp1197).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1197} else {0.0});
+			let mut fTemp1198: F64 = 0.5 + fTemp1179;
+			let mut fTemp1199: F64 = fTemp1178 * (fTemp1197 - (fTemp1198 * self.fRec542[1] + self.fRec544[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1178 * fTemp1198));
+			let mut fTemp1200: F64 = self.fRec542[1] + fSlow87 * fTemp1199;
+			let mut fRec541: F64 = (if ((fTemp1200).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1200} else {0.0});
+			let mut fTemp1201: F64 = self.fRec542[1] + fSlow91 * fTemp1199;
+			self.fRec542[0] = (if ((fTemp1201).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1201} else {0.0});
+			let mut fTemp1202: F64 = fTemp1178 * fTemp1200;
+			let mut fTemp1203: F64 = self.fRec544[1] + fSlow87 * fTemp1202;
+			let mut fRec543: F64 = (if ((fTemp1203).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1203} else {0.0});
+			let mut fTemp1204: F64 = self.fRec544[1] + fSlow91 * fTemp1202;
+			self.fRec544[0] = (if ((fTemp1204).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1204} else {0.0});
+			let mut fTemp1205: F64 = self.fRec335[0] + fSlow371 * (fTemp778 - self.fRec335[0]);
+			self.fVbargraph14 = (fTemp1205) as FaustFloat;
+			let mut fTemp1206: F64 = F64::powf(1e+01, 0.008333333333333333 * fTemp1205);
+			let mut fTemp1207: F64 = F64::sqrt(fTemp1206);
+			let mut fTemp1208: F64 = fSlow339 / fTemp1207;
+			let mut fTemp1209: F64 = 2.0 + fTemp1208;
+			let mut fTemp1210: F64 = (fTemp262 - (fTemp1209 * self.fRec546[1] + self.fRec548[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1209 / fTemp1207))) / fTemp1207;
+			let mut fTemp1211: F64 = self.fRec546[1] + fSlow339 * fTemp1210;
+			let mut fRec545: F64 = (if ((fTemp1211).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1211} else {0.0});
+			let mut fTemp1212: F64 = self.fRec546[1] + fSlow343 * fTemp1210;
+			self.fRec546[0] = (if ((fTemp1212).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1212} else {0.0});
+			let mut fTemp1213: F64 = fTemp1211 / fTemp1207;
+			let mut fTemp1214: F64 = self.fRec548[1] + fSlow339 * fTemp1213;
+			let mut fRec547: F64 = (if ((fTemp1214).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1214} else {0.0});
+			let mut fTemp1215: F64 = self.fRec548[1] + fSlow343 * fTemp1213;
+			self.fRec548[0] = (if ((fTemp1215).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1215} else {0.0});
+			let mut fTemp1216: F64 = -1.0 + fTemp1206;
+			let mut fTemp1217: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1206);
+			let mut fTemp1218: F64 = fRec27 + 2.0 * fTemp1216 * fRec545 + fTemp1217 * fRec547;
+			let mut fRec549: F64 = (if ((fTemp1218).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1218} else {0.0});
+			let mut fTemp1219: F64 = 1.4144271570014144 + fTemp1208;
+			let mut fTemp1220: F64 = (fTemp1218 - (fTemp1219 * self.fRec551[1] + self.fRec553[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1219 / fTemp1207))) / fTemp1207;
+			let mut fTemp1221: F64 = self.fRec551[1] + fSlow339 * fTemp1220;
+			let mut fRec550: F64 = (if ((fTemp1221).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1221} else {0.0});
+			let mut fTemp1222: F64 = self.fRec551[1] + fSlow343 * fTemp1220;
+			self.fRec551[0] = (if ((fTemp1222).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1222} else {0.0});
+			let mut fTemp1223: F64 = fTemp1221 / fTemp1207;
+			let mut fTemp1224: F64 = self.fRec553[1] + fSlow339 * fTemp1223;
+			let mut fRec552: F64 = (if ((fTemp1224).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1224} else {0.0});
+			let mut fTemp1225: F64 = self.fRec553[1] + fSlow343 * fTemp1223;
+			self.fRec553[0] = (if ((fTemp1225).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1225} else {0.0});
+			let mut fTemp1226: F64 = fRec549 + 1.4144271570014144 * fTemp1216 * fRec550 + fTemp1217 * fRec552;
+			let mut fRec554: F64 = (if ((fTemp1226).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1226} else {0.0});
+			let mut fTemp1227: F64 = 0.5 + fTemp1208;
+			let mut fTemp1228: F64 = (fTemp1226 - (fTemp1227 * self.fRec556[1] + self.fRec558[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1227 / fTemp1207))) / fTemp1207;
+			let mut fTemp1229: F64 = self.fRec556[1] + fSlow339 * fTemp1228;
+			let mut fRec555: F64 = (if ((fTemp1229).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1229} else {0.0});
+			let mut fTemp1230: F64 = self.fRec556[1] + fSlow343 * fTemp1228;
+			self.fRec556[0] = (if ((fTemp1230).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1230} else {0.0});
+			let mut fTemp1231: F64 = fTemp1229 / fTemp1207;
+			let mut fTemp1232: F64 = self.fRec558[1] + fSlow339 * fTemp1231;
+			let mut fRec557: F64 = (if ((fTemp1232).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1232} else {0.0});
+			let mut fTemp1233: F64 = self.fRec558[1] + fSlow343 * fTemp1231;
+			self.fRec558[0] = (if ((fTemp1233).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1233} else {0.0});
+			let mut fTemp1234: F64 = fRec554 + 0.5 * fTemp1216 * fRec555 + fTemp1217 * fRec557;
+			let mut fRec559: F64 = (if ((fTemp1234).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1234} else {0.0});
+			let mut fTemp1235: F64 = self.fRec319[0] + fSlow373 * (fTemp809 - self.fRec319[0]);
+			self.fVbargraph15 = (fTemp1235) as FaustFloat;
+			let mut fTemp1236: F64 = 0.008333333333333333 * fTemp1235;
+			let mut fTemp1237: F64 = F64::powf(1e+01, -fTemp1236);
+			let mut fTemp1238: F64 = F64::sqrt(fTemp1237);
+			let mut fTemp1239: F64 = fSlow339 / fTemp1238;
+			let mut fTemp1240: F64 = 2.0 + fTemp1239;
+			let mut fTemp1241: F64 = (fTemp1234 - (fTemp1240 * self.fRec561[1] + self.fRec563[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1240 / fTemp1238))) / fTemp1238;
+			let mut fTemp1242: F64 = self.fRec561[1] + fSlow339 * fTemp1241;
+			let mut fRec560: F64 = (if ((fTemp1242).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1242} else {0.0});
+			let mut fTemp1243: F64 = self.fRec561[1] + fSlow343 * fTemp1241;
+			self.fRec561[0] = (if ((fTemp1243).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1243} else {0.0});
+			let mut fTemp1244: F64 = fTemp1242 / fTemp1238;
+			let mut fTemp1245: F64 = self.fRec563[1] + fSlow339 * fTemp1244;
+			let mut fRec562: F64 = (if ((fTemp1245).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1245} else {0.0});
+			let mut fTemp1246: F64 = self.fRec563[1] + fSlow343 * fTemp1244;
+			self.fRec563[0] = (if ((fTemp1246).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1246} else {0.0});
+			let mut fTemp1247: F64 = -1.0 + fTemp1237;
+			let mut fTemp1248: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1237);
+			let mut fTemp1249: F64 = fRec559 + 2.0 * fTemp1247 * fRec560 + fTemp1248 * fRec562;
+			let mut fRec564: F64 = (if ((fTemp1249).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1249} else {0.0});
+			let mut fTemp1250: F64 = 1.4144271570014144 + fTemp1239;
+			let mut fTemp1251: F64 = (fTemp1249 - (fTemp1250 * self.fRec566[1] + self.fRec568[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1250 / fTemp1238))) / fTemp1238;
+			let mut fTemp1252: F64 = self.fRec566[1] + fSlow339 * fTemp1251;
+			let mut fRec565: F64 = (if ((fTemp1252).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1252} else {0.0});
+			let mut fTemp1253: F64 = self.fRec566[1] + fSlow343 * fTemp1251;
+			self.fRec566[0] = (if ((fTemp1253).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1253} else {0.0});
+			let mut fTemp1254: F64 = fTemp1252 / fTemp1238;
+			let mut fTemp1255: F64 = self.fRec568[1] + fSlow339 * fTemp1254;
+			let mut fRec567: F64 = (if ((fTemp1255).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1255} else {0.0});
+			let mut fTemp1256: F64 = self.fRec568[1] + fSlow343 * fTemp1254;
+			self.fRec568[0] = (if ((fTemp1256).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1256} else {0.0});
+			let mut fTemp1257: F64 = fRec564 + 1.4144271570014144 * fTemp1247 * fRec565 + fTemp1248 * fRec567;
+			let mut fRec569: F64 = (if ((fTemp1257).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1257} else {0.0});
+			let mut fTemp1258: F64 = 0.5 + fTemp1239;
+			let mut fTemp1259: F64 = (fTemp1257 - (fTemp1258 * self.fRec571[1] + self.fRec573[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow339 * (fTemp1258 / fTemp1238))) / fTemp1238;
+			let mut fTemp1260: F64 = self.fRec571[1] + fSlow339 * fTemp1259;
+			let mut fRec570: F64 = (if ((fTemp1260).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1260} else {0.0});
+			let mut fTemp1261: F64 = self.fRec571[1] + fSlow343 * fTemp1259;
+			self.fRec571[0] = (if ((fTemp1261).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1261} else {0.0});
+			let mut fTemp1262: F64 = fTemp1260 / fTemp1238;
+			let mut fTemp1263: F64 = self.fRec573[1] + fSlow339 * fTemp1262;
+			let mut fRec572: F64 = (if ((fTemp1263).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1263} else {0.0});
+			let mut fTemp1264: F64 = self.fRec573[1] + fSlow343 * fTemp1262;
+			self.fRec573[0] = (if ((fTemp1264).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1264} else {0.0});
+			let mut fTemp1265: F64 = fRec569 + 0.5 * fTemp1247 * fRec570 + fTemp1248 * fRec572;
+			let mut fRec574: F64 = (if ((fTemp1265).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1265} else {0.0});
+			let mut fTemp1266: F64 = F64::powf(1e+01, fTemp1236);
+			let mut fTemp1267: F64 = F64::sqrt(fTemp1266);
+			let mut fTemp1268: F64 = fSlow300 / fTemp1267;
+			let mut fTemp1269: F64 = 2.0 + fTemp1268;
+			let mut fTemp1270: F64 = (fTemp1265 - (fTemp1269 * self.fRec576[1] + self.fRec578[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1269 / fTemp1267))) / fTemp1267;
+			let mut fTemp1271: F64 = self.fRec576[1] + fSlow300 * fTemp1270;
+			let mut fRec575: F64 = (if ((fTemp1271).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1271} else {0.0});
+			let mut fTemp1272: F64 = self.fRec576[1] + fSlow304 * fTemp1270;
+			self.fRec576[0] = (if ((fTemp1272).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1272} else {0.0});
+			let mut fTemp1273: F64 = fTemp1271 / fTemp1267;
+			let mut fTemp1274: F64 = self.fRec578[1] + fSlow300 * fTemp1273;
+			let mut fRec577: F64 = (if ((fTemp1274).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1274} else {0.0});
+			let mut fTemp1275: F64 = self.fRec578[1] + fSlow304 * fTemp1273;
+			self.fRec578[0] = (if ((fTemp1275).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1275} else {0.0});
+			let mut fTemp1276: F64 = -1.0 + fTemp1266;
+			let mut fTemp1277: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1266);
+			let mut fTemp1278: F64 = fRec574 + 2.0 * fTemp1276 * fRec575 + fTemp1277 * fRec577;
+			let mut fRec579: F64 = (if ((fTemp1278).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1278} else {0.0});
+			let mut fTemp1279: F64 = 1.4144271570014144 + fTemp1268;
+			let mut fTemp1280: F64 = (fTemp1278 - (fTemp1279 * self.fRec581[1] + self.fRec583[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1279 / fTemp1267))) / fTemp1267;
+			let mut fTemp1281: F64 = self.fRec581[1] + fSlow300 * fTemp1280;
+			let mut fRec580: F64 = (if ((fTemp1281).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1281} else {0.0});
+			let mut fTemp1282: F64 = self.fRec581[1] + fSlow304 * fTemp1280;
+			self.fRec581[0] = (if ((fTemp1282).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1282} else {0.0});
+			let mut fTemp1283: F64 = fTemp1281 / fTemp1267;
+			let mut fTemp1284: F64 = self.fRec583[1] + fSlow300 * fTemp1283;
+			let mut fRec582: F64 = (if ((fTemp1284).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1284} else {0.0});
+			let mut fTemp1285: F64 = self.fRec583[1] + fSlow304 * fTemp1283;
+			self.fRec583[0] = (if ((fTemp1285).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1285} else {0.0});
+			let mut fTemp1286: F64 = fRec579 + 1.4144271570014144 * fTemp1276 * fRec580 + fTemp1277 * fRec582;
+			let mut fRec584: F64 = (if ((fTemp1286).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1286} else {0.0});
+			let mut fTemp1287: F64 = 0.5 + fTemp1268;
+			let mut fTemp1288: F64 = (fTemp1286 - (fTemp1287 * self.fRec586[1] + self.fRec588[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1287 / fTemp1267))) / fTemp1267;
+			let mut fTemp1289: F64 = self.fRec586[1] + fSlow300 * fTemp1288;
+			let mut fRec585: F64 = (if ((fTemp1289).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1289} else {0.0});
+			let mut fTemp1290: F64 = self.fRec586[1] + fSlow304 * fTemp1288;
+			self.fRec586[0] = (if ((fTemp1290).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1290} else {0.0});
+			let mut fTemp1291: F64 = fTemp1289 / fTemp1267;
+			let mut fTemp1292: F64 = self.fRec588[1] + fSlow300 * fTemp1291;
+			let mut fRec587: F64 = (if ((fTemp1292).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1292} else {0.0});
+			let mut fTemp1293: F64 = self.fRec588[1] + fSlow304 * fTemp1291;
+			self.fRec588[0] = (if ((fTemp1293).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1293} else {0.0});
+			let mut fTemp1294: F64 = fRec584 + 0.5 * fTemp1276 * fRec585 + fTemp1277 * fRec587;
+			let mut fRec589: F64 = (if ((fTemp1294).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1294} else {0.0});
+			let mut fTemp1295: F64 = self.fRec273[0] + fSlow374 * (fTemp870 - self.fRec273[0]);
+			self.fVbargraph16 = (fTemp1295) as FaustFloat;
+			let mut fTemp1296: F64 = 0.008333333333333333 * fTemp1295;
+			let mut fTemp1297: F64 = F64::powf(1e+01, -fTemp1296);
+			let mut fTemp1298: F64 = F64::sqrt(fTemp1297);
+			let mut fTemp1299: F64 = fSlow300 / fTemp1298;
+			let mut fTemp1300: F64 = 2.0 + fTemp1299;
+			let mut fTemp1301: F64 = (fTemp1294 - (fTemp1300 * self.fRec591[1] + self.fRec593[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1300 / fTemp1298))) / fTemp1298;
+			let mut fTemp1302: F64 = self.fRec591[1] + fSlow300 * fTemp1301;
+			let mut fRec590: F64 = (if ((fTemp1302).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1302} else {0.0});
+			let mut fTemp1303: F64 = self.fRec591[1] + fSlow304 * fTemp1301;
+			self.fRec591[0] = (if ((fTemp1303).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1303} else {0.0});
+			let mut fTemp1304: F64 = fTemp1302 / fTemp1298;
+			let mut fTemp1305: F64 = self.fRec593[1] + fSlow300 * fTemp1304;
+			let mut fRec592: F64 = (if ((fTemp1305).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1305} else {0.0});
+			let mut fTemp1306: F64 = self.fRec593[1] + fSlow304 * fTemp1304;
+			self.fRec593[0] = (if ((fTemp1306).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1306} else {0.0});
+			let mut fTemp1307: F64 = -1.0 + fTemp1297;
+			let mut fTemp1308: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1297);
+			let mut fTemp1309: F64 = fRec589 + 2.0 * fTemp1307 * fRec590 + fTemp1308 * fRec592;
+			let mut fRec594: F64 = (if ((fTemp1309).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1309} else {0.0});
+			let mut fTemp1310: F64 = 1.4144271570014144 + fTemp1299;
+			let mut fTemp1311: F64 = (fTemp1309 - (fTemp1310 * self.fRec596[1] + self.fRec598[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1310 / fTemp1298))) / fTemp1298;
+			let mut fTemp1312: F64 = self.fRec596[1] + fSlow300 * fTemp1311;
+			let mut fRec595: F64 = (if ((fTemp1312).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1312} else {0.0});
+			let mut fTemp1313: F64 = self.fRec596[1] + fSlow304 * fTemp1311;
+			self.fRec596[0] = (if ((fTemp1313).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1313} else {0.0});
+			let mut fTemp1314: F64 = fTemp1312 / fTemp1298;
+			let mut fTemp1315: F64 = self.fRec598[1] + fSlow300 * fTemp1314;
+			let mut fRec597: F64 = (if ((fTemp1315).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1315} else {0.0});
+			let mut fTemp1316: F64 = self.fRec598[1] + fSlow304 * fTemp1314;
+			self.fRec598[0] = (if ((fTemp1316).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1316} else {0.0});
+			let mut fTemp1317: F64 = fRec594 + 1.4144271570014144 * fTemp1307 * fRec595 + fTemp1308 * fRec597;
+			let mut fRec599: F64 = (if ((fTemp1317).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1317} else {0.0});
+			let mut fTemp1318: F64 = 0.5 + fTemp1299;
+			let mut fTemp1319: F64 = (fTemp1317 - (fTemp1318 * self.fRec601[1] + self.fRec603[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow300 * (fTemp1318 / fTemp1298))) / fTemp1298;
+			let mut fTemp1320: F64 = self.fRec601[1] + fSlow300 * fTemp1319;
+			let mut fRec600: F64 = (if ((fTemp1320).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1320} else {0.0});
+			let mut fTemp1321: F64 = self.fRec601[1] + fSlow304 * fTemp1319;
+			self.fRec601[0] = (if ((fTemp1321).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1321} else {0.0});
+			let mut fTemp1322: F64 = fTemp1320 / fTemp1298;
+			let mut fTemp1323: F64 = self.fRec603[1] + fSlow300 * fTemp1322;
+			let mut fRec602: F64 = (if ((fTemp1323).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1323} else {0.0});
+			let mut fTemp1324: F64 = self.fRec603[1] + fSlow304 * fTemp1322;
+			self.fRec603[0] = (if ((fTemp1324).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1324} else {0.0});
+			let mut fTemp1325: F64 = fRec599 + 0.5 * fTemp1307 * fRec600 + fTemp1308 * fRec602;
+			let mut fRec604: F64 = (if ((fTemp1325).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1325} else {0.0});
+			let mut fTemp1326: F64 = F64::powf(1e+01, fTemp1296);
+			let mut fTemp1327: F64 = F64::sqrt(fTemp1326);
+			let mut fTemp1328: F64 = fSlow260 / fTemp1327;
+			let mut fTemp1329: F64 = 2.0 + fTemp1328;
+			let mut fTemp1330: F64 = (fTemp1325 - (fTemp1329 * self.fRec606[1] + self.fRec608[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1329 / fTemp1327))) / fTemp1327;
+			let mut fTemp1331: F64 = self.fRec606[1] + fSlow260 * fTemp1330;
+			let mut fRec605: F64 = (if ((fTemp1331).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1331} else {0.0});
+			let mut fTemp1332: F64 = self.fRec606[1] + fSlow264 * fTemp1330;
+			self.fRec606[0] = (if ((fTemp1332).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1332} else {0.0});
+			let mut fTemp1333: F64 = fTemp1331 / fTemp1327;
+			let mut fTemp1334: F64 = self.fRec608[1] + fSlow260 * fTemp1333;
+			let mut fRec607: F64 = (if ((fTemp1334).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1334} else {0.0});
+			let mut fTemp1335: F64 = self.fRec608[1] + fSlow264 * fTemp1333;
+			self.fRec608[0] = (if ((fTemp1335).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1335} else {0.0});
+			let mut fTemp1336: F64 = -1.0 + fTemp1326;
+			let mut fTemp1337: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1326);
+			let mut fTemp1338: F64 = fRec604 + 2.0 * fTemp1336 * fRec605 + fTemp1337 * fRec607;
+			let mut fRec609: F64 = (if ((fTemp1338).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1338} else {0.0});
+			let mut fTemp1339: F64 = 1.4144271570014144 + fTemp1328;
+			let mut fTemp1340: F64 = (fTemp1338 - (fTemp1339 * self.fRec611[1] + self.fRec613[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1339 / fTemp1327))) / fTemp1327;
+			let mut fTemp1341: F64 = self.fRec611[1] + fSlow260 * fTemp1340;
+			let mut fRec610: F64 = (if ((fTemp1341).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1341} else {0.0});
+			let mut fTemp1342: F64 = self.fRec611[1] + fSlow264 * fTemp1340;
+			self.fRec611[0] = (if ((fTemp1342).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1342} else {0.0});
+			let mut fTemp1343: F64 = fTemp1341 / fTemp1327;
+			let mut fTemp1344: F64 = self.fRec613[1] + fSlow260 * fTemp1343;
+			let mut fRec612: F64 = (if ((fTemp1344).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1344} else {0.0});
+			let mut fTemp1345: F64 = self.fRec613[1] + fSlow264 * fTemp1343;
+			self.fRec613[0] = (if ((fTemp1345).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1345} else {0.0});
+			let mut fTemp1346: F64 = fRec609 + 1.4144271570014144 * fTemp1336 * fRec610 + fTemp1337 * fRec612;
+			let mut fRec614: F64 = (if ((fTemp1346).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1346} else {0.0});
+			let mut fTemp1347: F64 = 0.5 + fTemp1328;
+			let mut fTemp1348: F64 = (fTemp1346 - (fTemp1347 * self.fRec616[1] + self.fRec618[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1347 / fTemp1327))) / fTemp1327;
+			let mut fTemp1349: F64 = self.fRec616[1] + fSlow260 * fTemp1348;
+			let mut fRec615: F64 = (if ((fTemp1349).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1349} else {0.0});
+			let mut fTemp1350: F64 = self.fRec616[1] + fSlow264 * fTemp1348;
+			self.fRec616[0] = (if ((fTemp1350).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1350} else {0.0});
+			let mut fTemp1351: F64 = fTemp1349 / fTemp1327;
+			let mut fTemp1352: F64 = self.fRec618[1] + fSlow260 * fTemp1351;
+			let mut fRec617: F64 = (if ((fTemp1352).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1352} else {0.0});
+			let mut fTemp1353: F64 = self.fRec618[1] + fSlow264 * fTemp1351;
+			self.fRec618[0] = (if ((fTemp1353).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1353} else {0.0});
+			let mut fTemp1354: F64 = fRec614 + 0.5 * fTemp1336 * fRec615 + fTemp1337 * fRec617;
+			let mut fRec619: F64 = (if ((fTemp1354).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1354} else {0.0});
+			let mut fTemp1355: F64 = self.fRec227[0] + fSlow375 * (fTemp931 - self.fRec227[0]);
+			self.fVbargraph17 = (fTemp1355) as FaustFloat;
+			let mut fTemp1356: F64 = 0.008333333333333333 * fTemp1355;
+			let mut fTemp1357: F64 = F64::powf(1e+01, -fTemp1356);
+			let mut fTemp1358: F64 = F64::sqrt(fTemp1357);
+			let mut fTemp1359: F64 = fSlow260 / fTemp1358;
+			let mut fTemp1360: F64 = 2.0 + fTemp1359;
+			let mut fTemp1361: F64 = (fTemp1354 - (fTemp1360 * self.fRec621[1] + self.fRec623[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1360 / fTemp1358))) / fTemp1358;
+			let mut fTemp1362: F64 = self.fRec621[1] + fSlow260 * fTemp1361;
+			let mut fRec620: F64 = (if ((fTemp1362).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1362} else {0.0});
+			let mut fTemp1363: F64 = self.fRec621[1] + fSlow264 * fTemp1361;
+			self.fRec621[0] = (if ((fTemp1363).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1363} else {0.0});
+			let mut fTemp1364: F64 = fTemp1362 / fTemp1358;
+			let mut fTemp1365: F64 = self.fRec623[1] + fSlow260 * fTemp1364;
+			let mut fRec622: F64 = (if ((fTemp1365).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1365} else {0.0});
+			let mut fTemp1366: F64 = self.fRec623[1] + fSlow264 * fTemp1364;
+			self.fRec623[0] = (if ((fTemp1366).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1366} else {0.0});
+			let mut fTemp1367: F64 = -1.0 + fTemp1357;
+			let mut fTemp1368: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1357);
+			let mut fTemp1369: F64 = fRec619 + 2.0 * fTemp1367 * fRec620 + fTemp1368 * fRec622;
+			let mut fRec624: F64 = (if ((fTemp1369).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1369} else {0.0});
+			let mut fTemp1370: F64 = 1.4144271570014144 + fTemp1359;
+			let mut fTemp1371: F64 = (fTemp1369 - (fTemp1370 * self.fRec626[1] + self.fRec628[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1370 / fTemp1358))) / fTemp1358;
+			let mut fTemp1372: F64 = self.fRec626[1] + fSlow260 * fTemp1371;
+			let mut fRec625: F64 = (if ((fTemp1372).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1372} else {0.0});
+			let mut fTemp1373: F64 = self.fRec626[1] + fSlow264 * fTemp1371;
+			self.fRec626[0] = (if ((fTemp1373).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1373} else {0.0});
+			let mut fTemp1374: F64 = fTemp1372 / fTemp1358;
+			let mut fTemp1375: F64 = self.fRec628[1] + fSlow260 * fTemp1374;
+			let mut fRec627: F64 = (if ((fTemp1375).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1375} else {0.0});
+			let mut fTemp1376: F64 = self.fRec628[1] + fSlow264 * fTemp1374;
+			self.fRec628[0] = (if ((fTemp1376).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1376} else {0.0});
+			let mut fTemp1377: F64 = fRec624 + 1.4144271570014144 * fTemp1367 * fRec625 + fTemp1368 * fRec627;
+			let mut fRec629: F64 = (if ((fTemp1377).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1377} else {0.0});
+			let mut fTemp1378: F64 = 0.5 + fTemp1359;
+			let mut fTemp1379: F64 = (fTemp1377 - (fTemp1378 * self.fRec631[1] + self.fRec633[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow260 * (fTemp1378 / fTemp1358))) / fTemp1358;
+			let mut fTemp1380: F64 = self.fRec631[1] + fSlow260 * fTemp1379;
+			let mut fRec630: F64 = (if ((fTemp1380).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1380} else {0.0});
+			let mut fTemp1381: F64 = self.fRec631[1] + fSlow264 * fTemp1379;
+			self.fRec631[0] = (if ((fTemp1381).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1381} else {0.0});
+			let mut fTemp1382: F64 = fTemp1380 / fTemp1358;
+			let mut fTemp1383: F64 = self.fRec633[1] + fSlow260 * fTemp1382;
+			let mut fRec632: F64 = (if ((fTemp1383).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1383} else {0.0});
+			let mut fTemp1384: F64 = self.fRec633[1] + fSlow264 * fTemp1382;
+			self.fRec633[0] = (if ((fTemp1384).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1384} else {0.0});
+			let mut fTemp1385: F64 = fRec629 + 0.5 * fTemp1367 * fRec630 + fTemp1368 * fRec632;
+			let mut fRec634: F64 = (if ((fTemp1385).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1385} else {0.0});
+			let mut fTemp1386: F64 = F64::powf(1e+01, fTemp1356);
+			let mut fTemp1387: F64 = F64::sqrt(fTemp1386);
+			let mut fTemp1388: F64 = fSlow220 / fTemp1387;
+			let mut fTemp1389: F64 = 2.0 + fTemp1388;
+			let mut fTemp1390: F64 = (fTemp1385 - (fTemp1389 * self.fRec636[1] + self.fRec638[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1389 / fTemp1387))) / fTemp1387;
+			let mut fTemp1391: F64 = self.fRec636[1] + fSlow220 * fTemp1390;
+			let mut fRec635: F64 = (if ((fTemp1391).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1391} else {0.0});
+			let mut fTemp1392: F64 = self.fRec636[1] + fSlow224 * fTemp1390;
+			self.fRec636[0] = (if ((fTemp1392).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1392} else {0.0});
+			let mut fTemp1393: F64 = fTemp1391 / fTemp1387;
+			let mut fTemp1394: F64 = self.fRec638[1] + fSlow220 * fTemp1393;
+			let mut fRec637: F64 = (if ((fTemp1394).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1394} else {0.0});
+			let mut fTemp1395: F64 = self.fRec638[1] + fSlow224 * fTemp1393;
+			self.fRec638[0] = (if ((fTemp1395).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1395} else {0.0});
+			let mut fTemp1396: F64 = -1.0 + fTemp1386;
+			let mut fTemp1397: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1386);
+			let mut fTemp1398: F64 = fRec634 + 2.0 * fTemp1396 * fRec635 + fTemp1397 * fRec637;
+			let mut fRec639: F64 = (if ((fTemp1398).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1398} else {0.0});
+			let mut fTemp1399: F64 = 1.4144271570014144 + fTemp1388;
+			let mut fTemp1400: F64 = (fTemp1398 - (fTemp1399 * self.fRec641[1] + self.fRec643[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1399 / fTemp1387))) / fTemp1387;
+			let mut fTemp1401: F64 = self.fRec641[1] + fSlow220 * fTemp1400;
+			let mut fRec640: F64 = (if ((fTemp1401).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1401} else {0.0});
+			let mut fTemp1402: F64 = self.fRec641[1] + fSlow224 * fTemp1400;
+			self.fRec641[0] = (if ((fTemp1402).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1402} else {0.0});
+			let mut fTemp1403: F64 = fTemp1401 / fTemp1387;
+			let mut fTemp1404: F64 = self.fRec643[1] + fSlow220 * fTemp1403;
+			let mut fRec642: F64 = (if ((fTemp1404).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1404} else {0.0});
+			let mut fTemp1405: F64 = self.fRec643[1] + fSlow224 * fTemp1403;
+			self.fRec643[0] = (if ((fTemp1405).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1405} else {0.0});
+			let mut fTemp1406: F64 = fRec639 + 1.4144271570014144 * fTemp1396 * fRec640 + fTemp1397 * fRec642;
+			let mut fRec644: F64 = (if ((fTemp1406).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1406} else {0.0});
+			let mut fTemp1407: F64 = 0.5 + fTemp1388;
+			let mut fTemp1408: F64 = (fTemp1406 - (fTemp1407 * self.fRec646[1] + self.fRec648[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1407 / fTemp1387))) / fTemp1387;
+			let mut fTemp1409: F64 = self.fRec646[1] + fSlow220 * fTemp1408;
+			let mut fRec645: F64 = (if ((fTemp1409).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1409} else {0.0});
+			let mut fTemp1410: F64 = self.fRec646[1] + fSlow224 * fTemp1408;
+			self.fRec646[0] = (if ((fTemp1410).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1410} else {0.0});
+			let mut fTemp1411: F64 = fTemp1409 / fTemp1387;
+			let mut fTemp1412: F64 = self.fRec648[1] + fSlow220 * fTemp1411;
+			let mut fRec647: F64 = (if ((fTemp1412).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1412} else {0.0});
+			let mut fTemp1413: F64 = self.fRec648[1] + fSlow224 * fTemp1411;
+			self.fRec648[0] = (if ((fTemp1413).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1413} else {0.0});
+			let mut fTemp1414: F64 = fRec644 + 0.5 * fTemp1396 * fRec645 + fTemp1397 * fRec647;
+			let mut fRec649: F64 = (if ((fTemp1414).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1414} else {0.0});
+			let mut fTemp1415: F64 = self.fRec181[0] + fSlow376 * (fTemp992 - self.fRec181[0]);
+			self.fVbargraph18 = (fTemp1415) as FaustFloat;
+			let mut fTemp1416: F64 = 0.008333333333333333 * fTemp1415;
+			let mut fTemp1417: F64 = F64::powf(1e+01, -fTemp1416);
+			let mut fTemp1418: F64 = F64::sqrt(fTemp1417);
+			let mut fTemp1419: F64 = fSlow220 / fTemp1418;
+			let mut fTemp1420: F64 = 2.0 + fTemp1419;
+			let mut fTemp1421: F64 = (fTemp1414 - (fTemp1420 * self.fRec651[1] + self.fRec653[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1420 / fTemp1418))) / fTemp1418;
+			let mut fTemp1422: F64 = self.fRec651[1] + fSlow220 * fTemp1421;
+			let mut fRec650: F64 = (if ((fTemp1422).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1422} else {0.0});
+			let mut fTemp1423: F64 = self.fRec651[1] + fSlow224 * fTemp1421;
+			self.fRec651[0] = (if ((fTemp1423).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1423} else {0.0});
+			let mut fTemp1424: F64 = fTemp1422 / fTemp1418;
+			let mut fTemp1425: F64 = self.fRec653[1] + fSlow220 * fTemp1424;
+			let mut fRec652: F64 = (if ((fTemp1425).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1425} else {0.0});
+			let mut fTemp1426: F64 = self.fRec653[1] + fSlow224 * fTemp1424;
+			self.fRec653[0] = (if ((fTemp1426).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1426} else {0.0});
+			let mut fTemp1427: F64 = -1.0 + fTemp1417;
+			let mut fTemp1428: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1417);
+			let mut fTemp1429: F64 = fRec649 + 2.0 * fTemp1427 * fRec650 + fTemp1428 * fRec652;
+			let mut fRec654: F64 = (if ((fTemp1429).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1429} else {0.0});
+			let mut fTemp1430: F64 = 1.4144271570014144 + fTemp1419;
+			let mut fTemp1431: F64 = (fTemp1429 - (fTemp1430 * self.fRec656[1] + self.fRec658[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1430 / fTemp1418))) / fTemp1418;
+			let mut fTemp1432: F64 = self.fRec656[1] + fSlow220 * fTemp1431;
+			let mut fRec655: F64 = (if ((fTemp1432).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1432} else {0.0});
+			let mut fTemp1433: F64 = self.fRec656[1] + fSlow224 * fTemp1431;
+			self.fRec656[0] = (if ((fTemp1433).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1433} else {0.0});
+			let mut fTemp1434: F64 = fTemp1432 / fTemp1418;
+			let mut fTemp1435: F64 = self.fRec658[1] + fSlow220 * fTemp1434;
+			let mut fRec657: F64 = (if ((fTemp1435).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1435} else {0.0});
+			let mut fTemp1436: F64 = self.fRec658[1] + fSlow224 * fTemp1434;
+			self.fRec658[0] = (if ((fTemp1436).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1436} else {0.0});
+			let mut fTemp1437: F64 = fRec654 + 1.4144271570014144 * fTemp1427 * fRec655 + fTemp1428 * fRec657;
+			let mut fRec659: F64 = (if ((fTemp1437).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1437} else {0.0});
+			let mut fTemp1438: F64 = 0.5 + fTemp1419;
+			let mut fTemp1439: F64 = (fTemp1437 - (fTemp1438 * self.fRec661[1] + self.fRec663[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow220 * (fTemp1438 / fTemp1418))) / fTemp1418;
+			let mut fTemp1440: F64 = self.fRec661[1] + fSlow220 * fTemp1439;
+			let mut fRec660: F64 = (if ((fTemp1440).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1440} else {0.0});
+			let mut fTemp1441: F64 = self.fRec661[1] + fSlow224 * fTemp1439;
+			self.fRec661[0] = (if ((fTemp1441).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1441} else {0.0});
+			let mut fTemp1442: F64 = fTemp1440 / fTemp1418;
+			let mut fTemp1443: F64 = self.fRec663[1] + fSlow220 * fTemp1442;
+			let mut fRec662: F64 = (if ((fTemp1443).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1443} else {0.0});
+			let mut fTemp1444: F64 = self.fRec663[1] + fSlow224 * fTemp1442;
+			self.fRec663[0] = (if ((fTemp1444).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1444} else {0.0});
+			let mut fTemp1445: F64 = fRec659 + 0.5 * fTemp1427 * fRec660 + fTemp1428 * fRec662;
+			let mut fRec664: F64 = (if ((fTemp1445).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1445} else {0.0});
+			let mut fTemp1446: F64 = F64::powf(1e+01, fTemp1416);
+			let mut fTemp1447: F64 = F64::sqrt(fTemp1446);
+			let mut fTemp1448: F64 = fSlow180 / fTemp1447;
+			let mut fTemp1449: F64 = 2.0 + fTemp1448;
+			let mut fTemp1450: F64 = (fTemp1445 - (fTemp1449 * self.fRec666[1] + self.fRec668[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1449 / fTemp1447))) / fTemp1447;
+			let mut fTemp1451: F64 = self.fRec666[1] + fSlow180 * fTemp1450;
+			let mut fRec665: F64 = (if ((fTemp1451).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1451} else {0.0});
+			let mut fTemp1452: F64 = self.fRec666[1] + fSlow184 * fTemp1450;
+			self.fRec666[0] = (if ((fTemp1452).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1452} else {0.0});
+			let mut fTemp1453: F64 = fTemp1451 / fTemp1447;
+			let mut fTemp1454: F64 = self.fRec668[1] + fSlow180 * fTemp1453;
+			let mut fRec667: F64 = (if ((fTemp1454).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1454} else {0.0});
+			let mut fTemp1455: F64 = self.fRec668[1] + fSlow184 * fTemp1453;
+			self.fRec668[0] = (if ((fTemp1455).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1455} else {0.0});
+			let mut fTemp1456: F64 = -1.0 + fTemp1446;
+			let mut fTemp1457: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1446);
+			let mut fTemp1458: F64 = fRec664 + 2.0 * fTemp1456 * fRec665 + fTemp1457 * fRec667;
+			let mut fRec669: F64 = (if ((fTemp1458).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1458} else {0.0});
+			let mut fTemp1459: F64 = 1.4144271570014144 + fTemp1448;
+			let mut fTemp1460: F64 = (fTemp1458 - (fTemp1459 * self.fRec671[1] + self.fRec673[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1459 / fTemp1447))) / fTemp1447;
+			let mut fTemp1461: F64 = self.fRec671[1] + fSlow180 * fTemp1460;
+			let mut fRec670: F64 = (if ((fTemp1461).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1461} else {0.0});
+			let mut fTemp1462: F64 = self.fRec671[1] + fSlow184 * fTemp1460;
+			self.fRec671[0] = (if ((fTemp1462).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1462} else {0.0});
+			let mut fTemp1463: F64 = fTemp1461 / fTemp1447;
+			let mut fTemp1464: F64 = self.fRec673[1] + fSlow180 * fTemp1463;
+			let mut fRec672: F64 = (if ((fTemp1464).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1464} else {0.0});
+			let mut fTemp1465: F64 = self.fRec673[1] + fSlow184 * fTemp1463;
+			self.fRec673[0] = (if ((fTemp1465).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1465} else {0.0});
+			let mut fTemp1466: F64 = fRec669 + 1.4144271570014144 * fTemp1456 * fRec670 + fTemp1457 * fRec672;
+			let mut fRec674: F64 = (if ((fTemp1466).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1466} else {0.0});
+			let mut fTemp1467: F64 = 0.5 + fTemp1448;
+			let mut fTemp1468: F64 = (fTemp1466 - (fTemp1467 * self.fRec676[1] + self.fRec678[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1467 / fTemp1447))) / fTemp1447;
+			let mut fTemp1469: F64 = self.fRec676[1] + fSlow180 * fTemp1468;
+			let mut fRec675: F64 = (if ((fTemp1469).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1469} else {0.0});
+			let mut fTemp1470: F64 = self.fRec676[1] + fSlow184 * fTemp1468;
+			self.fRec676[0] = (if ((fTemp1470).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1470} else {0.0});
+			let mut fTemp1471: F64 = fTemp1469 / fTemp1447;
+			let mut fTemp1472: F64 = self.fRec678[1] + fSlow180 * fTemp1471;
+			let mut fRec677: F64 = (if ((fTemp1472).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1472} else {0.0});
+			let mut fTemp1473: F64 = self.fRec678[1] + fSlow184 * fTemp1471;
+			self.fRec678[0] = (if ((fTemp1473).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1473} else {0.0});
+			let mut fTemp1474: F64 = fRec674 + 0.5 * fTemp1456 * fRec675 + fTemp1457 * fRec677;
+			let mut fRec679: F64 = (if ((fTemp1474).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1474} else {0.0});
+			let mut fTemp1475: F64 = self.fRec135[0] + fSlow377 * (fTemp1053 - self.fRec135[0]);
+			self.fVbargraph19 = (fTemp1475) as FaustFloat;
+			let mut fTemp1476: F64 = 0.008333333333333333 * fTemp1475;
+			let mut fTemp1477: F64 = F64::powf(1e+01, -fTemp1476);
+			let mut fTemp1478: F64 = F64::sqrt(fTemp1477);
+			let mut fTemp1479: F64 = fSlow180 / fTemp1478;
+			let mut fTemp1480: F64 = 2.0 + fTemp1479;
+			let mut fTemp1481: F64 = (fTemp1474 - (fTemp1480 * self.fRec681[1] + self.fRec683[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1480 / fTemp1478))) / fTemp1478;
+			let mut fTemp1482: F64 = self.fRec681[1] + fSlow180 * fTemp1481;
+			let mut fRec680: F64 = (if ((fTemp1482).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1482} else {0.0});
+			let mut fTemp1483: F64 = self.fRec681[1] + fSlow184 * fTemp1481;
+			self.fRec681[0] = (if ((fTemp1483).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1483} else {0.0});
+			let mut fTemp1484: F64 = fTemp1482 / fTemp1478;
+			let mut fTemp1485: F64 = self.fRec683[1] + fSlow180 * fTemp1484;
+			let mut fRec682: F64 = (if ((fTemp1485).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1485} else {0.0});
+			let mut fTemp1486: F64 = self.fRec683[1] + fSlow184 * fTemp1484;
+			self.fRec683[0] = (if ((fTemp1486).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1486} else {0.0});
+			let mut fTemp1487: F64 = -1.0 + fTemp1477;
+			let mut fTemp1488: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1477);
+			let mut fTemp1489: F64 = fRec679 + 2.0 * fTemp1487 * fRec680 + fTemp1488 * fRec682;
+			let mut fRec684: F64 = (if ((fTemp1489).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1489} else {0.0});
+			let mut fTemp1490: F64 = 1.4144271570014144 + fTemp1479;
+			let mut fTemp1491: F64 = (fTemp1489 - (fTemp1490 * self.fRec686[1] + self.fRec688[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1490 / fTemp1478))) / fTemp1478;
+			let mut fTemp1492: F64 = self.fRec686[1] + fSlow180 * fTemp1491;
+			let mut fRec685: F64 = (if ((fTemp1492).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1492} else {0.0});
+			let mut fTemp1493: F64 = self.fRec686[1] + fSlow184 * fTemp1491;
+			self.fRec686[0] = (if ((fTemp1493).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1493} else {0.0});
+			let mut fTemp1494: F64 = fTemp1492 / fTemp1478;
+			let mut fTemp1495: F64 = self.fRec688[1] + fSlow180 * fTemp1494;
+			let mut fRec687: F64 = (if ((fTemp1495).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1495} else {0.0});
+			let mut fTemp1496: F64 = self.fRec688[1] + fSlow184 * fTemp1494;
+			self.fRec688[0] = (if ((fTemp1496).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1496} else {0.0});
+			let mut fTemp1497: F64 = fRec684 + 1.4144271570014144 * fTemp1487 * fRec685 + fTemp1488 * fRec687;
+			let mut fRec689: F64 = (if ((fTemp1497).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1497} else {0.0});
+			let mut fTemp1498: F64 = 0.5 + fTemp1479;
+			let mut fTemp1499: F64 = (fTemp1497 - (fTemp1498 * self.fRec691[1] + self.fRec693[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow180 * (fTemp1498 / fTemp1478))) / fTemp1478;
+			let mut fTemp1500: F64 = self.fRec691[1] + fSlow180 * fTemp1499;
+			let mut fRec690: F64 = (if ((fTemp1500).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1500} else {0.0});
+			let mut fTemp1501: F64 = self.fRec691[1] + fSlow184 * fTemp1499;
+			self.fRec691[0] = (if ((fTemp1501).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1501} else {0.0});
+			let mut fTemp1502: F64 = fTemp1500 / fTemp1478;
+			let mut fTemp1503: F64 = self.fRec693[1] + fSlow180 * fTemp1502;
+			let mut fRec692: F64 = (if ((fTemp1503).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1503} else {0.0});
+			let mut fTemp1504: F64 = self.fRec693[1] + fSlow184 * fTemp1502;
+			self.fRec693[0] = (if ((fTemp1504).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1504} else {0.0});
+			let mut fTemp1505: F64 = fRec689 + 0.5 * fTemp1487 * fRec690 + fTemp1488 * fRec692;
+			let mut fRec694: F64 = (if ((fTemp1505).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1505} else {0.0});
+			let mut fTemp1506: F64 = F64::powf(1e+01, fTemp1476);
+			let mut fTemp1507: F64 = F64::sqrt(fTemp1506);
+			let mut fTemp1508: F64 = fSlow134 / fTemp1507;
+			let mut fTemp1509: F64 = 2.0 + fTemp1508;
+			let mut fTemp1510: F64 = (fTemp1505 - (fTemp1509 * self.fRec696[1] + self.fRec698[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1509 / fTemp1507))) / fTemp1507;
+			let mut fTemp1511: F64 = self.fRec696[1] + fSlow134 * fTemp1510;
+			let mut fRec695: F64 = (if ((fTemp1511).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1511} else {0.0});
+			let mut fTemp1512: F64 = self.fRec696[1] + fSlow138 * fTemp1510;
+			self.fRec696[0] = (if ((fTemp1512).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1512} else {0.0});
+			let mut fTemp1513: F64 = fTemp1511 / fTemp1507;
+			let mut fTemp1514: F64 = self.fRec698[1] + fSlow134 * fTemp1513;
+			let mut fRec697: F64 = (if ((fTemp1514).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1514} else {0.0});
+			let mut fTemp1515: F64 = self.fRec698[1] + fSlow138 * fTemp1513;
+			self.fRec698[0] = (if ((fTemp1515).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1515} else {0.0});
+			let mut fTemp1516: F64 = -1.0 + fTemp1506;
+			let mut fTemp1517: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1506);
+			let mut fTemp1518: F64 = fRec694 + 2.0 * fTemp1516 * fRec695 + fTemp1517 * fRec697;
+			let mut fRec699: F64 = (if ((fTemp1518).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1518} else {0.0});
+			let mut fTemp1519: F64 = 1.4144271570014144 + fTemp1508;
+			let mut fTemp1520: F64 = (fTemp1518 - (fTemp1519 * self.fRec701[1] + self.fRec703[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1519 / fTemp1507))) / fTemp1507;
+			let mut fTemp1521: F64 = self.fRec701[1] + fSlow134 * fTemp1520;
+			let mut fRec700: F64 = (if ((fTemp1521).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1521} else {0.0});
+			let mut fTemp1522: F64 = self.fRec701[1] + fSlow138 * fTemp1520;
+			self.fRec701[0] = (if ((fTemp1522).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1522} else {0.0});
+			let mut fTemp1523: F64 = fTemp1521 / fTemp1507;
+			let mut fTemp1524: F64 = self.fRec703[1] + fSlow134 * fTemp1523;
+			let mut fRec702: F64 = (if ((fTemp1524).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1524} else {0.0});
+			let mut fTemp1525: F64 = self.fRec703[1] + fSlow138 * fTemp1523;
+			self.fRec703[0] = (if ((fTemp1525).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1525} else {0.0});
+			let mut fTemp1526: F64 = fRec699 + 1.4144271570014144 * fTemp1516 * fRec700 + fTemp1517 * fRec702;
+			let mut fRec704: F64 = (if ((fTemp1526).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1526} else {0.0});
+			let mut fTemp1527: F64 = 0.5 + fTemp1508;
+			let mut fTemp1528: F64 = (fTemp1526 - (fTemp1527 * self.fRec706[1] + self.fRec708[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1527 / fTemp1507))) / fTemp1507;
+			let mut fTemp1529: F64 = self.fRec706[1] + fSlow134 * fTemp1528;
+			let mut fRec705: F64 = (if ((fTemp1529).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1529} else {0.0});
+			let mut fTemp1530: F64 = self.fRec706[1] + fSlow138 * fTemp1528;
+			self.fRec706[0] = (if ((fTemp1530).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1530} else {0.0});
+			let mut fTemp1531: F64 = fTemp1529 / fTemp1507;
+			let mut fTemp1532: F64 = self.fRec708[1] + fSlow134 * fTemp1531;
+			let mut fRec707: F64 = (if ((fTemp1532).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1532} else {0.0});
+			let mut fTemp1533: F64 = self.fRec708[1] + fSlow138 * fTemp1531;
+			self.fRec708[0] = (if ((fTemp1533).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1533} else {0.0});
+			let mut fTemp1534: F64 = fRec704 + 0.5 * fTemp1516 * fRec705 + fTemp1517 * fRec707;
+			let mut fRec709: F64 = (if ((fTemp1534).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1534} else {0.0});
+			let mut fTemp1535: F64 = self.fRec89[0] + fSlow378 * (fTemp1114 - self.fRec89[0]);
+			self.fVbargraph20 = (fTemp1535) as FaustFloat;
+			let mut fTemp1536: F64 = 0.008333333333333333 * fTemp1535;
+			let mut fTemp1537: F64 = F64::powf(1e+01, -fTemp1536);
 			let mut fTemp1538: F64 = F64::sqrt(fTemp1537);
-			let mut fTemp1539: F64 = fSlow87 / fTemp1538;
+			let mut fTemp1539: F64 = fSlow134 / fTemp1538;
 			let mut fTemp1540: F64 = 2.0 + fTemp1539;
-			let mut fTemp1541: F64 = (fTemp1536 - (fTemp1540 * self.fRec726[1] + self.fRec728[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1540 / fTemp1538))) / fTemp1538;
-			let mut fTemp1542: F64 = self.fRec726[1] + fSlow87 * fTemp1541;
-			let mut fRec725: F64 = (if ((fTemp1542).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1542} else {0.0});
-			let mut fTemp1543: F64 = self.fRec726[1] + fSlow91 * fTemp1541;
-			self.fRec726[0] = (if ((fTemp1543).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1543} else {0.0});
+			let mut fTemp1541: F64 = (fTemp1534 - (fTemp1540 * self.fRec711[1] + self.fRec713[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1540 / fTemp1538))) / fTemp1538;
+			let mut fTemp1542: F64 = self.fRec711[1] + fSlow134 * fTemp1541;
+			let mut fRec710: F64 = (if ((fTemp1542).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1542} else {0.0});
+			let mut fTemp1543: F64 = self.fRec711[1] + fSlow138 * fTemp1541;
+			self.fRec711[0] = (if ((fTemp1543).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1543} else {0.0});
 			let mut fTemp1544: F64 = fTemp1542 / fTemp1538;
-			let mut fTemp1545: F64 = self.fRec728[1] + fSlow87 * fTemp1544;
-			let mut fRec727: F64 = (if ((fTemp1545).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1545} else {0.0});
-			let mut fTemp1546: F64 = self.fRec728[1] + fSlow91 * fTemp1544;
-			self.fRec728[0] = (if ((fTemp1546).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1546} else {0.0});
+			let mut fTemp1545: F64 = self.fRec713[1] + fSlow134 * fTemp1544;
+			let mut fRec712: F64 = (if ((fTemp1545).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1545} else {0.0});
+			let mut fTemp1546: F64 = self.fRec713[1] + fSlow138 * fTemp1544;
+			self.fRec713[0] = (if ((fTemp1546).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1546} else {0.0});
 			let mut fTemp1547: F64 = -1.0 + fTemp1537;
 			let mut fTemp1548: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1537);
-			let mut fTemp1549: F64 = fRec724 + 2.0 * fTemp1547 * fRec725 + fTemp1548 * fRec727;
-			let mut fRec729: F64 = (if ((fTemp1549).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1549} else {0.0});
+			let mut fTemp1549: F64 = fRec709 + 2.0 * fTemp1547 * fRec710 + fTemp1548 * fRec712;
+			let mut fRec714: F64 = (if ((fTemp1549).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1549} else {0.0});
 			let mut fTemp1550: F64 = 1.4144271570014144 + fTemp1539;
-			let mut fTemp1551: F64 = (fTemp1549 - (fTemp1550 * self.fRec731[1] + self.fRec733[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1550 / fTemp1538))) / fTemp1538;
-			let mut fTemp1552: F64 = self.fRec731[1] + fSlow87 * fTemp1551;
-			let mut fRec730: F64 = (if ((fTemp1552).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1552} else {0.0});
-			let mut fTemp1553: F64 = self.fRec731[1] + fSlow91 * fTemp1551;
-			self.fRec731[0] = (if ((fTemp1553).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1553} else {0.0});
+			let mut fTemp1551: F64 = (fTemp1549 - (fTemp1550 * self.fRec716[1] + self.fRec718[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1550 / fTemp1538))) / fTemp1538;
+			let mut fTemp1552: F64 = self.fRec716[1] + fSlow134 * fTemp1551;
+			let mut fRec715: F64 = (if ((fTemp1552).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1552} else {0.0});
+			let mut fTemp1553: F64 = self.fRec716[1] + fSlow138 * fTemp1551;
+			self.fRec716[0] = (if ((fTemp1553).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1553} else {0.0});
 			let mut fTemp1554: F64 = fTemp1552 / fTemp1538;
-			let mut fTemp1555: F64 = self.fRec733[1] + fSlow87 * fTemp1554;
-			let mut fRec732: F64 = (if ((fTemp1555).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1555} else {0.0});
-			let mut fTemp1556: F64 = self.fRec733[1] + fSlow91 * fTemp1554;
-			self.fRec733[0] = (if ((fTemp1556).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1556} else {0.0});
-			let mut fTemp1557: F64 = fRec729 + 1.4144271570014144 * fTemp1547 * fRec730 + fTemp1548 * fRec732;
-			let mut fRec734: F64 = (if ((fTemp1557).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1557} else {0.0});
+			let mut fTemp1555: F64 = self.fRec718[1] + fSlow134 * fTemp1554;
+			let mut fRec717: F64 = (if ((fTemp1555).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1555} else {0.0});
+			let mut fTemp1556: F64 = self.fRec718[1] + fSlow138 * fTemp1554;
+			self.fRec718[0] = (if ((fTemp1556).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1556} else {0.0});
+			let mut fTemp1557: F64 = fRec714 + 1.4144271570014144 * fTemp1547 * fRec715 + fTemp1548 * fRec717;
+			let mut fRec719: F64 = (if ((fTemp1557).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1557} else {0.0});
 			let mut fTemp1558: F64 = 0.5 + fTemp1539;
-			let mut fTemp1559: F64 = (fTemp1557 - (fTemp1558 * self.fRec736[1] + self.fRec738[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1558 / fTemp1538))) / fTemp1538;
-			let mut fTemp1560: F64 = self.fRec736[1] + fSlow87 * fTemp1559;
-			let mut fRec735: F64 = (if ((fTemp1560).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1560} else {0.0});
-			let mut fTemp1561: F64 = self.fRec736[1] + fSlow91 * fTemp1559;
-			self.fRec736[0] = (if ((fTemp1561).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1561} else {0.0});
+			let mut fTemp1559: F64 = (fTemp1557 - (fTemp1558 * self.fRec721[1] + self.fRec723[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow134 * (fTemp1558 / fTemp1538))) / fTemp1538;
+			let mut fTemp1560: F64 = self.fRec721[1] + fSlow134 * fTemp1559;
+			let mut fRec720: F64 = (if ((fTemp1560).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1560} else {0.0});
+			let mut fTemp1561: F64 = self.fRec721[1] + fSlow138 * fTemp1559;
+			self.fRec721[0] = (if ((fTemp1561).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1561} else {0.0});
 			let mut fTemp1562: F64 = fTemp1560 / fTemp1538;
-			let mut fTemp1563: F64 = self.fRec738[1] + fSlow87 * fTemp1562;
-			let mut fRec737: F64 = (if ((fTemp1563).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1563} else {0.0});
-			let mut fTemp1564: F64 = self.fRec738[1] + fSlow91 * fTemp1562;
-			self.fRec738[0] = (if ((fTemp1564).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1564} else {0.0});
-			let mut fTemp1565: F64 = fRec734 + 0.5 * fTemp1547 * fRec735 + fTemp1548 * fRec737;
-			let mut fRec739: F64 = (if ((fTemp1565).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1565} else {0.0});
-			let mut fTemp1566: F64 = F64::powf(1e+01, 0.008333333333333333 * (self.fRec43[0] + fSlow379 * (fTemp1154 - self.fRec43[0])));
+			let mut fTemp1563: F64 = self.fRec723[1] + fSlow134 * fTemp1562;
+			let mut fRec722: F64 = (if ((fTemp1563).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1563} else {0.0});
+			let mut fTemp1564: F64 = self.fRec723[1] + fSlow138 * fTemp1562;
+			self.fRec723[0] = (if ((fTemp1564).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1564} else {0.0});
+			let mut fTemp1565: F64 = fRec719 + 0.5 * fTemp1547 * fRec720 + fTemp1548 * fRec722;
+			let mut fRec724: F64 = (if ((fTemp1565).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1565} else {0.0});
+			let mut fTemp1566: F64 = F64::powf(1e+01, fTemp1536);
 			let mut fTemp1567: F64 = F64::sqrt(fTemp1566);
-			let mut fTemp1568: F64 = fSlow87 * fTemp1567;
+			let mut fTemp1568: F64 = fSlow87 / fTemp1567;
 			let mut fTemp1569: F64 = 2.0 + fTemp1568;
-			let mut fTemp1570: F64 = fTemp1567 * (fTemp1565 - (fTemp1569 * self.fRec741[1] + self.fRec743[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1567 * fTemp1569));
-			let mut fTemp1571: F64 = self.fRec741[1] + fSlow87 * fTemp1570;
-			let mut fRec740: F64 = (if ((fTemp1571).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1571} else {0.0});
-			let mut fTemp1572: F64 = self.fRec741[1] + fSlow91 * fTemp1570;
-			self.fRec741[0] = (if ((fTemp1572).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1572} else {0.0});
-			let mut fTemp1573: F64 = fTemp1567 * fTemp1571;
-			let mut fTemp1574: F64 = self.fRec743[1] + fSlow87 * fTemp1573;
-			let mut fRec742: F64 = (if ((fTemp1574).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1574} else {0.0});
-			let mut fTemp1575: F64 = self.fRec743[1] + fSlow91 * fTemp1573;
-			self.fRec743[0] = (if ((fTemp1575).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1575} else {0.0});
-			let mut fTemp1576: F64 = 1.0 - fTemp1566;
-			let mut fTemp1577: F64 = 1.0 - MasterMe_faustpower2_f(fTemp1566);
-			let mut fTemp1578: F64 = fTemp1566 * (fTemp1566 * fRec739 + 2.0 * fTemp1576 * fRec740) + fTemp1577 * fRec742;
-			let mut fRec744: F64 = (if ((fTemp1578).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1578} else {0.0});
+			let mut fTemp1570: F64 = (fTemp1565 - (fTemp1569 * self.fRec726[1] + self.fRec728[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1569 / fTemp1567))) / fTemp1567;
+			let mut fTemp1571: F64 = self.fRec726[1] + fSlow87 * fTemp1570;
+			let mut fRec725: F64 = (if ((fTemp1571).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1571} else {0.0});
+			let mut fTemp1572: F64 = self.fRec726[1] + fSlow91 * fTemp1570;
+			self.fRec726[0] = (if ((fTemp1572).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1572} else {0.0});
+			let mut fTemp1573: F64 = fTemp1571 / fTemp1567;
+			let mut fTemp1574: F64 = self.fRec728[1] + fSlow87 * fTemp1573;
+			let mut fRec727: F64 = (if ((fTemp1574).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1574} else {0.0});
+			let mut fTemp1575: F64 = self.fRec728[1] + fSlow91 * fTemp1573;
+			self.fRec728[0] = (if ((fTemp1575).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1575} else {0.0});
+			let mut fTemp1576: F64 = -1.0 + fTemp1566;
+			let mut fTemp1577: F64 = -1.0 + MasterMe_faustpower2_f(fTemp1566);
+			let mut fTemp1578: F64 = fRec724 + 2.0 * fTemp1576 * fRec725 + fTemp1577 * fRec727;
+			let mut fRec729: F64 = (if ((fTemp1578).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1578} else {0.0});
 			let mut fTemp1579: F64 = 1.4144271570014144 + fTemp1568;
-			let mut fTemp1580: F64 = fTemp1567 * (fTemp1578 - (fTemp1579 * self.fRec746[1] + self.fRec748[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1567 * fTemp1579));
-			let mut fTemp1581: F64 = self.fRec746[1] + fSlow87 * fTemp1580;
-			let mut fRec745: F64 = (if ((fTemp1581).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1581} else {0.0});
-			let mut fTemp1582: F64 = self.fRec746[1] + fSlow91 * fTemp1580;
-			self.fRec746[0] = (if ((fTemp1582).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1582} else {0.0});
-			let mut fTemp1583: F64 = fTemp1567 * fTemp1581;
-			let mut fTemp1584: F64 = self.fRec748[1] + fSlow87 * fTemp1583;
-			let mut fRec747: F64 = (if ((fTemp1584).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1584} else {0.0});
-			let mut fTemp1585: F64 = self.fRec748[1] + fSlow91 * fTemp1583;
-			self.fRec748[0] = (if ((fTemp1585).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1585} else {0.0});
-			let mut fTemp1586: F64 = fTemp1566 * (fTemp1566 * fRec744 + 1.4144271570014144 * fTemp1576 * fRec745) + fTemp1577 * fRec747;
-			let mut fRec749: F64 = (if ((fTemp1586).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1586} else {0.0});
+			let mut fTemp1580: F64 = (fTemp1578 - (fTemp1579 * self.fRec731[1] + self.fRec733[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1579 / fTemp1567))) / fTemp1567;
+			let mut fTemp1581: F64 = self.fRec731[1] + fSlow87 * fTemp1580;
+			let mut fRec730: F64 = (if ((fTemp1581).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1581} else {0.0});
+			let mut fTemp1582: F64 = self.fRec731[1] + fSlow91 * fTemp1580;
+			self.fRec731[0] = (if ((fTemp1582).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1582} else {0.0});
+			let mut fTemp1583: F64 = fTemp1581 / fTemp1567;
+			let mut fTemp1584: F64 = self.fRec733[1] + fSlow87 * fTemp1583;
+			let mut fRec732: F64 = (if ((fTemp1584).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1584} else {0.0});
+			let mut fTemp1585: F64 = self.fRec733[1] + fSlow91 * fTemp1583;
+			self.fRec733[0] = (if ((fTemp1585).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1585} else {0.0});
+			let mut fTemp1586: F64 = fRec729 + 1.4144271570014144 * fTemp1576 * fRec730 + fTemp1577 * fRec732;
+			let mut fRec734: F64 = (if ((fTemp1586).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1586} else {0.0});
 			let mut fTemp1587: F64 = 0.5 + fTemp1568;
-			let mut fTemp1588: F64 = fTemp1567 * (fTemp1586 - (fTemp1587 * self.fRec751[1] + self.fRec753[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1567 * fTemp1587));
-			let mut fTemp1589: F64 = self.fRec751[1] + fSlow87 * fTemp1588;
-			let mut fRec750: F64 = (if ((fTemp1589).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1589} else {0.0});
-			let mut fTemp1590: F64 = self.fRec751[1] + fSlow91 * fTemp1588;
-			self.fRec751[0] = (if ((fTemp1590).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1590} else {0.0});
-			let mut fTemp1591: F64 = fTemp1567 * fTemp1589;
-			let mut fTemp1592: F64 = self.fRec753[1] + fSlow87 * fTemp1591;
-			let mut fRec752: F64 = (if ((fTemp1592).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1592} else {0.0});
-			let mut fTemp1593: F64 = self.fRec753[1] + fSlow91 * fTemp1591;
-			self.fRec753[0] = (if ((fTemp1593).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1593} else {0.0});
-			let mut fTemp1594: F64 = F64::abs(self.fRec758[1]);
-			self.fVec104[0] = fSlow381;
-			let mut fTemp1595: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec104[1] - fSlow381) + self.fRec811[1]);
-			self.fRec811[0] = (if ((fTemp1595).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1595} else {0.0});
-			let mut fTemp1596: F64 = fSlow381 + self.fRec811[0];
-			self.fVec105[0] = fSlow382;
-			let mut fTemp1597: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec105[1] - fSlow382) + self.fRec812[1]);
-			self.fRec812[0] = (if ((fTemp1597).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1597} else {0.0});
-			let mut fTemp1598: F64 = fSlow382 + self.fRec812[0];
-			let mut fTemp1599: F64 = fTemp1155 * (fTemp1155 * fRec540 + 0.5 * fTemp1165 * fRec541) + fTemp1166 * fRec543;
-			let mut fTemp1600: F64 = fTemp1566 * (fTemp1566 * fRec749 + 0.5 * fTemp1576 * fRec750) + fTemp1577 * fRec752;
-			let mut fTemp1601: F64 = fSlow383 - self.fRec811[0];
-			let mut fTemp1602: F64 = fTemp191 * fTemp218 * fTemp1596 + fTemp1598 * (fTemp1599 + fTemp1600) * fTemp1601;
-			let mut fTemp1603: F64 = self.fRec754[((i32::wrapping_sub(self.IOTA0, 1)) & 131071) as usize] + MasterMe_faustpower2_f(fTemp1594 + fSlow380 * (F64::abs(fTemp1602) - fTemp1594));
-			self.fRec754[(self.IOTA0 & 131071) as usize] = (if ((fTemp1603).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1603} else {0.0});
-			let mut fTemp1604: F64 = F64::sqrt(fSlow385 * (self.fRec754[(self.IOTA0 & 131071) as usize] - self.fRec754[((i32::wrapping_sub(self.IOTA0, iSlow386)) & 131071) as usize]));
-			let mut fTemp1605: F64 = (if (fTemp1604 > self.fRec755[1]) as i32 != 0 {fSlow389} else {0.0});
-			let mut fTemp1606: F64 = fTemp1604 * (1.0 - fTemp1605) + self.fRec755[1] * fTemp1605;
-			self.fRec755[0] = (if ((fTemp1606).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1606} else {0.0});
-			let mut fTemp1607: F64 = F64::abs(self.fRec759[1]);
-			let mut fTemp1608: F64 = fTemp191 * fTemp219 * fTemp1596 + fTemp1598 * fTemp1601 * (fTemp1599 - fTemp1600);
-			let mut fTemp1609: F64 = self.fRec756[((i32::wrapping_sub(self.IOTA0, 1)) & 131071) as usize] + MasterMe_faustpower2_f(fTemp1607 + fSlow380 * (F64::abs(fTemp1608) - fTemp1607));
-			self.fRec756[(self.IOTA0 & 131071) as usize] = (if ((fTemp1609).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1609} else {0.0});
-			let mut fTemp1610: F64 = F64::sqrt(fSlow385 * (self.fRec756[(self.IOTA0 & 131071) as usize] - self.fRec756[((i32::wrapping_sub(self.IOTA0, iSlow386)) & 131071) as usize]));
-			let mut fTemp1611: F64 = (if (fTemp1610 > self.fRec757[1]) as i32 != 0 {fSlow389} else {0.0});
-			let mut fTemp1612: F64 = fTemp1610 * (1.0 - fTemp1611) + self.fRec757[1] * fTemp1611;
-			self.fRec757[0] = (if ((fTemp1612).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1612} else {0.0});
-			let mut fTemp1613: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec755[0]));
-			let mut iTemp1614: i32 = ((fTemp1613 > fSlow394) as i32) + ((fTemp1613 > fSlow395) as i32);
-			let mut fTemp1615: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec757[0]));
-			let mut iTemp1616: i32 = ((fTemp1615 > fSlow394) as i32) + ((fTemp1615 > fSlow395) as i32);
-			let mut fTemp1617: F64 = F64::powf(1e+01, 0.05 * F64::min(-(fSlow390 * F64::max(0.0, (if (iTemp1614 == 0) as i32 != 0 {0.0} else {(if (iTemp1614 == 1) as i32 != 0 {fSlow396 * MasterMe_faustpower2_f(fSlow397 + fTemp1613)} else {fTemp1613 - fSlow391})}))), -(fSlow390 * F64::max(0.0, (if (iTemp1616 == 0) as i32 != 0 {0.0} else {(if (iTemp1616 == 1) as i32 != 0 {fSlow396 * MasterMe_faustpower2_f(fSlow397 + fTemp1615)} else {fTemp1615 - fSlow391})})))));
-			let mut fTemp1618: F64 = fTemp1602 * fTemp1617;
-			self.fRec758[0] = (if ((fTemp1618).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1618} else {0.0});
-			let mut fTemp1619: F64 = fTemp1608 * fTemp1617;
-			self.fRec759[0] = (if ((fTemp1619).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1619} else {0.0});
-			self.fVec106[0] = fSlow398;
-			let mut fTemp1620: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec106[1] - fSlow398) + self.fRec813[1]);
-			self.fRec813[0] = (if ((fTemp1620).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1620} else {0.0});
-			let mut fTemp1621: F64 = fSlow398 + self.fRec813[0];
-			self.fVec107[0] = fSlow399;
-			let mut fTemp1622: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec107[1] - fSlow399) + self.fRec814[1]);
-			self.fRec814[0] = (if ((fTemp1622).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1622} else {0.0});
-			let mut fTemp1623: F64 = fSlow399 + self.fRec814[0];
-			let mut fTemp1624: F64 = fSlow400 - self.fRec813[0];
-			let mut fTemp1625: F64 = fTemp1602 * fTemp1621 + self.fRec758[0] * fTemp1623 * fTemp1624;
-			let mut fTemp1626: F64 = F64::abs(fTemp1625);
-			let mut fTemp1627: F64 = (if (fTemp1626 > self.fRec760[1]) as i32 != 0 {0.0} else {fSlow401});
-			let mut fTemp1628: F64 = fTemp1626 * (1.0 - fTemp1627) + self.fRec760[1] * fTemp1627;
-			self.fRec760[0] = (if ((fTemp1628).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1628} else {0.0});
-			let mut fTemp1629: F64 = fTemp1608 * fTemp1621 + fTemp1623 * fTemp1624 * self.fRec759[0];
-			let mut fTemp1630: F64 = F64::abs(fTemp1629);
-			let mut fTemp1631: F64 = (if (fTemp1630 > self.fRec761[1]) as i32 != 0 {0.0} else {fSlow401});
-			let mut fTemp1632: F64 = fTemp1630 * (1.0 - fTemp1631) + self.fRec761[1] * fTemp1631;
-			self.fRec761[0] = (if ((fTemp1632).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1632} else {0.0});
-			self.fVec108[0] = fSlow402;
-			let mut fTemp1633: F64 = self.fConst24 * (F64::min(1.7976931348623157e+308, self.fVec108[1] - fSlow402) + self.fRec815[1]);
-			self.fRec815[0] = (if ((fTemp1633).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1633} else {0.0});
-			let mut fTemp1634: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec760[0]));
-			let mut iTemp1635: i32 = i32::wrapping_mul(2, (fTemp1634 > fSlow403) as i32);
-			let mut fTemp1636: F64 = fTemp1634 - fSlow403;
-			let mut fTemp1637: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec761[0]));
-			let mut iTemp1638: i32 = i32::wrapping_mul(2, (fTemp1637 > fSlow403) as i32);
-			let mut fTemp1639: F64 = fTemp1637 - fSlow403;
-			let mut fTemp1640: F64 = fSlow402 + self.fRec815[0] + F64::powf(1e+01, 0.05 * F64::min(-(F64::max(0.0, (if (iTemp1635 == 0) as i32 != 0 {0.0} else {(if (iTemp1635 == 1) as i32 != 0 {2251799813685248.0 * MasterMe_faustpower2_f(fTemp1636)} else {fTemp1636})}))), -(F64::max(0.0, (if (iTemp1638 == 0) as i32 != 0 {0.0} else {(if (iTemp1638 == 1) as i32 != 0 {2251799813685248.0 * MasterMe_faustpower2_f(fTemp1639)} else {fTemp1639})}))))) * (fSlow404 - self.fRec815[0]);
-			let mut fTemp1641: F64 = fTemp1625 * fTemp1640;
-			self.fRec762[0] = (if ((fTemp1641).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1641} else {0.0});
-			let mut fTemp1642: F64 = fTemp1629 * fTemp1640;
-			self.fRec763[0] = (if ((fTemp1642).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1642} else {0.0});
+			let mut fTemp1588: F64 = (fTemp1586 - (fTemp1587 * self.fRec736[1] + self.fRec738[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * (fTemp1587 / fTemp1567))) / fTemp1567;
+			let mut fTemp1589: F64 = self.fRec736[1] + fSlow87 * fTemp1588;
+			let mut fRec735: F64 = (if ((fTemp1589).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1589} else {0.0});
+			let mut fTemp1590: F64 = self.fRec736[1] + fSlow91 * fTemp1588;
+			self.fRec736[0] = (if ((fTemp1590).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1590} else {0.0});
+			let mut fTemp1591: F64 = fTemp1589 / fTemp1567;
+			let mut fTemp1592: F64 = self.fRec738[1] + fSlow87 * fTemp1591;
+			let mut fRec737: F64 = (if ((fTemp1592).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1592} else {0.0});
+			let mut fTemp1593: F64 = self.fRec738[1] + fSlow91 * fTemp1591;
+			self.fRec738[0] = (if ((fTemp1593).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1593} else {0.0});
+			let mut fTemp1594: F64 = fRec734 + 0.5 * fTemp1576 * fRec735 + fTemp1577 * fRec737;
+			let mut fRec739: F64 = (if ((fTemp1594).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1594} else {0.0});
+			let mut fTemp1595: F64 = self.fRec43[0] + fSlow379 * (fTemp1175 - self.fRec43[0]);
+			self.fVbargraph21 = (fTemp1595) as FaustFloat;
+			let mut fTemp1596: F64 = F64::powf(1e+01, 0.008333333333333333 * fTemp1595);
+			let mut fTemp1597: F64 = F64::sqrt(fTemp1596);
+			let mut fTemp1598: F64 = fSlow87 * fTemp1597;
+			let mut fTemp1599: F64 = 2.0 + fTemp1598;
+			let mut fTemp1600: F64 = fTemp1597 * (fTemp1594 - (fTemp1599 * self.fRec741[1] + self.fRec743[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1597 * fTemp1599));
+			let mut fTemp1601: F64 = self.fRec741[1] + fSlow87 * fTemp1600;
+			let mut fRec740: F64 = (if ((fTemp1601).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1601} else {0.0});
+			let mut fTemp1602: F64 = self.fRec741[1] + fSlow91 * fTemp1600;
+			self.fRec741[0] = (if ((fTemp1602).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1602} else {0.0});
+			let mut fTemp1603: F64 = fTemp1597 * fTemp1601;
+			let mut fTemp1604: F64 = self.fRec743[1] + fSlow87 * fTemp1603;
+			let mut fRec742: F64 = (if ((fTemp1604).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1604} else {0.0});
+			let mut fTemp1605: F64 = self.fRec743[1] + fSlow91 * fTemp1603;
+			self.fRec743[0] = (if ((fTemp1605).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1605} else {0.0});
+			let mut fTemp1606: F64 = 1.0 - fTemp1596;
+			let mut fTemp1607: F64 = 1.0 - MasterMe_faustpower2_f(fTemp1596);
+			let mut fTemp1608: F64 = fTemp1596 * (fTemp1596 * fRec739 + 2.0 * fTemp1606 * fRec740) + fTemp1607 * fRec742;
+			let mut fRec744: F64 = (if ((fTemp1608).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1608} else {0.0});
+			let mut fTemp1609: F64 = 1.4144271570014144 + fTemp1598;
+			let mut fTemp1610: F64 = fTemp1597 * (fTemp1608 - (fTemp1609 * self.fRec746[1] + self.fRec748[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1597 * fTemp1609));
+			let mut fTemp1611: F64 = self.fRec746[1] + fSlow87 * fTemp1610;
+			let mut fRec745: F64 = (if ((fTemp1611).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1611} else {0.0});
+			let mut fTemp1612: F64 = self.fRec746[1] + fSlow91 * fTemp1610;
+			self.fRec746[0] = (if ((fTemp1612).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1612} else {0.0});
+			let mut fTemp1613: F64 = fTemp1597 * fTemp1611;
+			let mut fTemp1614: F64 = self.fRec748[1] + fSlow87 * fTemp1613;
+			let mut fRec747: F64 = (if ((fTemp1614).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1614} else {0.0});
+			let mut fTemp1615: F64 = self.fRec748[1] + fSlow91 * fTemp1613;
+			self.fRec748[0] = (if ((fTemp1615).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1615} else {0.0});
+			let mut fTemp1616: F64 = fTemp1596 * (fTemp1596 * fRec744 + 1.4144271570014144 * fTemp1606 * fRec745) + fTemp1607 * fRec747;
+			let mut fRec749: F64 = (if ((fTemp1616).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1616} else {0.0});
+			let mut fTemp1617: F64 = 0.5 + fTemp1598;
+			let mut fTemp1618: F64 = fTemp1597 * (fTemp1616 - (fTemp1617 * self.fRec751[1] + self.fRec753[1])) * F64::min(1.7976931348623157e+308, 1.0 / (1.0 + fSlow87 * fTemp1597 * fTemp1617));
+			let mut fTemp1619: F64 = self.fRec751[1] + fSlow87 * fTemp1618;
+			let mut fRec750: F64 = (if ((fTemp1619).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1619} else {0.0});
+			let mut fTemp1620: F64 = self.fRec751[1] + fSlow91 * fTemp1618;
+			self.fRec751[0] = (if ((fTemp1620).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1620} else {0.0});
+			let mut fTemp1621: F64 = fTemp1597 * fTemp1619;
+			let mut fTemp1622: F64 = self.fRec753[1] + fSlow87 * fTemp1621;
+			let mut fRec752: F64 = (if ((fTemp1622).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1622} else {0.0});
+			let mut fTemp1623: F64 = self.fRec753[1] + fSlow91 * fTemp1621;
+			self.fRec753[0] = (if ((fTemp1623).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1623} else {0.0});
+			let mut fTemp1624: F64 = F64::abs(self.fRec758[1]);
+			self.fVec105[0] = fSlow381;
+			let mut fTemp1625: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec105[1] - fSlow381) + self.fRec814[1]);
+			self.fRec814[0] = (if ((fTemp1625).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1625} else {0.0});
+			let mut fTemp1626: F64 = fSlow381 + self.fRec814[0];
+			self.fVec106[0] = fSlow382;
+			let mut fTemp1627: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec106[1] - fSlow382) + self.fRec815[1]);
+			self.fRec815[0] = (if ((fTemp1627).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1627} else {0.0});
+			let mut fTemp1628: F64 = fSlow382 + self.fRec815[0];
+			let mut fTemp1629: F64 = fTemp1177 * (fTemp1177 * fRec540 + 0.5 * fTemp1187 * fRec541) + fTemp1188 * fRec543;
+			let mut fTemp1630: F64 = fTemp1596 * (fTemp1596 * fRec749 + 0.5 * fTemp1606 * fRec750) + fTemp1607 * fRec752;
+			let mut fTemp1631: F64 = fSlow383 - self.fRec814[0];
+			let mut fTemp1632: F64 = fTemp203 * fTemp232 * fTemp1626 + fTemp1628 * (fTemp1629 + fTemp1630) * fTemp1631;
+			let mut fTemp1633: F64 = self.fRec754[((i32::wrapping_sub(self.IOTA0, 1)) & 131071) as usize] + MasterMe_faustpower2_f(fTemp1624 + fSlow380 * (F64::abs(fTemp1632) - fTemp1624));
+			self.fRec754[(self.IOTA0 & 131071) as usize] = (if ((fTemp1633).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1633} else {0.0});
+			let mut fTemp1634: F64 = F64::sqrt(fSlow385 * (self.fRec754[(self.IOTA0 & 131071) as usize] - self.fRec754[((i32::wrapping_sub(self.IOTA0, iSlow386)) & 131071) as usize]));
+			let mut fTemp1635: F64 = (if (fTemp1634 > self.fRec755[1]) as i32 != 0 {fSlow389} else {0.0});
+			let mut fTemp1636: F64 = fTemp1634 * (1.0 - fTemp1635) + self.fRec755[1] * fTemp1635;
+			self.fRec755[0] = (if ((fTemp1636).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1636} else {0.0});
+			let mut fTemp1637: F64 = F64::abs(self.fRec759[1]);
+			let mut fTemp1638: F64 = fTemp203 * fTemp233 * fTemp1626 + fTemp1628 * fTemp1631 * (fTemp1629 - fTemp1630);
+			let mut fTemp1639: F64 = self.fRec756[((i32::wrapping_sub(self.IOTA0, 1)) & 131071) as usize] + MasterMe_faustpower2_f(fTemp1637 + fSlow380 * (F64::abs(fTemp1638) - fTemp1637));
+			self.fRec756[(self.IOTA0 & 131071) as usize] = (if ((fTemp1639).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1639} else {0.0});
+			let mut fTemp1640: F64 = F64::sqrt(fSlow385 * (self.fRec756[(self.IOTA0 & 131071) as usize] - self.fRec756[((i32::wrapping_sub(self.IOTA0, iSlow386)) & 131071) as usize]));
+			let mut fTemp1641: F64 = (if (fTemp1640 > self.fRec757[1]) as i32 != 0 {fSlow389} else {0.0});
+			let mut fTemp1642: F64 = fTemp1640 * (1.0 - fTemp1641) + self.fRec757[1] * fTemp1641;
+			self.fRec757[0] = (if ((fTemp1642).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1642} else {0.0});
+			let mut fTemp1643: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec755[0]));
+			let mut iTemp1644: i32 = ((fTemp1643 > fSlow394) as i32) + ((fTemp1643 > fSlow395) as i32);
+			let mut fTemp1645: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec757[0]));
+			let mut iTemp1646: i32 = ((fTemp1645 > fSlow394) as i32) + ((fTemp1645 > fSlow395) as i32);
+			let mut fTemp1647: F64 = F64::min(-(fSlow390 * F64::max(0.0, (if (iTemp1644 == 0) as i32 != 0 {0.0} else {(if (iTemp1644 == 1) as i32 != 0 {fSlow396 * MasterMe_faustpower2_f(fSlow397 + fTemp1643)} else {fTemp1643 - fSlow391})}))), -(fSlow390 * F64::max(0.0, (if (iTemp1646 == 0) as i32 != 0 {0.0} else {(if (iTemp1646 == 1) as i32 != 0 {fSlow396 * MasterMe_faustpower2_f(fSlow397 + fTemp1645)} else {fTemp1645 - fSlow391})}))));
+			self.fVbargraph22 = (fTemp1647) as FaustFloat;
+			let mut fTemp1648: F64 = F64::powf(1e+01, 0.05 * fTemp1647);
+			let mut fTemp1649: F64 = fTemp1632 * fTemp1648;
+			self.fRec758[0] = (if ((fTemp1649).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1649} else {0.0});
+			let mut fTemp1650: F64 = fTemp1638 * fTemp1648;
+			self.fRec759[0] = (if ((fTemp1650).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1650} else {0.0});
+			self.fVec107[0] = fSlow398;
+			let mut fTemp1651: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec107[1] - fSlow398) + self.fRec816[1]);
+			self.fRec816[0] = (if ((fTemp1651).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1651} else {0.0});
+			let mut fTemp1652: F64 = fSlow398 + self.fRec816[0];
+			self.fVec108[0] = fSlow399;
+			let mut fTemp1653: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec108[1] - fSlow399) + self.fRec817[1]);
+			self.fRec817[0] = (if ((fTemp1653).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1653} else {0.0});
+			let mut fTemp1654: F64 = fSlow399 + self.fRec817[0];
+			let mut fTemp1655: F64 = fSlow400 - self.fRec816[0];
+			let mut fTemp1656: F64 = fTemp1632 * fTemp1652 + self.fRec758[0] * fTemp1654 * fTemp1655;
+			let mut fTemp1657: F64 = F64::abs(fTemp1656);
+			let mut fTemp1658: F64 = (if (fTemp1657 > self.fRec760[1]) as i32 != 0 {0.0} else {fSlow401});
+			let mut fTemp1659: F64 = fTemp1657 * (1.0 - fTemp1658) + self.fRec760[1] * fTemp1658;
+			self.fRec760[0] = (if ((fTemp1659).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1659} else {0.0});
+			let mut fTemp1660: F64 = fTemp1638 * fTemp1652 + fTemp1654 * fTemp1655 * self.fRec759[0];
+			let mut fTemp1661: F64 = F64::abs(fTemp1660);
+			let mut fTemp1662: F64 = (if (fTemp1661 > self.fRec761[1]) as i32 != 0 {0.0} else {fSlow401});
+			let mut fTemp1663: F64 = fTemp1661 * (1.0 - fTemp1662) + self.fRec761[1] * fTemp1662;
+			self.fRec761[0] = (if ((fTemp1663).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1663} else {0.0});
+			self.fVec109[0] = fSlow402;
+			let mut fTemp1664: F64 = self.fConst19 * (F64::min(1.7976931348623157e+308, self.fVec109[1] - fSlow402) + self.fRec818[1]);
+			self.fRec818[0] = (if ((fTemp1664).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1664} else {0.0});
+			let mut fTemp1665: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec760[0]));
+			let mut iTemp1666: i32 = i32::wrapping_mul(2, (fTemp1665 > fSlow403) as i32);
+			let mut fTemp1667: F64 = fTemp1665 - fSlow403;
+			let mut fTemp1668: F64 = 2e+01 * F64::log10(F64::max(2.2250738585072014e-308, self.fRec761[0]));
+			let mut iTemp1669: i32 = i32::wrapping_mul(2, (fTemp1668 > fSlow403) as i32);
+			let mut fTemp1670: F64 = fTemp1668 - fSlow403;
+			let mut fTemp1671: F64 = F64::min(-(F64::max(0.0, (if (iTemp1666 == 0) as i32 != 0 {0.0} else {(if (iTemp1666 == 1) as i32 != 0 {2251799813685248.0 * MasterMe_faustpower2_f(fTemp1667)} else {fTemp1667})}))), -(F64::max(0.0, (if (iTemp1669 == 0) as i32 != 0 {0.0} else {(if (iTemp1669 == 1) as i32 != 0 {2251799813685248.0 * MasterMe_faustpower2_f(fTemp1670)} else {fTemp1670})}))));
+			self.fVbargraph23 = (fTemp1671) as FaustFloat;
+			let mut fTemp1672: F64 = fSlow402 + self.fRec818[0] + F64::powf(1e+01, 0.05 * fTemp1671) * (fSlow404 - self.fRec818[0]);
+			let mut fTemp1673: F64 = fTemp1656 * fTemp1672;
+			self.fRec762[0] = (if ((fTemp1673).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1673} else {0.0});
+			let mut fTemp1674: F64 = fTemp1660 * fTemp1672;
+			self.fRec763[0] = (if ((fTemp1674).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1674} else {0.0});
 			*output0 = (self.fRec762[0]) as FaustFloat;
-			self.fVec109[0] = self.fConst8 * self.fRec762[1] - self.fConst6 * self.fRec817[1];
-			let mut fTemp1643: F64 = self.fConst4 * (self.fVec109[1] - self.fConst9 * self.fRec817[1] + self.fConst5 * self.fRec762[1] + self.fConst10 * self.fRec762[0]);
-			self.fRec817[0] = (if ((fTemp1643).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1643} else {0.0});
-			self.fVec110[0] = 0.5003270373223665 * self.fRec817[1] - self.fConst15 * self.fRec816[1];
-			let mut fTemp1644: F64 = self.fConst14 * (self.fVec110[1] - self.fConst16 * self.fRec816[1] - 1.000654074644733 * self.fRec817[1] + 0.5003270373223665 * self.fRec817[0]);
-			self.fRec816[0] = (if ((fTemp1644).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1644} else {0.0});
-			let mut fTemp1645: F64 = MasterMe_faustpower2_f(self.fRec816[0]);
-			self.fVec111[0] = fTemp1645;
-			let mut fTemp1646: F64 = fTemp1645 + self.fVec111[1];
-			self.fVec112[0] = fTemp1646;
-			let mut fTemp1647: F64 = fTemp1646 + self.fVec112[2];
-			self.fVec113[0] = fTemp1647;
-			let mut fTemp1648: F64 = fTemp1647 + self.fVec113[4];
-			self.fVec114[0] = fTemp1648;
-			let mut fTemp1649: F64 = fTemp1648 + self.fVec114[8];
-			self.fVec115[(self.IOTA0 & 31) as usize] = fTemp1649;
-			let mut fTemp1650: F64 = fTemp1649 + self.fVec115[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
-			self.fVec116[(self.IOTA0 & 63) as usize] = fTemp1650;
-			let mut fTemp1651: F64 = fTemp1650 + self.fVec116[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
-			self.fVec117[(self.IOTA0 & 127) as usize] = fTemp1651;
-			let mut fTemp1652: F64 = fTemp1651 + self.fVec117[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
-			self.fVec118[(self.IOTA0 & 255) as usize] = fTemp1652;
-			let mut fTemp1653: F64 = fTemp1652 + self.fVec118[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
-			self.fVec119[(self.IOTA0 & 511) as usize] = fTemp1653;
-			let mut fTemp1654: F64 = fTemp1653 + self.fVec119[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
-			self.fVec120[(self.IOTA0 & 1023) as usize] = fTemp1654;
-			let mut fTemp1655: F64 = fTemp1654 + self.fVec120[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
-			self.fVec121[(self.IOTA0 & 2047) as usize] = fTemp1655;
-			let mut fTemp1656: F64 = fTemp1655 + self.fVec121[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
-			self.fVec122[(self.IOTA0 & 4095) as usize] = fTemp1656;
-			let mut fTemp1657: F64 = fTemp1656 + self.fVec122[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
-			self.fVec123[(self.IOTA0 & 8191) as usize] = fTemp1657;
-			let mut fTemp1658: F64 = fTemp1657 + self.fVec123[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
-			self.fVec124[(self.IOTA0 & 16383) as usize] = fTemp1658;
-			let mut fTemp1659: F64 = fTemp1658 + self.fVec124[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
-			self.fVec125[(self.IOTA0 & 32767) as usize] = fTemp1659;
-			let mut fTemp1660: F64 = fTemp1659 + self.fVec125[((i32::wrapping_sub(self.IOTA0, 16384)) & 32767) as usize];
-			self.fVec126[(self.IOTA0 & 65535) as usize] = fTemp1660;
-			let mut fTemp1661: F64 = fTemp1660 + self.fVec126[((i32::wrapping_sub(self.IOTA0, 32768)) & 65535) as usize];
-			self.fVec127[(self.IOTA0 & 131071) as usize] = fTemp1661;
-			self.fVec128[(self.IOTA0 & 131071) as usize] = fTemp1661 + self.fVec127[((i32::wrapping_sub(self.IOTA0, 65536)) & 131071) as usize];
-			self.fVec129[0] = self.fConst8 * self.fRec763[1] - self.fConst6 * self.fRec819[1];
-			let mut fTemp1662: F64 = self.fConst4 * (self.fVec129[1] - self.fConst9 * self.fRec819[1] + self.fConst5 * self.fRec763[1] + self.fConst10 * self.fRec763[0]);
-			self.fRec819[0] = (if ((fTemp1662).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1662} else {0.0});
-			self.fVec130[0] = 0.5003270373223665 * self.fRec819[1] - self.fConst15 * self.fRec818[1];
-			let mut fTemp1663: F64 = self.fConst14 * (self.fVec130[1] - self.fConst16 * self.fRec818[1] - 1.000654074644733 * self.fRec819[1] + 0.5003270373223665 * self.fRec819[0]);
-			self.fRec818[0] = (if ((fTemp1663).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1663} else {0.0});
-			let mut fTemp1664: F64 = MasterMe_faustpower2_f(self.fRec818[0]);
-			self.fVec131[0] = fTemp1664;
-			let mut fTemp1665: F64 = fTemp1664 + self.fVec131[1];
-			self.fVec132[0] = fTemp1665;
-			let mut fTemp1666: F64 = fTemp1665 + self.fVec132[2];
-			self.fVec133[0] = fTemp1666;
-			let mut fTemp1667: F64 = fTemp1666 + self.fVec133[4];
-			self.fVec134[0] = fTemp1667;
-			let mut fTemp1668: F64 = fTemp1667 + self.fVec134[8];
-			self.fVec135[(self.IOTA0 & 31) as usize] = fTemp1668;
-			let mut fTemp1669: F64 = fTemp1668 + self.fVec135[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
-			self.fVec136[(self.IOTA0 & 63) as usize] = fTemp1669;
-			let mut fTemp1670: F64 = fTemp1669 + self.fVec136[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
-			self.fVec137[(self.IOTA0 & 127) as usize] = fTemp1670;
-			let mut fTemp1671: F64 = fTemp1670 + self.fVec137[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
-			self.fVec138[(self.IOTA0 & 255) as usize] = fTemp1671;
-			let mut fTemp1672: F64 = fTemp1671 + self.fVec138[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
-			self.fVec139[(self.IOTA0 & 511) as usize] = fTemp1672;
-			let mut fTemp1673: F64 = fTemp1672 + self.fVec139[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
-			self.fVec140[(self.IOTA0 & 1023) as usize] = fTemp1673;
-			let mut fTemp1674: F64 = fTemp1673 + self.fVec140[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
-			self.fVec141[(self.IOTA0 & 2047) as usize] = fTemp1674;
-			let mut fTemp1675: F64 = fTemp1674 + self.fVec141[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
-			self.fVec142[(self.IOTA0 & 4095) as usize] = fTemp1675;
-			let mut fTemp1676: F64 = fTemp1675 + self.fVec142[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
-			self.fVec143[(self.IOTA0 & 8191) as usize] = fTemp1676;
-			let mut fTemp1677: F64 = fTemp1676 + self.fVec143[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
-			self.fVec144[(self.IOTA0 & 16383) as usize] = fTemp1677;
-			let mut fTemp1678: F64 = fTemp1677 + self.fVec144[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
-			self.fVec145[(self.IOTA0 & 32767) as usize] = fTemp1678;
-			let mut fTemp1679: F64 = fTemp1678 + self.fVec145[((i32::wrapping_sub(self.IOTA0, 16384)) & 32767) as usize];
-			self.fVec146[(self.IOTA0 & 65535) as usize] = fTemp1679;
-			let mut fTemp1680: F64 = fTemp1679 + self.fVec146[((i32::wrapping_sub(self.IOTA0, 32768)) & 65535) as usize];
-			self.fVec147[(self.IOTA0 & 131071) as usize] = fTemp1680;
-			self.fVec148[(self.IOTA0 & 131071) as usize] = fTemp1680 + self.fVec147[((i32::wrapping_sub(self.IOTA0, 65536)) & 131071) as usize];
-			self.fVbargraph2 = (-0.691 + 4.342944819 * F64::log(F64::max(1e-12, self.fConst29 * ((if self.iConst30 != 0 {self.fVec128[((i32::wrapping_sub(self.IOTA0, self.iConst63)) & 131071) as usize]} else {0.0}) + (if self.iConst62 != 0 {self.fVec127[((i32::wrapping_sub(self.IOTA0, self.iConst61)) & 131071) as usize]} else {0.0}) + (if self.iConst60 != 0 {self.fVec126[((i32::wrapping_sub(self.IOTA0, self.iConst59)) & 65535) as usize]} else {0.0}) + (if self.iConst58 != 0 {self.fVec125[((i32::wrapping_sub(self.IOTA0, self.iConst57)) & 32767) as usize]} else {0.0}) + (if self.iConst56 != 0 {self.fVec124[((i32::wrapping_sub(self.IOTA0, self.iConst55)) & 16383) as usize]} else {0.0}) + (if self.iConst54 != 0 {self.fVec123[((i32::wrapping_sub(self.IOTA0, self.iConst53)) & 8191) as usize]} else {0.0}) + (if self.iConst52 != 0 {self.fVec122[((i32::wrapping_sub(self.IOTA0, self.iConst51)) & 4095) as usize]} else {0.0}) + (if self.iConst50 != 0 {self.fVec121[((i32::wrapping_sub(self.IOTA0, self.iConst49)) & 2047) as usize]} else {0.0}) + (if self.iConst48 != 0 {self.fVec120[((i32::wrapping_sub(self.IOTA0, self.iConst47)) & 1023) as usize]} else {0.0}) + (if self.iConst46 != 0 {self.fVec119[((i32::wrapping_sub(self.IOTA0, self.iConst45)) & 511) as usize]} else {0.0}) + (if self.iConst44 != 0 {self.fVec118[((i32::wrapping_sub(self.IOTA0, self.iConst43)) & 255) as usize]} else {0.0}) + (if self.iConst42 != 0 {self.fVec117[((i32::wrapping_sub(self.IOTA0, self.iConst41)) & 127) as usize]} else {0.0}) + (if self.iConst40 != 0 {self.fVec116[((i32::wrapping_sub(self.IOTA0, self.iConst39)) & 63) as usize]} else {0.0}) + (if self.iConst38 != 0 {self.fVec115[((i32::wrapping_sub(self.IOTA0, self.iConst37)) & 31) as usize]} else {0.0}) + (if self.iConst36 != 0 {self.fVec114[self.iConst35 as usize]} else {0.0}) + (if self.iConst34 != 0 {self.fVec113[self.iConst33 as usize]} else {0.0}) + (if self.iConst31 != 0 {fTemp1645} else {0.0}) + (if self.iConst32 != 0 {self.fVec112[self.iConst31 as usize]} else {0.0}) + (if self.iConst30 != 0 {self.fVec148[((i32::wrapping_sub(self.IOTA0, self.iConst63)) & 131071) as usize]} else {0.0}) + (if self.iConst62 != 0 {self.fVec147[((i32::wrapping_sub(self.IOTA0, self.iConst61)) & 131071) as usize]} else {0.0}) + (if self.iConst60 != 0 {self.fVec146[((i32::wrapping_sub(self.IOTA0, self.iConst59)) & 65535) as usize]} else {0.0}) + (if self.iConst58 != 0 {self.fVec145[((i32::wrapping_sub(self.IOTA0, self.iConst57)) & 32767) as usize]} else {0.0}) + (if self.iConst56 != 0 {self.fVec144[((i32::wrapping_sub(self.IOTA0, self.iConst55)) & 16383) as usize]} else {0.0}) + (if self.iConst54 != 0 {self.fVec143[((i32::wrapping_sub(self.IOTA0, self.iConst53)) & 8191) as usize]} else {0.0}) + (if self.iConst52 != 0 {self.fVec142[((i32::wrapping_sub(self.IOTA0, self.iConst51)) & 4095) as usize]} else {0.0}) + (if self.iConst50 != 0 {self.fVec141[((i32::wrapping_sub(self.IOTA0, self.iConst49)) & 2047) as usize]} else {0.0}) + (if self.iConst48 != 0 {self.fVec140[((i32::wrapping_sub(self.IOTA0, self.iConst47)) & 1023) as usize]} else {0.0}) + (if self.iConst46 != 0 {self.fVec139[((i32::wrapping_sub(self.IOTA0, self.iConst45)) & 511) as usize]} else {0.0}) + (if self.iConst44 != 0 {self.fVec138[((i32::wrapping_sub(self.IOTA0, self.iConst43)) & 255) as usize]} else {0.0}) + (if self.iConst42 != 0 {self.fVec137[((i32::wrapping_sub(self.IOTA0, self.iConst41)) & 127) as usize]} else {0.0}) + (if self.iConst40 != 0 {self.fVec136[((i32::wrapping_sub(self.IOTA0, self.iConst39)) & 63) as usize]} else {0.0}) + (if self.iConst38 != 0 {self.fVec135[((i32::wrapping_sub(self.IOTA0, self.iConst37)) & 31) as usize]} else {0.0}) + (if self.iConst36 != 0 {self.fVec134[self.iConst35 as usize]} else {0.0}) + (if self.iConst34 != 0 {self.fVec133[self.iConst33 as usize]} else {0.0}) + (if self.iConst31 != 0 {fTemp1664} else {0.0}) + (if self.iConst32 != 0 {self.fVec132[self.iConst31 as usize]} else {0.0}))), std::f64::consts::E)) as FaustFloat;
+			self.fVec110[0] = self.fConst8 * self.fRec762[1] - self.fConst6 * self.fRec820[1];
+			let mut fTemp1675: F64 = self.fConst4 * (self.fVec110[1] - self.fConst9 * self.fRec820[1] + self.fConst5 * self.fRec762[1] + self.fConst10 * self.fRec762[0]);
+			self.fRec820[0] = (if ((fTemp1675).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1675} else {0.0});
+			self.fVec111[0] = 0.5003270373223665 * self.fRec820[1] - self.fConst15 * self.fRec819[1];
+			let mut fTemp1676: F64 = self.fConst14 * (self.fVec111[1] - self.fConst16 * self.fRec819[1] - 1.000654074644733 * self.fRec820[1] + 0.5003270373223665 * self.fRec820[0]);
+			self.fRec819[0] = (if ((fTemp1676).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1676} else {0.0});
+			let mut fTemp1677: F64 = MasterMe_faustpower2_f(self.fRec819[0]);
+			self.fVec112[0] = fTemp1677;
+			let mut fTemp1678: F64 = fTemp1677 + self.fVec112[1];
+			self.fVec113[0] = fTemp1678;
+			let mut fTemp1679: F64 = fTemp1678 + self.fVec113[2];
+			self.fVec114[0] = fTemp1679;
+			let mut fTemp1680: F64 = fTemp1679 + self.fVec114[4];
+			self.fVec115[0] = fTemp1680;
+			let mut fTemp1681: F64 = fTemp1680 + self.fVec115[8];
+			self.fVec116[(self.IOTA0 & 31) as usize] = fTemp1681;
+			let mut fTemp1682: F64 = fTemp1681 + self.fVec116[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
+			self.fVec117[(self.IOTA0 & 63) as usize] = fTemp1682;
+			let mut fTemp1683: F64 = fTemp1682 + self.fVec117[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
+			self.fVec118[(self.IOTA0 & 127) as usize] = fTemp1683;
+			let mut fTemp1684: F64 = fTemp1683 + self.fVec118[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
+			self.fVec119[(self.IOTA0 & 255) as usize] = fTemp1684;
+			let mut fTemp1685: F64 = fTemp1684 + self.fVec119[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
+			self.fVec120[(self.IOTA0 & 511) as usize] = fTemp1685;
+			let mut fTemp1686: F64 = fTemp1685 + self.fVec120[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
+			self.fVec121[(self.IOTA0 & 1023) as usize] = fTemp1686;
+			let mut fTemp1687: F64 = fTemp1686 + self.fVec121[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
+			self.fVec122[(self.IOTA0 & 2047) as usize] = fTemp1687;
+			let mut fTemp1688: F64 = fTemp1687 + self.fVec122[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
+			self.fVec123[(self.IOTA0 & 4095) as usize] = fTemp1688;
+			let mut fTemp1689: F64 = fTemp1688 + self.fVec123[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
+			self.fVec124[(self.IOTA0 & 8191) as usize] = fTemp1689;
+			let mut fTemp1690: F64 = fTemp1689 + self.fVec124[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
+			self.fVec125[(self.IOTA0 & 16383) as usize] = fTemp1690;
+			let mut fTemp1691: F64 = fTemp1690 + self.fVec125[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
+			self.fVec126[(self.IOTA0 & 32767) as usize] = fTemp1691;
+			let mut fTemp1692: F64 = fTemp1691 + self.fVec126[((i32::wrapping_sub(self.IOTA0, 16384)) & 32767) as usize];
+			self.fVec127[(self.IOTA0 & 65535) as usize] = fTemp1692;
+			let mut fTemp1693: F64 = fTemp1692 + self.fVec127[((i32::wrapping_sub(self.IOTA0, 32768)) & 65535) as usize];
+			self.fVec128[(self.IOTA0 & 131071) as usize] = fTemp1693;
+			self.fVec129[(self.IOTA0 & 131071) as usize] = fTemp1693 + self.fVec128[((i32::wrapping_sub(self.IOTA0, 65536)) & 131071) as usize];
+			self.fVec130[0] = self.fConst8 * self.fRec763[1] - self.fConst6 * self.fRec822[1];
+			let mut fTemp1694: F64 = self.fConst4 * (self.fVec130[1] - self.fConst9 * self.fRec822[1] + self.fConst5 * self.fRec763[1] + self.fConst10 * self.fRec763[0]);
+			self.fRec822[0] = (if ((fTemp1694).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1694} else {0.0});
+			self.fVec131[0] = 0.5003270373223665 * self.fRec822[1] - self.fConst15 * self.fRec821[1];
+			let mut fTemp1695: F64 = self.fConst14 * (self.fVec131[1] - self.fConst16 * self.fRec821[1] - 1.000654074644733 * self.fRec822[1] + 0.5003270373223665 * self.fRec822[0]);
+			self.fRec821[0] = (if ((fTemp1695).to_bits().cast_signed()) & 9218868437227405312 != 0 {fTemp1695} else {0.0});
+			let mut fTemp1696: F64 = MasterMe_faustpower2_f(self.fRec821[0]);
+			self.fVec132[0] = fTemp1696;
+			let mut fTemp1697: F64 = fTemp1696 + self.fVec132[1];
+			self.fVec133[0] = fTemp1697;
+			let mut fTemp1698: F64 = fTemp1697 + self.fVec133[2];
+			self.fVec134[0] = fTemp1698;
+			let mut fTemp1699: F64 = fTemp1698 + self.fVec134[4];
+			self.fVec135[0] = fTemp1699;
+			let mut fTemp1700: F64 = fTemp1699 + self.fVec135[8];
+			self.fVec136[(self.IOTA0 & 31) as usize] = fTemp1700;
+			let mut fTemp1701: F64 = fTemp1700 + self.fVec136[((i32::wrapping_sub(self.IOTA0, 16)) & 31) as usize];
+			self.fVec137[(self.IOTA0 & 63) as usize] = fTemp1701;
+			let mut fTemp1702: F64 = fTemp1701 + self.fVec137[((i32::wrapping_sub(self.IOTA0, 32)) & 63) as usize];
+			self.fVec138[(self.IOTA0 & 127) as usize] = fTemp1702;
+			let mut fTemp1703: F64 = fTemp1702 + self.fVec138[((i32::wrapping_sub(self.IOTA0, 64)) & 127) as usize];
+			self.fVec139[(self.IOTA0 & 255) as usize] = fTemp1703;
+			let mut fTemp1704: F64 = fTemp1703 + self.fVec139[((i32::wrapping_sub(self.IOTA0, 128)) & 255) as usize];
+			self.fVec140[(self.IOTA0 & 511) as usize] = fTemp1704;
+			let mut fTemp1705: F64 = fTemp1704 + self.fVec140[((i32::wrapping_sub(self.IOTA0, 256)) & 511) as usize];
+			self.fVec141[(self.IOTA0 & 1023) as usize] = fTemp1705;
+			let mut fTemp1706: F64 = fTemp1705 + self.fVec141[((i32::wrapping_sub(self.IOTA0, 512)) & 1023) as usize];
+			self.fVec142[(self.IOTA0 & 2047) as usize] = fTemp1706;
+			let mut fTemp1707: F64 = fTemp1706 + self.fVec142[((i32::wrapping_sub(self.IOTA0, 1024)) & 2047) as usize];
+			self.fVec143[(self.IOTA0 & 4095) as usize] = fTemp1707;
+			let mut fTemp1708: F64 = fTemp1707 + self.fVec143[((i32::wrapping_sub(self.IOTA0, 2048)) & 4095) as usize];
+			self.fVec144[(self.IOTA0 & 8191) as usize] = fTemp1708;
+			let mut fTemp1709: F64 = fTemp1708 + self.fVec144[((i32::wrapping_sub(self.IOTA0, 4096)) & 8191) as usize];
+			self.fVec145[(self.IOTA0 & 16383) as usize] = fTemp1709;
+			let mut fTemp1710: F64 = fTemp1709 + self.fVec145[((i32::wrapping_sub(self.IOTA0, 8192)) & 16383) as usize];
+			self.fVec146[(self.IOTA0 & 32767) as usize] = fTemp1710;
+			let mut fTemp1711: F64 = fTemp1710 + self.fVec146[((i32::wrapping_sub(self.IOTA0, 16384)) & 32767) as usize];
+			self.fVec147[(self.IOTA0 & 65535) as usize] = fTemp1711;
+			let mut fTemp1712: F64 = fTemp1711 + self.fVec147[((i32::wrapping_sub(self.IOTA0, 32768)) & 65535) as usize];
+			self.fVec148[(self.IOTA0 & 131071) as usize] = fTemp1712;
+			self.fVec149[(self.IOTA0 & 131071) as usize] = fTemp1712 + self.fVec148[((i32::wrapping_sub(self.IOTA0, 65536)) & 131071) as usize];
+			self.fVbargraph24 = (-0.691 + 4.342944819 * F64::log(F64::max(1e-12, self.fConst24 * ((if self.iConst25 != 0 {self.fVec129[((i32::wrapping_sub(self.IOTA0, self.iConst58)) & 131071) as usize]} else {0.0}) + (if self.iConst57 != 0 {self.fVec128[((i32::wrapping_sub(self.IOTA0, self.iConst56)) & 131071) as usize]} else {0.0}) + (if self.iConst55 != 0 {self.fVec127[((i32::wrapping_sub(self.IOTA0, self.iConst54)) & 65535) as usize]} else {0.0}) + (if self.iConst53 != 0 {self.fVec126[((i32::wrapping_sub(self.IOTA0, self.iConst52)) & 32767) as usize]} else {0.0}) + (if self.iConst51 != 0 {self.fVec125[((i32::wrapping_sub(self.IOTA0, self.iConst50)) & 16383) as usize]} else {0.0}) + (if self.iConst49 != 0 {self.fVec124[((i32::wrapping_sub(self.IOTA0, self.iConst48)) & 8191) as usize]} else {0.0}) + (if self.iConst47 != 0 {self.fVec123[((i32::wrapping_sub(self.IOTA0, self.iConst46)) & 4095) as usize]} else {0.0}) + (if self.iConst45 != 0 {self.fVec122[((i32::wrapping_sub(self.IOTA0, self.iConst44)) & 2047) as usize]} else {0.0}) + (if self.iConst43 != 0 {self.fVec121[((i32::wrapping_sub(self.IOTA0, self.iConst42)) & 1023) as usize]} else {0.0}) + (if self.iConst41 != 0 {self.fVec120[((i32::wrapping_sub(self.IOTA0, self.iConst40)) & 511) as usize]} else {0.0}) + (if self.iConst39 != 0 {self.fVec119[((i32::wrapping_sub(self.IOTA0, self.iConst38)) & 255) as usize]} else {0.0}) + (if self.iConst37 != 0 {self.fVec118[((i32::wrapping_sub(self.IOTA0, self.iConst36)) & 127) as usize]} else {0.0}) + (if self.iConst35 != 0 {self.fVec117[((i32::wrapping_sub(self.IOTA0, self.iConst34)) & 63) as usize]} else {0.0}) + (if self.iConst33 != 0 {self.fVec116[((i32::wrapping_sub(self.IOTA0, self.iConst32)) & 31) as usize]} else {0.0}) + (if self.iConst31 != 0 {self.fVec115[self.iConst30 as usize]} else {0.0}) + (if self.iConst29 != 0 {self.fVec114[self.iConst28 as usize]} else {0.0}) + (if self.iConst26 != 0 {fTemp1677} else {0.0}) + (if self.iConst27 != 0 {self.fVec113[self.iConst26 as usize]} else {0.0}) + (if self.iConst25 != 0 {self.fVec149[((i32::wrapping_sub(self.IOTA0, self.iConst58)) & 131071) as usize]} else {0.0}) + (if self.iConst57 != 0 {self.fVec148[((i32::wrapping_sub(self.IOTA0, self.iConst56)) & 131071) as usize]} else {0.0}) + (if self.iConst55 != 0 {self.fVec147[((i32::wrapping_sub(self.IOTA0, self.iConst54)) & 65535) as usize]} else {0.0}) + (if self.iConst53 != 0 {self.fVec146[((i32::wrapping_sub(self.IOTA0, self.iConst52)) & 32767) as usize]} else {0.0}) + (if self.iConst51 != 0 {self.fVec145[((i32::wrapping_sub(self.IOTA0, self.iConst50)) & 16383) as usize]} else {0.0}) + (if self.iConst49 != 0 {self.fVec144[((i32::wrapping_sub(self.IOTA0, self.iConst48)) & 8191) as usize]} else {0.0}) + (if self.iConst47 != 0 {self.fVec143[((i32::wrapping_sub(self.IOTA0, self.iConst46)) & 4095) as usize]} else {0.0}) + (if self.iConst45 != 0 {self.fVec142[((i32::wrapping_sub(self.IOTA0, self.iConst44)) & 2047) as usize]} else {0.0}) + (if self.iConst43 != 0 {self.fVec141[((i32::wrapping_sub(self.IOTA0, self.iConst42)) & 1023) as usize]} else {0.0}) + (if self.iConst41 != 0 {self.fVec140[((i32::wrapping_sub(self.IOTA0, self.iConst40)) & 511) as usize]} else {0.0}) + (if self.iConst39 != 0 {self.fVec139[((i32::wrapping_sub(self.IOTA0, self.iConst38)) & 255) as usize]} else {0.0}) + (if self.iConst37 != 0 {self.fVec138[((i32::wrapping_sub(self.IOTA0, self.iConst36)) & 127) as usize]} else {0.0}) + (if self.iConst35 != 0 {self.fVec137[((i32::wrapping_sub(self.IOTA0, self.iConst34)) & 63) as usize]} else {0.0}) + (if self.iConst33 != 0 {self.fVec136[((i32::wrapping_sub(self.IOTA0, self.iConst32)) & 31) as usize]} else {0.0}) + (if self.iConst31 != 0 {self.fVec135[self.iConst30 as usize]} else {0.0}) + (if self.iConst29 != 0 {self.fVec134[self.iConst28 as usize]} else {0.0}) + (if self.iConst26 != 0 {fTemp1696} else {0.0}) + (if self.iConst27 != 0 {self.fVec133[self.iConst26 as usize]} else {0.0}))), std::f64::consts::E)) as FaustFloat;
 			*output1 = (self.fRec763[0]) as FaustFloat;
 			self.fVec0[1] = self.fVec0[0];
 			self.fRec0[1] = self.fRec0[0];
@@ -7495,69 +7750,73 @@ impl MasterMe {
 			self.fRec789[1] = self.fRec789[0];
 			self.fRec790[1] = self.fRec790[0];
 			self.fRec791[1] = self.fRec791[0];
-			self.fVec51[1] = self.fVec51[0];
-			self.fRec792[1] = self.fRec792[0];
+			self.fRec766[1] = self.fRec766[0];
+			self.iVec51[1] = self.iVec51[0];
+			self.iRec792[1] = self.iRec792[0];
+			self.fRec765[1] = self.fRec765[0];
 			self.fRec794[1] = self.fRec794[0];
 			self.iVec52[1] = self.iVec52[0];
 			self.iRec795[1] = self.iRec795[0];
 			self.fRec793[1] = self.fRec793[0];
-			self.fRec796[1] = self.fRec796[0];
-			self.fRec766[1] = self.fRec766[0];
 			self.fVec53[1] = self.fVec53[0];
-			self.fRec797[1] = self.fRec797[0];
-			self.fRec765[1] = self.fRec765[0];
-			self.fRec800[1] = self.fRec800[0];
-			self.fRec799[1] = self.fRec799[0];
-			self.fRec798[1] = self.fRec798[0];
+			self.fRec796[1] = self.fRec796[0];
 			self.fVec54[1] = self.fVec54[0];
-			self.fRec803[1] = self.fRec803[0];
-			self.fRec804[1] = self.fRec804[0];
-			self.fRec805[1] = self.fRec805[0];
-			self.fRec801[1] = self.fRec801[0];
-			self.fRec802[1] = self.fRec802[0];
+			self.fRec797[1] = self.fRec797[0];
+			self.fRec799[1] = self.fRec799[0];
+			self.fRec800[1] = self.fRec800[0];
 			self.fVec55[1] = self.fVec55[0];
-			self.fRec806[1] = self.fRec806[0];
+			self.fRec801[1] = self.fRec801[0];
+			self.fRec798[1] = self.fRec798[0];
+			self.fRec804[1] = self.fRec804[0];
+			self.fRec803[1] = self.fRec803[0];
+			self.fRec802[1] = self.fRec802[0];
 			self.fVec56[1] = self.fVec56[0];
-			self.fVec57[2] = self.fVec57[1];
+			self.fRec807[1] = self.fRec807[0];
+			self.fRec808[1] = self.fRec808[0];
+			self.fRec809[1] = self.fRec809[0];
+			self.fRec805[1] = self.fRec805[0];
+			self.fRec806[1] = self.fRec806[0];
 			self.fVec57[1] = self.fVec57[0];
+			self.fVec58[2] = self.fVec58[1];
+			self.fVec58[1] = self.fVec58[0];
 			for j4 in (1..=4).rev() {
-				self.fVec58[j4 as usize] = self.fVec58[(i32::wrapping_sub(j4, 1)) as usize];
+				self.fVec59[j4 as usize] = self.fVec59[(i32::wrapping_sub(j4, 1)) as usize];
 			}
 			for j5 in (1..=8).rev() {
-				self.fVec59[j5 as usize] = self.fVec59[(i32::wrapping_sub(j5, 1)) as usize];
+				self.fVec60[j5 as usize] = self.fVec60[(i32::wrapping_sub(j5, 1)) as usize];
 			}
 			self.fRec764[1] = self.fRec764[0];
-			self.fVec69[1] = self.fVec69[0];
-			self.fVec70[2] = self.fVec70[1];
 			self.fVec70[1] = self.fVec70[0];
+			self.fVec71[2] = self.fVec71[1];
+			self.fVec71[1] = self.fVec71[0];
 			for j6 in (1..=4).rev() {
-				self.fVec71[j6 as usize] = self.fVec71[(i32::wrapping_sub(j6, 1)) as usize];
+				self.fVec72[j6 as usize] = self.fVec72[(i32::wrapping_sub(j6, 1)) as usize];
 			}
 			for j7 in (1..=8).rev() {
-				self.fVec72[j7 as usize] = self.fVec72[(i32::wrapping_sub(j7, 1)) as usize];
+				self.fVec73[j7 as usize] = self.fVec73[(i32::wrapping_sub(j7, 1)) as usize];
 			}
-			self.fVec84[1] = self.fVec84[0];
-			self.fVec85[2] = self.fVec85[1];
 			self.fVec85[1] = self.fVec85[0];
+			self.fVec86[2] = self.fVec86[1];
+			self.fVec86[1] = self.fVec86[0];
 			for j8 in (1..=4).rev() {
-				self.fVec86[j8 as usize] = self.fVec86[(i32::wrapping_sub(j8, 1)) as usize];
+				self.fVec87[j8 as usize] = self.fVec87[(i32::wrapping_sub(j8, 1)) as usize];
 			}
 			for j9 in (1..=8).rev() {
-				self.fVec87[j9 as usize] = self.fVec87[(i32::wrapping_sub(j9, 1)) as usize];
+				self.fVec88[j9 as usize] = self.fVec88[(i32::wrapping_sub(j9, 1)) as usize];
 			}
-			self.fVec99[1] = self.fVec99[0];
+			self.fVec100[1] = self.fVec100[0];
 			self.fRec4[1] = self.fRec4[0];
 			self.fRec5[1] = self.fRec5[0];
-			self.fVec100[1] = self.fVec100[0];
-			self.fRec807[1] = self.fRec807[0];
+			self.fVec101[1] = self.fVec101[0];
+			self.fRec810[1] = self.fRec810[0];
 			self.fRec7[1] = self.fRec7[0];
 			self.fRec9[1] = self.fRec9[0];
-			self.fVec101[1] = self.fVec101[0];
-			self.fRec808[1] = self.fRec808[0];
 			self.fVec102[1] = self.fVec102[0];
-			self.fRec809[1] = self.fRec809[0];
+			self.fRec811[1] = self.fRec811[0];
 			self.fVec103[1] = self.fVec103[0];
-			self.fRec810[1] = self.fRec810[0];
+			self.fRec812[1] = self.fRec812[0];
+			self.fVec104[1] = self.fVec104[0];
+			self.fRec813[1] = self.fRec813[0];
 			self.fRec12[2] = self.fRec12[1];
 			self.fRec12[1] = self.fRec12[0];
 			self.fRec13[2] = self.fRec13[1];
@@ -8022,51 +8281,51 @@ impl MasterMe {
 			self.fRec748[1] = self.fRec748[0];
 			self.fRec751[1] = self.fRec751[0];
 			self.fRec753[1] = self.fRec753[0];
-			self.fVec104[1] = self.fVec104[0];
-			self.fRec811[1] = self.fRec811[0];
 			self.fVec105[1] = self.fVec105[0];
-			self.fRec812[1] = self.fRec812[0];
+			self.fRec814[1] = self.fRec814[0];
+			self.fVec106[1] = self.fVec106[0];
+			self.fRec815[1] = self.fRec815[0];
 			self.fRec755[1] = self.fRec755[0];
 			self.fRec757[1] = self.fRec757[0];
 			self.fRec758[1] = self.fRec758[0];
 			self.fRec759[1] = self.fRec759[0];
-			self.fVec106[1] = self.fVec106[0];
-			self.fRec813[1] = self.fRec813[0];
 			self.fVec107[1] = self.fVec107[0];
-			self.fRec814[1] = self.fRec814[0];
+			self.fRec816[1] = self.fRec816[0];
+			self.fVec108[1] = self.fVec108[0];
+			self.fRec817[1] = self.fRec817[0];
 			self.fRec760[1] = self.fRec760[0];
 			self.fRec761[1] = self.fRec761[0];
-			self.fVec108[1] = self.fVec108[0];
-			self.fRec815[1] = self.fRec815[0];
+			self.fVec109[1] = self.fVec109[0];
+			self.fRec818[1] = self.fRec818[0];
 			self.fRec762[2] = self.fRec762[1];
 			self.fRec762[1] = self.fRec762[0];
 			self.fRec763[2] = self.fRec763[1];
 			self.fRec763[1] = self.fRec763[0];
-			self.fVec109[1] = self.fVec109[0];
-			self.fRec817[1] = self.fRec817[0];
 			self.fVec110[1] = self.fVec110[0];
-			self.fRec816[1] = self.fRec816[0];
+			self.fRec820[1] = self.fRec820[0];
 			self.fVec111[1] = self.fVec111[0];
-			self.fVec112[2] = self.fVec112[1];
+			self.fRec819[1] = self.fRec819[0];
 			self.fVec112[1] = self.fVec112[0];
+			self.fVec113[2] = self.fVec113[1];
+			self.fVec113[1] = self.fVec113[0];
 			for j10 in (1..=4).rev() {
-				self.fVec113[j10 as usize] = self.fVec113[(i32::wrapping_sub(j10, 1)) as usize];
+				self.fVec114[j10 as usize] = self.fVec114[(i32::wrapping_sub(j10, 1)) as usize];
 			}
 			for j11 in (1..=8).rev() {
-				self.fVec114[j11 as usize] = self.fVec114[(i32::wrapping_sub(j11, 1)) as usize];
+				self.fVec115[j11 as usize] = self.fVec115[(i32::wrapping_sub(j11, 1)) as usize];
 			}
-			self.fVec129[1] = self.fVec129[0];
-			self.fRec819[1] = self.fRec819[0];
 			self.fVec130[1] = self.fVec130[0];
-			self.fRec818[1] = self.fRec818[0];
+			self.fRec822[1] = self.fRec822[0];
 			self.fVec131[1] = self.fVec131[0];
-			self.fVec132[2] = self.fVec132[1];
+			self.fRec821[1] = self.fRec821[0];
 			self.fVec132[1] = self.fVec132[0];
+			self.fVec133[2] = self.fVec133[1];
+			self.fVec133[1] = self.fVec133[0];
 			for j12 in (1..=4).rev() {
-				self.fVec133[j12 as usize] = self.fVec133[(i32::wrapping_sub(j12, 1)) as usize];
+				self.fVec134[j12 as usize] = self.fVec134[(i32::wrapping_sub(j12, 1)) as usize];
 			}
 			for j13 in (1..=8).rev() {
-				self.fVec134[j13 as usize] = self.fVec134[(i32::wrapping_sub(j13, 1)) as usize];
+				self.fVec135[j13 as usize] = self.fVec135[(i32::wrapping_sub(j13, 1)) as usize];
 			}
 		}
 		

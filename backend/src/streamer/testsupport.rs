@@ -17,8 +17,8 @@ use crate::broadcast::overlay::Cue;
 use crate::stations::models::QueueItemKind;
 use crate::streamer::overlays::OverlayDeck;
 use crate::streamer::pipeline::{
-    Gain, LoudnessConfig, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack,
-    RollingPlan, StationPlaybackConfig, TrackKey, TrackMetadata,
+    LoudnessConfig, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineSnapshot, PipelineState, PipelineTrack, RollingPlan,
+    StationPlaybackConfig, TrackKey, TrackMetadata,
 };
 use crate::streamer::SongInfo;
 use async_trait::async_trait;
@@ -88,7 +88,7 @@ pub(crate) fn track(path: &Path, position: i32) -> PipelineTrack {
         cross_start_next: Duration::ZERO,
         analyzed: false,
         kind: QueueItemKind::Song,
-        gain: Gain::NONE,
+        gain: 1.0,
         wait: Duration::ZERO,
         keep: true,
     }
@@ -216,7 +216,7 @@ pub(crate) struct RecordingPipeline {
     /// Rolling plans as submitted, so tests can assert what branch a roll
     /// actually (re-)stages instead of only that a roll happened.
     rolls: Mutex<Vec<RollingPlan>>,
-    gains: Mutex<Vec<(TrackKey, Gain)>>,
+    gains: Mutex<Vec<(TrackKey, f64)>>,
     fail: Mutex<HashSet<Call>>,
     fail_once: Mutex<HashSet<Call>>,
     /// Zero-based attempt indices that must fail for a call, removed after they
@@ -335,7 +335,7 @@ impl RecordingPipeline {
     }
 
     /// Every gain change submitted so far, in submission order.
-    pub(crate) fn gains(&self) -> Vec<(TrackKey, Gain)> {
+    pub(crate) fn gains(&self) -> Vec<(TrackKey, f64)> {
         self.gains.lock().clone()
     }
     /// Asserts that `call` was invoked exactly `expected` times.
@@ -460,7 +460,7 @@ impl crate::streamer::pipeline::PlaybackPipeline for RecordingPipeline {
         self.record(Call::ApplyOutput)
     }
 
-    async fn set_gains(&self, gains: Vec<(TrackKey, Gain)>) -> Result<(), PipelineError> {
+    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError> {
         self.record(Call::SetGains)?;
         self.gains.lock().extend(gains);
         Ok(())

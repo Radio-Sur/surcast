@@ -56,8 +56,8 @@ impl Api {
 async fn settings_are_kept_as_differences_from_a_preset(pool: PgPool) {
     let api = Api::new(pool).await;
     let default = json!({
-        "enabled": false, "preset": "music_general", "settings": {}, "scope": "unmeasured", "target": -16.0,
-        "state": "off", "error": null, "is_heard": false, "levels": null
+        "enabled": false, "preset": "music_general", "settings": {}, "target": -16.0,
+        "state": "off", "error": null, "levels": null, "meters": null
     });
     assert_eq!(api.get().await, default);
 
@@ -70,14 +70,12 @@ async fn settings_are_kept_as_differences_from_a_preset(pool: PgPool) {
         .find(|preset| preset["id"] == "youtube")
         .unwrap();
     let settings = json!({"leveler_speed": youtube["values"]["leveler_speed"], "mono": 1.0, "mscomp_low_attack": 12.3});
-    let saved = api
-        .save(json!({"enabled": true, "preset": "youtube", "settings": settings, "scope": "all"}))
-        .await;
+    let saved = api.save(json!({"enabled": true, "preset": "youtube", "settings": settings})).await;
     assert_eq!(saved["settings"], json!({"mono": 1.0, "mscomp_low_attack": 12.3}));
-    assert_eq!((&saved["enabled"], &saved["scope"]), (&json!(true), &json!("all")));
+    assert_eq!(saved["enabled"], true);
 
     // Everything that is left out stays, but another preset starts from its own values.
-    let saved = api.save(json!({"scope": "unmeasured", "preset": "youtube"})).await;
+    let saved = api.save(json!({"preset": "youtube"})).await;
     assert_eq!((&saved["preset"], &saved["settings"]["mono"]), (&json!("youtube"), &json!(1.0)));
     let saved = api.save(json!({"preset": "speech_general"})).await;
     assert_eq!((&saved["settings"], &saved["enabled"]), (&json!({}), &json!(true)));
@@ -124,7 +122,7 @@ async fn a_station_uses_either_master_me_or_stereo_tool(pool: PgPool) {
     );
 
     // Settings can be prepared without turning it on.
-    api.save(json!({"scope": "all"})).await;
+    api.save(json!({"preset": "ebu_r128"})).await;
     assert!(is_on(&stereo_tool).await);
     api.save(json!({"enabled": true})).await;
     assert!(!is_on(&stereo_tool).await);

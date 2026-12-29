@@ -80,6 +80,19 @@ export function logarithmicValues({ min, max, step }: MasterMeParameter) {
   return [...values, max];
 }
 
+/** The value of a slider that is nearest to a typed one. */
+export function nearestValue({ min, max, step }: MasterMeParameter, typed: number) {
+  const value = min + Math.round((typed - min) / step) * step;
+  // Without what binary fractions leave behind.
+  return Math.min(max, Math.max(min, Number(value.toFixed(3))));
+}
+
+/** The borders between the frequency ranges of the multiband compressor in Hz: equal ratios from the first to the last. */
+export function bandBorders(values: Record<string, number>, bands: number) {
+  const { mscomp_low_crossover: low, mscomp_high_crossover: high } = values;
+  return Array.from({ length: bands - 1 }, (_, index) => low * (high / low) ** (index / (bands - 2)));
+}
+
 /** Where the value is in the list, or the one nearest to it. */
 export function nearestIndex(values: number[], value: number) {
   const distance = (index: number) => Math.abs(values[index] - value);

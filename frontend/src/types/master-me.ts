@@ -1,12 +1,26 @@
-/** `unmeasured`: only what even loudness cannot take care of. */
-export type MasterMeScope = "all" | "unmeasured";
-
 export interface MasterMeSettings {
   enabled: boolean;
   preset: string;
   /** What differs from the preset, by the name of the parameter. Switches are 0 or 1. */
   settings: Record<string, number>;
-  scope: MasterMeScope;
+}
+
+/**
+ * What every step does to the sound. Reductions are gains in dB, so at most 0: the strongest one of the last second.
+ * Two values are left and right for peaks, and the middle and the sides for reductions.
+ */
+export interface MasterMeMeters {
+  /** dBFS. */
+  peak_in: [number, number];
+  peak_out: [number, number];
+  gate: number;
+  /** How much the leveler rests, in percent. */
+  leveler_brake: number;
+  kneecomp: [number, number];
+  /** From the lowest frequency range to the highest. */
+  mscomp: [number, number][];
+  limiter: number;
+  brickwall: number;
 }
 
 export interface StationMasterMe extends MasterMeSettings {
@@ -16,10 +30,10 @@ export interface StationMasterMe extends MasterMeSettings {
   state: "off" | "running" | "bypassed";
   /** `code: detail`. */
   error: string | null;
-  /** False while the scope leaves the song on air alone. */
-  is_heard: boolean;
   /** The last three seconds in LUFS, and what the leveler adds in dB. */
   levels: { input: number; output: number; gain: number } | null;
+  /** `null` while it is not running. */
+  meters: MasterMeMeters | null;
 }
 
 export interface MasterMeParameter {
