@@ -7,8 +7,8 @@ use sqlx::PgPool;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use super::driver::{PipelineDriver, PipelineOperation, PipelineOperationResult};
-use super::file_check::FileCheck;
+use super::driver::{PipelineDriver, PipelineOperation};
+use super::file_check::{FileCheck, Suspects};
 use super::overlays::Wanted;
 use super::pipeline::{
     LoudnessConfig, PairPlan, PipelineError, PipelineEvent, PipelineSnapshot, PipelineState, PipelineTrack, PlannedNext,
@@ -298,10 +298,6 @@ impl DecodeExclusions {
 
     fn contains(&self, track: &TrackKey) -> bool {
         self.tracks.contains(track)
-    }
-
-    fn is_empty(&self) -> bool {
-        self.tracks.is_empty()
     }
 }
 
@@ -721,13 +717,31 @@ impl StationController {
     /// Playback broke down or did not start: tries again after a while, for as
     /// long as it takes. The state is `Stopped`.
     fn schedule_retry(&mut self, error: String) {
+        self.schedule_retry_of(self.current_item(), error);
+    }
+
+    /// The same after a start failed.
+    fn retry_start(&mut self, error: &PipelineError) {
+        if matches!(error, PipelineError::Initialization(_)) {
+            // Without a pipeline that says nothing about the item.
+            self.schedule_retry_of(None, error.to_string());
+        } else {
+            self.schedule_retry(error.to_string());
+        }
+    }
+
+    fn current_item(&self) -> Option<uuid::Uuid> {
+        self.queue.current_song_info().map(|song| song.queue_item_id)
+    }
+
+    /// `item` is what may be the reason.
+    fn schedule_retry_of(&mut self, item: Option<uuid::Uuid>, error: String) {
         let now = Instant::now();
         let failure = if self.follower_failed() {
             // A start takes the item behind the current one along, and fails
             // with it. That says nothing against this one.
             self.recovery.failed_behind(now)
         } else {
-            let item = self.queue.current_song_info().map(|song| song.queue_item_id);
             self.recovery.failed(now, item)
         };
         self.check_files();
@@ -770,22 +784,34 @@ impl StationController {
         resumed
     }
 
-    /// The item that was on air for two failures in a row, or that cannot be
-    /// decoded, gets no further chance, so that one bad file cannot hold the
-    /// station. When the storage is to blame, the queue waits for it instead.
+    /// The item that was on air for two failures in a row, that cannot be
+    /// decoded or whose file does not answer gets no further chance, so that one
+    /// bad file cannot hold the station. When the storage is to blame, the queue
+    /// waits for it instead.
     async fn pass_over_failed_item(&mut self) {
-        let Some(item) = self.recovery.take_item_to_pass_over() else {
+        let failed = self.recovery.take_item_to_pass_over();
+        let Some(item) = self.current_item() else {
             return;
         };
-        if self.queue.current_song_info().is_none_or(|song| song.queue_item_id != item) {
+        let found = self.files.take(item);
+        if found.only_follower_hangs {
+            // It is left out from now on, see `effective_successor`.
+            tracing::warn!(station_id = %self.station_id, queue_item_id = %item, "the file of the item behind this one does not answer");
+            self.recovery.acquit_item(Instant::now());
             return;
         }
-        if !self.files.take(item) {
+        if failed != Some(item) && !found.item_hangs {
+            return;
+        }
+        if !found.is_storage_there {
             tracing::warn!(station_id = %self.station_id, queue_item_id = %item, "no file of the next items can be read; waiting for the storage");
             return;
         }
         tracing::warn!(station_id = %self.station_id, queue_item_id = %item, "this item cannot be played; going on with the next one");
         self.leave_current().await;
+        while self.effective_successor().is_some() && self.queue.current_song_info().is_some_and(|song| self.files.hangs(&song.file_path)) {
+            self.leave_current().await;
+        }
         let _ = self.push_queue_update().await;
     }
 
@@ -798,25 +824,25 @@ impl StationController {
         }
     }
 
-    /// Begins to find out whether the item to be passed over is to blame. Known
-    /// by the next start, if the storage answers at all.
+    /// Begins to find out which file is to blame for a failure, if any. Known by
+    /// the next start, if the storage answers at all.
     fn check_files(&mut self) {
         /// Of the upcoming items.
         const CHECKED: usize = 3;
-        let Some(item) = self.recovery.item_to_pass_over() else {
+        let Some(current) = self.queue.current_song_info() else {
             return;
         };
-        let Some(current) = self.queue.current_song_info().filter(|song| song.queue_item_id == item) else {
-            return;
-        };
-        let upcoming = std::iter::successors(self.queue.peek_next_song(), |song| self.queue.successor_after(&Self::key_of(song)));
+        let file = |song: SongInfo| PathBuf::from(song.file_path);
         // Speech and jingles lie elsewhere, so they say nothing about the storage
         // of the songs.
         let is_song = current.kind.is_song();
-        let upcoming = upcoming.filter(|item| !is_song || item.kind.is_song());
-        let items = std::iter::once(current).chain(upcoming.take(CHECKED));
-        let paths = items.map(|song| PathBuf::from(song.file_path)).collect();
-        self.files.begin(item, paths);
+        let neighbours = self.upcoming().filter(|item| !is_song || item.kind.is_song());
+        self.files.begin(Suspects {
+            item: current.queue_item_id,
+            neighbours: neighbours.take(CHECKED).map(file).collect(),
+            follower: self.effective_successor().map(file),
+            file: file(current),
+        });
     }
 
     /// The current item has ended or cannot be decoded, and nothing could be
@@ -1189,7 +1215,7 @@ impl StationController {
             }
             Err(error) => {
                 self.state = PipelineState::Stopped;
-                self.schedule_retry(error.to_string());
+                self.retry_start(&error);
             }
         }
     }
@@ -1206,7 +1232,7 @@ impl StationController {
         self.state = PipelineState::Stopped;
         if was_playing {
             // The pause is over already.
-            self.schedule_retry(error.to_string());
+            self.retry_start(error);
         }
     }
 
@@ -1459,7 +1485,7 @@ impl StationController {
 
     #[cfg(test)]
     pub(crate) fn has_decode_exclusions(&self) -> bool {
-        self.decode_exclusions.as_ref().is_some_and(|e| !e.is_empty())
+        self.decode_exclusions.as_ref().is_some_and(|e| !e.tracks.is_empty())
     }
 
     /// Holds the manual caller's response while the prepared skip is in
@@ -1518,7 +1544,7 @@ impl StationController {
                     self.last_failed_play = None;
                 }
                 self.state = PipelineState::Stopped;
-                self.schedule_retry(error.to_string());
+                self.retry_start(error);
             }
         }
         true
@@ -2007,30 +2033,20 @@ impl StationController {
             .is_some_and(|excluded| excluded.generation == self.generation && excluded.failed_in == self.generation)
     }
 
+    fn upcoming(&self) -> impl Iterator<Item = SongInfo> + '_ {
+        std::iter::successors(self.queue.peek_next_song(), |song| self.queue.successor_after(&Self::key_of(song)))
+    }
+
     /// The queue's effective desired next staged branch for the current
     /// playback identity: skips all unconsumed queue items that are known to
-    /// have failed decoding under `(generation, current)`. If all remaining
-    /// items are excluded (or the queue is exhausted), returns `None`.
+    /// have failed decoding under `(generation, current)`, and those whose file
+    /// does not answer at the moment. If all remaining items are excluded (or
+    /// the queue is exhausted), returns `None`.
     fn effective_successor(&self) -> Option<SongInfo> {
-        let current = self.queue.current_song_info()?;
-        let current_key = Self::key_of(&current);
+        let current_key = Self::key_of(&self.queue.current_song_info()?);
         let excluded = self.decode_exclusions.as_ref().filter(|e| e.matches(self.generation, &current_key));
-        let Some(excluded) = excluded else {
-            return self.queue.peek_next_song();
-        };
-        if excluded.is_empty() {
-            return self.queue.peek_next_song();
-        }
-
-        let mut candidate = self.queue.peek_next_song();
-        while let Some(song) = candidate {
-            let key = Self::key_of(&song);
-            if !excluded.contains(&key) {
-                return Some(song);
-            }
-            candidate = self.queue.successor_after(&key);
-        }
-        None
+        let is_broken = |song: &SongInfo| excluded.is_some_and(|excluded| excluded.contains(&Self::key_of(song)));
+        self.upcoming().find(|song| !is_broken(song) && !self.files.hangs(&song.file_path))
     }
 
     /// Mint the next correlated realign toward the latest queue successor
@@ -2356,14 +2372,17 @@ impl StationController {
         }
     }
 
+    /// A failed or missing snapshot is a pipeline fault, never a legal
+    /// `Stopped`: the API and monitoring must be able to tell an unhealthy
+    /// streamer apart from a station that is intentionally stopped.
     pub(crate) async fn status(&self) -> Result<StatusEvent, PipelineError> {
-        let PipelineSnapshot { state, elapsed, .. } = self.snapshot().await?;
+        let PipelineSnapshot { state, elapsed, .. } = self.driver.snapshot(self.current_item()).await?;
         Ok(self.state_event(state == PipelineState::Playing, elapsed.as_secs()))
     }
 
     /// See [`Outlook`]. `None` unless an item of the queue is heard.
     pub(crate) async fn outlook(&self) -> Result<Option<Outlook>, PipelineError> {
-        let snapshot = self.snapshot().await?;
+        let snapshot = self.driver.snapshot(self.current_item()).await?;
         let Some(song) = self.queue.current_song_info().filter(|_| !self.held()) else {
             return Ok(None);
         };
@@ -2375,18 +2394,6 @@ impl StationController {
             ahead: snapshot.ahead,
             fade_out: snapshot.remaining.min(self.playback.transition.fade_out()),
         }))
-    }
-
-    /// A failed or missing snapshot is a pipeline fault, never a legal
-    /// `Stopped`: the API and monitoring must be able to tell an unhealthy
-    /// streamer apart from a station that is intentionally stopped.
-    async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError> {
-        match self.driver.execute(PipelineOperation::Snapshot).await? {
-            PipelineOperationResult::Snapshot(snapshot) => Ok(snapshot),
-            PipelineOperationResult::Unit => Err(PipelineError::Pipeline(
-                "pipeline driver returned no snapshot for a status request".into(),
-            )),
-        }
     }
 }
 

@@ -19,12 +19,12 @@ pub(super) struct Branch {
     pub(super) source: gst::Element,
     pub(super) volume: gst::Element,
     pub(super) timing_pad: gst::Pad,
-    pub(super) gate: Option<gst::PadProbeId>,
+    gate: Mutex<Option<gst::PadProbeId>>,
     /// The place in the file, in nanoseconds, up to which audio has passed
     /// `volume`. The mixer takes it some buffers later.
     decoded: Arc<AtomicU64>,
     /// Set once decoding failed: nothing more comes out of it.
-    pub(super) failed: bool,
+    pub(super) failed: AtomicBool,
     media_start: Mutex<Duration>,
     /// Where it stops before the end of the file.
     media_end: Mutex<Option<Duration>>,
@@ -37,6 +37,12 @@ pub(super) struct Branch {
     /// Where the analysis found the end of the song.
     analyzed_end: Option<Duration>,
     pub(super) mixer_pad: Option<gst::Pad>,
+}
+
+impl Branch {
+    pub(super) fn has_failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
 }
 
 #[cfg(test)]
@@ -57,8 +63,8 @@ impl Branch {
             source,
             volume,
             timing_pad,
-            gate: None,
-            failed: false,
+            gate: Mutex::new(None),
+            failed: AtomicBool::new(false),
             decoded: Arc::default(),
             media_start: Mutex::new(Duration::ZERO),
             media_end: Mutex::new(None),
@@ -84,11 +90,13 @@ pub(super) struct RetiringBranch {
     pub(super) elements: Vec<gst::Element>,
 }
 
+/// Streaming threads take its lock to report errors. Whoever waits for such a
+/// thread, as a seek does, must not hold it, but clone the branch.
 pub(super) struct BranchRegistry {
-    pub(super) live: Vec<Branch>,
+    pub(super) live: Vec<Arc<Branch>>,
     /// Songs that fade out: replaced ones before the live ones start, and the
     /// one before the current while they overlap.
-    pub(super) leaving: Vec<Branch>,
+    pub(super) leaving: Vec<Arc<Branch>>,
     pub(super) preparing: Vec<PreparingBranch>,
     pub(super) retiring: Vec<RetiringBranch>,
     next_retirement_id: u64,
@@ -146,20 +154,23 @@ impl BranchRegistry {
         id
     }
 }
-pub(super) fn discard(pipeline: &gst::Pipeline, mixer: &gst::Element, mut branch: Branch) {
-    if let Some(mixer_pad) = branch.mixer_pad.take() {
-        let _ = branch.timing_pad.unlink(&mixer_pad);
-        mixer.release_request_pad(&mixer_pad);
+/// Takes the branch out of the pipeline. Nothing else may use it any more.
+pub(super) fn discard(pipeline: &gst::Pipeline, mixer: &gst::Element, branch: &Branch) {
+    if let Some(mixer_pad) = &branch.mixer_pad {
+        let _ = branch.timing_pad.unlink(mixer_pad);
+        mixer.release_request_pad(mixer_pad);
     }
-    remove_elements(pipeline, branch);
-}
-
-fn remove_elements(pipeline: &gst::Pipeline, mut branch: Branch) {
-    if let Some(gate) = branch.gate.take() {
-        branch.timing_pad.remove_probe(gate);
+    if let Some(action) = take_paused_release(branch) {
+        apply_paused_release(action);
+    }
+    // The pipeline changes the state of its elements from threads of its own,
+    // for example once the last one it waited for is taken out. That would
+    // start one again that was stopped here, and it would be freed while its
+    // thread runs. The pipeline leaves locked elements alone.
+    for element in &branch.elements {
+        element.set_locked_state(true);
     }
     for element in branch.elements.iter().rev() {
-        element.set_locked_state(false);
         let _ = element.set_state(gst::State::Null);
         let _ = pipeline.remove(element);
     }
@@ -181,7 +192,7 @@ pub(super) fn attach(
         if let Some(reg) = registry {
             reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
         }
-        discard(pipeline, mixer, branch);
+        discard(pipeline, mixer, &branch);
         return Err(error);
     }
     for element in branch.elements.iter().rev() {
@@ -189,7 +200,7 @@ pub(super) fn attach(
             if let Some(reg) = registry {
                 reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
             }
-            discard(pipeline, mixer, branch);
+            discard(pipeline, mixer, &branch);
             return Err(PipelineError::Pipeline(error.to_string()));
         }
     }
@@ -212,7 +223,7 @@ pub(super) fn attach_paused(
         if let Some(reg) = registry {
             reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
         }
-        discard(pipeline, mixer, branch);
+        discard(pipeline, mixer, &branch);
         return Err(error);
     }
     let Some(gate) = branch
@@ -222,15 +233,15 @@ pub(super) fn attach_paused(
         if let Some(reg) = registry {
             reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
         }
-        discard(pipeline, mixer, branch);
+        discard(pipeline, mixer, &branch);
         return Err(PipelineError::Pipeline("failed to install branch gate".into()));
     };
-    branch.gate = Some(gate);
+    branch.gate = Mutex::new(Some(gate));
     if let Err(error) = lock_paused(&branch) {
         if let Some(reg) = registry {
             reg.lock().unwrap_or_else(|e| e.into_inner()).unregister_preparing(&branch.key);
         }
-        discard(pipeline, mixer, branch);
+        discard(pipeline, mixer, &branch);
         return Err(error);
     }
     Ok(branch)
@@ -250,7 +261,7 @@ fn lock_paused(branch: &Branch) -> Result<(), PipelineError> {
 /// startup, PLAYING for a mid-stream roll). The mixer pad offset must already
 /// be applied before this runs, so the first decoded buffer is scheduled at
 /// its handover time instead of crossing immediately.
-pub(super) fn prepare(branch: &mut Branch) -> Result<(), PipelineError> {
+pub(super) fn prepare(branch: &Branch) -> Result<(), PipelineError> {
     for element in branch.elements.iter().rev() {
         element.set_locked_state(false);
         if let Err(error) = element.sync_state_with_parent() {
@@ -267,8 +278,9 @@ pub(super) struct ReleasePausedAction {
     pub(super) gate: gst::PadProbeId,
 }
 
-pub(super) fn take_paused_release(branch: &mut Branch) -> Option<ReleasePausedAction> {
-    branch.gate.take().map(|gate| ReleasePausedAction {
+pub(super) fn take_paused_release(branch: &Branch) -> Option<ReleasePausedAction> {
+    let gate = branch.gate.lock().unwrap_or_else(|error| error.into_inner()).take();
+    gate.map(|gate| ReleasePausedAction {
         timing_pad: branch.timing_pad.clone(),
         gate,
     })
@@ -358,8 +370,8 @@ fn attach_inner(
         source,
         volume,
         timing_pad,
-        gate: None,
-        failed: false,
+        gate: Mutex::new(None),
+        failed: AtomicBool::new(false),
         decoded,
         media_start: Mutex::new(Duration::ZERO),
         media_end: Mutex::new(None),
@@ -384,23 +396,8 @@ fn link_mixer(mixer: &gst::Element, branch: &mut Branch, gain: f64) -> Result<()
     Ok(())
 }
 
-/// For a song that is on air already. See [`known_duration`].
-pub(super) async fn wait_duration(registry: &Mutex<BranchRegistry>, index: usize) -> Option<Duration> {
-    for _ in 0..100 {
-        let duration = {
-            let reg = registry.lock().unwrap_or_else(|error| error.into_inner());
-            reg.live.get(index).and_then(duration)
-        };
-        if duration.is_some() {
-            return duration;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let reg = registry.lock().unwrap_or_else(|error| error.into_inner());
-    reg.live.get(index).and_then(known_duration)
-}
-
-/// For a song that starts at once. See [`known_duration`].
+/// For a song that starts at once, or is on air already. See
+/// [`known_duration`].
 pub(super) async fn wait_branch_duration(branch: &Branch) -> Option<Duration> {
     for _ in 0..100 {
         let dur = duration(branch);
@@ -503,7 +500,7 @@ fn media_position(branch: &Branch, mixed: Duration) -> Duration {
 /// not started, or that cannot go on.
 pub(super) fn remaining(branch: &Branch, mixed: Duration) -> Duration {
     let ended = |pad: &gst::Pad| pad.sticky_event::<gst::event::Eos>(0).is_some();
-    if branch.failed || !started(branch, mixed) || branch.mixer_pad.as_ref().is_none_or(ended) {
+    if branch.has_failed() || !started(branch, mixed) || branch.mixer_pad.as_ref().is_none_or(ended) {
         return Duration::ZERO;
     }
     media_over(branch).unwrap_or_default().saturating_sub(media_position(branch, mixed))
@@ -601,13 +598,13 @@ fn media_over(branch: &Branch) -> Option<Duration> {
 }
 
 /// When the branches are heard. Expects them in play order.
-pub(super) fn schedule(branches: &[Branch]) -> Vec<Slot> {
-    let slot = |(index, branch): (usize, &Branch)| {
+pub(super) fn schedule(branches: &[Arc<Branch>]) -> Vec<Slot> {
+    let slot = |(index, branch): (usize, &Arc<Branch>)| {
         let start = offset(branch);
         let over = media_over(branch).map(|over| start + over.saturating_sub(media_start(branch)));
         let end = branches
             .get(index + 1)
-            .map(offset)
+            .map(|next| offset(next))
             .or_else(|| Some(start + known_duration(branch)?.saturating_sub(media_start(branch))));
         Slot {
             item: branch.key.queue_item_id,

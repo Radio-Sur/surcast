@@ -274,20 +274,9 @@ impl StationRuntime {
             loop {
                 let retry_at = controller.retry_at();
                 tokio::select! {
-                    command = receiver.recv() => {
-                        let Some(command) = command else { break };
-                        if let StationCommand::OverlayTaken(id) | StationCommand::OverlayMissed(id) = command {
-                            overlays.taken(id);
-                        }
-                        #[cfg(not(test))]
-                        if !command.run(&mut controller, completions.clone(), &operations_regular, &operations_urgent, &mut resume_play_waiters).await {
-                            break;
-                        }
-                        #[cfg(test)]
-                        if !command.run(&mut controller, completions.clone(), &operations_regular, &operations_urgent, &mut resume_play_waiters, loop_play_result_gate.clone()).await {
-                            break;
-                        }
-                    },
+                    // A pipeline that fails says so before the operation that
+                    // failed with it is answered, and is to be heard first.
+                    biased;
                     event = events.recv() => match event {
                         #[cfg(test)]
                         Some(PipelineEvent::TestBarrier(notify)) => {
@@ -303,6 +292,20 @@ impl StationRuntime {
                             None => {}
                         },
                         None => break,
+                    },
+                    command = receiver.recv() => {
+                        let Some(command) = command else { break };
+                        if let StationCommand::OverlayTaken(id) | StationCommand::OverlayMissed(id) = command {
+                            overlays.taken(id);
+                        }
+                        #[cfg(not(test))]
+                        if !command.run(&mut controller, completions.clone(), &operations_regular, &operations_urgent, &mut resume_play_waiters).await {
+                            break;
+                        }
+                        #[cfg(test)]
+                        if !command.run(&mut controller, completions.clone(), &operations_regular, &operations_urgent, &mut resume_play_waiters, loop_play_result_gate.clone()).await {
+                            break;
+                        }
                     },
                     _ = idle_poll.tick(), if controller.idle() => {
                         if let Some((operation, attempt_id)) = controller.resume_from_idle().await {

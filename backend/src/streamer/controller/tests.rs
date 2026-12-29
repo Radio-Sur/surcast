@@ -1582,6 +1582,10 @@ async fn play_and_skip_do_not_wait_for_the_restart() {
 /// What the restart begins with, which is submitted to nothing.
 async fn retry(controller: &mut StationController) -> (String, u64) {
     files_checked(controller).await;
+    retry_now(controller).await
+}
+
+async fn retry_now(controller: &mut StationController) -> (String, u64) {
     let (operation, attempt_id) = controller.retry().await.expect("something must start");
     let PipelineOperation::Replace(plan) = operation else {
         panic!("a restart is an initial replace, not {operation:?}");
@@ -1849,6 +1853,54 @@ async fn one_bad_file_is_passed_over_when_another_one_near_it_is_readable() {
 
 /// A named pipe without a writer: whoever opens it waits for ever, like on a
 /// network share that is gone.
+fn hanging_file(path: &std::path::Path) -> String {
+    let path = path.to_str().unwrap();
+    let name = std::ffi::CString::new(path).unwrap();
+    // SAFETY: `name` is a valid C string for the whole call.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    path.to_owned()
+}
+
+/// GStreamer does not tell at which file it hangs.
+#[tokio::test]
+async fn only_the_files_that_hang_are_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut songs = songs_in(dir.path(), &["A", "B", "C", "D", "E"], &["A", "C", "E"]);
+    let d = dir.path().join("D");
+    for song in songs.iter_mut().filter(|song| ["B", "D"].contains(&song.title.as_str())) {
+        song.file_path = hanging_file(&dir.path().join(&song.title));
+    }
+    let mut harness = Harness::playing(songs).await;
+    let hung = async |harness: &mut Harness, attempt| {
+        harness.controller.on_resume_result(attempt, failure());
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        retry_now(&mut harness.controller).await
+    };
+    break_down(&mut harness.controller).await;
+    let (title, attempt) = retry_now(&mut harness.controller).await;
+    assert_eq!(title, "A");
+    harness.assert_staged_next("B");
+
+    // B is behind it.
+    let (title, attempt) = hung(&mut harness, attempt).await;
+    assert_eq!(title, "A", "it can be read");
+    harness.assert_staged_next("C");
+    // Nothing is known against C, and A is what fails a second time.
+    let (title, attempt) = hung(&mut harness, attempt).await;
+    assert_eq!(title, "A");
+    let (title, attempt) = hung(&mut harness, attempt).await;
+    assert_eq!(title, "C", "B does not get a turn either");
+    harness.assert_staged_next("E");
+    harness.controller.on_resume_result(attempt, Ok(()));
+    assert_eq!(harness.controller.state, PipelineState::Playing);
+
+    // Whoever opens the pipe for writing answers the thread.
+    drop(std::fs::OpenOptions::new().write(true).open(&d).unwrap());
+    let files = &harness.controller.files;
+    testsupport::wait_for("the file to answer", || !files.hangs(d.to_str().unwrap())).await;
+    assert_eq!(harness.controller.effective_successor().unwrap().title, "D", "its file is back");
+}
+
 #[tokio::test]
 async fn a_storage_that_does_not_answer_blocks_nobody() {
     enum Then {
@@ -1857,10 +1909,7 @@ async fn a_storage_that_does_not_answer_blocks_nobody() {
         Wait,
     }
     let dir = tempfile::tempdir().unwrap();
-    let pipe = dir.path().join("share").to_str().unwrap().to_owned();
-    let path = std::ffi::CString::new(pipe.as_str()).unwrap();
-    // SAFETY: `path` is a valid C string for the whole call.
-    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let pipe = hanging_file(&dir.path().join("share"));
     for then in [Then::Skip, Then::Stop, Then::Wait] {
         let mut songs = queued_songs(&["A", "B", "C"]);
         for song in &mut songs {

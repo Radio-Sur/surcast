@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use gst::prelude::*;
@@ -14,7 +15,7 @@ pub(super) fn is_element_or_child(src: &gst::Object, element: &gst::Element) -> 
     src == element.upcast_ref::<gst::Object>() || src.has_as_ancestor(element)
 }
 
-pub(super) fn find_branch_for_element(src: Option<&gst::Object>, branches: &[Branch]) -> Option<(u64, TrackKey)> {
+pub(super) fn find_branch_for_element(src: Option<&gst::Object>, branches: &[Arc<Branch>]) -> Option<(u64, TrackKey)> {
     let src = src?;
     branches
         .iter()
@@ -47,8 +48,8 @@ pub(super) fn handle_error_message(
         let mut reg = registry.lock().unwrap_or_else(|error| error.into_inner());
         let mut branch_info = find_branch_for_element(src, &reg.live);
         if let Some((_, key)) = &branch_info {
-            for branch in reg.live.iter_mut().filter(|branch| branch.key == *key) {
-                branch.failed = true;
+            for branch in reg.live.iter().filter(|branch| branch.key == *key) {
+                branch.failed.store(true, Ordering::Release);
             }
             if let Some(replacing) = replacing.lock().unwrap_or_else(|error| error.into_inner()).as_ref() {
                 replacing.cancel();
@@ -223,18 +224,21 @@ pub(super) fn install(
     // alive for good.
     let bus_pipeline = pipeline.downgrade();
     bus.set_sync_handler(move |_, message| {
-        if let gst::MessageView::Error(error) = message.view() {
-            handle_error_message(
-                message.src(),
-                &error.error().to_string(),
-                bus_pipeline.upgrade().as_ref(),
-                &registry,
-                &active,
-                &replacing,
-                &pending_epoch,
-                &events,
-            );
-        }
+        let gst::MessageView::Error(error) = message.view() else {
+            // Nobody reads them, and each would keep its element alive.
+            return gst::BusSyncReply::Drop;
+        };
+        handle_error_message(
+            message.src(),
+            &error.error().to_string(),
+            bus_pipeline.upgrade().as_ref(),
+            &registry,
+            &active,
+            &replacing,
+            &pending_epoch,
+            &events,
+        );
+        // Kept for `GStreamerPipeline::set_state`.
         gst::BusSyncReply::Pass
     });
     Ok(())
@@ -282,7 +286,7 @@ mod tests {
             branch_elem.static_pad("src").unwrap(),
         );
         let registry = Mutex::new(BranchRegistry::new());
-        registry.lock().unwrap().live.push(branch);
+        registry.lock().unwrap().live.push(Arc::new(branch));
         let active = Mutex::new(Some(test_active_plan(3, 2)));
         let pending_epoch = Mutex::new(None);
         let replacing = Mutex::new(None);

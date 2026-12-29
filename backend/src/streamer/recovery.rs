@@ -114,10 +114,6 @@ impl Recovery {
         self.pass_over = Some(item);
     }
 
-    pub fn item_to_pass_over(&self) -> Option<Uuid> {
-        self.pass_over
-    }
-
     pub fn take_item_to_pass_over(&mut self) -> Option<Uuid> {
         self.pass_over.take()
     }
@@ -198,7 +194,7 @@ mod tests {
             // Or known only later.
             recovery.failed(now, item);
             recovery.acquit_item(now);
-            assert_eq!((recovery.retry_at(), recovery.item_to_pass_over()), (Some(now + SECOND), None));
+            assert_eq!((recovery.retry_at(), recovery.pass_over), (Some(now + SECOND), None));
         }
         assert_eq!(recovery.failed(now, item).delay, 5 * SECOND, "the third one that counts");
     }

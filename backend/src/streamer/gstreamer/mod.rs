@@ -4,6 +4,7 @@ mod graph;
 mod output;
 mod transition;
 
+use std::borrow::Borrow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,6 +20,7 @@ use super::pipeline::{
     PipelineState, PlaybackPipeline, PlaybackPipelineFactory, ReplaceMode, RollingChange, RollingPlan, TrackKey, TrackMetadata,
     TransitionPlan,
 };
+use super::watched;
 use branch::Branch;
 
 #[derive(Clone, Default)]
@@ -148,6 +150,10 @@ impl GStreamerPipeline {
             PipelineState::Paused => gst::State::Paused,
             PipelineState::Stopped => gst::State::Null,
         };
+        // Errors from before this change have been reported.
+        if let Some(bus) = self.pipeline.bus() {
+            while bus.pop().is_some() {}
+        }
         self.pipeline
             .set_state(target)
             .map_err(|error| PipelineError::Pipeline(error.to_string()))?;
@@ -208,7 +214,7 @@ impl GStreamerPipeline {
     fn restore_state(&self, state: PipelineState) -> Result<(), PipelineError> {
         self.set_state(state)
     }
-    fn retire_all_live(&self) -> (RetiringGuard, Vec<Branch>) {
+    fn retire_all_live(&self) -> (RetiringGuard, Vec<Arc<Branch>>) {
         let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
         let mut branches = std::mem::take(&mut reg.live);
         branches.append(&mut reg.leaving);
@@ -228,7 +234,7 @@ impl GStreamerPipeline {
         )
     }
 
-    fn retire_live_by_key(&self, key: &TrackKey) -> (RetiringGuard, Option<Branch>) {
+    fn retire_live_by_key(&self, key: &TrackKey) -> (RetiringGuard, Option<Arc<Branch>>) {
         let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
         let branch = reg.live.iter().position(|b| b.key == *key).map(|pos| reg.live.remove(pos));
         let retirement_id = reg.alloc_retirement_id();
@@ -266,11 +272,12 @@ impl GStreamerPipeline {
         )
     }
 
-    fn discard_retired(&self, branches: Vec<Branch>, _guard: RetiringGuard) {
-        for branch in branches {
+    fn discard_retired(&self, branches: Vec<impl Borrow<Branch>>, _guard: RetiringGuard) {
+        for branch in &branches {
+            let branch = branch.borrow();
             #[cfg(test)]
             if let Some(hook) = &mut *self.teardown_hook.lock().unwrap_or_else(|error| error.into_inner()) {
-                hook(&branch);
+                hook(branch);
             }
             branch::discard(&self.pipeline, &self.mixer, branch);
         }
@@ -395,7 +402,7 @@ impl GStreamerPipeline {
             let (guard, excess) = self.retire_unattached_candidates(excess);
             self.discard_retired(excess, guard);
         }
-        for candidate in &mut candidates {
+        for candidate in &candidates {
             if let Err(error) = branch::prepare(candidate) {
                 let (guard, candidates) = self.retire_unattached_candidates(candidates);
                 self.discard_retired(candidates, guard);
@@ -479,8 +486,8 @@ impl GStreamerPipeline {
             for candidate in &candidates {
                 reg.unregister_preparing(&candidate.key);
             }
-            let release_actions: Vec<_> = candidates.iter_mut().filter_map(branch::take_paused_release).collect();
-            let mut replaced = std::mem::replace(&mut reg.live, candidates);
+            let release_actions: Vec<_> = candidates.iter().filter_map(branch::take_paused_release).collect();
+            let mut replaced = std::mem::replace(&mut reg.live, candidates.into_iter().map(Arc::new).collect());
             replaced.append(&mut reg.leaving);
             let (leaving, obsolete): (Vec<_>, Vec<_>) = replaced.into_iter().partition(|branch| {
                 let length = branch::remaining(branch, mixed).min(fade_out);
@@ -665,7 +672,7 @@ impl GStreamerPipeline {
         };
 
         if candidates.len() > 1 {
-            if let Err(error) = branch::prepare(&mut candidates[1]) {
+            if let Err(error) = branch::prepare(&candidates[1]) {
                 self.rollback_initial_replace(candidates);
                 return Err(error);
             }
@@ -693,7 +700,7 @@ impl GStreamerPipeline {
         // from every branch before it produces anything. Candidates remain
         // registered as preparing until the successful state change, so a
         // decode failure still cancels/rolls back them.
-        for candidate in &mut candidates {
+        for candidate in &candidates {
             if let Some(action) = branch::take_paused_release(candidate) {
                 branch::apply_paused_release(action);
             }
@@ -709,8 +716,8 @@ impl GStreamerPipeline {
         }
 
         {
-            let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
             let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
+            let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
 
             if cancellation.is_cancelled() || candidates.iter().any(|c| reg.is_preparing_failed(&c.key)) {
                 drop(reg);
@@ -722,7 +729,7 @@ impl GStreamerPipeline {
             for c in &candidates {
                 reg.unregister_preparing(&c.key);
             }
-            reg.live = candidates;
+            reg.live = candidates.into_iter().map(Arc::new).collect();
             *active = Some(ActivePlan {
                 generation: plan.generation,
                 pipeline_epoch: plan.pipeline_epoch,
@@ -826,22 +833,20 @@ impl PlaybackPipeline for GStreamerPipeline {
                     .is_some_and(|key| active.next.as_ref().map(|(next, _)| next) != Some(key))
                 && !(expected_next.is_none() && active.next.is_some())
         };
-        let (current_index, active_epoch) = {
+        // Only operations add and remove branches, one after the other, so
+        // these stay what they are.
+        let (current, replaced, active_epoch) = {
             let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
             let active_ref = active.as_ref().filter(|a| matches_plan(a)).ok_or(PipelineError::StalePlan)?;
             let active_epoch = active_ref.pipeline_epoch;
             let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
-            let current_index = reg
-                .live
-                .iter()
-                .position(|branch| branch.key == plan.current)
-                .ok_or(PipelineError::StalePlan)?;
-            if let Some(expected) = expected_next.as_ref() {
-                if !reg.live.iter().any(|b| b.key == *expected) {
-                    return Err(PipelineError::StalePlan);
-                }
-            }
-            (current_index, active_epoch)
+            let find = |key: &TrackKey| reg.live.iter().find(|branch| branch.key == *key).cloned();
+            let current = find(&plan.current).ok_or(PipelineError::StalePlan)?;
+            let replaced = match &expected_next {
+                Some(expected) => Some(find(expected).ok_or(PipelineError::StalePlan)?),
+                None => None,
+            };
+            (current, replaced, active_epoch)
         };
         *self.pending_epoch.lock().unwrap_or_else(|error| error.into_inner()) = Some(active_epoch);
         let _pending_cleanup = PendingEpochCleanup(self.pending_epoch.clone());
@@ -890,7 +895,7 @@ impl PlaybackPipeline for GStreamerPipeline {
             return Ok(());
         };
 
-        let mut candidate = branch::attach_paused(
+        let candidate = branch::attach_paused(
             &self.pipeline,
             &self.mixer,
             Some(&self.registry),
@@ -906,16 +911,18 @@ impl PlaybackPipeline for GStreamerPipeline {
             self.discard_retired(candidate, guard);
         };
 
-        let current_duration = branch::wait_duration(&self.registry, current_index).await;
+        let current_duration = branch::wait_branch_duration(&current).await;
         let next_duration = branch::wait_next_duration(&candidate).await;
 
         let timeline_origin = {
             let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
-            let Some(active) = active.as_ref().filter(|a| matches_plan(a)) else {
+            let origin = active.as_ref().filter(|a| matches_plan(a)).map(|active| active.timeline_origin);
+            drop(active);
+            let Some(origin) = origin else {
                 rollback(candidate);
                 return Err(PipelineError::StalePlan);
             };
-            Duration::from_nanos(active.timeline_origin.nseconds())
+            Duration::from_nanos(origin.nseconds())
         };
         // The mixer waits for the candidate, whose gate is closed.
         let mixed = self.mixed.get();
@@ -926,53 +933,42 @@ impl PlaybackPipeline for GStreamerPipeline {
             return Err(PipelineError::StalePlan);
         }
 
-        let handover_at = {
-            let reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
-            let Some(current) = reg.live.get(current_index) else {
-                drop(reg);
+        // It keeps the mixer going after the end of the current track.
+        let is_waiting = replaced.as_ref().is_some_and(|replaced| !replaced.has_failed());
+        // The start of the staged track is on its way to the listeners
+        // already. It stays, or they would hear two starts in a row.
+        if is_waiting && replaced.is_some_and(|replaced| branch::started(&replaced, mixed)) {
+            rollback(candidate);
+            return Err(PipelineError::StalePlan);
+        }
+        // An earlier transition may have cut the end of the file off.
+        let current_duration = [current_duration, branch::media_end(&current)].into_iter().flatten().min();
+        let transition = resolve_transition(
+            next.transition,
+            current_duration,
+            next_duration,
+            branch::seekable(&current),
+            branch::seekable(&candidate),
+        );
+        let applied = transition::apply_rolling(
+            transition,
+            &current,
+            &candidate,
+            current_duration,
+            timeline_origin,
+            mixed,
+            next.track.wait,
+            is_waiting,
+        );
+        let handover_at = match applied {
+            Ok(schedule) => schedule.handover,
+            Err(error) => {
                 rollback(candidate);
-                return Err(PipelineError::StalePlan);
-            };
-            // The start of the staged track is on its way to the listeners
-            // already. It stays, or they would hear two starts in a row.
-            let replaced = expected_next.as_ref().and_then(|key| reg.live.iter().find(|b| b.key == *key));
-            if replaced.is_some_and(|replaced| !replaced.failed && branch::started(replaced, mixed)) {
-                drop(reg);
-                rollback(candidate);
-                return Err(PipelineError::StalePlan);
-            }
-            // An earlier transition may have cut the end of the file off.
-            let current_duration = [current_duration, branch::media_end(current)].into_iter().flatten().min();
-            let transition = resolve_transition(
-                next.transition,
-                current_duration,
-                next_duration,
-                branch::seekable(current),
-                branch::seekable(&candidate),
-            );
-            // It keeps the mixer going after the end of the current track.
-            let is_waiting = replaced.is_some_and(|replaced| !replaced.failed);
-            let applied = transition::apply_rolling(
-                transition,
-                current,
-                &candidate,
-                current_duration,
-                timeline_origin,
-                mixed,
-                next.track.wait,
-                is_waiting,
-            );
-            match applied {
-                Ok(schedule) => schedule.handover,
-                Err(error) => {
-                    drop(reg);
-                    rollback(candidate);
-                    return Err(error);
-                }
+                return Err(error);
             }
         };
 
-        if let Err(error) = branch::prepare(&mut candidate) {
+        if let Err(error) = branch::prepare(&candidate) {
             rollback(candidate);
             return Err(error);
         }
@@ -986,9 +982,9 @@ impl PlaybackPipeline for GStreamerPipeline {
         }
 
         let (guard, obsolete, release_action) = {
-            let mut active = self.active.lock().unwrap_or_else(|error| error.into_inner());
-            let Some(active) = active.as_mut().filter(|a| matches_plan(a)) else {
-                drop(active);
+            let mut active_guard = self.active.lock().unwrap_or_else(|error| error.into_inner());
+            let Some(active) = active_guard.as_mut().filter(|a| matches_plan(a)) else {
+                drop(active_guard);
                 rollback(candidate);
                 return Err(PipelineError::StalePlan);
             };
@@ -996,12 +992,13 @@ impl PlaybackPipeline for GStreamerPipeline {
             let mut reg = self.registry.lock().unwrap_or_else(|error| error.into_inner());
             if reg.is_preparing_failed(&candidate_key) {
                 drop(reg);
+                drop(active_guard);
                 rollback(candidate);
                 return Err(PipelineError::Pipeline("preparing candidate decode failed".into()));
             }
 
             reg.unregister_preparing(&candidate_key);
-            let release_action = branch::take_paused_release(&mut candidate);
+            let release_action = branch::take_paused_release(&candidate);
             // The staged track that is replaced, or the one before the current.
             let replaced = if let Some(expected) = expected_next.as_ref() {
                 reg.live.iter().position(|b| b.key == *expected)
@@ -1026,7 +1023,7 @@ impl PlaybackPipeline for GStreamerPipeline {
                 });
             }
 
-            reg.live.push(candidate);
+            reg.live.push(Arc::new(candidate));
             let removed = expected_next.as_ref().map(|expected| expected.queue_item_id);
             self.output.update_schedule(branch::schedule(&reg.live), removed);
             active.next = Some((next.track.key, next.track.metadata));
@@ -1050,9 +1047,10 @@ impl PlaybackPipeline for GStreamerPipeline {
 
     async fn set_playing(&self, playing: bool) -> Result<(), PipelineError> {
         if playing {
-            self.set_state(PipelineState::Playing)?;
+            // First, so that the buffer is read. A pause can leave the sink
+            // waiting for room in it, with a lock that this change needs.
             self.output.open();
-            Ok(())
+            self.set_state(PipelineState::Playing).inspect_err(|_| self.output.hold_back())
         } else {
             self.output.hold_back();
             self.set_state(PipelineState::Paused)
@@ -1152,7 +1150,18 @@ impl GStreamerPipelineFactory {
 #[async_trait]
 impl PlaybackPipelineFactory for GStreamerPipelineFactory {
     async fn create(&self, config: PipelineConfig) -> Result<PipelineInstance, PipelineError> {
-        let (pipeline, events) = self.create_pipeline(config)?;
+        watched::watch(Arc::new(Unwatched(self.clone())), config, watched::PATIENCE).await
+    }
+}
+
+/// Makes pipelines whose operations block, some of them for as long as
+/// GStreamer likes.
+struct Unwatched(GStreamerPipelineFactory);
+
+#[async_trait]
+impl PlaybackPipelineFactory for Unwatched {
+    async fn create(&self, config: PipelineConfig) -> Result<PipelineInstance, PipelineError> {
+        let (pipeline, events) = self.0.create_pipeline(config)?;
         Ok(PipelineInstance {
             program: Box::new(output::Program(pipeline.output.clone())),
             metadata: pipeline.metadata.subscribe(),
@@ -1336,6 +1345,77 @@ mod tests {
             drop(harness);
             assert!(pipeline.upgrade().is_none());
         }
+    }
+
+    /// The pipeline changes the state of its elements from threads of its own,
+    /// for example once the last one it waited for was taken out. One that is
+    /// started again would be freed while its thread runs.
+    #[tokio::test]
+    async fn a_removed_branch_stays_off_while_the_pipeline_changes_its_state() {
+        let mut harness = GstHarness::new().await;
+        let track = harness.track(Duration::from_secs(10), 8_000, 0);
+        let GStreamerPipeline {
+            pipeline, mixer, events, ..
+        } = &*harness.pipeline;
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Acquire) {
+                    let _ = pipeline.set_state(gst::State::Paused);
+                    let _ = pipeline.set_state(gst::State::Playing);
+                }
+            });
+            let running: Vec<_> = (0..150)
+                .filter_map(|_| {
+                    let branch = branch::attach_paused(pipeline, mixer, None, events.clone(), &track, 1, 1.0).unwrap();
+                    branch::prepare(&branch).unwrap();
+                    let elements = branch.elements.clone();
+                    branch::discard(pipeline, mixer, &branch);
+                    let running = elements.iter().find(|element| element.current_state() != gst::State::Null)?;
+                    Some(format!("{} is {:?}", running.name(), running.current_state()))
+                })
+                .collect();
+            done.store(true, Ordering::Release);
+            assert!(running.is_empty(), "{} of 150: {running:?}", running.len());
+        });
+        harness.stop().await;
+    }
+
+    /// A pause right behind a start can find the sink in the middle of waking
+    /// up. It then waits for room in its buffer with a lock in its hands that
+    /// the next start needs.
+    #[tokio::test]
+    async fn pausing_and_playing_in_quick_succession_never_hangs() {
+        let ReadHarness {
+            mut inner, mut program, ..
+        } = ReadHarness::new().await;
+        let track = inner.track(Duration::from_secs(60), 8_000, 0);
+        let plan = initial_plan(1, track, None, TransitionPlan::Cut);
+        inner.pipeline.replace(plan).await.unwrap();
+        let is_over = Arc::new(AtomicBool::new(false));
+        let stopped = is_over.clone();
+        let reading = std::thread::spawn(move || {
+            let mut block = [0; BLOCK_SAMPLES];
+            while !stopped.load(Ordering::Acquire) {
+                program.read(&mut block);
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        });
+        let (done, is_done) = std::sync::mpsc::channel();
+        let pipeline = inner.pipeline.clone();
+        let runtime = tokio::runtime::Handle::current();
+        std::thread::spawn(move || {
+            for _ in 0..3_000 {
+                for playing in [false, true] {
+                    runtime.block_on(pipeline.set_playing(playing)).unwrap();
+                }
+            }
+            let _ = done.send(());
+        });
+        is_done.recv_timeout(Duration::from_secs(30)).expect("a change of the state hangs");
+        is_over.store(true, Ordering::Release);
+        reading.join().unwrap();
+        inner.stop().await;
     }
 
     #[tokio::test]
@@ -2424,8 +2504,8 @@ mod tests {
         // 1. Under registry lock: extract action without GStreamer side effects
         let action = {
             let mut reg = harness.pipeline.registry.lock().unwrap();
-            reg.live.push(branch);
-            branch::take_paused_release(&mut reg.live[0]).expect("action must be extracted")
+            reg.live.push(Arc::new(branch));
+            branch::take_paused_release(&reg.live[0]).expect("action must be extracted")
         };
 
         // 2. Registry lock can be acquired freely by bus sync handler or other threads
@@ -2437,7 +2517,7 @@ mod tests {
         branch::apply_paused_release(action);
 
         let reg = harness.pipeline.registry.lock().unwrap();
-        assert!(reg.live[0].gate.is_none(), "gate probe must be removed");
+        assert!(branch::take_paused_release(&reg.live[0]).is_none(), "gate probe must be removed");
     }
 
     struct PostCommitBoundary {
@@ -4679,7 +4759,7 @@ mod tests {
         assert_eq!(branch::wait_next_duration(&branch).await, Some(song.cue_out));
         assert!(asked.elapsed() < Duration::from_millis(500), "{:?}", asked.elapsed());
         assert_eq!(branch::duration(&branch), None, "the analyzed end is not the duration");
-        branch::discard(&pipeline.pipeline, &pipeline.mixer, branch);
+        branch::discard(&pipeline.pipeline, &pipeline.mixer, &branch);
     }
 
     #[tokio::test]

@@ -10,6 +10,7 @@ pub mod queue_repository;
 pub mod queue_state;
 mod recovery;
 pub mod runtime;
+mod watched;
 
 #[cfg(test)]
 pub(crate) mod testsupport;
