@@ -40,6 +40,7 @@ import { LibraryTab } from "./library-tab";
 import { ListenersTab } from "./listeners-tab";
 import { LiveTab } from "./live-tab";
 import { LoudnessCard } from "./loudness-card";
+import { MasterMeCard } from "./master-me-card";
 import { MountsTab } from "./mounts-tab";
 import { QueueAddDialog } from "./queue-add-dialog";
 import { QueueSection } from "./queue-section";
@@ -312,8 +313,9 @@ export function StationDetailPage() {
       {tab === "settings" && !isDemo && (
         <>
           <LoudnessCard station={station} />
-          <EmergencyCard stationId={station.id} playlists={d.playlists || []} />
+          <MasterMeCard station={station} />
           <StereoToolCard stationId={station.id} />
+          <EmergencyCard stationId={station.id} playlists={d.playlists || []} />
         </>
       )}
 

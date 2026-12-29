@@ -215,6 +215,7 @@
     "DELETE stations/{id}/schedules/{schedule_id}": "Delete schedule slot",
     "POST stations/{id}/songs": "Add songs to station",
     "DELETE stations/{id}/songs/{song_id}": "Remove song from station",
+    "PUT stations/{id}/master-me": "Change master_me",
     "PUT stations/{id}/stereo-tool": "Turn Stereo Tool on or off",
     "PUT stations/{id}/stereo-tool/preset": "Upload Stereo Tool preset",
     "DELETE stations/{id}/stereo-tool/preset": "Remove Stereo Tool preset",

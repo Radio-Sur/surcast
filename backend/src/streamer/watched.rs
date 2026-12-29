@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::driver::{self, PipelineOperation, PipelineOperationResult};
 use super::pipeline::{
-    OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PipelineSnapshot, PlaybackPipeline,
+    Gain, OutputConfig, PairPlan, PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PipelineSnapshot, PlaybackPipeline,
     PlaybackPipelineFactory, ReplaceMode, RollingPlan, TrackKey, TrackMetadata,
 };
 use crate::broadcast::mixer::{Label, PcmSource};
@@ -365,7 +365,7 @@ impl PlaybackPipeline for WatchedPipeline {
         self.run(PipelineOperation::ApplyOutput(output)).await
     }
 
-    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError> {
+    async fn set_gains(&self, gains: Vec<(TrackKey, Gain)>) -> Result<(), PipelineError> {
         self.run(PipelineOperation::SetGains(gains)).await
     }
 

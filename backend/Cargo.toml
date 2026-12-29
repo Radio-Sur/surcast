@@ -54,6 +54,7 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 x509-parser = "0.18"
 lofty = "0.25"
 autocue-rs = { path = "../autocue-rs" }
+master-me = { path = "master-me" }
 gstreamer = { version = "0.25.3", features = ["v1_20"] }
 gstreamer-app = { version = "0.25", features = ["v1_20"] }
 gstreamer-controller = { version = "0.25.2", features = ["v1_20"] }
@@ -82,3 +83,7 @@ hyper = { version = "1", features = ["client"] }
 parking_lot = "0.12"
 log = "0.4"
 jsonschema = { version = "0.33", default-features = false }
+
+# Processes audio in real time, which it cannot without this.
+[profile.dev.package.master-me]
+opt-level = 3

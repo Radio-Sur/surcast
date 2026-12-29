@@ -330,6 +330,8 @@ pub enum NoticeCode {
     CustomConfig,
     /// `name` is the kind of audio processing.
     AudioProcessing,
+    /// master_me left DJs out. Here it masters them, too.
+    MasteringLive,
     /// The audio for failures is not part of backups.
     FallbackFile,
     /// Own style, script or cover for the public pages.

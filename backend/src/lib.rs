@@ -17,6 +17,7 @@ pub mod jingles;
 pub mod listeners;
 pub mod live;
 pub mod logs;
+pub mod mastering;
 pub mod metadata;
 pub mod mounts;
 pub mod playlists;

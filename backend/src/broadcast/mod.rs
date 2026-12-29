@@ -2,7 +2,7 @@
 //!
 //! The playout pipeline (`streamer/`) and a live DJ (`live/`) both deliver
 //! PCM. [`engine`] mixes them into one program at real-time pace, lays clips
-//! over it ([`overlay`], [`deck`]), and [`output`] encodes that program once
+//! over it ([`overlay`], [`deck`]), can master it ([`mastering`]), and [`output`] encodes that program once
 //! per mount and sends it to Icecast.
 //! In between, [`processing`] can pass it through an external program, and
 //! [`capture`] hands it to the recordings of shows before that.
@@ -18,6 +18,7 @@ pub(crate) mod engine;
 pub mod format;
 pub(crate) mod icecast_source;
 pub(crate) mod limiter;
+pub(crate) mod mastering;
 pub(crate) mod mixer;
 pub(crate) mod output;
 pub(crate) mod overlay;

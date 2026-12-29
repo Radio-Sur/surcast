@@ -12,8 +12,8 @@ use serde_json::Value;
 use super::dump::{read_rows, Row};
 use super::error::ImportError;
 use super::source::{
-    BackupSchedule, Broadcast, Crossfade, GroupMember, Live, Media, Mount, Order, Playback, Playlist, PlaylistSource, PlaylistType, Role,
-    ScheduleItem, ServerSettings, Source, Station, Storage, Streamer, Unsupported, User, Webhook,
+    BackupSchedule, Broadcast, Crossfade, GroupMember, Live, MasterMe, Media, Mount, Order, Playback, Playlist, PlaylistSource,
+    PlaylistType, Role, ScheduleItem, ServerSettings, Source, Station, Storage, Streamer, Unsupported, User, Webhook,
 };
 
 const TABLES: &[&str] = &[
@@ -70,6 +70,7 @@ const CUES: &[&str] = &[
 
 // Defaults of `StationBackendConfiguration`.
 const CROSSFADE_SECONDS: f64 = 2.0;
+const MASTER_ME_TARGET: f32 = -16.0;
 const QUEUE_LENGTH: i32 = 3;
 const DUPLICATE_MINUTES: i32 = 120;
 const DJ_BUFFER_SECONDS: i32 = 5;
@@ -564,6 +565,7 @@ fn station(row: &Row<'_>) -> Option<FoundStation> {
             record_format: backend.text("record_streams_format").unwrap_or("mp3").to_ascii_lowercase(),
             record_bitrate: backend.int("record_streams_bitrate").unwrap_or(BITRATE),
         },
+        master_me: master_me(&backend),
         unsupported: Unsupported {
             requests: row.flag("enable_requests"),
             custom_config: backend.has(is_custom) || frontend.has(is_custom),
@@ -602,9 +604,22 @@ fn playback(row: &Row<'_>, backend: &Config) -> Playback {
     }
 }
 
+fn master_me(backend: &Config) -> Option<MasterMe> {
+    let method = backend.text("audio_processing_method")?;
+    method.eq_ignore_ascii_case("master_me").then(|| MasterMe {
+        preset: backend.text("master_me_preset").unwrap_or("music_general").to_ascii_lowercase(),
+        target: match backend.int("master_me_loudness_target") {
+            None => Some(MASTER_ME_TARGET),
+            Some(0) => None,
+            Some(target) => Some(target as f32),
+        },
+        includes_live: backend.flag("post_processing_include_live"),
+    })
+}
+
 fn audio_processing(backend: &Config) -> Option<String> {
     match backend.text("audio_processing_method") {
-        Some(method) => Some(method.to_ascii_lowercase()).filter(|method| matches!(method.as_str(), "nrj" | "master_me" | "stereo_tool")),
+        Some(method) => Some(method.to_ascii_lowercase()).filter(|method| matches!(method.as_str(), "nrj" | "stereo_tool")),
         // Before there were several kinds, this one could be switched on.
         None => backend.flag("nrj").then(|| "nrj".to_owned()),
     }
@@ -1047,8 +1062,8 @@ mod tests {
                 "station",
                 "id name short_name backend_type backend_config frontend_config branding_config enable_hls fallback_path \
                  podcasts_storage_location_id",
-                r#"(1,'One','one','none','{\"audio_processing_method\":\"master_me\"}','{\"custom_config\":\"<x/>\"}','{\"public_custom_css\":\"a{}\"}',1,'fallback.mp3',5),
-(2,'Two','two','liquidsoap','{\"audio_processing_method\":\"none\",\"use_manual_autodj\":true,\"crossfade\":0}',NULL,NULL,0,'',7)"#,
+                r#"(1,'One','one','none','{\"audio_processing_method\":\"stereo_tool\"}','{\"custom_config\":\"<x/>\"}','{\"public_custom_css\":\"a{}\"}',1,'fallback.mp3',5),
+(2,'Two','two','liquidsoap','{\"audio_processing_method\":\"master_me\",\"master_me_preset\":\"youtube\",\"master_me_loudness_target\":-14,\"post_processing_include_live\":true,\"use_manual_autodj\":true,\"crossfade\":0}',NULL,NULL,0,'',7)"#,
             ),
             table("station_hls_streams", "id station_id", "(1,1),(2,1),(3,2)"),
             table(
@@ -1088,7 +1103,7 @@ mod tests {
             sftp_users: 1,
             requests: false,
             custom_config: true,
-            audio_processing: Some("master_me".into()),
+            audio_processing: Some("stereo_tool".into()),
             fallback_file: true,
             branding: true,
         };
@@ -1099,6 +1114,12 @@ mod tests {
             ..Unsupported::default()
         };
         assert_eq!(two.unsupported, custom_config);
+        let youtube = MasterMe {
+            preset: "youtube".into(),
+            target: Some(-14.0),
+            includes_live: true,
+        };
+        assert_eq!((&one.master_me, &two.master_me), (&None, &Some(youtube)));
         assert!(!one.playback.has_auto_dj && !two.playback.has_auto_dj);
         assert_eq!(two.playback.crossfade, Crossfade::Off);
 

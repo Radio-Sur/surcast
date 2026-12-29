@@ -344,6 +344,8 @@ mod tests {
             Some(Label {
                 item: item.id,
                 keep: item.keep && !is_waiting,
+                is_measured: true,
+                overlap: 0,
                 frames: changes_at - self.position,
             })
         }

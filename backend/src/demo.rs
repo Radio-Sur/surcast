@@ -984,11 +984,12 @@ fn install_locked<'a>(
         }
         // Read-only catalog requests see only the assigned real station.
         (&mut *tx).execute(format!(
-            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs, {schema}.artist_names CASCADE;
+            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs, {schema}.artist_names, {schema}.station_master_me CASCADE;
              DROP TABLE {schema}.stations, {schema}.playlists CASCADE;
              CREATE VIEW {schema}.stations AS SELECT * FROM public.stations WHERE id='{station}';
              CREATE VIEW {schema}.station_songs AS SELECT * FROM public.station_songs WHERE station_id='{station}';
              CREATE VIEW {schema}.station_mounts AS SELECT * FROM public.station_mounts WHERE station_id='{station}';
+             CREATE VIEW {schema}.station_master_me AS SELECT * FROM public.station_master_me WHERE station_id='{station}';
              CREATE VIEW {schema}.listener_stats AS SELECT * FROM public.listener_stats WHERE station_id='{station}';
              CREATE VIEW {schema}.artist_names AS SELECT * FROM public.artist_names;
              CREATE VIEW {schema}.playlists AS SELECT * FROM public.playlists WHERE created_by='{user}';

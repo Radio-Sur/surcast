@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Local, NaiveDate, TimeDelta, Utc};
+use master_me::{Preset, PRESETS};
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -11,13 +12,14 @@ use uuid::Uuid;
 use super::error::ImportError;
 use super::job::{Files, Job, Saved};
 use super::models::NoticeCode;
-use super::source::{Crossfade, Mount, ScheduleItem, Station, Streamer, Webhook};
+use super::source::{Crossfade, MasterMe, Mount, ScheduleItem, Station, Streamer, Webhook};
 use crate::auth::passwords;
 use crate::broadcast::format::AudioFormat;
 use crate::errors::DbResult;
 use crate::live;
 use crate::live::models::{LiveSettings, SaveLiveSettings, ScheduleEntry};
 use crate::live::repository::{StoredRecording, StreamerChanges};
+use crate::mastering::{self, Scope};
 use crate::mounts;
 use crate::mounts::models::{validate_path, CreateMountRequest};
 use crate::streamer::pipeline::TransitionMode;
@@ -64,6 +66,7 @@ pub(super) async fn save(conn: &mut PgConnection, job: &Job, files: &Files, save
         target.note_unsupported();
         if choice.settings {
             target.save_live_settings(&mut *conn).await?;
+            target.save_mastering(&mut *conn).await?;
         }
         target.save_mounts(&mut *conn, saved).await?;
         target.save_library(&mut *conn, files).await?;
@@ -184,6 +187,34 @@ impl<'a> Target<'a> {
         if let Some(method) = &unsupported.audio_processing {
             self.note(NoticeCode::AudioProcessing, Some(method));
         }
+    }
+
+    /// The loudness is shared with "Even loudness", which is on for new stations.
+    async fn save_mastering(&self, conn: &mut PgConnection) -> Result<(), ImportError> {
+        let Some(MasterMe {
+            preset,
+            target,
+            includes_live,
+        }) = &self.station.master_me
+        else {
+            return Ok(());
+        };
+        let mut mastering = mastering::repository::find(&mut *conn, self.id).await?;
+        let preset = Preset::find(preset).unwrap_or(&PRESETS[0]);
+        mastering.enabled = true;
+        mastering.scope = Scope::All;
+        preset.id.clone_into(&mut mastering.preset);
+        mastering::repository::save(&mut *conn, self.id, &mastering).await?;
+        sqlx::query("UPDATE stations SET loudness_target = $2 WHERE id = $1")
+            .bind(self.id)
+            .bind(target.unwrap_or(preset.target()).clamp(-30.0, -8.0))
+            .execute(conn)
+            .await
+            .db_error("failed to save the loudness of an imported station")?;
+        if !includes_live {
+            self.note(NoticeCode::MasteringLive, None);
+        }
+        Ok(())
     }
 
     async fn save_live_settings(&self, conn: &mut PgConnection) -> Result<(), ImportError> {
@@ -945,7 +976,17 @@ mod tests {
             stations[1].playback = playback(Crossfade::Off, 2.0, false);
             stations[2].playback = playback(Crossfade::Off, 2.0, true);
             stations[3].playback = playback(Crossfade::Off, 2.0, false);
-            for station in &mut stations {
+            for (station, (preset, target)) in stations.iter_mut().zip([
+                ("youtube", None),
+                ("ebu_r128", Some(-40.0)),
+                ("later", Some(-18.0)),
+                ("youtube", None),
+            ]) {
+                station.master_me = Some(MasterMe {
+                    preset: preset.into(),
+                    target,
+                    includes_live: preset == "ebu_r128",
+                });
                 station.live = Live {
                     enabled: true,
                     buffer_seconds: 60,
@@ -982,6 +1023,23 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!((settings, auto_dj), (3, 4));
+            let mastering: Vec<(String, Option<bool>, Option<String>, Option<String>, f32)> = sqlx::query_as(
+                "SELECT s.name, m.enabled, m.preset, m.scope, s.loudness_target
+                 FROM stations s LEFT JOIN station_master_me m ON m.station_id = s.id ORDER BY s.created_at",
+            )
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+            let on =
+                |name: &str, preset: &str, target| (name.to_owned(), Some(true), Some(preset.to_owned()), Some("all".to_owned()), target);
+            let expected = [
+                on("Fades", "youtube", -14.0),
+                on("Cuts", "ebu_r128", -30.0),
+                on("Cues", "music_general", -18.0),
+                ("Left out".to_owned(), None, None, None, -16.0),
+            ];
+            assert_eq!(mastering, expected);
+            assert_eq!(noted(&job, NoticeCode::MasteringLive), [(None, None), (None, None)]);
         })
         .await;
     }

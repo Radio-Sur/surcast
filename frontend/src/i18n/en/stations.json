@@ -90,7 +90,7 @@
   "buffering_s": "{{time}} s",
   "crossfade_label": "{{value}}s",
   "loudness_title": "Even loudness",
-  "loudness_hint": "Quiet songs are made louder and loud ones quieter, so that listeners do not have to adjust the volume. This also applies to announcements and jingles, but not to DJs: they set their own level.",
+  "loudness_hint": "Quiet songs are made louder and loud ones quieter, so that listeners do not have to adjust the volume. This also applies to announcements and jingles, but not to DJs, who set their own level. master_me, below, takes care of them.",
   "loudness_enabled": "Play everything equally loud",
   "loudness_enabled_hint": "New songs are measured in the background. Until that is done, a song plays at its original loudness.",
   "loudness_target": "Loudness",

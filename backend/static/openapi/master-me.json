@@ -1,0 +1,318 @@
+{
+  "paths": {
+    "/master-me": {
+      "get": {
+        "summary": "List the presets and parameters of master_me",
+        "description": "The same for every station. The names are those of the plugin, whose documentation explains them.",
+        "tags": [
+          "master_me"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What there is to choose from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MasterMeCatalog"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getMasterMeCatalog"
+      }
+    },
+    "/stations/{id}/master-me": {
+      "get": {
+        "summary": "Get the mastering of a station",
+        "description": "master_me brings the sound of a station to one loudness and character, without a delay. It is a part of Surcast.",
+        "tags": [
+          "master_me"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings and current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationMasterMe"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "getMasterMe",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
+      },
+      "put": {
+        "summary": "Change the mastering of a station",
+        "description": "Is heard at once, without an interruption. Fields that are left out stay as they are, except that another `preset` forgets the `settings` made before. Turning it on turns Stereo Tool off.",
+        "tags": [
+          "master_me"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "type": "string",
+                    "description": "The `id` of a preset"
+                  },
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "number"
+                    },
+                    "examples": [
+                      {
+                        "leveler_speed": 35,
+                        "eq_bypass": 1
+                      }
+                    ],
+                    "description": "What differs from the preset, by the name of the parameter. Replaces all of them; `{}` goes back to the preset"
+                  },
+                  "scope": {
+                    "$ref": "#/components/schemas/MasterMeScope"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationMasterMe"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`MASTER_ME_SETTINGS_INVALID`: no such preset or parameter, or a value is out of range"
+          },
+          "404": {
+            "description": "No such station"
+          }
+        },
+        "operationId": "updateMasterMe",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Station"
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "MasterMeScope": {
+        "type": "string",
+        "enum": [
+          "all",
+          "unmeasured"
+        ],
+        "description": "`all`: the whole program, clips included. `unmeasured`: only what the even loudness of the station cannot take care of, because its loudness is not known: DJs, and songs until they were analyzed. The others stay as they are. Without even loudness it is the same as `all`"
+      },
+      "StationMasterMe": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "preset",
+          "settings",
+          "scope",
+          "target",
+          "state",
+          "error",
+          "is_heard",
+          "levels"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "examples": [
+              {
+                "leveler_speed": 35,
+                "eq_bypass": 1
+              }
+            ],
+            "description": "What differs from the preset, by the name of the parameter"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/MasterMeScope"
+          },
+          "target": {
+            "type": "number",
+            "description": "The loudness that it aims for, in LUFS. While the even loudness of the station is on, this is its `loudness_target`, whatever `settings` say"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "running",
+              "bypassed"
+            ],
+            "description": "`off` also while the station is stopped; `bypassed`: listeners hear the original because of `error`"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`<code>: <detail in English>` with the code `too_slow`"
+          },
+          "is_heard": {
+            "type": "boolean",
+            "description": "Whether listeners hear the mastered signal now. `false` while the scope leaves a song alone"
+          },
+          "levels": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "`null` while it is not running",
+            "required": [
+              "input",
+              "output",
+              "gain"
+            ],
+            "properties": {
+              "input": {
+                "type": "number",
+                "description": "Loudness of the last 3 seconds in LUFS, at least -70"
+              },
+              "output": {
+                "type": "number",
+                "description": "The same after the processing"
+              },
+              "gain": {
+                "type": "number",
+                "description": "What the leveler adds, in dB"
+              }
+            }
+          }
+        }
+      },
+      "MasterMeCatalog": {
+        "type": "object",
+        "required": [
+          "version",
+          "parameters",
+          "presets"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "unit",
+                "min",
+                "max",
+                "step",
+                "is_switch",
+                "is_logarithmic"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "dB",
+                    "ms",
+                    "Hz",
+                    "%"
+                  ]
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "step": {
+                  "type": "number"
+                },
+                "is_switch": {
+                  "type": "boolean",
+                  "description": "0 is off and 1 is on"
+                },
+                "is_logarithmic": {
+                  "type": "boolean",
+                  "description": "Whether a scale with equal ratios suits it"
+                }
+              }
+            }
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "values"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

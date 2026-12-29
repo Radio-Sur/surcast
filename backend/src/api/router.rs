@@ -443,6 +443,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .merge(songs::handlers::tags::routes())
         .merge(crate::shows::tracklist::routes())
         .merge(crate::stereo_tool::routes())
+        .merge(crate::mastering::routes())
         .merge(crate::web::routes())
         .merge(crate::webhooks::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::permissions::enforce))

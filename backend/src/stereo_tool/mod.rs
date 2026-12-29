@@ -131,7 +131,12 @@ pub(crate) async fn settings_for(db: &PgPool, installation: &Installation, stati
 /// Hands the saved settings to the station's streamer, if it has one. The
 /// caller holds the station's lifecycle lock, for the same reasons as in
 /// `mounts::sync_outputs`.
-async fn sync_station(db: &PgPool, streamers: &StreamersMap, installation: &Installation, station_id: Uuid) -> Result<(), AppError> {
+pub(crate) async fn sync_station(
+    db: &PgPool,
+    streamers: &StreamersMap,
+    installation: &Installation,
+    station_id: Uuid,
+) -> Result<(), AppError> {
     if let Some(streamer) = running_streamer(streamers, station_id) {
         streamer.configure_processing(settings_for(db, installation, station_id).await?);
     }

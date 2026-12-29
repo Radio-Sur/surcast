@@ -96,6 +96,8 @@ pub(super) struct Slot {
     pub item: Uuid,
     /// See `PipelineTrack::keep`.
     pub keep: bool,
+    /// See `Gain::is_measured`.
+    pub is_measured: bool,
     pub start: Duration,
     /// The start of the next item, whether both overlap or it waits.
     pub end: Option<Duration>,
@@ -189,7 +191,8 @@ impl Reading {
 
 /// What is read at `position` of the `items`, which are in play order.
 fn label_at(items: &[Slot], position: u64) -> Option<Label> {
-    let current = items.iter().rfind(|slot| frames(slot.start) <= position)?;
+    let index = items.iter().rposition(|slot| frames(slot.start) <= position)?;
+    let current = &items[index];
     let next = items.iter().map(|slot| frames(slot.start)).find(|start| *start > position);
     // The next one waits. Nobody knows that before it is staged.
     let over = current.over.map(frames).filter(|over| next.is_some_and(|next| *over < next));
@@ -198,6 +201,12 @@ fn label_at(items: &[Slot], position: u64) -> Option<Label> {
     Some(Label {
         item: current.item,
         keep: current.keep && !is_waiting,
+        is_measured: current.is_measured,
+        overlap: items[..index]
+            .iter()
+            .filter_map(|slot| slot.over.map(frames))
+            .max()
+            .map_or(0, |over| over.saturating_sub(position) as usize),
         frames: changes_at.map_or(usize::MAX, |at| (at - position) as usize),
     })
 }
@@ -285,6 +294,7 @@ mod tests {
         Slot {
             item,
             keep,
+            is_measured: true,
             start: Duration::from_millis(start_ms),
             end: over,
             over,
@@ -295,7 +305,7 @@ mod tests {
     fn labels(reading: &Reading) -> Vec<(Uuid, bool, usize)> {
         let mut position = reading.position.unwrap_or_default();
         let mut labels = Vec::new();
-        while let Some(Label { item, keep, frames }) = label_at(&reading.heard, position) {
+        while let Some(Label { item, keep, frames, .. }) = label_at(&reading.heard, position) {
             labels.push((item, keep, frames));
             if frames == usize::MAX {
                 break;

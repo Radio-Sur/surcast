@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { stereoToolService } from "@/lib/services/stereo-tool";
+import { MASTER_ME } from "./use-master-me";
 
 const STATUS_POLL_MS = 4_000;
 /** Changes of the program show up in every station, too. */
@@ -45,9 +46,15 @@ export function useStationStereoTool(stationId: string) {
 }
 
 export function useEnableStereoTool(stationId: string) {
+  const refresh = useRefresh(stationKey(stationId));
+  // It is turned off when this one is turned on.
+  const refreshMasterMe = useRefresh([...MASTER_ME, "station", stationId]);
   return useMutation({
     mutationFn: (enabled: boolean) => stereoToolService.setEnabled(stationId, enabled),
-    onSuccess: useRefresh(stationKey(stationId)),
+    onSuccess: () => {
+      refresh();
+      refreshMasterMe();
+    },
   });
 }
 

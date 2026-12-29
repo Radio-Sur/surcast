@@ -453,6 +453,8 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
         ["listeners", "overview"] => SignedIn,
         ["stations"] if read => SignedIn,
         ["stations"] => Global(G::StationsCreate),
+        // What there is to choose from, the same for every station.
+        ["master-me"] => SignedIn,
         ["stations", _] if read => Station(S::View),
         ["stations", _] if *method == Method::DELETE => Station(S::Delete),
         ["stations", _] => Station(S::Settings),
@@ -468,7 +470,7 @@ pub fn requirement(method: &Method, route: &str) -> Requirement {
             ("campaigns" | "ad-breaks", _) => Station(S::Programming),
             // Their addresses and keys are secrets.
             ("webhooks", _) => Station(S::Webhooks),
-            ("stereo-tool" | "emergency", _) => Station(S::Settings),
+            ("stereo-tool" | "master-me" | "emergency", _) => Station(S::Settings),
             ("tts", _) if read => Station(S::View),
             ("tts", _) => Station(S::Programming),
             ("queue" | "playlist" | "mounts", _) if read => Station(S::View),

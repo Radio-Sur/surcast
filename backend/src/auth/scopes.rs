@@ -97,9 +97,10 @@ pub fn required_scope(method: &Method, route: &str) -> Option<Scope> {
             ("broadcasts" | "program-recording" | "program-recordings", _) => either(S::RecordingsRead, S::RecordingsWrite),
             ("listeners" | "history" | "reports", _) => Some(S::ReportsRead),
             ("webhooks", _) => either(S::WebhooksRead, S::WebhooksWrite),
-            ("stereo-tool" | "emergency", _) => either(S::StationsRead, S::StationsWrite),
+            ("stereo-tool" | "master-me" | "emergency", _) => either(S::StationsRead, S::StationsWrite),
             _ => None,
         },
+        ["master-me"] => Some(S::StationsRead),
         ["listeners", "overview"] => Some(S::ReportsRead),
 
         ["songs", _, "stations", ..] => Some(S::ProgrammingWrite),

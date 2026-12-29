@@ -14,6 +14,7 @@ import { jinglesHandlers } from "./handlers/jingles";
 import { listenersHandlers } from "./handlers/listeners";
 import { liveHandlers } from "./handlers/live";
 import { logsHandlers } from "./handlers/logs";
+import { masterMeHandlers } from "./handlers/master-me";
 import { mountsHandlers } from "./handlers/mounts";
 import { playlistsHandlers } from "./handlers/playlists";
 import { programRecordingHandlers } from "./handlers/program-recording";
@@ -55,6 +56,7 @@ export const server = setupServer(
   ...webHandlers,
   ...twoFactorHandlers,
   ...stereoToolHandlers,
+  ...masterMeHandlers,
   ...logsHandlers,
   ...jinglesHandlers,
   ...campaignsHandlers,

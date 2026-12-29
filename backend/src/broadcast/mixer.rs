@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::capture::{Audio, Part, Parts, Source};
 use super::deck::Deck;
 use super::emergency::Emergency;
+use super::mastering::{Mastering, Origin};
 use super::overlay::{Overlay, Overlays, Place};
 use super::{samples_in_ms, BLOCK_SAMPLES, CHANNELS, SAMPLE_RATE};
 
@@ -20,6 +21,10 @@ pub(crate) struct Label {
     /// Whether they belong in a clean recording: the item is kept, and this is
     /// not the wait behind it.
     pub keep: bool,
+    /// See `Gain::is_measured`.
+    pub is_measured: bool,
+    /// For how many frames the items before are still heard along with it.
+    pub overlap: usize,
     /// For how many frames this holds. Never 0.
     pub frames: usize,
 }
@@ -247,6 +252,7 @@ pub(crate) struct ProgramMixer {
     pub deck: Deck,
     /// Heard while neither a DJ nor the playout delivers.
     pub emergency: Emergency,
+    pub mastering: Mastering,
 }
 
 impl ProgramMixer {
@@ -260,6 +266,7 @@ impl ProgramMixer {
             overlays: Overlays::new(),
             deck: Deck::new(),
             emergency: Emergency::new(),
+            mastering: Mastering::new(),
         }
     }
 
@@ -388,6 +395,7 @@ impl ProgramMixer {
             });
             done += length;
         }
+        self.mastering.process_program(out);
     }
 
     /// Applies every change that is due before the next sample.
@@ -473,6 +481,13 @@ impl ProgramMixer {
         let Some(OnAir { dj, delivery }) = &mut self.on_air else {
             let count = read_playout(out);
             out[count..].fill(0);
+            if count > 0 {
+                let origin = label.map_or(Origin::UNKNOWN, |label| Origin::Playout {
+                    is_measured: label.is_measured,
+                    overlap: label.overlap,
+                });
+                self.mastering.process_source(out, origin);
+            }
             // Before the end of an emergency song is added.
             if let Some(audio) = audio {
                 if label.is_some_and(|label| label.keep) {
@@ -482,6 +497,9 @@ impl ProgramMixer {
                 }
             }
             self.emergency.render(count, out, events);
+            if count == 0 {
+                self.mastering.process_source(out, Origin::UNKNOWN);
+            }
             return (label.map_or(Source::Nothing, |label| Source::Item(label.item)), count);
         };
         if matches!(delivery, Delivery::Refilling) && dj.is_ready() {
@@ -489,6 +507,7 @@ impl ProgramMixer {
         }
         if matches!(delivery, Delivery::Refilling) {
             out.fill(0);
+            self.mastering.process_source(out, Origin::Live);
             return (Source::Nothing, 0);
         }
         let unheard = dj.samples.len();
@@ -498,6 +517,7 @@ impl ProgramMixer {
             audio.full.copy_from_slice(out);
             audio.clean.copy_from_slice(out);
         }
+        self.mastering.process_source(out, Origin::Live);
         match delivery {
             Delivery::Leaving { fade } => {
                 if unheard == fade.remaining_samples() {

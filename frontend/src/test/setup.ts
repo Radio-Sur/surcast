@@ -11,6 +11,7 @@ import { resetIcecastState } from "@/mocks/handlers/icecast";
 import { resetJinglesState } from "@/mocks/handlers/jingles";
 import { resetLiveState } from "@/mocks/handlers/live";
 import { resetLogsState } from "@/mocks/handlers/logs";
+import { resetMasterMeState } from "@/mocks/handlers/master-me";
 import { resetMountsState } from "@/mocks/handlers/mounts";
 import { resetProgramRecordingState } from "@/mocks/handlers/program-recording";
 import { seedRoles } from "@/mocks/handlers/roles";
@@ -113,6 +114,7 @@ afterEach(() => {
   resetWebState();
   resetTwoFactorState();
   resetStereoToolState();
+  resetMasterMeState();
   resetLogsState();
   resetJinglesState();
   resetCampaignsState();

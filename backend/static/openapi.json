@@ -12596,6 +12596,10 @@
       "description": "Processing of the finished program"
     },
     {
+      "name": "master_me",
+      "description": "Mastering that is a part of Surcast"
+    },
+    {
       "name": "Statistics",
       "description": "Listeners, play history and reports"
     },

@@ -21,7 +21,7 @@
   "key_saved": "Licence key saved",
   "key_removed": "Licence key removed",
   "key_remove": "Remove key",
-  "card_hint": "Processes everything the station broadcasts, live shows included. If it fails, listeners hear the original sound.",
+  "card_hint": "Processes everything the station broadcasts, live shows included. Turning it on turns master_me off. If it fails, listeners hear the original sound.",
   "install_first": "Install Stereo Tool first",
   "ask_administrator": "Stereo Tool is not installed. Ask an administrator to install it.",
   "enabled": "Process the sound with Stereo Tool",

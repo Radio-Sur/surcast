@@ -28,6 +28,7 @@ const PARTS: &[&str] = &[
     include_str!("../../static/openapi/sessions.json"),
     include_str!("../../static/openapi/shows.json"),
     include_str!("../../static/openapi/stereo-tool.json"),
+    include_str!("../../static/openapi/master-me.json"),
     include_str!("../../static/openapi/two-factor.json"),
     include_str!("../../static/openapi/web.json"),
     include_str!("../../static/openapi/webhooks.json"),

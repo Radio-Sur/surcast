@@ -158,6 +158,7 @@
     "TWO_FACTOR_NOT_ENABLED": "Two-factor sign-in is off.",
     "TWO_FACTOR_NOT_STARTED": "Start setting up two-factor sign-in again.",
     "TWO_FACTOR_OWN_RESET": "Turn off your own two-factor sign-in on the My account page.",
+    "MASTER_ME_SETTINGS_INVALID": "master_me has no such preset or setting, or a value is out of range.",
     "STEREO_TOOL_FILE_INVALID": "This is not a Linux program for the processor of this server. Choose the command line version of Stereo Tool for Linux.",
     "STEREO_TOOL_CHECK_FAILED": "The uploaded program does not work on this server.",
     "STEREO_TOOL_KEY_INVALID": "Stereo Tool does not accept this licence key.",

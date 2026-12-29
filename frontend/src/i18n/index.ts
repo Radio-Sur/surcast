@@ -21,6 +21,7 @@ import enHttps from "./en/https.json";
 import enJingles from "./en/jingles.json";
 import enLive from "./en/live.json";
 import enLogs from "./en/logs.json";
+import enMasterMe from "./en/master-me.json";
 import enMounts from "./en/mounts.json";
 import enNav from "./en/nav.json";
 import enPlaylists from "./en/playlists.json";
@@ -59,6 +60,7 @@ import plHttps from "./pl/https.json";
 import plJingles from "./pl/jingles.json";
 import plLive from "./pl/live.json";
 import plLogs from "./pl/logs.json";
+import plMasterMe from "./pl/master-me.json";
 import plMounts from "./pl/mounts.json";
 import plNav from "./pl/nav.json";
 import plPlaylists from "./pl/playlists.json";
@@ -116,6 +118,7 @@ const resources = {
     sessions: enSessions,
     shows: enShows,
     "stereo-tool": enStereoTool,
+    "master-me": enMasterMe,
     "two-factor": enTwoFactor,
     webhooks: enWebhooks,
   },
@@ -156,6 +159,7 @@ const resources = {
     sessions: plSessions,
     shows: plShows,
     "stereo-tool": plStereoTool,
+    "master-me": plMasterMe,
     "two-factor": plTwoFactor,
     webhooks: plWebhooks,
   },

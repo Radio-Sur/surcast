@@ -18,6 +18,7 @@ import type enHttps from "./en/https.json";
 import type enJingles from "./en/jingles.json";
 import type enLive from "./en/live.json";
 import type enLogs from "./en/logs.json";
+import type enMasterMe from "./en/master-me.json";
 import type enMounts from "./en/mounts.json";
 import type enNav from "./en/nav.json";
 import type enPlaylists from "./en/playlists.json";
@@ -74,6 +75,7 @@ export type TranslationResources = {
   sessions: typeof enSessions;
   shows: typeof enShows;
   "stereo-tool": typeof enStereoTool;
+  "master-me": typeof enMasterMe;
   "two-factor": typeof enTwoFactor;
   webhooks: typeof enWebhooks;
 };

@@ -78,6 +78,7 @@ export const AZURACAST_NOTICES = [
   "requests",
   "custom_config",
   "audio_processing",
+  "mastering_live",
   "fallback_file",
   "branding",
   "streamer_password",

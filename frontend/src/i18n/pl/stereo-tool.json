@@ -21,7 +21,7 @@
   "key_saved": "Zapisano klucz licencyjny",
   "key_removed": "Usunięto klucz licencyjny",
   "key_remove": "Usuń klucz",
-  "card_hint": "Przetwarza wszystko, co nadaje stacja, także audycje na żywo. Jeśli zawiedzie, słuchacze słyszą oryginalny dźwięk.",
+  "card_hint": "Przetwarza wszystko, co nadaje stacja, także audycje na żywo. Włączenie go wyłącza master_me. Jeśli zawiedzie, słuchacze słyszą oryginalny dźwięk.",
   "install_first": "Najpierw zainstaluj Stereo Tool",
   "ask_administrator": "Stereo Tool nie jest zainstalowany. Poproś o to administratora.",
   "enabled": "Przetwarzaj dźwięk programem Stereo Tool",

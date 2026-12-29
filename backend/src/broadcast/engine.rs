@@ -14,6 +14,7 @@ use super::capture::{Parts, Tap};
 use super::clip::{self, ClipSource};
 use super::deck::DeckClip;
 use super::emergency::{Demand, EmergencyTrack};
+use super::mastering::{self, Prepared};
 use super::mixer::{LiveTransition, MixerEvent, PcmSource, ProgramMixer};
 use super::overlay::{Cue, Overlay};
 use super::{pcm_block, PcmBlock, BLOCK_FRAMES, BLOCK_SAMPLES, SAMPLE_RATE};
@@ -366,6 +367,18 @@ impl ProgramEngine {
     /// After how much silence songs stand in for the playout. `None`: never.
     pub fn configure_emergency(&self, after: Option<Duration>) {
         self.shared.lock().mixer.emergency.configure(after);
+    }
+
+    /// Turns master_me on or off, or changes its settings, while it plays.
+    pub fn configure_mastering(&self, settings: Option<mastering::Settings>) {
+        let prepared = Prepared::new(settings);
+        let unused = self.shared.lock().mixer.mastering.configure(prepared);
+        // Not under the lock.
+        drop(unused);
+    }
+
+    pub fn mastering_status(&self) -> mastering::Status {
+        self.shared.lock().mixer.mastering.status()
     }
 
     /// Whether the silence of the playout is wanted.

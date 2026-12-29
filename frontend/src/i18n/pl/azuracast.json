@@ -296,7 +296,11 @@
     },
     "audio_processing": {
       "title": "Przetwarzanie dźwięku",
-      "help": "nie zostało przeniesione; w ustawieniach stacji możesz przetwarzać dźwięk programem Stereo Tool"
+      "help": "nie zostało przeniesione; w ustawieniach stacji możesz przetwarzać dźwięk przez master_me albo Stereo Tool"
+    },
+    "mastering_live": {
+      "title": "Mastering DJ-ów",
+      "help": "AzuraCast ich pomijał, a Surcast masteruje także DJ-ów; jeśli tego nie chcesz, wyłącz master_me w ustawieniach stacji"
     },
     "fallback_file": {
       "title": "Dźwięk na wypadek awarii",

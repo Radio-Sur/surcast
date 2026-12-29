@@ -6,14 +6,16 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::pipeline::{OutputConfig, PairPlan, PipelineError, PipelineSnapshot, PipelineState, PlaybackPipeline, RollingPlan, TrackKey};
+use super::pipeline::{
+    Gain, OutputConfig, PairPlan, PipelineError, PipelineSnapshot, PipelineState, PlaybackPipeline, RollingPlan, TrackKey,
+};
 
 #[derive(Debug)]
 pub(crate) enum PipelineOperation {
     Replace(Box<PairPlan>),
     Roll(Box<RollingPlan>),
     ApplyOutput(OutputConfig),
-    SetGains(Vec<(TrackKey, f64)>),
+    SetGains(Vec<(TrackKey, Gain)>),
     SetPlaying(bool),
     Stop,
     Snapshot,

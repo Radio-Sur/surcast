@@ -77,6 +77,7 @@ pub(super) struct Station {
     pub recordings_storage: Option<i64>,
     pub playback: Playback,
     pub live: Live,
+    pub master_me: Option<MasterMe>,
     pub mounts: Vec<Mount>,
     /// In the order of AzuraCast: by weight, the heaviest first, then by id.
     pub playlists: Vec<Playlist>,
@@ -121,6 +122,16 @@ pub(super) struct Live {
     pub record_bitrate: i32,
 }
 
+/// The settings of master_me, for a station that uses it.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MasterMe {
+    pub preset: String,
+    /// LUFS. `None` keeps that of the preset.
+    pub target: Option<f32>,
+    /// Whether it processed DJs as well.
+    pub includes_live: bool,
+}
+
 /// What a station had that Surcast has no place for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Unsupported {
@@ -130,7 +141,7 @@ pub(super) struct Unsupported {
     pub sftp_users: u64,
     pub requests: bool,
     pub custom_config: bool,
-    /// `nrj`, `master_me` or `stereo_tool`.
+    /// `nrj` or `stereo_tool`.
     pub audio_processing: Option<String>,
     pub fallback_file: bool,
     pub branding: bool,

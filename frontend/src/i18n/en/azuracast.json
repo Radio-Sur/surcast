@@ -240,7 +240,11 @@
     },
     "audio_processing": {
       "title": "Audio processing",
-      "help": "it was not taken over; you can process the sound with Stereo Tool in the settings of the station"
+      "help": "it was not taken over; you can process the sound with master_me or Stereo Tool in the settings of the station"
+    },
+    "mastering_live": {
+      "title": "Mastering of DJs",
+      "help": "AzuraCast left DJs out of it, but Surcast masters them as well; if you do not want that, turn off master_me in the settings of the station"
     },
     "fallback_file": {
       "title": "Audio for failures",

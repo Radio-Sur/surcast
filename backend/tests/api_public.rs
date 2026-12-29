@@ -430,6 +430,8 @@ async fn populate(caller: &Caller<'_>) -> HashMap<&'static str, String> {
         )
         .await;
     caller.call("PUT", &on("stereo-tool"), Some(json!({"enabled": true})), 200).await;
+    let mastering = json!({"enabled": true, "preset": "speech_general", "settings": {"leveler_speed": 55, "mono": 1}, "scope": "all"});
+    caller.call("PUT", &on("master-me"), Some(mastering), 200).await;
     let emergency = json!({"enabled": true, "playlist_id": playlist, "after_seconds": 20});
     caller.call("PUT", &on("emergency"), Some(emergency), 200).await;
     let preset = format!("/api/v1{}", on("stereo-tool/preset?file_name=loud.sts"));

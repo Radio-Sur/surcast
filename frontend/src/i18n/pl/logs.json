@@ -217,6 +217,7 @@
     "DELETE stations/{id}/schedules/{schedule_id}": "Usunięcie pozycji harmonogramu",
     "POST stations/{id}/songs": "Dodanie utworów do stacji",
     "DELETE stations/{id}/songs/{song_id}": "Usunięcie utworu ze stacji",
+    "PUT stations/{id}/master-me": "Zmiana ustawień master_me",
     "PUT stations/{id}/stereo-tool": "Włączenie lub wyłączenie Stereo Tool",
     "PUT stations/{id}/stereo-tool/preset": "Przesłanie presetu Stereo Tool",
     "DELETE stations/{id}/stereo-tool/preset": "Usunięcie presetu Stereo Tool",

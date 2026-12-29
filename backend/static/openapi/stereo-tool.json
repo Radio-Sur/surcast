@@ -171,7 +171,7 @@
       },
       "put": {
         "summary": "Turn the sound processing on or off",
-        "description": "Applies to a running station without interrupting it. Turning it on again also starts a program that was given up after repeated failures.",
+        "description": "Applies to a running station without interrupting it. Turning it on turns master_me off. Turning it on again also starts a program that was given up after repeated failures.",
         "tags": [
           "Stereo Tool"
         ],

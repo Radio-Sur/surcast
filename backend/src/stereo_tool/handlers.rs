@@ -17,6 +17,7 @@ use super::{remove, repository, running_streamer, sync_all, sync_station, Instal
 use crate::api::StreamersMap;
 use crate::config::Config;
 use crate::errors::AppError;
+use crate::mastering;
 use crate::stations::handlers::stream::{resolve_station_id, StationLifecycleLocks};
 
 /// Version 11 has 42 MB.
@@ -252,7 +253,8 @@ pub(super) async fn get_station(
     describe_station(&db, &streamers, &Installation::new(config.stereo_tool_dir), station_id).await
 }
 
-/// Turning it on again also ends the pause after repeated failures.
+/// Turning it on turns master_me off. Turning it on again also ends the pause
+/// after repeated failures.
 pub(super) async fn update_station(
     State(db): State<PgPool>,
     State(config): State<Config>,
@@ -266,6 +268,10 @@ pub(super) async fn update_station(
     let _guard = lifecycle.lock(station_id).await;
     repository::station(&db, station_id).await?;
     repository::set_enabled(&db, station_id, request.enabled).await?;
+    if request.enabled {
+        mastering::repository::turn_off(&db, station_id).await?;
+        mastering::sync_station(&db, &streamers, station_id).await?;
+    }
     sync_station(&db, &streamers, &installation, station_id).await?;
     describe_station(&db, &streamers, &installation, station_id).await
 }

@@ -153,6 +153,10 @@ pub async fn update_station(
         AppError::internal("".into())
     })?;
     super::stream::sync_streamer_playback_config(&streamers, &updated).await?;
+    if (updated.loudness_enabled, updated.loudness_target) != (station.loudness_enabled, station.loudness_target) {
+        let _guard = lifecycle.lock(id).await;
+        crate::mastering::sync_station(&db, &streamers, id).await?;
+    }
     if identity_changed {
         let _guard = lifecycle.lock(id).await;
         crate::mounts::sync_outputs(&db, &streamers, id).await?;

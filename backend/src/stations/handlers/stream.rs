@@ -666,6 +666,7 @@ async fn start_station_runtime(
     if let Some(installation) = lifecycle.stereo_tool.get() {
         streamer.configure_processing(crate::stereo_tool::settings_for(db, installation, station_id).await?);
     }
+    streamer.configure_mastering(crate::mastering::repository::find(db, station_id).await?.chain());
     if let Some(recordings_dir) = lifecycle.recordings_dir.get() {
         streamer.configure_recording(crate::program_recording::setup_for(db, recordings_dir, station_id).await?);
         streamer.configure_shows(recordings_dir.clone());

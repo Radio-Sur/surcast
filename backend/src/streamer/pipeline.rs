@@ -33,8 +33,7 @@ pub(crate) struct PipelineTrack {
     pub cross_start_next: Duration,
     pub analyzed: bool,
     pub kind: QueueItemKind,
-    /// Linear factor that brings the file to the loudness of the station.
-    pub gain: f64,
+    pub gain: Gain,
     /// How long after the end of the track before it this one starts, because
     /// a voice is still heard alone. Zero follows the transition.
     pub wait: Duration,
@@ -101,6 +100,23 @@ pub(crate) struct StationPlaybackConfig {
     pub loudness: LoudnessConfig,
 }
 
+/// What brings an item to the loudness of its station.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Gain {
+    /// Linear.
+    pub factor: f64,
+    /// False when it leaves the item alone, because its loudness is not known
+    /// or is not to be evened. Such items may be mastered instead.
+    pub is_measured: bool,
+}
+
+impl Gain {
+    pub const NONE: Self = Self {
+        factor: 1.0,
+        is_measured: false,
+    };
+}
+
 /// The loudness every item of a station is brought to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LoudnessConfig {
@@ -124,16 +140,19 @@ impl LoudnessConfig {
     /// than its window of 0.4 s.
     const UNMEASURABLE: f32 = -70.0;
 
-    /// The linear gain for an item with the given loudness (LUFS) and true
+    /// The gain for an item with the given loudness (LUFS) and true
     /// peak (dBTP). An item without a loudness is left alone, and one without
     /// a peak is never made louder.
-    pub(crate) fn gain(self, loudness: Option<f32>, true_peak_db: Option<f32>) -> f64 {
+    pub(crate) fn gain(self, loudness: Option<f32>, true_peak_db: Option<f32>) -> Gain {
         let Some(loudness) = loudness.filter(|loudness| self.enabled && *loudness > Self::UNMEASURABLE) else {
-            return 1.0;
+            return Gain::NONE;
         };
         let headroom = true_peak_db.map_or(0.0, |peak| Self::MAX_TRUE_PEAK_DB - peak);
         let gain_db = (self.target - loudness).min(Self::MAX_GAIN_DB).min(headroom);
-        10f64.powf(f64::from(gain_db) / 20.0)
+        Gain {
+            factor: 10f64.powf(f64::from(gain_db) / 20.0),
+            is_measured: true,
+        }
     }
 }
 
@@ -325,7 +344,7 @@ pub(crate) trait PlaybackPipeline: Send + Sync {
     async fn apply_output(&self, output: OutputConfig) -> Result<(), PipelineError>;
     /// Changes the gain of staged tracks. One that is heard already keeps its
     /// gain, and unknown ones are ignored.
-    async fn set_gains(&self, gains: Vec<(TrackKey, f64)>) -> Result<(), PipelineError>;
+    async fn set_gains(&self, gains: Vec<(TrackKey, Gain)>) -> Result<(), PipelineError>;
     async fn set_playing(&self, playing: bool) -> Result<(), PipelineError>;
     async fn snapshot(&self) -> Result<PipelineSnapshot, PipelineError>;
     async fn stop(&self) -> Result<(), PipelineError>;
@@ -460,7 +479,7 @@ mod tests {
             cross_start_next: Duration::from_secs(cross_start_next),
             analyzed,
             kind: QueueItemKind::Song,
-            gain: 1.0,
+            gain: Gain::NONE,
             wait: Duration::ZERO,
             keep: true,
         }
@@ -515,11 +534,13 @@ mod tests {
             (None, Some(-20.0), 0.0, "not measured"),
             (Some(-70.0), Some(-20.0), 0.0, "too short to be measured"),
         ] {
-            let gain_db = 20.0 * config.gain(loudness, true_peak_db).log10();
+            let gain_db = 20.0 * config.gain(loudness, true_peak_db).factor.log10();
             assert!((gain_db - expected_db).abs() < 1e-4, "{case}: {gain_db} dB");
         }
         let disabled = LoudnessConfig { enabled: false, ..config };
-        assert_eq!(disabled.gain(Some(-8.0), Some(0.5)), 1.0);
+        assert_eq!(disabled.gain(Some(-8.0), Some(0.5)), Gain::NONE);
+        assert_eq!(config.gain(None, Some(-20.0)), Gain::NONE);
+        assert!(config.gain(Some(-16.0), Some(-3.0)).is_measured);
     }
 
     #[test]

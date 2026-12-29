@@ -15,6 +15,7 @@ ENV CARGO_TARGET_DIR=/workspace/target
 COPY autocue-rs/ ./autocue-rs/
 
 COPY backend/Cargo.toml backend/Cargo.lock ./backend/
+COPY backend/master-me/ ./backend/master-me/
 RUN mkdir -p backend/src && echo "fn main() {}" > backend/src/main.rs
 RUN cargo build --release --manifest-path backend/Cargo.toml 2>/dev/null || true
 

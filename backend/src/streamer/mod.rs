@@ -38,6 +38,7 @@ use crate::broadcast::capture;
 use crate::broadcast::clip::ClipSource;
 use crate::broadcast::emergency::EmergencyTrack;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession, ProgramEngine};
+use crate::broadcast::mastering;
 use crate::broadcast::output::{MountOutput, OutputSet, OutputStatus};
 use crate::broadcast::processing::delayed;
 use crate::campaigns::plays::AdLog;
@@ -596,6 +597,15 @@ impl StationStreamer {
     /// Applies to the program at once, without interrupting the mounts.
     pub(crate) fn configure_processing(&self, settings: Option<Settings>) {
         self.processing.configure(settings);
+    }
+
+    /// Applies at once; `None` turns master_me off.
+    pub(crate) fn configure_mastering(&self, settings: Option<mastering::Settings>) {
+        self.engine.configure_mastering(settings);
+    }
+
+    pub(crate) fn mastering_status(&self) -> mastering::Status {
+        self.engine.mastering_status()
     }
 
     pub(crate) fn processing_status(&self) -> ProcessingStatus {

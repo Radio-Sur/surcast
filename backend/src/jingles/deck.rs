@@ -147,7 +147,7 @@ async fn find(db: &PgPool, station_id: Uuid, jingle_id: Uuid) -> Result<(String,
         path: row.file_path.into(),
         start: Duration::from_secs_f64(row.cue_in.max(0.0)),
         length: Duration::from_secs_f64((row.ends_at - row.cue_in).max(0.0)),
-        gain: loudness.gain(row.loudness, row.true_peak_db),
+        gain: loudness.gain(row.loudness, row.true_peak_db).factor,
     };
     Ok((row.name, source, row.keep_in_recordings))
 }
