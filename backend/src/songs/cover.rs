@@ -5,11 +5,14 @@
 //! files without audio frames still work.
 
 use std::path::Path;
+use std::time::Duration;
 
 use lofty::config::ParseOptions;
 use lofty::file::TaggedFileExt;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
+use tokio::sync::Semaphore;
+use tokio::time::error::Elapsed;
 
 use crate::songs::handlers::cover_extension_from_mime;
 
@@ -26,6 +29,39 @@ pub(crate) async fn read_embedded_cover(path: String) -> Option<EmbeddedCover> {
         .await
         .ok()
         .flatten()
+}
+
+/// Files that may be read at once for [`read_requested_cover`]. When a share
+/// hangs, that many threads are lost, while passwords, encoders and the rest
+/// of the server share 512.
+const READERS: usize = 16;
+
+/// Even a list with hundreds of covers is through long before.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The same as [`read_embedded_cover`] for requests, which anybody can send in
+/// any number. An error when the disk does not answer in time.
+pub(crate) async fn read_requested_cover(path: String) -> Result<Option<EmbeddedCover>, Elapsed> {
+    static TURNS: Semaphore = Semaphore::const_new(READERS);
+    in_turn(&TURNS, PATIENCE, move || read_embedded_cover_blocking(Path::new(&path))).await
+}
+
+/// `patience` is for the turn and the reading together.
+async fn in_turn<T: Send + 'static>(
+    turns: &'static Semaphore,
+    patience: Duration,
+    read: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Result<Option<T>, Elapsed> {
+    tokio::time::timeout(patience, async {
+        let turn = turns.acquire().await;
+        let reading = tokio::task::spawn_blocking(move || {
+            // Ends with the reading, not with the request.
+            let _turn = turn;
+            read()
+        });
+        reading.await.ok().flatten()
+    })
+    .await
 }
 
 pub(super) fn read_embedded_cover_blocking(path: &Path) -> Option<EmbeddedCover> {
@@ -116,6 +152,22 @@ mod tests {
         let cover = read_embedded_cover_blocking(file.path()).expect("cover should be found");
         assert_eq!(cover.data, cover_bytes());
         assert_eq!(cover.mime, "image/png");
+    }
+
+    #[tokio::test]
+    async fn files_that_hang_take_only_a_few_threads() {
+        static TURNS: Semaphore = Semaphore::const_new(2);
+        const SHORT: Duration = Duration::from_millis(20);
+        let mut hanging = Vec::new();
+        for _ in 0..2 {
+            let (resume, answer) = std::sync::mpsc::channel::<()>();
+            hanging.push(resume);
+            assert!(in_turn(&TURNS, SHORT, move || answer.recv().ok()).await.is_err());
+        }
+        // Nobody waits for the two any more, but they still have a thread.
+        assert!(in_turn(&TURNS, SHORT, || Some(1)).await.is_err());
+        drop(hanging);
+        assert_eq!(in_turn(&TURNS, Duration::from_secs(30), || Some(2)).await.unwrap(), Some(2));
     }
 
     #[test]

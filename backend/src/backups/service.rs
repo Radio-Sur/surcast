@@ -121,7 +121,8 @@ impl BackupService {
         trigger: Trigger,
         includes: Includes,
     ) -> Result<JoinHandle<()>, AppError> {
-        let turn = Lock::take(&self.dir())?;
+        let dir = self.dir();
+        let turn = blocking(move || Lock::take(&dir)).await?;
         let (id, started_at) = (Uuid::new_v4(), Utc::now());
         repository::insert_run(&db, id, trigger, started_at).await?;
         let written = Arc::new(AtomicU64::new(0));
@@ -272,11 +273,11 @@ impl BackupService {
     /// Checks the backup and lets the server restart to restore it.
     pub(super) async fn request_restore(&self, file_name: &str) -> Result<Uuid, BackupError> {
         let path = self.existing(file_name).await?;
-        let turn = Lock::take(&self.dir())?;
         let (config, dir, name) = (self.config.clone(), self.dir(), file_name.to_owned());
-        let id = blocking(move || {
+        let (turn, id) = blocking(move || {
+            let turn = Lock::take(&dir)?;
             restore::check(&path, &config)?;
-            restore::request(&dir, &name)
+            Ok((turn, restore::request(&dir, &name)?))
         })
         .await?;
         *lock(&self.restoring) = Some(turn);
@@ -318,11 +319,15 @@ impl BackupService {
             let error = BackupError::Interrupted.to_string();
             events.publish(None, EventData::BackupFailed { error });
         }
-        // Otherwise the files may belong to a backup made on the command line.
-        if let Ok(_turn) = Lock::take(&self.dir()) {
-            let dir = self.dir();
-            PartialFile::remove_abandoned(&dir, self.started_at).map_err(|error| BackupError::io(&dir, error))?;
-        }
+        let (dir, started_at) = (self.dir(), self.started_at);
+        blocking(move || {
+            // Otherwise the files may belong to a backup made on the command line.
+            if let Ok(_turn) = Lock::take(&dir) {
+                PartialFile::remove_abandoned(&dir, started_at).map_err(|error| BackupError::io(&dir, error))?;
+            }
+            Ok(())
+        })
+        .await?;
         Ok(())
     }
 

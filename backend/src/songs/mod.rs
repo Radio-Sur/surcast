@@ -5,6 +5,7 @@ pub mod cover;
 mod cues;
 pub mod details;
 pub mod duplicates;
+mod ffmpeg;
 pub mod files;
 pub mod handlers;
 pub mod import;

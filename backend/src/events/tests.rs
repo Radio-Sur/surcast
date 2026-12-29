@@ -344,7 +344,7 @@ async fn a_recording_that_the_end_of_the_server_completes_is_announced() {
         wait_for_async_timeout(Duration::from_secs(15), "the recording to begin", is_recorded).await;
 
         let (_, mut events) = bus.subscribe();
-        stop_stations(&radio.state.streamers, &bus).await;
+        stop_stations(&radio.state.streamers, &radio.state.lifecycle, Duration::from_secs(15)).await;
         let mut last = Vec::new();
         loop {
             match events.recv().await {

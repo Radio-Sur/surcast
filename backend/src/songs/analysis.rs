@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::io;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -12,6 +14,7 @@ use uuid::Uuid;
 use crate::api::StreamersMap;
 use crate::errors::{AppError, DbResult};
 use crate::songs::cues::{self, Cues};
+use crate::songs::ffmpeg::{self, Limits};
 use crate::songs::handlers::{cover_extension_from_mime, resolve_audio_path};
 use crate::songs::repository;
 use crate::stations::handlers::stream::StationLifecycleLocks;
@@ -171,21 +174,20 @@ fn finite(v: f64) -> Option<f32> {
 /// Seconds.
 const LONG_TAIL: f64 = 15.0;
 
-/// Blocks for seconds. Without an `analyzed_at` when the file could not be
-/// measured.
-fn measure_blocking(path: &std::path::Path) -> SongAnalysis {
-    let opts = autocue_rs::CueOptions::default();
-    let measured = autocue_rs::measure(path, &opts).and_then(|points| {
-        let levels = autocue_rs::compute_cues(&points, &opts)?.0;
-        Ok((cues::find(&points, levels.loudness), levels))
-    });
-    let duration = measured
-        .as_ref()
-        .ok()
-        .and_then(|(_, levels)| duration_seconds(levels.duration))
-        .or_else(|| discover_duration(path));
+fn measure_levels(path: &std::path::Path, limits: Limits) -> io::Result<(Vec<autocue_rs::MeasurePoint>, autocue_rs::CueResult)> {
+    let options = autocue_rs::CueOptions::default();
+    let points = ffmpeg::measure(path, &options, limits)?;
+    let (levels, _) = autocue_rs::compute_cues(&points, &options).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok((points, levels))
+}
+
+/// Blocks for seconds, and on ffmpeg within `limits`. Without an `analyzed_at`
+/// when the file could not be measured.
+fn measure_blocking(path: &std::path::Path, limits: Limits) -> SongAnalysis {
+    let measured = measure_levels(path, limits).map(|(points, levels)| (cues::find(&points, levels.loudness), levels));
     match measured {
         Ok((cues, levels)) => {
+            let duration = duration_seconds(levels.duration).or_else(|| discover_duration(path));
             let cues = cues.unwrap_or(Cues {
                 cue_in: 0.0,
                 start_next: levels.duration,
@@ -209,19 +211,23 @@ fn measure_blocking(path: &std::path::Path) -> SongAnalysis {
         }
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "audio analysis failed, using defaults");
-            SongAnalysis {
-                duration,
-                ..Default::default()
-            }
+            // Nothing else reads the file: what stopped ffmpeg may stop it, too.
+            SongAnalysis::default()
         }
     }
 }
 
-/// Runs autocue-rs cue/loudness analysis off the async runtime and discovers a
-/// fallback duration only if cue analysis fails.
+/// Speech and other short clips are measured within a second or two, and the
+/// blocks of all stations wait for them.
+const CLIP: Limits = Limits {
+    total: Duration::from_secs(60),
+    ..ffmpeg::MEASURING
+};
+
+/// Runs autocue-rs cue/loudness analysis of a short clip off the async runtime.
 pub async fn analyze_audio(audio_full_path: &str) -> SongAnalysis {
     let path = std::path::PathBuf::from(audio_full_path);
-    tokio::task::spawn_blocking(move || measure_blocking(&path))
+    tokio::task::spawn_blocking(move || measure_blocking(&path, CLIP))
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(path = %audio_full_path, %error, "audio analysis task failed, using defaults");
@@ -251,12 +257,9 @@ pub(crate) async fn analyze_clip(path: &std::path::Path) -> Option<ClipAnalysis>
     tokio::task::spawn_blocking(move || {
         // The player uses GStreamer, the measurement ffmpeg: both must read it.
         let announced = audio_duration_seconds(&path)?;
-        let options = autocue_rs::CueOptions::default();
-        let cues = autocue_rs::measure(&path, &options)
-            .and_then(|points| autocue_rs::compute_cues(&points, &options))
+        let (_, cues) = measure_levels(&path, ffmpeg::MEASURING)
             .inspect_err(|error| tracing::debug!(path = %path.display(), %error, "clip cannot be decoded"))
-            .ok()?
-            .0;
+            .ok()?;
         // Exact, unless the file has no length in its header and it is a guess.
         let duration = if (announced - cues.duration).abs() < 0.2 {
             announced
@@ -369,16 +372,20 @@ async fn next_unexamined(db: &PgPool, failed: &Failed) -> Result<Option<Pending>
     .db_error("failed to find a song to examine")
 }
 
+/// What one song may hold [`TURN`] for after the limits of ffmpeg, because
+/// other code reads the file as well.
+const SPARE: Duration = Duration::from_secs(60);
+
 /// Runs `work` in a thread of its own, because it cannot get its priority back.
-/// ffmpeg inherits it.
-async fn at_low_priority<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+/// ffmpeg inherits it. After `limit` the thread is left alone.
+async fn at_low_priority<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (done, result) = oneshot::channel();
     std::thread::spawn(move || {
         // SAFETY: changes nothing but the priority of this thread.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
         let _ = done.send(work());
     });
-    result.await.ok()
+    tokio::time::timeout(limit, result).await.ok()?.ok()
 }
 
 /// MD5 of the packets of the first audio stream as they are stored, so that
@@ -387,25 +394,28 @@ async fn at_low_priority<T: Send + 'static>(work: impl FnOnce() -> T + Send + 's
 pub(crate) fn content_hash_blocking(path: &std::path::Path) -> Option<String> {
     /// Of no data.
     const NOTHING: &str = "d41d8cd98f00b204e9800998ecf8427e";
-    let output = std::process::Command::new("ffmpeg")
+    let mut command = std::process::Command::new("ffmpeg");
+    command
         .args(["-nostdin", "-v", "error", "-i"])
         .arg(path)
-        .args(["-map", "0:a:0", "-c", "copy", "-f", "md5", "-"])
-        .output()
-        .inspect_err(|error| tracing::warn!(%error, "ffmpeg could not be started to compare songs"))
+        .args(["-map", "0:a:0", "-c", "copy", "-f", "md5", "-"]);
+    let (status, output) = ffmpeg::run(&mut command, ffmpeg::READING)
+        .inspect_err(|error| tracing::warn!(path = %path.display(), %error, "ffmpeg could not read a song to compare it"))
         .ok()?;
-    if output.status.success() {
-        let text = String::from_utf8_lossy(&output.stdout);
+    if status.success() {
+        let text = String::from_utf8_lossy(&output);
         let hash = text.trim().strip_prefix("MD5=")?;
         return Some(if hash == NOTHING { String::new() } else { hash.to_owned() });
     }
     // Killed, or the file is not there: that says nothing about the audio.
-    (output.status.code().is_some() && std::fs::File::open(path).is_ok()).then(String::new)
+    (status.code().is_some() && std::fs::File::open(path).is_ok()).then(String::new)
 }
 
 async fn examine_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut Failed) {
     let path = std::path::PathBuf::from(resolve_audio_path(music_dir, &song.file_path));
-    let hash = at_low_priority(move || content_hash_blocking(&path)).await.flatten();
+    let hash = at_low_priority(ffmpeg::READING.total + SPARE, move || content_hash_blocking(&path))
+        .await
+        .flatten();
     let stored = match hash {
         Some(hash) => repository::save_content_hash(db, song.id, song.updated_at, &hash).await.is_ok(),
         None => false,
@@ -417,7 +427,9 @@ async fn examine_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut 
 
 async fn analyze_song(db: &PgPool, song: Pending, music_dir: &str, failed: &mut Failed) {
     let path = std::path::PathBuf::from(resolve_audio_path(music_dir, &song.file_path));
-    let analysis = at_low_priority(move || measure_blocking(&path)).await.unwrap_or_default();
+    let analysis = at_low_priority(ffmpeg::MEASURING.total + SPARE, move || measure_blocking(&path, ffmpeg::MEASURING))
+        .await
+        .unwrap_or_default();
     let stored = analysis.analyzed_at.is_some() && repository::update_song_analysis(db, song.id, &analysis).await.is_ok();
     if !stored {
         failed.push((song.id, song.updated_at));
@@ -456,17 +468,11 @@ pub fn spawn_analysis(db: &PgPool, song_id: Uuid, station_id: Uuid, music_dir: &
 /// setting, and then the rest of the library. Also compares the audio of all
 /// songs.
 pub fn spawn(db: PgPool, streamers: StreamersMap, lifecycle: Arc<StationLifecycleLocks>, music_dir: String) {
-    let (sender, mut analyzed) = mpsc::unbounded_channel();
+    let (sender, analyzed) = mpsc::unbounded_channel();
     let _ = ANALYZED.set(sender);
     tokio::spawn({
         let (db, music_dir) = (db.clone(), music_dir.clone());
-        async move {
-            while let Some(song_id) = analyzed.recv().await {
-                if let Err(error) = refresh_stations(&db, &streamers, &lifecycle, &music_dir, song_id).await {
-                    tracing::warn!(%song_id, %error, "running stations do not know the new analysis yet");
-                }
-            }
-        }
+        async move { hand_over(&db, &streamers, &lifecycle, &music_dir, analyzed, STATION_PATIENCE).await }
     });
     tokio::spawn(async move {
         loop {
@@ -496,33 +502,78 @@ async fn analyze_next(db: &PgPool, music_dir: &str) -> Duration {
     started.elapsed()
 }
 
-/// Reloads the queues that hold the song, so that a staged song follows by the
-/// new cue points. The queue itself is unchanged, so clients are not told.
-async fn refresh_stations(
+/// How long one station may keep new results from the others.
+const STATION_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Reloads the queues that hold the analyzed songs, so that a staged song
+/// follows by the new cue points. A station that does not take its queue
+/// within `patience` is visited again with the next results, or that much
+/// later when there are none.
+async fn hand_over(
     db: &PgPool,
     streamers: &StreamersMap,
     lifecycle: &StationLifecycleLocks,
     music_dir: &str,
-    song_id: Uuid,
-) -> Result<(), AppError> {
-    let stations: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT station_id FROM station_queue WHERE song_id = $1")
-        .bind(song_id)
-        .fetch_all(db)
-        .await
-        .db_error("failed to find the stations of a song")?;
-    for station_id in stations {
-        // A station that is starting may have read the queue already.
-        let _guard = lifecycle.lock(station_id).await;
-        let streamer = streamers
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(&station_id)
-            .cloned();
-        if let Some(streamer) = streamer {
-            let songs = crate::stations::repository::find_station_song_info(db, station_id, music_dir).await?;
-            if let Err(error) = streamer.reload_songs(songs, true).await {
-                tracing::warn!(%station_id, %error, "the station did not take the new analysis");
+    mut analyzed: mpsc::UnboundedReceiver<Uuid>,
+    patience: Duration,
+) {
+    let mut songs: Vec<Uuid> = Vec::new();
+    let mut stations: HashSet<Uuid> = HashSet::new();
+    loop {
+        let unfinished = !songs.is_empty() || !stations.is_empty();
+        tokio::select! {
+            received = analyzed.recv_many(&mut songs, 100) => {
+                if received == 0 {
+                    return;
+                }
             }
+            () = tokio::time::sleep(patience), if unfinished => {}
+        }
+        let queued = sqlx::query_scalar::<_, Uuid>("SELECT DISTINCT station_id FROM station_queue WHERE song_id = ANY($1)")
+            .bind(&songs)
+            .fetch_all(db)
+            .await
+            .db_error("failed to find the stations of analyzed songs");
+        match queued {
+            Ok(queued) => {
+                stations.extend(queued);
+                songs.clear();
+            }
+            Err(error) => tracing::warn!(%error, "running stations do not know the new analysis yet"),
+        }
+        let visits = stations.drain().map(|station_id| async move {
+            let refreshed = tokio::time::timeout(patience, refresh_station(db, streamers, lifecycle, music_dir, station_id)).await;
+            match refreshed {
+                Ok(Ok(())) => return None,
+                Ok(Err(error)) => tracing::warn!(%station_id, %error, "the station does not know the new analysis yet"),
+                Err(_) => tracing::warn!(%station_id, "the station is busy and does not know the new analysis yet"),
+            }
+            Some(station_id)
+        });
+        let missed = futures::future::join_all(visits).await;
+        stations.extend(missed.into_iter().flatten());
+    }
+}
+
+/// The queue itself is unchanged, so clients are not told.
+async fn refresh_station(
+    db: &PgPool,
+    streamers: &StreamersMap,
+    lifecycle: &StationLifecycleLocks,
+    music_dir: &str,
+    station_id: Uuid,
+) -> Result<(), AppError> {
+    // A station that is starting may have read the queue already.
+    let _guard = lifecycle.lock(station_id).await;
+    let streamer = streamers
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(&station_id)
+        .cloned();
+    if let Some(streamer) = streamer {
+        let songs = crate::stations::repository::find_station_song_info(db, station_id, music_dir).await?;
+        if let Err(error) = streamer.reload_songs(songs, true).await {
+            tracing::warn!(%station_id, %error, "the station did not take the new analysis");
         }
     }
     Ok(())
@@ -531,6 +582,8 @@ async fn refresh_stations(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stations::handlers::stream::tests::recording_streamer;
+    use crate::streamer::testsupport::RecordingPipeline;
     use base64::Engine;
     use id3::TagLike;
 
@@ -608,6 +661,51 @@ mod tests {
 
         let analysis = analyze_audio(file.path().to_str().unwrap()).await;
         assert_eq!(analysis.duration, Some(2));
+    }
+
+    #[test]
+    fn points_are_those_of_autocue() {
+        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        write_wav(file.path(), 6);
+        // Silence around the sound, where there is no loudness.
+        let mut wav = std::fs::read(file.path()).unwrap();
+        let end = wav.len();
+        wav[44..44 + 88_200].fill(0);
+        wav[end - 88_200..].fill(0);
+        std::fs::write(file.path(), wav).unwrap();
+
+        let options = autocue_rs::CueOptions::default();
+        let expected = autocue_rs::measure(file.path(), &options).unwrap();
+        let (points, levels) = measure_levels(file.path(), ffmpeg::MEASURING).unwrap();
+        assert!(points.len() > 50, "{}", points.len());
+        // As text, because NaN is not equal to itself.
+        assert_eq!(format!("{points:?}"), format!("{expected:?}"));
+        let expected = autocue_rs::compute_cues(&expected, &options).unwrap().0;
+        assert_eq!(format!("{levels:?}"), format!("{expected:?}"));
+    }
+
+    #[test]
+    fn a_song_that_takes_too_long_counts_as_failed() {
+        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        write_wav(file.path(), 2);
+        let limits = Limits {
+            total: Duration::ZERO,
+            ..ffmpeg::MEASURING
+        };
+        let analysis = measure_blocking(file.path(), limits);
+        assert!(analysis.analyzed_at.is_none());
+        assert_eq!(analysis.duration, None, "the file is not read again");
+    }
+
+    #[tokio::test]
+    async fn work_that_hangs_gives_the_turn_back() {
+        let (resume, hanging) = std::sync::mpsc::channel::<()>();
+        assert_eq!(
+            at_low_priority(Duration::from_millis(20), move || hanging.recv().is_ok()).await,
+            None
+        );
+        drop(resume);
+        assert_eq!(at_low_priority(Duration::from_secs(30), || 1).await, Some(1));
     }
 
     #[tokio::test]
@@ -710,6 +808,55 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(5), ensure_analyzed(db.clone(), broken, busy, String::new()))
                 .await
                 .unwrap();
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_busy_station_gets_new_results_later_and_the_others_at_once() {
+        crate::test_db::run_with_test_db(async |db| {
+            let db = &db.pool;
+            let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+            write_wav(file.path(), 1);
+            let song = insert_song(db, file.path()).await;
+            let streamers: StreamersMap = Default::default();
+            let mut stations = Vec::new();
+            for name in ["busy", "free"] {
+                let station = insert_station(db, name).await;
+                enqueue(db, station, &[song]).await;
+                let item: Uuid = sqlx::query_scalar("SELECT id FROM station_queue WHERE station_id = $1")
+                    .bind(station)
+                    .fetch_one(db)
+                    .await
+                    .unwrap();
+                let (streamer, events) = recording_streamer(db, station, Arc::new(RecordingPipeline::new())).await;
+                streamers.lock().unwrap().insert(station, streamer.clone());
+                stations.push((station, item, streamer, events));
+            }
+            let has_song = |index: usize| {
+                let (_, item, streamer, _) = &stations[index];
+                streamer.song_info(*item).is_some()
+            };
+            let until = async |index: usize| {
+                while !has_song(index) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+
+            let lifecycle = StationLifecycleLocks::default();
+            let transition = lifecycle.lock(stations[0].0).await;
+            let (sender, analyzed) = mpsc::unbounded_channel();
+            sender.send(song).unwrap();
+            let watched = async {
+                until(1).await;
+                assert!(!has_song(0));
+                drop(transition);
+                until(0).await;
+            };
+            tokio::select! {
+                () = hand_over(db, &streamers, &lifecycle, "", analyzed, Duration::from_millis(200)) => panic!("results can still come"),
+                watched = tokio::time::timeout(Duration::from_secs(30), watched) => watched.unwrap(),
+            }
         })
         .await;
     }

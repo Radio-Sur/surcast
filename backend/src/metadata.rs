@@ -1,4 +1,14 @@
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
+
+const LASTFM: &str = "https://ws.audioscrobbler.com/2.0/";
+
+/// How long one song may wait for Last.fm. The files of the library are locked
+/// meanwhile.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct EnrichedMetadata {
@@ -101,44 +111,55 @@ pub fn parse_filename(name: &str) -> (String, String) {
 }
 
 pub async fn enrich(api_key: &str, title: &str, artist: &str) -> Option<EnrichedMetadata> {
-    if !artist.is_empty() && !title.is_empty() {
-        if let Some(info) = fetch_track_info(api_key, artist, title).await {
-            return Some(info);
-        }
-    }
-    if !title.is_empty() {
-        if let Some(info) = search_and_enrich(api_key, title, artist).await {
-            return Some(info);
-        }
-    }
-    None
+    enrich_from(LASTFM, api_key, title, artist, PATIENCE).await
 }
 
-async fn search_and_enrich(api_key: &str, title: &str, _fallback_artist: &str) -> Option<EnrichedMetadata> {
+/// All requests together take at most `patience`.
+async fn enrich_from(api: &str, api_key: &str, title: &str, artist: &str, patience: Duration) -> Option<EnrichedMetadata> {
+    let lookup = async {
+        if !artist.is_empty() && !title.is_empty() {
+            if let Some(info) = fetch_track_info(api, api_key, artist, title).await {
+                return Some(info);
+            }
+        }
+        if title.is_empty() {
+            return None;
+        }
+        search_and_enrich(api, api_key, title).await
+    };
+    tokio::time::timeout(patience, lookup).await.ok().flatten()
+}
+
+async fn get<T: DeserializeOwned>(url: &str) -> Option<T> {
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
+    CLIENT.get(url).send().await.ok()?.json().await.ok()
+}
+
+async fn search_and_enrich(api: &str, api_key: &str, title: &str) -> Option<EnrichedMetadata> {
     let url = format!(
-        "https://ws.audioscrobbler.com/2.0/?method=track.search&track={}&api_key={}&format=json&limit=1",
+        "{api}?method=track.search&track={}&api_key={}&format=json&limit=1",
         util::url_encode(title),
         api_key,
     );
 
-    let resp: TrackSearchResponse = reqwest::get(&url).await.ok()?.json().await.ok()?;
+    let resp: TrackSearchResponse = get(&url).await?;
     let hit = resp.results.trackmatches.track.into_iter().next()?;
 
     let artist = hit.artist;
     let corrected_title = hit.name;
 
-    fetch_track_info(api_key, &artist, &corrected_title).await
+    fetch_track_info(api, api_key, &artist, &corrected_title).await
 }
 
-async fn fetch_track_info(api_key: &str, artist: &str, track: &str) -> Option<EnrichedMetadata> {
+async fn fetch_track_info(api: &str, api_key: &str, artist: &str, track: &str) -> Option<EnrichedMetadata> {
     let url = format!(
-        "https://ws.audioscrobbler.com/2.0/?method=track.getInfo&artist={}&track={}&api_key={}&format=json",
+        "{api}?method=track.getInfo&artist={}&track={}&api_key={}&format=json",
         util::url_encode(artist),
         util::url_encode(track),
         api_key,
     );
 
-    let resp: TrackInfoResponse = reqwest::get(&url).await.ok()?.json().await.ok()?;
+    let resp: TrackInfoResponse = get(&url).await?;
 
     let corrected_title = resp.track.name;
     let corrected_artist = resp.track.artist.name;
@@ -157,6 +178,16 @@ use crate::util;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_server_that_does_not_answer_is_given_up() {
+        // The system accepts the connection, nobody reads the request.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}/", listener.local_addr().unwrap());
+        let lookup = enrich_from(&api, "key", "Title", "Artist", Duration::from_millis(50));
+        let found = tokio::time::timeout(Duration::from_secs(30), lookup).await.unwrap();
+        assert!(found.is_none());
+    }
 
     #[test]
     fn test_parse_filename_artist_title() {

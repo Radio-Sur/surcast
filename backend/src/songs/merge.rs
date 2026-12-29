@@ -1,6 +1,6 @@
 //! Lets one song take the place of others that are the same.
 
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::models::Song;
@@ -37,23 +37,27 @@ pub(super) async fn merge_songs(
     let mut group = remove.clone();
     group.push(keep);
 
+    // Before anything is locked, because a disk can be slow. The scanner may
+    // not know yet that the file is gone, and then the others are the only
+    // copies.
+    let (kept, removed) = load(db, keep, &group).await?;
+    let has_only_copies = !have_file(music_dir, &kept).await && have_file(music_dir, &removed).await;
+
     let mut tx = db.begin().await.db_error("failed to begin merging songs")?;
     repository::lock_for_removal(&mut tx, &group).await?;
-    let songs: Vec<Song> = sqlx::query_as("SELECT * FROM songs WHERE id = ANY($1)")
-        .bind(&group)
-        .fetch_all(&mut *tx)
-        .await
-        .db_error("failed to load songs to merge")?;
-    if songs.len() != group.len() {
+    let (kept, removed) = load(&mut *tx, keep, &group).await?;
+    if kept.len() + removed.len() != group.len() {
         return Err(AppError::not_found("Song not found".into()));
     }
-    let (kept, removed): (Vec<Song>, Vec<Song>) = songs.into_iter().partition(|song| song.id == keep);
     let is_playable = |song: &Song| song.missing_since.is_none();
     if !kept.iter().any(is_playable) && removed.iter().any(is_playable) {
         return Err(file_missing());
     }
     if is_loaded(streamers, &remove) || is_on_air(&mut tx, &remove).await? {
         return Err(AppError::conflict("A song to remove is on air".into()).with_code("SONG_ON_AIR"));
+    }
+    if has_only_copies {
+        return Err(file_missing());
     }
 
     let progress = ProgressMerge::load(&mut tx, keep, &remove).await?;
@@ -65,11 +69,6 @@ pub(super) async fn merge_songs(
     move_records(&mut tx, keep, &remove).await?;
     crate::demo::merge_songs(&mut tx, keep, &remove).await?;
     progress.save(&mut tx).await?;
-    // The scanner may not know yet that the file is gone, and then the others
-    // are the only copies.
-    if !have_file(music_dir, &kept).await && have_file(music_dir, &removed).await {
-        return Err(file_missing());
-    }
     sqlx::query("DELETE FROM songs WHERE id = ANY($1)")
         .bind(&remove)
         .execute(&mut *tx)
@@ -77,6 +76,16 @@ pub(super) async fn merge_songs(
         .db_error("failed to delete merged songs")?;
     tx.commit().await.db_error("failed to commit merged songs")?;
     Ok(Merged { removed, stations })
+}
+
+/// The song to keep and the others, without those that do not exist.
+async fn load(db: impl PgExecutor<'_>, keep: Uuid, group: &[Uuid]) -> Result<(Vec<Song>, Vec<Song>), AppError> {
+    let songs: Vec<Song> = sqlx::query_as("SELECT * FROM songs WHERE id = ANY($1)")
+        .bind(group)
+        .fetch_all(db)
+        .await
+        .db_error("failed to load songs to merge")?;
+    Ok(songs.into_iter().partition(|song| song.id == keep))
 }
 
 fn file_missing() -> AppError {
@@ -537,6 +546,37 @@ mod tests {
             assert_eq!(mentions(db, COPY).await.len(), 1);
             run(db, format!("UPDATE songs SET missing_since = NOW() WHERE id = '{COPY}'")).await;
             merge(db, &[COPY]).await.unwrap();
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_song_in_use_is_not_merged() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            prepare(db).await;
+            fill(db, "station_queue", ("station_id", STATION), &[COPY]).await;
+            let pool = crate::db::impatient(db).await;
+
+            let mut import = db.begin().await.unwrap();
+            sqlx::query("SELECT id FROM songs WHERE id = $1 FOR KEY SHARE")
+                .bind(KEEP)
+                .execute(&mut *import)
+                .await
+                .unwrap();
+            let refused = tokio::time::timeout(std::time::Duration::from_secs(5), merge(&pool, &[COPY]));
+            let error = refused.await.expect("it waits for the import").unwrap_err();
+            assert_eq!(error.code(), "CONFLICT");
+            assert_eq!(songs_of(db, "station_queue").await, [COPY]);
+            assert_eq!(
+                mentions(db, COPY).await,
+                BTreeSet::from(["songs".to_owned(), "station_queue".to_owned()])
+            );
+
+            import.rollback().await.unwrap();
+            merge(&pool, &[COPY]).await.unwrap();
+            assert_eq!(songs_of(db, "station_queue").await, [KEEP]);
+            pool.close().await;
         })
         .await;
     }

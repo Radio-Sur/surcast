@@ -18,6 +18,7 @@ use crate::auth::repository::{self, user_not_found, NewUser, UserChanges};
 use crate::auth::sessions::{self, Client, Tokens};
 use crate::auth::throttle::{LoginThrottle, ThrottleKey};
 use crate::config::Config;
+use crate::demo::{self, Fate};
 use crate::errors::{AppError, DbResult};
 
 /// How long the second step of a login may take.
@@ -263,18 +264,21 @@ pub async fn update_user(
         role_ids: req.role_ids,
         password_hash,
     };
-    let previous = repository::update_user(&db, id, &changes).await?;
-    if previous == Role::Demo && role.is_some_and(|role| role != Role::Demo) {
-        crate::demo::retire(&state, id).await?;
+    let mut leaves_demo = false;
+    if role.is_some_and(|role| role != Role::Demo) {
+        let user = repository::find_user_by_id(&db, id).await?.ok_or_else(user_not_found)?;
+        leaves_demo = user.role == Role::Demo;
+    }
+    if leaves_demo {
+        demo::retire(&state, id, Fate::Changed(changes)).await?;
+    } else {
+        repository::update_user(&db, id, &changes).await?;
     }
     user_response(&db, id).await
 }
 
-pub async fn delete_user(State(db): State<PgPool>, State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<StatusCode, AppError> {
-    crate::demo::retire(&state, id).await?;
-    if repository::delete_user(&db, id).await? == 0 {
-        return Err(user_not_found());
-    }
+pub async fn delete_user(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<StatusCode, AppError> {
+    demo::retire(&state, id, Fate::Deleted).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

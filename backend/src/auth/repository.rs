@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::auth::models::*;
 use crate::auth::sessions;
+use crate::db::limit_lock_waits;
 use crate::errors::{AppError, DbResult};
 
 const USER_RESPONSE: &str = "SELECT u.id, u.username, u.display_name, u.role, u.is_active, u.last_login_at, u.created_at, \
@@ -135,20 +136,24 @@ pub struct UserChanges {
     pub password_hash: Option<String>,
 }
 
-/// Applies the changes and returns the type the account had before.
-pub async fn update_user(db: &PgPool, id: Uuid, changes: &UserChanges) -> Result<Role, AppError> {
+pub async fn update_user(db: &PgPool, id: Uuid, changes: &UserChanges) -> Result<(), AppError> {
     let mut tx = db.begin().await.db_error("begin user update")?;
-    lock_users(&mut tx).await?;
-    let (previous, was_active): (Role, bool) = sqlx::query_as("SELECT role, is_active FROM users WHERE id = $1")
+    update_user_in(&mut tx, id, changes).await?;
+    tx.commit().await.db_error("commit user update")
+}
+
+pub(crate) async fn update_user_in(conn: &mut PgConnection, id: Uuid, changes: &UserChanges) -> Result<(), AppError> {
+    lock_roles(&mut *conn).await?;
+    let (old_role, was_active): (Role, bool) = sqlx::query_as("SELECT role, is_active FROM users WHERE id = $1")
         .bind(id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .db_error("failed to find user")?
         .ok_or_else(user_not_found)?;
-    let role = changes.role.unwrap_or(previous);
+    let role = changes.role.unwrap_or(old_role);
     let is_active = changes.is_active.unwrap_or(was_active);
     if role != Role::Admin || !is_active {
-        protect_last_admin(&mut tx, id).await?;
+        protect_last_admin(&mut *conn, id).await?;
     }
     let sign_out = changes.password_hash.is_some() || changes.is_active == Some(false);
     sqlx::query(
@@ -161,23 +166,22 @@ pub async fn update_user(db: &PgPool, id: Uuid, changes: &UserChanges) -> Result
     .bind(&changes.display_name)
     .bind(&changes.password_hash)
     .bind(i32::from(sign_out))
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await
     .db_error("failed to update user")?;
     if sign_out {
-        sessions::end_all(&mut tx, id).await?;
+        sessions::end_all(&mut *conn, id).await?;
     }
     if role != Role::User {
-        replace_roles(&mut tx, id, &[]).await?;
+        replace_roles(&mut *conn, id, &[]).await?;
     } else if let Some(role_ids) = &changes.role_ids {
-        replace_roles(&mut tx, id, role_ids).await?;
+        replace_roles(&mut *conn, id, role_ids).await?;
     }
     if role == Role::Demo {
         // Many people share a demo account, and none of them could turn it off.
-        remove_two_factor(&mut tx, id).await?;
+        remove_two_factor(conn, id).await?;
     }
-    tx.commit().await.db_error("commit user update")?;
-    Ok(previous)
+    Ok(())
 }
 
 async fn replace_roles(conn: &mut PgConnection, user_id: Uuid, role_ids: &[Uuid]) -> Result<(), AppError> {
@@ -394,12 +398,24 @@ pub async fn reset_two_factor(db: &PgPool, user_id: Uuid) -> Result<bool, AppErr
 /// takes them over, otherwise the foreign keys would delete stations on air.
 pub async fn delete_user(db: &PgPool, id: Uuid) -> Result<u64, AppError> {
     let mut tx = db.begin().await.db_error("begin user deletion")?;
-    lock_users(&mut tx).await?;
-    protect_last_admin(&mut tx, id).await?;
+    let deleted = delete_user_in(&mut tx, id).await?;
+    tx.commit().await.db_error("commit user deletion")?;
+    Ok(deleted)
+}
+
+pub(crate) async fn delete_user_in(conn: &mut PgConnection, id: Uuid) -> Result<u64, AppError> {
+    lock_roles(&mut *conn).await?;
+    protect_last_admin(&mut *conn, id).await?;
+    // Nothing new can belong to the account from here on.
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *conn)
+        .await
+        .db_error("lock user to delete")?;
     let heir: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' AND is_active AND id <> $1 ORDER BY created_at, id LIMIT 1")
             .bind(id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *conn)
             .await
             .db_error("find administrator to take over")?;
     for statement in [
@@ -410,16 +426,15 @@ pub async fn delete_user(db: &PgPool, id: Uuid) -> Result<u64, AppError> {
         sqlx::query(statement)
             .bind(id)
             .bind(heir)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await
             .db_error("failed to hand over content of a deleted user")?;
     }
     let result = sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(id)
-        .execute(&mut *tx)
+        .execute(conn)
         .await
         .db_error("failed to delete user")?;
-    tx.commit().await.db_error("commit user deletion")?;
     Ok(result.rows_affected())
 }
 
@@ -427,9 +442,13 @@ pub fn user_not_found() -> AppError {
     AppError::not_found("User not found".into())
 }
 
-/// Serializes changes that could remove an administrator.
-async fn lock_users(conn: &mut PgConnection) -> Result<(), AppError> {
-    sqlx::query("LOCK TABLE users IN EXCLUSIVE MODE")
+/// Serializes changes that could remove an administrator. Not with a lock on
+/// `users`: sign-ins write there as well, and would wait behind it for
+/// whatever has rows of the table. The rows that follow, also those of
+/// stations, are waited for only briefly.
+async fn lock_roles(conn: &mut PgConnection) -> Result<(), AppError> {
+    limit_lock_waits(&mut *conn).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('user_roles', 0))")
         .execute(conn)
         .await
         .db_error("lock user roles")?;
@@ -437,7 +456,7 @@ async fn lock_users(conn: &mut PgConnection) -> Result<(), AppError> {
 }
 
 /// Refuses to take the rights from the only active administrator. Requires
-/// [`lock_users`].
+/// [`lock_roles`].
 async fn protect_last_admin(conn: &mut PgConnection, id: Uuid) -> Result<(), AppError> {
     let last: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND role = 'admin' AND is_active) \

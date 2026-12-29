@@ -727,17 +727,20 @@ impl AzuracastService {
             Ok((selection, stamp))
         })
         .await?;
-        let (import, turn) = self.begin(file_name, stamp)?;
+        let (import, turn) = self.begin(file_name, stamp).await?;
         let id = import.id;
         let (settled, answer) = oneshot::channel();
         // The task has the turn, so a request that breaks off cannot take it
-        // along. Nothing is awaited between the two.
+        // along. Nothing is awaited after the import was noted.
         tokio::spawn(self.clone().run(db, tls, import, turn, selection, user_id, settled));
         answer.await.unwrap_or_else(|_| Err(ImportError::Failed("Internal error".into())))?;
         Ok(id)
     }
 
-    fn begin(&self, file_name: String, stamp: Stamp) -> Result<(Running, Lock), AppError> {
+    async fn begin(&self, file_name: String, stamp: Stamp) -> Result<(Running, Lock), AppError> {
+        // A restore would replace what is being imported.
+        let dir = PathBuf::from(&self.config.backup_dir);
+        let turn = blocking(move || Ok(Lock::take(&dir))).await?;
         let mut state = lock(&self.state);
         if state.import.is_some() {
             return Err(ImportError::Running.into());
@@ -745,8 +748,8 @@ impl AzuracastService {
         if state.ready(&file_name)? != stamp {
             return Err(ImportError::NotReady.into());
         }
-        // A restore would replace what is being imported.
-        let turn = Lock::take(Path::new(&self.config.backup_dir))?;
+        // Only now: it is also taken by an import that runs.
+        let turn = turn?;
         let import = Running {
             id: Uuid::new_v4(),
             file_name,
@@ -821,8 +824,8 @@ impl AzuracastService {
     }
 
     /// Everything up to the commit. The statistics follow, because the
-    /// transaction locks what it refers to: nobody could delete a song or sign
-    /// in until millions of rows are saved.
+    /// transaction locks what it refers to: nobody could delete a song until
+    /// millions of rows are saved.
     async fn save(
         &self,
         db: &PgPool,
@@ -854,12 +857,16 @@ impl AzuracastService {
         monitor.check()?;
         let needed = media::needed_bytes(db, &job).await?;
         blocking(move || check_space(&needed)).await?;
-        let files = media::import(db, &job).await?;
+        let mut files = media::import(db, &job).await?;
 
         monitor.begin(Phase::Saving, 0);
         let mut saved = Saved::default();
         let mut tx = db.begin().await.db_error("failed to begin an import")?;
-        if let Err(error) = stations::save(&mut tx, &job, &files, &mut saved).await {
+        let begun = match stations::keep_songs(&mut tx, &mut files).await {
+            Ok(()) => stations::save(&mut tx, &job, &files, &mut saved).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = begun {
             // It passes them on at its end, with the names of the stations.
             for notice in &files.notices {
                 monitor.notice_count(None, notice.code, None, notice.count.unwrap_or_default());

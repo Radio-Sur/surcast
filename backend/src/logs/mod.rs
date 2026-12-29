@@ -2,6 +2,7 @@
 //! what.
 
 pub mod audit;
+mod console;
 mod entry;
 mod files;
 mod handlers;
@@ -11,7 +12,9 @@ mod level;
 mod mask;
 mod store;
 
-use std::sync::Arc;
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::routing::get;
 use axum::Router;
@@ -25,6 +28,7 @@ use tracing_subscriber::{fmt, reload, EnvFilter, Layer};
 
 use crate::api::AppState;
 use crate::config::Config;
+use console::Console;
 use layer::PanelLayer;
 use level::LevelControl;
 
@@ -41,15 +45,48 @@ pub fn routes() -> Router<AppState> {
         .merge(audit::routes())
 }
 
+/// How long the end of the program waits for the console, and for the files.
+const FLUSH_PATIENCE: Duration = Duration::from_secs(2);
+
+/// Set by [`init`].
+static CONSOLE: OnceLock<Console> = OnceLock::new();
+
 /// Installs the global subscriber: console output and the log of the panel.
 pub fn init(config: &Config) -> Arc<LogStore> {
     let (filter, handle) = reload::Layer::new(default_filter());
     let logs = Arc::new(LogStore::new(Some(config.log_dir.clone().into())).with_level(LevelControl::new(handle, default_filter)));
+    let console = CONSOLE.get_or_init(|| Console::new(std::io::stdout()));
     tracing_subscriber::registry()
         .with(PanelLayer(logs.clone()).with_filter(AskAlways(filter)))
-        .with(fmt::layer().with_filter(AskAlways(default_filter())))
+        .with(fmt::layer().with_writer(console.clone()).with_filter(AskAlways(default_filter())))
         .init();
     logs
+}
+
+/// Waits until the console shows everything logged so far, though not for long.
+/// Belongs before every end of the process that does not go through
+/// [`LogStore::flush`].
+pub(crate) fn flush_console() {
+    if let Some(console) = CONSOLE.get() {
+        console.flush(FLUSH_PATIENCE);
+    }
+}
+
+/// Waits until the thread that reads `queue` is through with everything in it,
+/// but no longer than `patience`. `flush` makes the message it answers. Returns
+/// whether it did.
+fn flush_queue<M>(queue: &SyncSender<M>, flush: impl FnOnce(mpsc::Sender<()>) -> M, patience: Duration) -> bool {
+    let deadline = Instant::now() + patience;
+    let (done, finished) = mpsc::channel();
+    let mut message = flush(done);
+    while let Err(error) = queue.try_send(message) {
+        message = match error {
+            TrySendError::Full(message) if Instant::now() < deadline => message,
+            _ => return false,
+        };
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    finished.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_ok()
 }
 
 /// Has the filter asked for every message, also where the answer never changes.

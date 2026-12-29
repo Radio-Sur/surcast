@@ -41,6 +41,21 @@ const DEFAULT_BITRATE_KBPS: i32 = 128;
 const NO_PASSWORD: &str = "!";
 const TELEGRAM_API: &str = "https://api.telegram.org";
 
+/// Locks the songs of the import, so that nobody can delete them before it is
+/// saved, and forgets those that are gone. In the order in which everybody
+/// locks songs: the rows that refer to them come in another one.
+pub(super) async fn keep_songs(conn: &mut PgConnection, files: &mut Files) -> Result<(), ImportError> {
+    let ids: Vec<Uuid> = files.songs.values().copied().collect();
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM songs WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
+        .bind(ids)
+        .fetch_all(conn)
+        .await
+        .db_error("failed to lock the songs of an import")?;
+    let left: HashSet<Uuid> = left.into_iter().collect();
+    files.songs.retain(|_, id| left.contains(id));
+    Ok(())
+}
+
 pub(super) async fn save(conn: &mut PgConnection, job: &Job, files: &Files, saved: &mut Saved) -> Result<(), ImportError> {
     for (station, choice, id) in job.stations() {
         job.monitor.check()?;
@@ -1295,6 +1310,29 @@ mod tests {
             assert_eq!(noted(&job, NoticeCode::WebhookUnsupported), named(&["e", "g"]));
             assert_eq!(noted(&job, NoticeCode::WebhookInvalid), named(&["discord"]));
             assert_eq!(job.monitor.counts().webhooks, 5);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn songs_deleted_meanwhile_are_left_out_and_the_others_stay() {
+        run_with_test_db(async |db| {
+            let kept: Uuid = sqlx::query_scalar("INSERT INTO songs (title, file_path) VALUES ('Song', 'song.mp3') RETURNING id")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            let mut files = Files {
+                songs: HashMap::from([(1, Uuid::new_v4()), (2, kept), (3, kept)]),
+                ..Files::default()
+            };
+            let mut tx = db.pool.begin().await.unwrap();
+            keep_songs(&mut tx, &mut files).await.unwrap();
+            assert_eq!(files.songs, HashMap::from([(2, kept), (3, kept)]));
+            let deletable: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM songs FOR UPDATE SKIP LOCKED")
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+            assert!(deletable.is_empty(), "the song can be deleted before the import is saved");
         })
         .await;
     }

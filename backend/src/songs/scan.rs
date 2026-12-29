@@ -300,6 +300,9 @@ async fn take_over(db: &PgPool, music_dir: &str, lastfm_api_key: Option<&str>, d
         if seen_paths.contains(path.as_str()) {
             continue;
         }
+        // A file that is being deleted is hidden, and comes back when the
+        // database refuses.
+        let _turn = LIBRARY_FILES.lock().await;
         if let Some(song_id) = row.song_id {
             // Only flag when the song's own path is gone (rename targets
             // were already handled above).

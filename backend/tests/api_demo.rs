@@ -3,6 +3,7 @@ mod api_common;
 use axum_test::TestServer;
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
 async fn ws_json(socket: &mut axum_test::TestWebSocket) -> Value {
@@ -1003,6 +1004,182 @@ async fn sandboxes_of_an_older_version_still_open_and_reset(pool: PgPool) {
         .add_header("Authorization", &demo)
         .await
         .assert_status_not_found();
+}
+
+/// Everybody can have the password of a demo account.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_visitor_who_never_sends_the_body_holds_up_nobody(pool: PgPool) {
+    let config = api_common::test_config();
+    tokio::fs::create_dir_all(&config.music_dir).await.unwrap();
+    let server = TestServer::builder()
+        .http_transport()
+        .build(api_common::create_test_app_with_config(pool.clone(), config));
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username":"admin","password":"password123"}))
+        .await;
+    let login = async |username: &str| {
+        let login: Value = server
+            .post("/api/auth/login")
+            .json(&json!({"username":username,"password":"password123"}))
+            .await
+            .json();
+        format!("Bearer {}", login["access_token"].as_str().unwrap())
+    };
+    let admin = login("admin").await;
+    let station: Value = server
+        .post("/api/stations")
+        .add_header("Authorization", &admin)
+        .json(&json!({"name":"Shared"}))
+        .await
+        .json();
+    let user: Value = server
+        .post("/api/users")
+        .add_header("Authorization", &admin)
+        .json(&json!({"username":"demo","password":"password123","role":"demo"}))
+        .await
+        .json();
+    let sandbox = format!("/api/users/{}/sandbox", user["id"].as_str().unwrap());
+    server
+        .post(&sandbox)
+        .add_header("Authorization", &admin)
+        .json(&json!({"station_id":station["id"]}))
+        .await
+        .assert_status_ok();
+    let demo = login("demo").await;
+
+    let address = server.server_address().unwrap();
+    let address = (address.host_str().unwrap(), address.port().unwrap());
+    let mut stuck = tokio::net::TcpStream::connect(address).await.unwrap();
+    let headers = format!(
+        "POST /api/playlists HTTP/1.1\r\nHost: radio.test\r\nAuthorization: {demo}\r\nContent-Type: application/json\r\n\
+         Content-Length: 20\r\nExpect: 100-continue\r\n\r\n"
+    );
+    stuck.write_all(headers.as_bytes()).await.unwrap();
+    // The server asks for the body once it reads it.
+    let mut answer = [0; 12];
+    stuck.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 100");
+
+    let limit = std::time::Duration::from_secs(5);
+    let other = async { server.get("/api/stations").add_header("Authorization", &demo).await };
+    let other = tokio::time::timeout(limit, other).await.expect("another visitor has to wait");
+    assert_eq!(other.status_code(), 200, "{}", other.text());
+    let reset = format!("{sandbox}/reset");
+    let reset = async { server.post(&reset).add_header("Authorization", &admin).await };
+    let reset = tokio::time::timeout(limit * 6, reset).await.expect("the reset has to wait");
+    assert_eq!(reset.status_code(), 200, "{}", reset.text());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_sandbox_stays_whole_while_the_queue_of_its_station_changes(pool: PgPool) {
+    let config = api_common::test_config();
+    tokio::fs::create_dir_all(&config.music_dir).await.unwrap();
+    let options = pool.connect_options().as_ref().clone().options([("lock_timeout", "100ms")]);
+    let impatient = sqlx::postgres::PgPoolOptions::new().connect_with(options).await.unwrap();
+    let server = TestServer::new(api_common::create_test_app_with_config(impatient.clone(), config));
+    server
+        .post("/api/setup/init")
+        .json(&json!({"username":"admin","password":"password123"}))
+        .await;
+    let login: Value = server
+        .post("/api/auth/login")
+        .json(&json!({"username":"admin","password":"password123"}))
+        .await
+        .json();
+    let admin = format!("Bearer {}", login["access_token"].as_str().unwrap());
+    let station: Value = server
+        .post("/api/stations")
+        .add_header("Authorization", &admin)
+        .json(&json!({"name":"Shared"}))
+        .await
+        .json();
+    let user: Value = server
+        .post("/api/users")
+        .add_header("Authorization", &admin)
+        .json(&json!({"username":"demo","password":"password123","role":"demo"}))
+        .await
+        .json();
+    let account = format!("/api/users/{}", user["id"].as_str().unwrap());
+    server
+        .post(&format!("{account}/sandbox"))
+        .add_header("Authorization", &admin)
+        .json(&json!({"station_id":station["id"]}))
+        .await
+        .assert_status_ok();
+    // The sandbox, its schemas, its playlists and the account.
+    let state = async || -> (Option<Uuid>, i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT generation FROM demo_sandboxes), (SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'demo_%'),
+                    (SELECT count(*) FROM playlists), (SELECT count(*) FROM users WHERE role = 'demo')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = state().await;
+    assert!(before.0.is_some());
+    assert_eq!((before.1, before.2, before.3), (1, 1, 1));
+
+    // The change or the deletion itself is refused.
+    let unknown = server
+        .put(&account)
+        .add_header("Authorization", &admin)
+        .json(&json!({"role":"user","role_ids":[Uuid::new_v4()]}))
+        .await;
+    assert_eq!(unknown.status_code(), 404, "{}", unknown.text());
+    assert_eq!(state().await, before);
+    let mut import = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM users WHERE role = 'demo' FOR KEY SHARE")
+        .execute(&mut *import)
+        .await
+        .unwrap();
+    let deleted = server.delete(&account).add_header("Authorization", &admin).await;
+    assert_eq!(deleted.status_code(), 409, "{}", deleted.text());
+    assert_eq!(state().await, before);
+    import.rollback().await.unwrap();
+
+    let mut refill = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(station["id"].as_str().unwrap())
+        .execute(&mut *refill)
+        .await
+        .unwrap();
+    let reset = server
+        .post(&format!("{account}/sandbox/reset"))
+        .add_header("Authorization", &admin)
+        .await;
+    assert_eq!(
+        (reset.status_code().as_u16(), &reset.json::<Value>()["code"]),
+        (409, &json!("CONFLICT"))
+    );
+    assert_eq!(state().await, before);
+    let changed = server
+        .put(&account)
+        .add_header("Authorization", &admin)
+        .json(&json!({"role":"user"}))
+        .await;
+    assert_eq!(
+        (changed.status_code().as_u16(), &changed.json::<Value>()["code"]),
+        (409, &json!("CONFLICT"))
+    );
+    assert_eq!(state().await, before);
+    let deleted = server.delete(&account).add_header("Authorization", &admin).await;
+    assert_eq!(
+        (deleted.status_code().as_u16(), &deleted.json::<Value>()["code"]),
+        (409, &json!("CONFLICT"))
+    );
+    assert_eq!(state().await, before);
+
+    refill.rollback().await.unwrap();
+    server
+        .put(&account)
+        .add_header("Authorization", &admin)
+        .json(&json!({"role":"user"}))
+        .await
+        .assert_status_ok();
+    assert_eq!(state().await, (None, 0, 0, 0));
+    impatient.close().await;
 }
 
 #[sqlx::test(migrations = "./migrations")]

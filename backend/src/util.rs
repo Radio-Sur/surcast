@@ -1,4 +1,11 @@
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+/// How long `bytes` take on the slowest connection that is still served, one
+/// with 32 KiB per second.
+pub fn transfer_time(bytes: usize) -> Duration {
+    Duration::from_secs_f64(bytes as f64 / (32.0 * 1024.0))
+}
 
 /// Lexically normalizes a path by resolving `.` and `..` components without
 /// touching the filesystem (no `canonicalize`). Preserves `RootDir`/`Prefix`.

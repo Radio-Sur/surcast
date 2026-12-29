@@ -2,11 +2,11 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::errors::{AppError, DbResult};
-use crate::scheduling::service::auto_fill::lock_station_queue;
 use crate::scheduling::validity::Validity;
 use crate::songs::artists::{artists_sql, by_artist_sql};
 use crate::songs::models::*;
 use crate::stations::queue_repo;
+use crate::stations::repository::lock_all_queues;
 use crate::util::{contains_pattern, escape_like};
 
 pub async fn find_all_songs(db: &PgPool) -> Result<Vec<Song>, AppError> {
@@ -194,22 +194,16 @@ pub async fn delete_song_globally(db: &PgPool, song_id: Uuid) -> Result<Vec<Uuid
 }
 
 /// Takes everything that a transaction removing songs needs, in this order:
-/// - the queue lock of every station, because which ones hold the songs is
-///   only certain once they are locked. It is taken BEFORE the song rows: an
-///   enqueue holds its station's lock while its foreign-key check waits for
-///   the song, so the opposite order would deadlock. The stable order keeps
-///   two concurrent deletes from blocking each other;
+/// - the queue lock of every station, see [`lock_all_queues`]. It is taken
+///   BEFORE the song rows: an enqueue holds its station's lock while its
+///   foreign-key check waits for the song, so the opposite order would
+///   deadlock;
 /// - the parent `songs` rows (`FOR UPDATE`): a concurrent enqueue's
 ///   foreign-key check blocks on them, so no queue row can appear before the
-///   final delete and vanish through `ON DELETE CASCADE` unnoticed.
+///   final delete and vanish through `ON DELETE CASCADE` unnoticed. An import
+///   can have them for minutes, and then this gives up with a conflict.
 pub(super) async fn lock_for_removal(conn: &mut sqlx::PgConnection, ids: &[Uuid]) -> Result<(), AppError> {
-    let stations: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM stations ORDER BY id")
-        .fetch_all(&mut *conn)
-        .await
-        .db_error("failed to list stations for song delete")?;
-    for station_id in stations {
-        lock_station_queue(&mut *conn, station_id).await?;
-    }
+    lock_all_queues(&mut *conn).await?;
     sqlx::query("SELECT id FROM songs WHERE id = ANY($1) ORDER BY id FOR UPDATE")
         .bind(ids)
         .execute(conn)
@@ -226,27 +220,47 @@ pub(super) async fn lock_for_removal(conn: &mut sqlx::PgConnection, ids: &[Uuid]
 /// [`lock_for_removal`].
 pub async fn delete_songs_globally(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin batch song delete transaction")?;
-    lock_for_removal(&mut tx, ids).await?;
+    let stations = delete_songs_in(&mut tx, ids).await?;
+    tx.commit().await.db_error("failed to commit batch song delete")?;
+    Ok(stations)
+}
+
+/// [`delete_songs_globally`] together with what the scanner knows about the
+/// file or folder at `path`: a row that stays there without its song would
+/// keep the file from being imported ever again.
+pub(super) async fn delete_songs_with_path(db: &PgPool, ids: &[Uuid], path: &str) -> Result<Vec<Uuid>, AppError> {
+    let mut tx = db.begin().await.db_error("failed to begin deleting a path")?;
+    let stations = delete_songs_in(&mut tx, ids).await?;
+    sqlx::query("DELETE FROM library_files WHERE path = $1 OR left(path, char_length($1) + 1) = $1 || '/'")
+        .bind(path)
+        .execute(&mut *tx)
+        .await
+        .db_error("failed to delete library files under path")?;
+    tx.commit().await.db_error("failed to commit deleting a path")?;
+    Ok(stations)
+}
+
+async fn delete_songs_in(conn: &mut sqlx::PgConnection, ids: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
+    lock_for_removal(&mut *conn, ids).await?;
     let queued: Vec<(Uuid, Vec<Uuid>)> =
         sqlx::query_as("SELECT station_id, array_agg(id) FROM station_queue WHERE song_id = ANY($1) GROUP BY station_id")
             .bind(ids)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut *conn)
             .await
             .db_error("failed to find queued songs")?;
     for (station_id, item_ids) in &queued {
-        queue_repo::remove_queue_items(&mut tx, *station_id, item_ids).await?;
+        queue_repo::remove_queue_items(&mut *conn, *station_id, item_ids).await?;
     }
     sqlx::query("DELETE FROM station_songs WHERE song_id = ANY($1)")
         .bind(ids)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await
         .db_error("failed to batch unassign songs from stations")?;
     sqlx::query("DELETE FROM songs WHERE id = ANY($1)")
         .bind(ids)
-        .execute(&mut *tx)
+        .execute(conn)
         .await
         .db_error("failed to batch delete songs")?;
-    tx.commit().await.db_error("failed to commit batch song delete")?;
     Ok(queued.into_iter().map(|(station_id, _)| station_id).collect())
 }
 
@@ -825,16 +839,16 @@ pub async fn move_library_file_paths(db: &mut sqlx::PgConnection, from: &str, to
     Ok(result.rows_affected())
 }
 
-pub async fn delete_library_files_under_path(db: &PgPool, prefix: &str) -> Result<u64, AppError> {
-    let result = sqlx::query(
-        "DELETE FROM library_files
-         WHERE path = $1 OR left(path, char_length($1) + 1) = $1 || '/'",
+/// Whether a song or the scanner knows the file, or one below the folder.
+pub(super) async fn is_path_known(db: &PgPool, path: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM songs WHERE file_path = $1 OR left(file_path, char_length($1) + 1) = $1 || '/')
+             OR EXISTS (SELECT 1 FROM library_files WHERE path = $1 OR left(path, char_length($1) + 1) = $1 || '/')",
     )
-    .bind(prefix)
-    .execute(db)
+    .bind(path)
+    .fetch_one(db)
     .await
-    .db_error("failed to delete library files under path")?;
-    Ok(result.rows_affected())
+    .db_error("failed to look for a path in the library")
 }
 
 /// Last successful library scan (throttle). `None` means "never scanned".
@@ -940,6 +954,45 @@ mod tests {
                 .await
                 .expect("unrelated readback");
             assert_eq!(unrelated, vec![(station_c, song_unrelated)], "the unrelated row must survive");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_song_in_use_does_not_hold_up_the_stations() {
+        crate::test_db::run_with_test_db(async |db| {
+            let (station, song): (Uuid, Uuid) = sqlx::query_as(
+                "WITH u AS (INSERT INTO users (username, password_hash) VALUES ('owner', 'x') RETURNING id),
+                      s AS (INSERT INTO stations (name, created_by) SELECT 'Radio', id FROM u RETURNING id),
+                      m AS (INSERT INTO songs (title, file_path) VALUES ('Song', 'song.mp3') RETURNING id)
+                 SELECT s.id, m.id FROM s, m",
+            )
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+            let pool = crate::db::impatient(&db.pool).await;
+
+            let mut import = db.pool.begin().await.unwrap();
+            sqlx::query("SELECT id FROM songs WHERE id = $1 FOR KEY SHARE")
+                .bind(song)
+                .execute(&mut *import)
+                .await
+                .unwrap();
+            let refused = tokio::time::timeout(std::time::Duration::from_secs(5), delete_song_globally(&pool, song));
+            let error = refused.await.expect("it waits for the import").unwrap_err();
+            assert_eq!((error.code(), error.status().as_u16()), ("CONFLICT", 409));
+            let mut refill = db.pool.begin().await.unwrap();
+            let locked = crate::scheduling::service::auto_fill::lock_station_queue(&mut refill, station);
+            tokio::time::timeout(std::time::Duration::from_secs(5), locked)
+                .await
+                .expect("the queue of the station is still locked")
+                .unwrap();
+            refill.rollback().await.unwrap();
+
+            import.commit().await.unwrap();
+            delete_song_globally(&pool, song).await.unwrap();
+            assert!(find_song_by_id(&db.pool, song).await.unwrap().is_none());
+            pool.close().await;
         })
         .await;
     }

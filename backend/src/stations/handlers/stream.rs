@@ -3,16 +3,18 @@ use axum::Json;
 use chrono::Local;
 use sqlx::PgPool;
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
-use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedMutexGuard};
+use tokio::sync::{broadcast, oneshot, watch, Mutex as TokioMutex, Notify, OwnedMutexGuard, Semaphore};
 use uuid::Uuid;
 
 use crate::api::{AppState, StreamersMap};
 use crate::auth::permissions::StationPermission;
 use crate::blocks::models::{Placement, PlaySettings};
-use crate::broadcast::output::{MountOutput, OutputState};
+use crate::broadcast::output::OutputState;
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
 use crate::events::{EventBus, EventData, StationEvents};
@@ -24,7 +26,16 @@ use crate::stations::repository;
 use crate::stereo_tool::Installation;
 use crate::streamer::gstreamer::GStreamerPipelineFactory;
 use crate::streamer::pipeline::{LoudnessConfig, PipelineError, StationPlaybackConfig};
-use crate::streamer::{SongInfo, StationStreamer, StatusEvent};
+use crate::streamer::{StationStreamer, StatusEvent};
+
+/// How long work that concerns several stations waits for one of them.
+const STATION_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long the state of a station is waited for.
+const STATUS_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How many stations are restored at the same time.
+const RESTORES_AT_ONCE: usize = 4;
 
 /// Serializes control-plane lifecycle transitions (Play / Stop / Restart /
 /// Delete) per station. Transitions are rare and scoped to one station, so
@@ -71,6 +82,10 @@ pub struct StationLifecycleLocks {
     /// Where stations that start record their program and shows. Set by the
     /// router, too.
     pub(crate) recordings_dir: OnceLock<PathBuf>,
+    /// The server stops, so no station may start any more. Set while the map
+    /// of streamers is locked, and read under the same lock before a streamer
+    /// is added: either [`stop_stations`] finds it there, or it never gets in.
+    stopping: AtomicBool,
 }
 
 /// With events that nobody reads.
@@ -90,6 +105,7 @@ impl StationLifecycleLocks {
             events,
             stereo_tool: OnceLock::new(),
             recordings_dir: OnceLock::new(),
+            stopping: AtomicBool::new(false),
         }
     }
 
@@ -311,53 +327,6 @@ pub(crate) async fn resolve_station_id(db: &PgPool, id_or_slug: &str) -> Result<
     repository::resolve_station_id_from_slug(db, id_or_slug).await
 }
 
-async fn get_or_create_streamer(
-    db: &PgPool,
-    streamers: &StreamersMap,
-    music_dir: &str,
-    events: StationEvents,
-    mounts: Vec<MountOutput>,
-    songs: Vec<SongInfo>,
-    prebuffer_bytes: i32,
-) -> Result<Arc<StationStreamer>, AppError> {
-    let station_id = events.station_id;
-    if let Some(existing) = {
-        let map = streamers.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(&station_id).cloned()
-    } {
-        // Reload is passive: the caller owns the subsequent Play command.
-        // Empty snapshots must also replace stale rows from a previous run.
-        existing.reload_songs(songs, false).await.map_err(|error| {
-            tracing::error!(station_id = %station_id, %error, "stream queue reload failed");
-            AppError::from_pipeline(&error, "Stream queue reload failed".to_string())
-        })?;
-        return Ok(existing);
-    }
-    let streamer = StationStreamer::new(
-        songs,
-        events,
-        db.clone(),
-        prebuffer_bytes,
-        music_dir,
-        Arc::new(GStreamerPipelineFactory::default()),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(station_id = %station_id, error = %error, "GStreamer pipeline initialization failed");
-        AppError::from_pipeline(&error, "Stream initialization failed".to_string())
-    })?;
-    // Precedes everything the station does.
-    if !streamer.events().restored {
-        streamer.events().publish(EventData::StationStarted {});
-    }
-    streamer.configure_outputs(mounts);
-    streamers
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(station_id, streamer.clone());
-    Ok(streamer)
-}
-
 /// Reloads a station's runtime songs after a queue mutation and broadcasts
 /// the fresh queue. The central sync point for every external/control-plane
 /// queue mutation (REST handlers, schedule fill): each such path ends here.
@@ -437,27 +406,75 @@ pub(crate) async fn sync_streamer_songs(
 /// Attempts ALL stations even when one fails: the DB mutation is already
 /// done, so one broken runtime must never deprive the remaining affected
 /// stations of their reload / queue notification. The first error is
-/// remembered and returned after the loop.
+/// returned at the end.
 pub(crate) async fn sync_station_queues(
     db: &PgPool,
     streamers: &StreamersMap,
-    lifecycle: &StationLifecycleLocks,
+    lifecycle: &Arc<StationLifecycleLocks>,
     music_dir: &str,
     station_ids: impl IntoIterator<Item = Uuid>,
     align_next: bool,
 ) -> Result<(), AppError> {
-    let mut first_error: Option<AppError> = None;
-    for station_id in station_ids {
-        if let Err(error) = sync_streamer_songs(db, streamers, lifecycle, music_dir, station_id, align_next).await {
-            tracing::error!(station_id = %station_id, %error, "station queue sync failed; continuing with remaining stations");
-            if first_error.is_none() {
-                first_error = Some(error);
-            }
+    for_each_station(station_ids, "queue sync", |station_id| {
+        let (db, streamers, lifecycle, music_dir) = (db.clone(), streamers.clone(), lifecycle.clone(), music_dir.to_owned());
+        async move { sync_streamer_songs(&db, &streamers, &lifecycle, &music_dir, station_id, align_next).await }
+    })
+    .await
+}
+
+/// Carries out `work` for all these stations at the same time, so that one
+/// that hangs holds up neither the others nor, for longer than
+/// [`STATION_PATIENCE`], the caller. Returns the first error, in the order of
+/// the stations. All errors are logged as failures of `what`.
+pub(crate) async fn for_each_station<F>(
+    station_ids: impl IntoIterator<Item = Uuid>,
+    what: &'static str,
+    work: impl Fn(Uuid) -> F,
+) -> Result<(), AppError>
+where
+    F: Future<Output = Result<(), AppError>> + Send + 'static,
+{
+    for_each_station_within(STATION_PATIENCE, station_ids, what, work).await
+}
+
+async fn for_each_station_within<F>(
+    patience: Duration,
+    station_ids: impl IntoIterator<Item = Uuid>,
+    what: &'static str,
+    work: impl Fn(Uuid) -> F,
+) -> Result<(), AppError>
+where
+    F: Future<Output = Result<(), AppError>> + Send + 'static,
+{
+    let visits = station_ids
+        .into_iter()
+        .map(|station_id| visit_station(patience, station_id, what, work(station_id)));
+    futures::future::join_all(visits).await.into_iter().collect()
+}
+
+/// Waits for `work`, but no longer than `patience`. After that it goes on in
+/// its own task: cancelled halfway it would leave the station between two
+/// states.
+async fn visit_station(
+    patience: Duration,
+    station_id: Uuid,
+    what: &'static str,
+    work: impl Future<Output = Result<(), AppError>> + Send + 'static,
+) -> Result<(), AppError> {
+    let task = tokio::spawn(async move {
+        let result = work.await;
+        if let Err(error) = &result {
+            tracing::error!(%station_id, %error, "{what} failed");
         }
-    }
-    match first_error {
-        Some(error) => Err(error),
-        None => Ok(()),
+        result
+    });
+    match tokio::time::timeout(patience, task).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Err(AppError::internal(format!("{what} failed: {error}"))),
+        Err(_) => {
+            tracing::warn!(%station_id, "{what} takes long and goes on in the background");
+            Ok(())
+        }
     }
 }
 
@@ -490,9 +507,11 @@ pub(crate) async fn sync_streamer_playback_config(streamers: &StreamersMap, stat
     })
 }
 
-pub(crate) async fn get_or_create_streamer_for_station(
+/// Reloads the station's runtime, or creates it if there is none.
+async fn get_or_create_streamer_for_station(
     db: &PgPool,
     streamers: &StreamersMap,
+    lifecycle: &StationLifecycleLocks,
     music_dir: &str,
     events: StationEvents,
 ) -> Result<Arc<StationStreamer>, AppError> {
@@ -501,17 +520,56 @@ pub(crate) async fn get_or_create_streamer_for_station(
         .await?
         .ok_or_else(|| AppError::not_found("Station not found".into()))?;
 
-    if find_streamer(streamers, station_id).is_none() {
+    let existing = find_streamer(streamers, station_id);
+    if existing.is_none() {
         crate::campaigns::plays::skip_heard_spot(db, station_id).await?;
     }
     let songs = repository::find_station_song_info(db, station_id, music_dir).await?;
+    if let Some(existing) = existing {
+        // Reload is passive: the caller owns the subsequent Play command.
+        // Empty snapshots must also replace stale rows from a previous run.
+        existing.reload_songs(songs, false).await.map_err(|error| {
+            tracing::error!(station_id = %station_id, %error, "stream queue reload failed");
+            AppError::from_pipeline(&error, "Stream queue reload failed".to_string())
+        })?;
+        return Ok(existing);
+    }
 
     if songs.is_empty() {
         tracing::info!("Station queue is empty, creating idle streamer for {station_id}");
     }
     let mounts = crate::mounts::outputs_for(db, station_id).await?;
-
-    get_or_create_streamer(db, streamers, music_dir, events, mounts, songs, station.prebuffer_bytes).await
+    let streamer = StationStreamer::new(
+        songs,
+        events,
+        db.clone(),
+        station.prebuffer_bytes,
+        music_dir,
+        Arc::new(GStreamerPipelineFactory::default()),
+    )
+    .await
+    .map_err(|error| {
+        tracing::error!(station_id = %station_id, error = %error, "GStreamer pipeline initialization failed");
+        AppError::from_pipeline(&error, "Stream initialization failed".to_string())
+    })?;
+    // Precedes everything the station does.
+    if !streamer.events().restored {
+        streamer.events().publish(EventData::StationStarted {});
+    }
+    streamer.configure_outputs(mounts);
+    let is_stopping = {
+        let mut map = streamers.lock().unwrap_or_else(|e| e.into_inner());
+        let is_stopping = lifecycle.stopping.load(Ordering::Relaxed);
+        if !is_stopping {
+            map.insert(station_id, streamer.clone());
+        }
+        is_stopping
+    };
+    if is_stopping {
+        streamer.shutdown().await;
+        return Err(AppError::stream("The server is stopping".to_string()).with_code("SERVICE_UNAVAILABLE"));
+    }
+    Ok(streamer)
 }
 
 /// Control-plane Play shared by REST and WebSocket: persists the user's
@@ -571,7 +629,7 @@ async fn run_committed_start(
         repository::set_station_started(&db, station_id, true).await?;
         lifecycle.notify_lifecycle_changed(station_id);
         let events = StationEvents::new(lifecycle.events.clone(), station_id, false);
-        start_station_runtime(&db, &streamers, &lifecycle, &music_dir, events).await
+        start_station_runtime(&db, &streamers, &lifecycle, &music_dir, events, false).await
     })
     .await;
     if let Err(error) = &result {
@@ -585,13 +643,15 @@ async fn run_committed_start(
 /// Assumes the per-station lifecycle lock is already held; used by the
 /// user-facing transitions and by the startup restore, which must NOT
 /// re-persist `is_started` or bump `updated_at` — restore re-creates the
-/// persisted intent, it does not write it again.
+/// persisted intent, it does not write it again. With `starts_paused` it is
+/// ready but silent until somebody plays it.
 async fn start_station_runtime(
     db: &PgPool,
     streamers: &StreamersMap,
     lifecycle: &StationLifecycleLocks,
     music_dir: &str,
     events: StationEvents,
+    starts_paused: bool,
 ) -> Result<Arc<StationStreamer>, AppError> {
     let station_id = events.station_id;
     let is_new = !streamers.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&station_id);
@@ -602,7 +662,7 @@ async fn start_station_runtime(
         }
     }
     lifecycle.hooks.before_runtime_create.wait().await;
-    let streamer = get_or_create_streamer_for_station(db, streamers, music_dir, events).await?;
+    let streamer = get_or_create_streamer_for_station(db, streamers, lifecycle, music_dir, events).await?;
     if let Some(installation) = lifecycle.stereo_tool.get() {
         streamer.configure_processing(crate::stereo_tool::settings_for(db, installation, station_id).await?);
     }
@@ -610,7 +670,12 @@ async fn start_station_runtime(
         streamer.configure_recording(crate::program_recording::setup_for(db, recordings_dir, station_id).await?);
         streamer.configure_shows(recordings_dir.clone());
     }
-    streamer.play().await.map_err(|error| {
+    let started = if starts_paused {
+        streamer.pause().await
+    } else {
+        streamer.play().await
+    };
+    started.map_err(|error| {
         tracing::error!(station_id = %station_id, %error, "stream playback failed");
         AppError::from_pipeline(&error, "Stream playback failed".to_string())
     })?;
@@ -932,13 +997,25 @@ pub(crate) async fn restart_station(
 /// Without a runtime the row delete itself is the first irreversible side
 /// effect, so the committed operation is spawned BEFORE the mutating DB
 /// await.
+///
+/// The row delete can be refused, e.g. while others hold the queue. That is
+/// looked for before the station is stopped, so it goes on undisturbed. If
+/// the delete still fails after the stop, the station is started again, which
+/// the caller does not wait for: playback begins once it gets hold of the
+/// queue itself.
 pub(crate) async fn delete_station_lifecycle(
     db: &PgPool,
     streamers: &StreamersMap,
     lifecycle: &Arc<StationLifecycleLocks>,
+    music_dir: &str,
     station_id: Uuid,
 ) -> Result<(), AppError> {
     let guard = lifecycle.lock(station_id).await;
+    repository::check_station_deletion(db, station_id).await?;
+    let was_paused = match find_streamer(streamers, station_id) {
+        Some(streamer) => is_paused(&streamer).await,
+        None => false,
+    };
     match begin_runtime_shutdown_locked(streamers, station_id, guard).await? {
         RuntimeShutdown::NoRuntime { guard } => {
             // No admission boundary: the row delete is the first
@@ -958,14 +1035,17 @@ pub(crate) async fn delete_station_lifecycle(
             let db = db.clone();
             let streamers = Arc::clone(streamers);
             let lifecycle = Arc::clone(lifecycle);
+            let music_dir = music_dir.to_owned();
             let operation = tokio::spawn(async move {
-                let result = finish_admitted_shutdown(&streamers, station_id, &streamer, receiver).await;
-                if let Err(error) = result {
-                    tracing::error!(station_id = %station_id, %error, "committed delete: old stream stop failed");
-                    let _guard = guard;
-                    return Err(error);
+                let mut result = finish_admitted_shutdown(&streamers, station_id, &streamer, receiver).await;
+                if result.is_ok() {
+                    result = delete_station_row(&db, &lifecycle, station_id).await;
                 }
-                run_committed_delete(db, lifecycle, station_id, guard).await
+                if result.is_err() {
+                    let resume = resume_kept_station(db, streamers, lifecycle, music_dir, station_id, was_paused, guard);
+                    tokio::spawn(resume);
+                }
+                result
             });
             operation.await.map_err(|error| {
                 tracing::error!(station_id = %station_id, %error, "committed delete task failed");
@@ -980,32 +1060,73 @@ pub(crate) async fn delete_station_lifecycle(
 /// caller moves the guard, the DB pool and the lifecycle Arc into this
 /// task BEFORE the mutating DB await, so caller cancellation cannot
 /// suppress the notification that tells no-runtime forwarders the station
-/// is gone. The guard is released when the task finishes either way;
-/// errors are logged with the station id because the caller may no longer
-/// exist to observe them.
+/// is gone. The guard is released when the task finishes either way.
 async fn run_committed_delete(
     db: PgPool,
     lifecycle: Arc<StationLifecycleLocks>,
     station_id: Uuid,
     guard: OwnedMutexGuard<()>,
 ) -> Result<(), AppError> {
-    let result = (async {
-        repository::delete_station(&db, station_id).await?;
-        lifecycle.notify_lifecycle_changed(station_id);
-        Ok(())
-    })
-    .await;
-    if let Err(error) = &result {
-        tracing::error!(station_id = %station_id, %error, "committed delete failed");
-    }
     let _guard = guard;
+    delete_station_row(&db, &lifecycle, station_id).await
+}
+
+/// Expects the lifecycle lock. Errors are logged with the station id because
+/// the caller may no longer exist to observe them.
+async fn delete_station_row(db: &PgPool, lifecycle: &StationLifecycleLocks, station_id: Uuid) -> Result<(), AppError> {
+    let result = repository::delete_station(db, station_id).await;
+    match &result {
+        Ok(()) => lifecycle.notify_lifecycle_changed(station_id),
+        Err(error) => tracing::error!(station_id = %station_id, %error, "committed delete failed"),
+    }
     result
+}
+
+/// Whether the user paused the station. One without a current item waits for
+/// songs, and one that recovers starts by itself.
+async fn is_paused(streamer: &StationStreamer) -> bool {
+    let status = tokio::time::timeout(STATUS_PATIENCE, streamer.status()).await;
+    matches!(
+        status,
+        Ok(Ok(StatusEvent::State {
+            playing: false,
+            recovering: false,
+            queue_item_id: Some(_),
+            ..
+        }))
+    )
+}
+
+/// Starts a station again that was stopped to be deleted, but still exists. A
+/// paused one stays paused. Holds the station's lock until then.
+async fn resume_kept_station(
+    db: PgPool,
+    streamers: StreamersMap,
+    lifecycle: Arc<StationLifecycleLocks>,
+    music_dir: String,
+    station_id: Uuid,
+    was_paused: bool,
+    guard: OwnedMutexGuard<()>,
+) {
+    let _guard = guard;
+    let resumed = async {
+        if repository::find_station_started(&db, station_id).await? == Some(true) {
+            let events = StationEvents::new(lifecycle.events.clone(), station_id, false);
+            start_station_runtime(&db, &streamers, &lifecycle, &music_dir, events, was_paused).await?;
+        }
+        Ok::<_, AppError>(())
+    }
+    .await;
+    if let Err(error) = resumed {
+        tracing::error!(station_id = %station_id, %error, "a station that was not deleted could not be started again");
+    }
 }
 
 /// Startup restore: every station persisted as `started` is started again,
 /// without re-persisting the intent (no `UPDATE`, no `updated_at` bump).
-/// One failing station must never block the rest of the boot.
-pub async fn restore_started_stations(db: &PgPool, streamers: &StreamersMap, lifecycle: &StationLifecycleLocks, music_dir: &str) {
+/// A few start at the same time. One that fails or hangs never blocks the
+/// others: after [`STATION_PATIENCE`] the next one gets its turn.
+pub async fn restore_started_stations(db: &PgPool, streamers: &StreamersMap, lifecycle: &Arc<StationLifecycleLocks>, music_dir: &str) {
     let stations = match repository::find_started_stations(db).await {
         Ok(stations) => stations,
         Err(error) => {
@@ -1013,22 +1134,35 @@ pub async fn restore_started_stations(db: &PgPool, streamers: &StreamersMap, lif
             return;
         }
     };
-    for station in stations {
-        restore_station_if_still_started(db, streamers, lifecycle, music_dir, station.id).await;
-    }
+    let turns = &Semaphore::new(RESTORES_AT_ONCE);
+    futures::future::join_all(stations.into_iter().map(|station| {
+        let station_id = station.id;
+        let (db, streamers, lifecycle, music_dir) = (db.clone(), streamers.clone(), lifecycle.clone(), music_dir.to_owned());
+        let restore = async move { restore_station_if_still_started(&db, &streamers, &lifecycle, &music_dir, station_id).await };
+        async move {
+            let _turn = turns.acquire().await;
+            // Failures are in the log.
+            let _ = visit_station(STATION_PATIENCE, station_id, "startup restore", restore).await;
+        }
+    }))
+    .await;
 }
 
-/// Stops all stations because the server stops. They stay `started`, so the
-/// next start restores them. Recordings that are completed by it are the last
-/// events.
-pub async fn stop_stations(streamers: &StreamersMap, events: &EventBus) {
-    events.wind_down();
+/// Stops all stations because the server stops, and lets none start any more.
+/// They stay `started`, so the next start restores them. Recordings that are
+/// completed by it are the last events. Waits no longer than `patience`.
+pub async fn stop_stations(streamers: &StreamersMap, lifecycle: &StationLifecycleLocks, patience: Duration) {
+    lifecycle.events.wind_down();
     let active: Vec<_> = {
         let mut streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
+        lifecycle.stopping.store(true, Ordering::Relaxed);
         streamers.drain().map(|(_, streamer)| streamer).collect()
     };
-    futures::future::join_all(active.iter().map(|streamer| streamer.shutdown())).await;
-    events.close();
+    let stopped = futures::future::join_all(active.iter().map(|streamer| streamer.shutdown()));
+    if tokio::time::timeout(patience, stopped).await.is_err() {
+        tracing::warn!("Some stations did not stop in time; their recordings are completed by the next start");
+    }
+    lifecycle.events.close();
 }
 
 /// Restores one station: acquires the per-station lock, re-checks the
@@ -1037,30 +1171,26 @@ pub async fn stop_stations(streamers: &StreamersMap, events: &EventBus) {
 /// [`restore_started_stations`] before the lock may be stale — a concurrent
 /// Stop/Delete could have run while this restore was waiting for the lock —
 /// so the re-check under the lock is what prevents `is_started = false`
-/// with a live runtime. Nothing is re-persisted.
+/// with a live runtime. A runtime that exists was started by a user in the
+/// meantime and may be paused again, so it is left alone. Nothing is
+/// re-persisted.
 async fn restore_station_if_still_started(
     db: &PgPool,
     streamers: &StreamersMap,
     lifecycle: &StationLifecycleLocks,
     music_dir: &str,
     station_id: Uuid,
-) {
+) -> Result<(), AppError> {
     let _guard = lifecycle.lock(station_id).await;
-    let still_started = match repository::find_station_started(db, station_id).await {
-        Ok(Some(true)) => true,
-        Ok(_) => false,
-        Err(error) => {
-            tracing::error!(station_id = %station_id, %error, "startup restore: failed to re-check station state");
-            false
-        }
-    };
-    if !still_started {
-        return;
+    if lifecycle.stopping.load(Ordering::Relaxed) || find_streamer(streamers, station_id).is_some() {
+        return Ok(());
+    }
+    if repository::find_station_started(db, station_id).await? != Some(true) {
+        return Ok(());
     }
     let events = StationEvents::new(lifecycle.events.clone(), station_id, true);
-    if let Err(error) = start_station_runtime(db, streamers, lifecycle, music_dir, events).await {
-        tracing::error!(station_id = %station_id, %error, "startup restore: failed to start station");
-    }
+    start_station_runtime(db, streamers, lifecycle, music_dir, events, false).await?;
+    Ok(())
 }
 
 /// The commands for a station that the panel and other programs send over a
@@ -1340,8 +1470,10 @@ pub async fn stream_status(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::events::testsupport::{self, Radio};
+    use crate::scheduling::service::auto_fill::lock_station_queue;
     use crate::streamer::pipeline::{PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PlaybackPipelineFactory};
-    use crate::streamer::testsupport::{Call, Gate, RecordingPipeline};
+    use crate::streamer::testsupport::{wait_for_timeout, Call, Gate, RecordingPipeline};
     use async_trait::async_trait;
     use tokio::sync::mpsc;
 
@@ -1568,6 +1700,210 @@ pub(crate) mod tests {
                 StationEvent::Queue { station_id } => assert_eq!(station_id, station_b),
                 other => panic!("expected a queue notification for station B, got {other:?}"),
             }
+        })
+        .await;
+    }
+
+    /// The change is saved already, so the other stations must learn of it
+    /// while one of them is in the middle of a long transition.
+    #[tokio::test]
+    async fn a_queue_sync_reaches_the_stations_beside_one_that_hangs() {
+        run_with_test_db(async |pool| {
+            let map: StreamersMap = Default::default();
+            let lifecycle = Arc::new(StationLifecycleLocks::default());
+            let (stuck, other) = (Uuid::new_v4(), Uuid::new_v4());
+            let held = lifecycle.lock(stuck).await;
+            let mut notifications = lifecycle.subscribe_notifications();
+            let sync = tokio::spawn({
+                let (pool, map, lifecycle) = (pool.pool.clone(), map.clone(), lifecycle.clone());
+                async move { sync_station_queues(&pool, &map, &lifecycle, "/tmp", [stuck, other], true).await }
+            });
+            let first = tokio::time::timeout(Duration::from_secs(5), notifications.recv())
+                .await
+                .expect("the other station is told at once");
+            assert_eq!(first, Ok(StationEvent::Queue { station_id: other }));
+            drop(held);
+            sync.await.expect("the sync does not panic").expect("both stations are synced");
+            assert_eq!(notifications.recv().await, Ok(StationEvent::Queue { station_id: stuck }));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_station_that_hangs_is_given_up_but_its_work_goes_on() {
+        let [stuck, broken, healthy] = [(); 3].map(|()| Uuid::new_v4());
+        let release = Arc::new(Notify::new());
+        let (done, mut finished) = mpsc::unbounded_channel();
+        let visits = for_each_station_within(Duration::from_millis(50), [stuck, broken, healthy], "the test", |station_id| {
+            let (release, done) = (release.clone(), done.clone());
+            async move {
+                if station_id == stuck {
+                    release.notified().await;
+                }
+                done.send(station_id).expect("the test listens");
+                if station_id == broken {
+                    return Err(AppError::internal("broken".to_string()));
+                }
+                Ok(())
+            }
+        });
+        let result = tokio::time::timeout(Duration::from_secs(5), visits)
+            .await
+            .expect("nobody waits for the station that hangs");
+        assert!(result.is_err(), "the error of another station is still reported");
+        assert_eq!(finished.recv().await, Some(broken));
+        assert_eq!(finished.recv().await, Some(healthy));
+        release.notify_one();
+        let late = tokio::time::timeout(Duration::from_secs(5), finished.recv()).await;
+        assert_eq!(late.expect("the work was not cancelled"), Some(stuck));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_station_that_hangs_does_not_keep_the_others_from_being_restored() {
+        run_with_test_db(async |pool| {
+            let radio = Radio::new(&pool.pool).await;
+            let state = &radio.state;
+            // The first one by name.
+            let stuck = testsupport::station(&pool.pool, "Another", radio.owner).await;
+            sqlx::query("UPDATE stations SET is_started = true")
+                .execute(&pool.pool)
+                .await
+                .expect("both are started");
+            let held = state.lifecycle.lock(stuck).await;
+            let restore = tokio::spawn({
+                let state = state.clone();
+                async move { restore_started_stations(&state.db, &state.streamers, &state.lifecycle, &state.config.music_dir).await }
+            });
+            wait_for_timeout(Duration::from_secs(5), "the other station to start", || {
+                find_streamer(&state.streamers, radio.station).is_some()
+            })
+            .await;
+            // Stopped while its restore waited.
+            repository::set_station_started(&pool.pool, stuck, false)
+                .await
+                .expect("it is stopped");
+            drop(held);
+            restore.await.expect("the restore does not panic");
+            assert!(find_streamer(&state.streamers, stuck).is_none());
+
+            // A restore that comes late does not undo what a user did.
+            pause_station(&state.streamers, radio.station).await.expect("it is paused");
+            restore_started_stations(&state.db, &state.streamers, &state.lifecycle, &state.config.music_dir).await;
+            let streamer = find_streamer(&state.streamers, radio.station).expect("it runs");
+            assert_eq!(streamer.status_json().await.expect("it answers")["playing"], false);
+            radio.shut_down().await;
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_station_does_not_start_behind_the_end_of_the_server() {
+        run_with_test_db(async |pool| {
+            let radio = Radio::new(&pool.pool).await;
+            let state = &radio.state;
+            repository::set_station_started(&pool.pool, radio.station, true)
+                .await
+                .expect("it is started");
+            let hook = &state.lifecycle.test_hooks().before_runtime_create;
+            hook.arm();
+            let restore = tokio::spawn({
+                let state = state.clone();
+                async move { restore_started_stations(&state.db, &state.streamers, &state.lifecycle, &state.config.music_dir).await }
+            });
+            tokio::time::timeout(Duration::from_secs(5), hook.entered().notified())
+                .await
+                .expect("the station is about to start");
+            stop_stations(&state.streamers, &state.lifecycle, Duration::from_secs(5)).await;
+            hook.release();
+            restore.await.expect("the restore does not panic");
+            assert!(find_streamer(&state.streamers, radio.station).is_none());
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_refused_deletion_leaves_the_station_as_it_is() {
+        run_with_test_db(async |pool| {
+            let radio = Radio::new(&pool.pool).await;
+            let state = &radio.state;
+            let music_dir = &state.config.music_dir;
+            let before = start_station(&state.db, &state.streamers, &state.lifecycle, music_dir, radio.station)
+                .await
+                .expect("it starts");
+            pause_station(&state.streamers, radio.station).await.expect("it is paused");
+
+            let mut busy = pool.pool.begin().await.expect("a transaction");
+            lock_station_queue(&mut busy, radio.station).await.expect("the queue is free");
+            let impatient = crate::db::impatient(&pool.pool).await;
+            let refused = delete_station_lifecycle(&impatient, &state.streamers, &state.lifecycle, music_dir, radio.station).await;
+            assert_eq!(refused.expect_err("the queue is in use").code(), "CONFLICT");
+            busy.rollback().await.expect("the queue is free again");
+
+            let after = find_streamer(&state.streamers, radio.station).expect("it was not stopped");
+            assert!(Arc::ptr_eq(&before, &after));
+            assert_eq!(after.status_json().await.expect("it answers")["playing"], false);
+            radio.shut_down().await;
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_station_that_was_stopped_but_not_deleted_starts_again() {
+        run_with_test_db(async |pool| {
+            let radio = Radio::new(&pool.pool).await;
+            let state = &radio.state;
+            let music_dir = &state.config.music_dir;
+            for (is_started, is_paused) in [(true, false), (true, true), (false, false)] {
+                repository::set_station_started(&pool.pool, radio.station, is_started)
+                    .await
+                    .expect("the station is there");
+                // The deletion fails because this cannot be stopped properly.
+                let pipeline = Arc::new(RecordingPipeline::new());
+                pipeline.fail(Call::Stop);
+                let (streamer, _keepalive) = recording_streamer(pool, radio.station, pipeline).await;
+                let songs = repository::find_station_song_info(&pool.pool, radio.station, music_dir)
+                    .await
+                    .expect("the queue is there");
+                streamer.reload_songs(songs, false).await.expect("it takes the queue");
+                streamer.play().await.expect("it plays");
+                if is_paused {
+                    streamer.pause().await.expect("it is paused");
+                }
+                state.streamers.lock().unwrap().insert(radio.station, streamer);
+
+                delete_station_lifecycle(&state.db, &state.streamers, &state.lifecycle, music_dir, radio.station)
+                    .await
+                    .expect_err("the stop failed");
+                // Free once the station had its chance to start again.
+                drop(state.lifecycle.lock(radio.station).await);
+                let resumed = find_streamer(&state.streamers, radio.station);
+                assert_eq!(resumed.is_some(), is_started);
+                if let Some(resumed) = resumed {
+                    let status = resumed.status_json().await.expect("it answers");
+                    assert_eq!(status["playing"], !is_paused);
+                }
+                radio.shut_down().await;
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_station_that_hangs_does_not_hold_up_the_end_of_the_server() {
+        run_with_test_db(async |pool| {
+            let map: StreamersMap = Default::default();
+            let lifecycle = StationLifecycleLocks::default();
+            let station_id = Uuid::new_v4();
+            let gate = Gate::new();
+            let pipeline = Arc::new(RecordingPipeline::with_stop_gate(gate.clone()));
+            let (streamer, _keepalive) = recording_streamer(pool, station_id, pipeline).await;
+            map.lock().unwrap().insert(station_id, streamer);
+            let (_, mut events) = lifecycle.events.subscribe();
+            tokio::time::timeout(Duration::from_secs(5), stop_stations(&map, &lifecycle, Duration::from_millis(50)))
+                .await
+                .expect("the server must not wait for the station");
+            assert!(matches!(events.recv().await, Err(broadcast::error::RecvError::Closed)));
+            gate.release();
         })
         .await;
     }

@@ -8,12 +8,12 @@ use axum::extract::{Query, State};
 use axum::response::IntoResponse;
 use chrono::{DateTime, Utc};
 use futures::stream::{SplitSink, SplitStream};
-use futures::{SinkExt, StreamExt};
+use futures::{Sink, SinkExt, Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio::sync::{broadcast, mpsc, watch};
-use tokio::task::JoinHandle;
-use tokio::time::{timeout, Duration};
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::{timeout, Duration, Instant};
 use uuid::Uuid;
 
 use crate::api::{AppState, StreamersMap};
@@ -27,8 +27,22 @@ use crate::listeners::ListenersState;
 use crate::logs::audit::Actor;
 use crate::stations::repository;
 use crate::streamer::{StationStreamer, StatusEvent};
+use crate::util::transfer_time;
 
 use super::stream::{resolve_station_id, StationCommand, StationEvent, StationLifecycleLocks};
+
+/// Messages of a connection that may wait for the client. Everything that has
+/// another one waits, too, so none is lost.
+const WAITING_MESSAGES: usize = 64;
+/// Time a client has to take one message, besides the time its length needs.
+/// After that its connection ends; the panel opens another one and begins with
+/// the current state.
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+/// About as much as the system keeps of what was sent and not received yet.
+const SOCKET_BUFFER: usize = 4 * 1024 * 1024;
+/// Commands of one connection for one station that may wait for the one being
+/// carried out.
+const WAITING_COMMANDS: usize = 16;
 
 #[derive(Deserialize)]
 pub struct WsQuery {
@@ -189,7 +203,7 @@ async fn handle_connection(socket: WebSocket, state: AppState, token_from_query:
         match receive_token(&mut sender, &mut receiver, &state).await {
             Ok(token) => token,
             Err(msg) => {
-                let _ = sender.send(error_msg(&msg)).await;
+                deliver(&mut sender, error_msg(&msg), SEND_TIMEOUT).await;
                 return;
             }
         }
@@ -198,10 +212,10 @@ async fn handle_connection(socket: WebSocket, state: AppState, token_from_query:
         return;
     };
     let session = Arc::new(session);
-    let mut demo_cancel = demo_workspace.as_ref().map(|workspace| workspace.cancelled.subscribe());
+    let sandbox = demo_workspace.clone();
 
-    let (out_tx, out_rx) = mpsc::unbounded_channel();
-    let mut send_task = tokio::spawn(ws_send_task(sender, out_rx));
+    let (out_tx, out_rx) = mpsc::channel(WAITING_MESSAGES);
+    let mut send_task = tokio::spawn(ws_send_task(sender, out_rx, SEND_TIMEOUT));
     let mut listeners_task = tokio::spawn(forward_listeners(
         state.listeners.clone(),
         out_tx.clone(),
@@ -214,10 +228,10 @@ async fn handle_connection(socket: WebSocket, state: AppState, token_from_query:
         _ = &mut listeners_task => {},
         _ = &mut recv_task => {},
         _ = session.watch() => {},
-        _ = async {
-            match &mut demo_cancel {
-                Some(rx) => { if !*rx.borrow() { let _ = rx.changed().await; } },
-                None => std::future::pending::<()>().await,
+        () = async {
+            match &sandbox {
+                Some(workspace) => workspace.ended().await,
+                None => std::future::pending().await,
             }
         } => {},
     }
@@ -260,10 +274,10 @@ async fn receive_token(
         return Err("unauthorized".to_string());
     }
 
-    sender
-        .send(Message::Text(serde_json::json!({"type": "auth_ok"}).to_string().into()))
-        .await
-        .map_err(|_| "send failed".to_string())?;
+    let greeting = Message::Text(serde_json::json!({"type": "auth_ok"}).to_string().into());
+    if !deliver(sender, greeting, SEND_TIMEOUT).await {
+        return Err("send failed".to_string());
+    }
     Ok(auth.token)
 }
 
@@ -283,28 +297,35 @@ fn error_msg(data: &str) -> Message {
     )
 }
 
+/// Whether the client took the message in time.
+async fn deliver(sender: &mut (impl Sink<Message> + Unpin), message: Message, limit: Duration) -> bool {
+    matches!(timeout(limit, sender.send(message)).await, Ok(Ok(())))
+}
+
 /// Drains the per-connection outbound queue and forwards it to the socket,
-/// interleaving heartbeat pings.
-async fn ws_send_task(mut sender: SplitSink<WebSocket, Message>, mut out_rx: mpsc::UnboundedReceiver<Outbound>) {
+/// interleaving heartbeat pings. Ends when the client does not take a message
+/// within `limit` and the time that its length needs.
+async fn ws_send_task(mut sender: impl Sink<Message> + Unpin, mut out_rx: mpsc::Receiver<Outbound>, limit: Duration) {
     let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+    // When a slow client has received everything. Messages that were sent may
+    // still be on their way and hold up the next one, however short that is.
+    let mut received = Instant::now();
     loop {
-        tokio::select! {
-            _ = heartbeat.tick() => {
-                if sender.send(Message::Ping(vec![].into())).await.is_err() {
-                    return;
+        let (message, length) = tokio::select! {
+            _ = heartbeat.tick() => (Message::Ping(vec![].into()), 0),
+            out = out_rx.recv() => match out {
+                Some(out) => {
+                    let text = serde_json::to_string(&out).unwrap_or_default();
+                    let length = text.len();
+                    (Message::Text(text.into()), length)
                 }
-            }
-            msg = out_rx.recv() => {
-                match msg {
-                    Some(out) => {
-                        let text = serde_json::to_string(&out).unwrap_or_default();
-                        if sender.send(Message::Text(text.into())).await.is_err() {
-                            return;
-                        }
-                    }
-                    None => return,
-                }
-            }
+                None => return,
+            },
+        };
+        let now = Instant::now();
+        received = received.clamp(now, now + transfer_time(SOCKET_BUFFER)) + transfer_time(length);
+        if !deliver(&mut sender, message, received - now + limit).await {
+            return;
         }
     }
 }
@@ -316,37 +337,33 @@ async fn ws_send_task(mut sender: SplitSink<WebSocket, Message>, mut out_rx: mps
 /// Subscribing before reading the cache closes the reconnect race: updates
 /// published during the snapshot read remain queued. Timestamps suppress any
 /// queued update already represented by that snapshot.
-async fn forward_listeners(
-    listeners: Arc<ListenersState>,
-    out_tx: mpsc::UnboundedSender<Outbound>,
-    mut access: watch::Receiver<Arc<Access>>,
-) {
+async fn forward_listeners(listeners: Arc<ListenersState>, out_tx: mpsc::Sender<Outbound>, mut access: watch::Receiver<Arc<Access>>) {
     let mut rx = listeners.subscribe();
     let mut latest: HashMap<Uuid, DateTime<Utc>> = HashMap::new();
 
     loop {
         let visible = access.borrow_and_update().clone();
         latest.retain(|station_id, _| visible.sees(*station_id));
-        // False once the connection is gone.
-        let mut forward = |station_id: Uuid, listeners: i32, unique: Option<i32>, updated_at: DateTime<Utc>, online: bool| {
+        // `None` when the client has this count or a newer one.
+        let mut newer = |station_id: Uuid, listeners: i32, unique: Option<i32>, updated_at: DateTime<Utc>, online: bool| {
             if !visible.sees(station_id) || latest.get(&station_id).is_some_and(|sent| *sent >= updated_at) {
-                return true;
+                return None;
             }
             latest.insert(station_id, updated_at);
-            out_tx
-                .send(Outbound::Listeners {
-                    station_id,
-                    listeners,
-                    unique: unique.unwrap_or(listeners),
-                    updated_at,
-                    online,
-                })
-                .is_ok()
+            Some(Outbound::Listeners {
+                station_id,
+                listeners,
+                unique: unique.unwrap_or(listeners),
+                updated_at,
+                online,
+            })
         };
 
         for (station_id, live) in listeners.live_all().await {
-            if !forward(station_id, live.listeners, live.unique, live.updated_at, live.online) {
-                return;
+            if let Some(count) = newer(station_id, live.listeners, live.unique, live.updated_at, live.online) {
+                if out_tx.send(count).await.is_err() {
+                    return;
+                }
             }
         }
         loop {
@@ -359,8 +376,11 @@ async fn forward_listeners(
                 }
                 update = rx.recv() => match update {
                     Ok(update) => {
-                        if !forward(update.station_id, update.listeners, update.unique, update.updated_at, update.online) {
-                            return;
+                        let count = newer(update.station_id, update.listeners, update.unique, update.updated_at, update.online);
+                        if let Some(count) = count {
+                            if out_tx.send(count).await.is_err() {
+                                return;
+                            }
                         }
                     }
                     // Updates were lost: start over with a snapshot.
@@ -393,12 +413,46 @@ fn refusal(access: &Access, station_id: Uuid, error: &AppError) -> Outbound {
     }
 }
 
-/// Handles client commands: subscriptions and stream control.
-async fn ws_recv_task(
-    mut receiver: SplitStream<WebSocket>,
+/// Carries out the commands of a connection for one station, one after the
+/// other.
+async fn run_commands(
     state: AppState,
     session: Arc<Session>,
-    out_tx: mpsc::UnboundedSender<Outbound>,
+    demo_workspace: Option<Arc<Workspace>>,
+    station_id: Uuid,
+    mut commands: mpsc::Receiver<StationCommand>,
+    out_tx: mpsc::Sender<Outbound>,
+) {
+    while let Some(command) = commands.recv().await {
+        let _operation = match &demo_workspace {
+            Some(workspace) => match workspace.enter().await {
+                Some(operation) => Some(operation),
+                None => return,
+            },
+            None => None,
+        };
+        // The permissions of this moment: they may have changed while the
+        // command waited.
+        let access = session.access.borrow().clone();
+        let allowed = access.require_station(station_id, command.permission());
+        let actor = demo_workspace.is_none().then(|| session.actor.clone());
+        match command.execute(&state, actor, station_id, allowed).await {
+            // Nothing to skip or pause: the panel shows a stopped station already.
+            Err(error) if error.code() != "STREAM_NOT_PLAYING" => {
+                let _ = out_tx.send(refusal(&access, station_id, &error)).await;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Handles client commands: subscriptions and stream control. Commands for a
+/// station run beside it, so that a slow station only delays its own.
+async fn ws_recv_task(
+    mut receiver: impl Stream<Item = Result<Message, axum::Error>> + Unpin,
+    state: AppState,
+    session: Arc<Session>,
+    out_tx: mpsc::Sender<Outbound>,
     demo_workspace: Option<Arc<Workspace>>,
 ) {
     let AppState {
@@ -409,6 +463,9 @@ async fn ws_recv_task(
         ..
     } = state.clone();
     let music_dir = config.music_dir;
+    // Aborted together with this task.
+    let mut workers = JoinSet::new();
+    let mut commands: HashMap<Uuid, mpsc::Sender<StationCommand>> = HashMap::new();
     // Tokio JoinHandle's Drop detaches a task. Explicitly abort subscriptions
     // even when a reset aborts this receive task rather than ending its loop.
     struct Subscriptions(HashMap<Uuid, JoinHandle<()>>);
@@ -425,34 +482,32 @@ async fn ws_recv_task(
     while let Some(Ok(msg)) = receiver.next().await {
         let Message::Text(text) = msg else { continue };
         let Some(access) = session.refresh().await else {
-            break;
+            return;
         };
         let _operation = match &demo_workspace {
-            Some(workspace) => {
-                let guard = workspace.gate.read().await;
-                if *workspace.cancelled.borrow() {
-                    break;
-                }
-                Some(guard)
-            }
+            Some(workspace) => match workspace.enter().await {
+                Some(operation) => Some(operation),
+                None => return,
+            },
             None => None,
         };
 
         let cmd: Inbound = match serde_json::from_str(&text) {
             Ok(cmd) => cmd,
             Err(_) => {
-                let _ = out_tx.send(Outbound::Error {
+                let error = Outbound::Error {
                     station_id: None,
                     data: "invalid message".into(),
                     code: "WS_INVALID_MESSAGE",
-                });
+                };
+                let _ = out_tx.send(error).await;
                 continue;
             }
         };
 
         let (station, command) = match &cmd {
             Inbound::Auth { token } => {
-                let _ = out_tx.send(if *token == session.token {
+                let answer = if *token == session.token {
                     Outbound::AuthOk
                 } else {
                     Outbound::Error {
@@ -460,7 +515,8 @@ async fn ws_recv_task(
                         data: "unauthorized".into(),
                         code: "UNAUTHORIZED",
                     }
-                });
+                };
+                let _ = out_tx.send(answer).await;
                 continue;
             }
             // Needs no permission: it only ends what this socket subscribed to.
@@ -478,25 +534,53 @@ async fn ws_recv_task(
             Inbound::Pause { station_id } => (station_id, Some(StationCommand::Pause)),
         };
         let Ok(id) = resolve_station_id(&db, station).await else {
-            let _ = out_tx.send(unknown_station());
+            let _ = out_tx.send(unknown_station()).await;
             continue;
         };
-        let permission = command.map_or(StationPermission::View, StationCommand::permission);
-        let allowed = access.require_station(id, permission);
 
         if let Some(command) = command {
-            let actor = demo_workspace.is_none().then(|| session.actor.clone());
-            match command.execute(&state, actor, id, allowed).await {
-                // Nothing to skip or pause: the panel shows a stopped station already.
-                Err(error) if error.code() != "STREAM_NOT_PLAYING" => {
-                    let _ = out_tx.send(refusal(&access, id, &error));
+            let mut allowed = access.require_station(id, command.permission());
+            // Only stations that exist get a worker, so there are never more
+            // workers than stations. Administrators may use any id.
+            if allowed.is_ok() && !commands.contains_key(&id) {
+                allowed = match repository::find_station_by_id(&db, id).await {
+                    Ok(Some(_)) => Ok(()),
+                    Ok(None) => Err(AppError::not_found("Station not found".into())),
+                    Err(error) => Err(error),
+                };
+            }
+            if allowed.is_err() {
+                // Does nothing but note the refusal in the activity log.
+                let actor = demo_workspace.is_none().then(|| session.actor.clone());
+                if let Err(error) = command.execute(&state, actor, id, allowed).await {
+                    let _ = out_tx.send(refusal(&access, id, &error)).await;
                 }
-                _ => {}
+                continue;
+            }
+            let queue = commands.entry(id).or_insert_with(|| {
+                let (queue, waiting) = mpsc::channel(WAITING_COMMANDS);
+                workers.spawn(run_commands(
+                    state.clone(),
+                    session.clone(),
+                    demo_workspace.clone(),
+                    id,
+                    waiting,
+                    out_tx.clone(),
+                ));
+                queue
+            });
+            match queue.try_send(command) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    let error = AppError::too_many_requests("Too many commands at once".into());
+                    let _ = out_tx.send(refusal(&access, id, &error)).await;
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return,
             }
             continue;
         }
-        if let Err(error) = allowed {
-            let _ = out_tx.send(refusal(&access, id, &error));
+        if let Err(error) = access.require_station(id, StationPermission::View) {
+            let _ = out_tx.send(refusal(&access, id, &error)).await;
             continue;
         }
 
@@ -506,15 +590,16 @@ async fn ws_recv_task(
         match repository::find_station_by_id(&db, id).await {
             Ok(Some(_)) => {}
             Ok(None) => {
-                let _ = out_tx.send(unknown_station());
+                let _ = out_tx.send(unknown_station()).await;
                 continue;
             }
             Err(_) => {
-                let _ = out_tx.send(Outbound::Error {
+                let error = Outbound::Error {
                     station_id: None,
                     data: "no active stream".into(),
                     code: "STREAM_NOT_PLAYING",
-                });
+                };
+                let _ = out_tx.send(error).await;
                 continue;
             }
         }
@@ -541,6 +626,10 @@ async fn ws_recv_task(
             tokio::spawn(forward_while_visible(feed, session.access.subscribe(), id, out_tx.clone())),
         );
     }
+
+    // The client has left. What it asked for before is still done.
+    drop(commands);
+    while workers.join_next().await.is_some() {}
 }
 
 /// Runs a subscription until the account may no longer see the station.
@@ -548,17 +637,18 @@ async fn forward_while_visible(
     feed: impl Future<Output = ()>,
     mut access: watch::Receiver<Arc<Access>>,
     station_id: Uuid,
-    out_tx: mpsc::UnboundedSender<Outbound>,
+    out_tx: mpsc::Sender<Outbound>,
 ) {
     let hidden = async { access.wait_for(|access| !access.sees(station_id)).await.is_ok() };
     tokio::select! {
         _ = feed => {}
         true = hidden => {
-            let _ = out_tx.send(Outbound::Error {
+            let error = Outbound::Error {
                 station_id: Some(station_id),
                 data: "unknown station".into(),
                 code: "NOT_FOUND",
-            });
+            };
+            let _ = out_tx.send(error).await;
         }
     }
 }
@@ -582,7 +672,7 @@ async fn forward_station(
     streamers: StreamersMap,
     lifecycle: Arc<StationLifecycleLocks>,
     station_id: Uuid,
-    out_tx: mpsc::UnboundedSender<Outbound>,
+    out_tx: mpsc::Sender<Outbound>,
 ) {
     loop {
         // The connection may already be gone (e.g. the receive task ended
@@ -677,8 +767,9 @@ async fn forward_station(
 /// answered with a defensive re-attach, never `ConnectionGone`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ForwardOutcome {
-    /// The runtime was replaced/removed: re-attach with a fresh
-    /// Status/Error + DB queue snapshot.
+    /// The runtime was replaced/removed, or some of its messages were missed
+    /// because the client is slow: re-attach with a fresh Status/Error + DB
+    /// queue snapshot.
     Reattach,
     /// The connection's output channel is gone: the forwarding task must
     /// end instead of re-attaching.
@@ -748,7 +839,7 @@ async fn no_runtime_snapshot(
     streamers: &StreamersMap,
     lifecycle: &StationLifecycleLocks,
     station_id: Uuid,
-    out_tx: &mpsc::UnboundedSender<Outbound>,
+    out_tx: &mpsc::Sender<Outbound>,
     last_is_started: Option<bool>,
     force_queue: bool,
 ) -> NoRuntimeSnapshot {
@@ -785,6 +876,7 @@ async fn no_runtime_snapshot(
                     data: "unknown station".into(),
                     code: "NOT_FOUND",
                 })
+                .await
                 .is_err()
             {
                 return NoRuntimeSnapshot::ConnectionGone;
@@ -801,6 +893,7 @@ async fn no_runtime_snapshot(
                     data: format!("station lookup failed: {error}"),
                     code: "DB_ERROR",
                 })
+                .await
                 .is_err()
             {
                 return NoRuntimeSnapshot::ConnectionGone;
@@ -825,6 +918,7 @@ async fn no_runtime_snapshot(
                     data: "station is started but no runtime is available".into(),
                     code: "STREAM_NOT_PLAYING",
                 })
+                .await
                 .is_err()
             {
                 return NoRuntimeSnapshot::ConnectionGone;
@@ -847,6 +941,7 @@ async fn no_runtime_snapshot(
                     emergency: None,
                 }),
             })
+            .await
             .is_err()
         {
             return NoRuntimeSnapshot::ConnectionGone;
@@ -863,6 +958,7 @@ async fn no_runtime_snapshot(
                         data: "station queue unavailable".into(),
                         code: "DB_ERROR",
                     })
+                    .await
                     .is_err()
                 {
                     return NoRuntimeSnapshot::ConnectionGone;
@@ -870,7 +966,7 @@ async fn no_runtime_snapshot(
                 return NoRuntimeSnapshot::DbError;
             }
         };
-        if out_tx.send(message).is_err() {
+        if out_tx.send(message).await.is_err() {
             return NoRuntimeSnapshot::ConnectionGone;
         }
     }
@@ -893,7 +989,7 @@ async fn attach_snapshot_and_forward(
     music_dir: &str,
     streamers: &StreamersMap,
     station_id: Uuid,
-    out_tx: &mpsc::UnboundedSender<Outbound>,
+    out_tx: &mpsc::Sender<Outbound>,
     streamer: Arc<StationStreamer>,
 ) -> ForwardOutcome {
     let mut status_rx = streamer.subscribe_status();
@@ -902,7 +998,7 @@ async fn attach_snapshot_and_forward(
     match streamer.status().await {
         Ok(status) => {
             let data = Box::new(status);
-            if out_tx.send(Outbound::Status { station_id, data }).is_err() {
+            if out_tx.send(Outbound::Status { station_id, data }).await.is_err() {
                 return ForwardOutcome::ConnectionGone;
             }
         }
@@ -916,6 +1012,7 @@ async fn attach_snapshot_and_forward(
                     data: format!("stream status unavailable: {error}"),
                     code: "STREAM_PLAYBACK_FAILED",
                 })
+                .await
                 .is_err()
             {
                 return ForwardOutcome::ConnectionGone;
@@ -933,7 +1030,7 @@ async fn attach_snapshot_and_forward(
             }
         }
     };
-    if out_tx.send(queue_message).is_err() {
+    if out_tx.send(queue_message).await.is_err() {
         return ForwardOutcome::ConnectionGone;
     }
 
@@ -948,8 +1045,8 @@ async fn attach_snapshot_and_forward(
 }
 
 /// Forwards live status/queue broadcasts of the attached runtime until it
-/// is replaced/removed ([`ForwardOutcome::Reattach`]) or the connection
-/// dies ([`ForwardOutcome::ConnectionGone`]).
+/// is replaced/removed or outruns the client ([`ForwardOutcome::Reattach`]),
+/// or the connection dies ([`ForwardOutcome::ConnectionGone`]).
 ///
 /// `runtime_gone` reports whether the runtime we attached to is no longer
 /// the one mapped for the station; it is re-evaluated on the periodic map
@@ -962,7 +1059,7 @@ async fn attach_snapshot_and_forward(
 /// failed send and no replacement to notice — without this branch the task
 /// would stay alive with no receiver indefinitely.
 async fn forward_live_broadcasts<F>(
-    out_tx: &mpsc::UnboundedSender<Outbound>,
+    out_tx: &mpsc::Sender<Outbound>,
     station_id: Uuid,
     status_rx: &mut broadcast::Receiver<StatusEvent>,
     queue_rx: &mut broadcast::Receiver<String>,
@@ -977,11 +1074,11 @@ where
             event = status_rx.recv() => match event {
                 Ok(event) => {
                     let data = Box::new(event);
-                    if out_tx.send(Outbound::Status { station_id, data }).is_err() {
+                    if out_tx.send(Outbound::Status { station_id, data }).await.is_err() {
                         return ForwardOutcome::ConnectionGone;
                     }
                 }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => return ForwardOutcome::Reattach,
                 Err(broadcast::error::RecvError::Closed) => {
                     // Unreachable in production: the only senders are owned
                     // by the StationStreamer Arc this task holds, so the
@@ -995,11 +1092,11 @@ where
             msg = queue_rx.recv() => match msg {
                 Ok(raw) => {
                     let data = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-                    if out_tx.send(Outbound::QueueUpdate { station_id, data }).is_err() {
+                    if out_tx.send(Outbound::QueueUpdate { station_id, data }).await.is_err() {
                         return ForwardOutcome::ConnectionGone;
                     }
                 }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => return ForwardOutcome::Reattach,
                 Err(broadcast::error::RecvError::Closed) => {
                     // Same defensive handling as the status feed: unreachable
                     // while the owning streamer is alive; re-attach.
@@ -1042,6 +1139,10 @@ async fn db_queue_snapshot(db: &PgPool, music_dir: &str, station_id: Uuid) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::repository::find_user_by_id;
+    use crate::auth::sessions::{self, Client};
+    use crate::events::testsupport::{state, station, user};
+    use crate::test_db::run_with_test_db;
 
     #[tokio::test]
     async fn forward_station_ends_when_output_channel_is_closed() {
@@ -1051,7 +1152,7 @@ mod tests {
         // lookups) nor re-attach. The pool is deliberately lazy with an
         // unreachable address — any attempt to use it would hang the test
         // and trip the timeout.
-        let (out_tx, rx) = mpsc::unbounded_channel::<Outbound>();
+        let (out_tx, rx) = mpsc::channel::<Outbound>(1);
         drop(rx);
         let db = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
@@ -1077,7 +1178,7 @@ mod tests {
         // and trip the timeout.
         let (status_tx, status_rx) = broadcast::channel::<StatusEvent>(16);
         let (queue_tx, queue_rx) = broadcast::channel::<String>(16);
-        let (out_tx, rx) = mpsc::unbounded_channel::<Outbound>();
+        let (out_tx, rx) = mpsc::channel::<Outbound>(1);
         let station_id = Uuid::new_v4();
 
         let outcome = tokio::time::timeout(Duration::from_secs(5), async {
@@ -1117,5 +1218,141 @@ mod tests {
             emergency: None,
         });
         let _ = queue_tx.send("[]".into());
+    }
+
+    #[tokio::test]
+    async fn a_feed_with_missed_messages_starts_over() {
+        let (_status_tx, mut status_rx) = broadcast::channel::<StatusEvent>(1);
+        let (queue_tx, mut queue_rx) = broadcast::channel::<String>(1);
+        let (out_tx, _out_rx) = mpsc::channel(4);
+        for _ in 0..2 {
+            queue_tx.send("[]".into()).unwrap();
+        }
+        let feed = forward_live_broadcasts(&out_tx, Uuid::new_v4(), &mut status_rx, &mut queue_rx, || false);
+        let outcome = timeout(Duration::from_secs(5), feed).await;
+        assert_eq!(outcome.expect("the end of the feed"), ForwardOutcome::Reattach);
+    }
+
+    #[tokio::test]
+    async fn a_client_that_takes_nothing_is_given_up() {
+        let stuck = futures::sink::unfold((), |(), _: Message| std::future::pending::<Result<(), axum::Error>>());
+        let (out_tx, out_rx) = mpsc::channel(1);
+        let sending = tokio::spawn(ws_send_task(Box::pin(stuck), out_rx, Duration::from_millis(20)));
+        timeout(Duration::from_secs(5), sending)
+            .await
+            .expect("the end of the connection")
+            .unwrap();
+        assert!(out_tx.is_closed());
+    }
+
+    #[tokio::test]
+    async fn a_long_message_may_take_longer_and_so_may_the_next_one() {
+        let (taken, mut texts) = mpsc::unbounded_channel();
+        // Slow from the first text on.
+        let slow = futures::sink::unfold(false, move |slow, message: Message| {
+            let taken = taken.clone();
+            async move {
+                let slow = slow || matches!(message, Message::Text(_));
+                if slow {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                if let Message::Text(text) = message {
+                    let _ = taken.send(text.len());
+                }
+                Ok::<_, axum::Error>(slow)
+            }
+        });
+        let (out_tx, out_rx) = mpsc::channel(2);
+        for length in [64 * 1024, 1] {
+            let queue = Outbound::QueueUpdate {
+                station_id: Uuid::new_v4(),
+                data: "x".repeat(length).into(),
+            };
+            out_tx.send(queue).await.unwrap();
+        }
+        drop(out_tx);
+        let sending = ws_send_task(Box::pin(slow), out_rx, Duration::from_millis(20));
+        timeout(Duration::from_secs(5), sending).await.expect("the end of the messages");
+        assert!(texts.recv().await.is_some_and(|length| length > 64 * 1024));
+        assert!(texts.recv().await.is_some(), "the short message after it");
+    }
+
+    type FromClient = futures::channel::mpsc::UnboundedSender<Result<Message, axum::Error>>;
+
+    /// The receiving side of a connection of the account.
+    async fn connect(state: AppState, account: Uuid) -> (FromClient, mpsc::Receiver<Outbound>, JoinHandle<()>) {
+        let account = find_user_by_id(&state.db, account).await.unwrap().unwrap();
+        let mut conn = state.db.acquire().await.unwrap();
+        let tokens = sessions::start(&mut conn, &state.config, &account, &Client::default()).await;
+        drop(conn);
+        let (session, _) = Session::open(&state, tokens.unwrap().access, None).await.unwrap();
+        let (client, receiver) = futures::channel::mpsc::unbounded();
+        let (out_tx, out_rx) = mpsc::channel(WAITING_MESSAGES);
+        let receiving = tokio::spawn(ws_recv_task(receiver, state, Arc::new(session), out_tx, None));
+        (client, out_rx, receiving)
+    }
+
+    fn send(client: &FromClient, kind: &str, station: Uuid) {
+        let message = serde_json::json!({"type": kind, "station_id": station}).to_string();
+        client.unbounded_send(Ok(Message::Text(message.into()))).unwrap();
+    }
+
+    async fn next(out_rx: &mut mpsc::Receiver<Outbound>) -> Outbound {
+        timeout(Duration::from_secs(5), out_rx.recv()).await.expect("a message").unwrap()
+    }
+
+    #[tokio::test]
+    async fn commands_for_unknown_or_hidden_stations_leave_nothing_behind() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let admin = user(db, "admin", "admin").await;
+            let stranger = user(db, "stranger", "user").await;
+            let hidden = station(db, "Hidden", admin).await;
+            let state = state(db, "/nowhere");
+            let missing: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+            for (account, stations) in [(admin, missing), (stranger, vec![hidden])] {
+                let (client, mut out_rx, receiving) = connect(state.clone(), account).await;
+                for station in stations {
+                    send(&client, "play", station);
+                    let refused = next(&mut out_rx).await;
+                    assert!(matches!(refused, Outbound::Error { code: "NOT_FOUND", .. }), "{refused:?}");
+                }
+                // Every worker would hold another one.
+                assert_eq!(out_rx.sender_strong_count(), 1);
+                receiving.abort();
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_stuck_station_holds_up_its_own_commands_only() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let admin = user(db, "admin", "admin").await;
+            let stuck = station(db, "Stuck", admin).await;
+            let other = station(db, "Other", admin).await;
+            let state = state(db, "/nowhere");
+            // A transition that never ends. Play has to wait for it.
+            std::mem::forget(state.lifecycle.lock(stuck).await);
+            let (client, mut out_rx, receiving) = connect(state, admin).await;
+
+            send(&client, "play", stuck);
+            send(&client, "subscribe", other);
+            assert!(matches!(next(&mut out_rx).await, Outbound::Status { station_id, .. } if station_id == other));
+            assert!(matches!(next(&mut out_rx).await, Outbound::QueueUpdate { station_id, .. } if station_id == other));
+
+            // One is being carried out, the others wait.
+            for _ in 0..=WAITING_COMMANDS {
+                send(&client, "play", stuck);
+            }
+            let refused = next(&mut out_rx).await;
+            assert!(
+                matches!(refused, Outbound::Error { station_id: Some(id), code: "RATE_LIMITED", .. } if id == stuck),
+                "{refused:?}"
+            );
+            receiving.abort();
+        })
+        .await;
     }
 }

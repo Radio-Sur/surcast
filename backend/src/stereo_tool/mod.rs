@@ -17,6 +17,7 @@ pub mod testsupport;
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post, put};
@@ -28,7 +29,7 @@ use self::program::Software;
 use self::session::Settings;
 use crate::api::{AppState, StreamersMap};
 use crate::errors::AppError;
-use crate::stations::handlers::stream::StationLifecycleLocks;
+use crate::stations::handlers::stream::{for_each_station, StationLifecycleLocks};
 use crate::streamer::StationStreamer;
 
 const MAX_PRESET_BYTES: usize = 2 * 1024 * 1024;
@@ -141,7 +142,7 @@ async fn sync_station(db: &PgPool, streamers: &StreamersMap, installation: &Inst
 async fn sync_all(
     db: &PgPool,
     streamers: &StreamersMap,
-    lifecycle: &StationLifecycleLocks,
+    lifecycle: &Arc<StationLifecycleLocks>,
     installation: &Installation,
 ) -> Result<(), AppError> {
     let running: Vec<Uuid> = streamers
@@ -150,14 +151,17 @@ async fn sync_all(
         .keys()
         .copied()
         .collect();
-    for station_id in running {
-        let _guard = lifecycle.lock(station_id).await;
-        sync_station(db, streamers, installation, station_id).await?;
-    }
-    Ok(())
+    for_each_station(running, "applying the Stereo Tool settings", |station_id| {
+        let (db, streamers, lifecycle, installation) = (db.clone(), streamers.clone(), lifecycle.clone(), installation.clone());
+        async move {
+            let _guard = lifecycle.lock(station_id).await;
+            sync_station(&db, &streamers, &installation, station_id).await
+        }
+    })
+    .await
 }
 
-fn running_streamer(streamers: &StreamersMap, station_id: Uuid) -> Option<std::sync::Arc<StationStreamer>> {
+fn running_streamer(streamers: &StreamersMap, station_id: Uuid) -> Option<Arc<StationStreamer>> {
     let streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
     streamers.get(&station_id).cloned()
 }

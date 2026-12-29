@@ -362,25 +362,37 @@ impl Renderer {
 
             let worker = self.clone();
             tokio::spawn(async move {
-                guard("TTS render", Some(job.station_id), worker.render(&job)).await;
+                let station_id = job.station_id;
+                let mut is_stored = false;
+                let render = async {
+                    is_stored = worker.render(&job).await?;
+                    Ok::<_, AppError>(())
+                };
+                guard("TTS render", Some(station_id), render).await;
                 worker.state().finish(&job);
                 worker.start_renders();
+                // Without the slot: a station that hangs must not silence the
+                // speech of the others.
+                if is_stored {
+                    guard("TTS queue sync", Some(station_id), worker.sync.sync_changed(station_id)).await;
+                }
             });
         }
     }
 
-    async fn render(&self, job: &Job) -> Result<(), AppError> {
+    /// Returns whether a block changed that playback has to know about.
+    async fn render(&self, job: &Job) -> Result<bool, AppError> {
         match &job.work {
             Work::Block { item_id, key, context } => self.render_block(job, *item_id, key, context).await,
             Work::Text(text) => {
                 // The provider logs why; the text is tried again later.
                 let _ = self.speak(&job.template, text).await;
-                Ok(())
+                Ok(false)
             }
         }
     }
 
-    async fn render_block(&self, job: &Job, item_id: Uuid, key: &str, context: &RenderContext) -> Result<(), AppError> {
+    async fn render_block(&self, job: &Job, item_id: Uuid, key: &str, context: &RenderContext) -> Result<bool, AppError> {
         // A ready block keeps playing its old clip until the new one is there.
         let status: Option<BlockStatus> = sqlx::query_scalar(
             "UPDATE tts_blocks SET status = CASE WHEN status = 'ready' THEN 'ready' ELSE 'rendering' END
@@ -392,28 +404,21 @@ impl Renderer {
         .await
         .db_error("failed to start rendering a TTS block")?;
         let Some(status) = status else {
-            return Ok(());
+            return Ok(false);
         };
-
-        let show_progress = async {
-            if status == BlockStatus::Rendering {
-                self.sync.sync_changed(job.station_id).await?;
-            }
-            Ok::<_, AppError>(())
-        };
-        let render = async {
-            let outcome = match self.block_text(&job.template, context).await {
-                Ok(text) => self.speak(&job.template, &text).await.map(|clip| (text, clip)),
-                Err(error) => Err(error),
-            };
-            self.store_outcome(job, item_id, key, outcome).await
-        };
-        // The sync may wait for a starting station; the audio must not.
-        let (shown, stored) = tokio::join!(show_progress, render);
-        if stored? {
-            self.sync.sync_changed(job.station_id).await?;
+        if status == BlockStatus::Rendering {
+            // Shows the progress. The sync may wait for a starting station; the
+            // audio must not.
+            let (sync, station_id) = (self.sync.clone(), job.station_id);
+            tokio::spawn(guard("TTS queue sync", Some(station_id), async move {
+                sync.sync_changed(station_id).await
+            }));
         }
-        shown
+        let outcome = match self.block_text(&job.template, context).await {
+            Ok(text) => self.speak(&job.template, &text).await.map(|clip| (text, clip)),
+            Err(error) => Err(error),
+        };
+        self.store_outcome(job, item_id, key, outcome).await
     }
 
     async fn block_text(&self, template: &Template, context: &RenderContext) -> Result<String, String> {

@@ -47,9 +47,10 @@ pub async fn serve_song_cover(
     }
 
     let audio_path = resolve_audio_path(&config.music_dir, &song.file_path);
-    let cover = crate::songs::cover::read_embedded_cover(audio_path)
-        .await
-        .ok_or_else(|| AppError::not_found("No cover art".into()))?;
+    let Ok(cover) = crate::songs::cover::read_requested_cover(audio_path).await else {
+        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    };
+    let cover = cover.ok_or_else(|| AppError::not_found("No cover art".into()))?;
 
     Ok((
         [

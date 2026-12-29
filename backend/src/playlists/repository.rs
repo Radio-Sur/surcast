@@ -8,6 +8,7 @@ use crate::errors::{AppError, DbResult};
 use crate::playlists::models::*;
 use crate::playlists::sort::compare_file_names;
 use crate::songs::artists::{artists_sql, by_artist_sql};
+use crate::stations::repository::lock_all_queues;
 
 pub async fn find_all_playlists(db: &PgPool) -> Result<Vec<Playlist>, AppError> {
     sqlx::query_as::<_, Playlist>("SELECT * FROM playlists ORDER BY created_at DESC")
@@ -104,12 +105,17 @@ pub async fn update_show_settings(db: &PgPool, id: Uuid, settings: &ShowSettings
     Ok(())
 }
 
+/// Songs queued from it stay, but their rows change, and blocks of its rules
+/// go.
 pub async fn delete_playlist(db: &PgPool, id: Uuid) -> Result<u64, AppError> {
+    let mut tx = db.begin().await.db_error("failed to begin playlist deletion")?;
+    lock_all_queues(&mut tx).await?;
     let result = sqlx::query("DELETE FROM playlists WHERE id = $1")
         .bind(id)
-        .execute(db)
+        .execute(&mut *tx)
         .await
         .db_error("failed to delete playlist")?;
+    tx.commit().await.db_error("failed to commit playlist deletion")?;
     Ok(result.rows_affected())
 }
 
@@ -421,4 +427,39 @@ pub async fn sort_playlist_songs_by_file_name(conn: &mut PgConnection, playlist_
     .await
     .db_error("failed to save sorted playlist")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::impatient;
+    use crate::scheduling::service::auto_fill::lock_station_queue;
+    use crate::test_db::run_with_test_db;
+
+    #[tokio::test]
+    async fn a_playlist_is_not_deleted_while_a_queue_changes() {
+        run_with_test_db(async |db| {
+            let (station, playlist): (Uuid, Uuid) = sqlx::query_as(
+                "WITH u AS (INSERT INTO users (username, password_hash) VALUES ('owner', 'x') RETURNING id),
+                      p AS (INSERT INTO playlists (name, created_by) SELECT 'Hits', id FROM u RETURNING id),
+                      s AS (INSERT INTO stations (name, created_by) SELECT 'Radio', id FROM u RETURNING id)
+                 SELECT s.id, p.id FROM s, p",
+            )
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+            let pool = impatient(&db.pool).await;
+
+            let mut refill = db.pool.begin().await.unwrap();
+            lock_station_queue(&mut refill, station).await.unwrap();
+            let error = delete_playlist(&pool, playlist).await.unwrap_err();
+            assert_eq!(error.code(), "CONFLICT");
+            assert!(playlist_exists(&db.pool, playlist).await.unwrap());
+
+            refill.rollback().await.unwrap();
+            assert_eq!(delete_playlist(&pool, playlist).await.unwrap(), 1);
+            pool.close().await;
+        })
+        .await;
+    }
 }

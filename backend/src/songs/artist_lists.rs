@@ -12,6 +12,7 @@ use lofty::file::TaggedFileExt;
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag};
 use serde::Serialize;
+use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -117,8 +118,41 @@ async fn settle_songs(db: &PgPool, music_dir: Option<&str>, songs: Vec<Pending>)
     tx.commit().await.db_error("failed to commit split artists")
 }
 
-/// Splits everything in the schema of the connection: for copies of songs.
-pub(crate) async fn split_copies(conn: &mut PgConnection, music_dir: &str) -> Result<(), AppError> {
+/// Notes in rows of `songs` that have no list yet which artists their files
+/// name one by one; the others stay pending. For copies of songs, before the
+/// transaction with [`split_copies`], because a disk can be slow.
+pub(crate) async fn read_copies(music_dir: &str, songs: &mut Value) -> Result<(), AppError> {
+    fn is_pending(row: &Value) -> bool {
+        let source = row["artists_source"].as_str();
+        source.is_none_or(|source| source == ArtistsSource::Pending.as_str())
+    }
+    fn text(row: &Value, key: &str) -> String {
+        row[key].as_str().unwrap_or_default().to_owned()
+    }
+    let Some(rows) = songs.as_array_mut() else {
+        return Ok(());
+    };
+    let rows: Vec<&mut Value> = rows.iter_mut().filter(|row| is_pending(row)).collect();
+    let pending = rows.iter().map(|row| Pending {
+        id: Uuid::nil(),
+        artist: text(row, "artist"),
+        file_path: text(row, "file_path"),
+    });
+    let tagged = with_tags(Some(music_dir), pending.collect()).await?;
+    for (row, (_, artists)) in rows.into_iter().zip(tagged) {
+        let source = match artists {
+            Some(_) => ArtistsSource::Tags,
+            None => ArtistsSource::Pending,
+        };
+        row["artists"] = json!(artists.unwrap_or_default());
+        row["artists_source"] = json!(source.as_str());
+    }
+    Ok(())
+}
+
+/// Splits everything in the schema of the connection by its credit: for copies
+/// of songs, after [`read_copies`].
+pub(crate) async fn split_copies(conn: &mut PgConnection) -> Result<(), AppError> {
     lock_names(conn).await?;
     let names = ArtistNames::load(&mut *conn).await?;
     let mut last = Uuid::nil();
@@ -128,7 +162,7 @@ pub(crate) async fn split_copies(conn: &mut PgConnection, music_dir: &str) -> Re
             break;
         };
         last = song.id;
-        let songs = with_tags(Some(music_dir), songs).await?;
+        let songs = with_tags(None, songs).await?;
         save(conn, &split(songs, &names)).await?;
     }
     split_again(conn, &names).await?;

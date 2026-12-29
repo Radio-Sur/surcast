@@ -101,7 +101,7 @@
             "description": "No such song"
           },
           "409": {
-            "description": "`SONG_ON_AIR`: one of the songs to remove is on air. `SONG_FILE_MISSING`: the file of the song to keep is not on the disk. Nothing was changed"
+            "description": "`SONG_ON_AIR`: one of the songs to remove is on air. `SONG_FILE_MISSING`: the file of the song to keep is not on the disk. `CONFLICT`: a song is in use at the moment, for example by an import; try again. Nothing was changed"
           },
           "500": {
             "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"

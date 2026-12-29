@@ -289,6 +289,39 @@ async fn test_delete_folder_recursively_removes_songs(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn songs_in_use_keep_their_files(pool: PgPool) {
+    let options = pool.connect_options().as_ref().clone().options([("lock_timeout", "100ms")]);
+    let impatient = sqlx::postgres::PgPoolOptions::new().connect_with(options).await.unwrap();
+    let (server, token, music_dir, _) = setup(impatient.clone()).await;
+    std::fs::create_dir(format!("{music_dir}/rock")).unwrap();
+    std::fs::write(format!("{music_dir}/rock/a.mp3"), b"a").unwrap();
+    let song = Uuid::new_v4();
+    insert_song(&pool, song, "rock/a.mp3", false).await;
+    let mut import = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM songs FOR KEY SHARE")
+        .execute(&mut *import)
+        .await
+        .unwrap();
+
+    for path in ["/api/files?path=rock/a.mp3", "/api/files/folders?path=rock"] {
+        let refused = server.delete(path).add_header("Authorization", &format!("Bearer {token}")).await;
+        assert_eq!(refused.status_code(), 409, "{path}");
+        assert_eq!(refused.json::<serde_json::Value>()["code"], "CONFLICT", "{path}");
+        assert_eq!(std::fs::read(format!("{music_dir}/rock/a.mp3")).unwrap(), b"a", "{path}");
+        let hidden = [music_dir.clone(), format!("{music_dir}/rock")]
+            .iter()
+            .flat_map(|folder| std::fs::read_dir(folder).unwrap())
+            .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".surcast-"))
+            .count();
+        assert_eq!(hidden, 0, "{path}");
+    }
+    let song = surcast_backend::songs::repository::find_song_by_id(&pool, song).await.unwrap();
+    assert!(song.is_some());
+    import.rollback().await.unwrap();
+    impatient.close().await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn test_purge_missing_songs(pool: PgPool) {
     let (server, token, music_dir, db) = setup(pool).await;
     std::fs::write(format!("{music_dir}/present.mp3"), b"audio").unwrap();

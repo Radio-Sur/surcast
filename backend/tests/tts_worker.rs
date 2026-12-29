@@ -13,6 +13,7 @@ use surcast_backend::blocks::models::{BlockKind, Placement, PlaySettings};
 use surcast_backend::blocks::queue::{before_items_removed, normalize, reset_rule};
 use surcast_backend::blocks::worker::{Worker, WorkerContext};
 use surcast_backend::listeners::ListenersState;
+use surcast_backend::stations::handlers::stream::StationLifecycleLocks;
 use surcast_backend::stations::{queue_repo, repository};
 use surcast_backend::tts::models::{BlockText, SaveTemplateRequest, TemplateKind, Voices};
 use surcast_backend::tts::{cleanup, queue, TtsService};
@@ -23,6 +24,7 @@ struct Fixture {
     user: Uuid,
     station: Uuid,
     worker: Arc<Worker>,
+    lifecycle: Arc<StationLifecycleLocks>,
     tts: Arc<TtsService>,
     _dir: tempfile::TempDir,
 }
@@ -56,10 +58,11 @@ impl Fixture {
         }
         let dir = tempfile::tempdir().unwrap();
         let tts = TtsService::with_elevenlabs_url(dir.path(), &url);
+        let lifecycle = Arc::new(StationLifecycleLocks::default());
         let worker = Worker::new(WorkerContext {
             db: db.clone(),
             streamers: Arc::new(Mutex::new(HashMap::new())),
-            lifecycle: Arc::default(),
+            lifecycle: lifecycle.clone(),
             listeners: ListenersState::new(),
             music_dir: dir.path().to_string_lossy().into_owned(),
             tts: tts.clone(),
@@ -80,6 +83,7 @@ impl Fixture {
             user,
             station,
             worker,
+            lifecycle,
             tts,
             _dir: dir,
         }
@@ -526,6 +530,54 @@ async fn failed_block_reports_the_error_and_waits_before_the_next_attempt(db: Pg
 
     queue::regenerate_block(&fixture.db, fixture.station, block).await.unwrap();
     assert_eq!(fixture.block(block).await.0, "pending");
+}
+
+/// As many blocks as are rendered at once belong to a station whose queue
+/// cannot be synced.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_station_that_hangs_does_not_silence_the_speech_of_others(db: PgPool) {
+    let mut fixture = Fixture::new(db, true).await;
+    let template = fixture.template("{{next.title}}").await;
+    let items = fixture.queue_songs("abc").await;
+    fixture.play(items[0], &[]).await;
+    fixture.rule(template, "song", "before", None).await;
+
+    let stuck = fixture.station;
+    let held = fixture.lifecycle.lock(stuck).await;
+    let hanging = tokio::spawn({
+        let worker = fixture.worker.clone();
+        async move { worker.tick_station(stuck).await }
+    });
+    let mut rendered = 0;
+    for _ in 0..100 {
+        rendered = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tts_blocks WHERE status = 'ready'")
+            .fetch_one(&fixture.db)
+            .await
+            .unwrap();
+        if rendered == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(rendered, 2, "the audio does not wait for the station");
+    assert!(!hanging.is_finished());
+
+    fixture.station = sqlx::query_scalar(
+        "INSERT INTO stations (name, slug, created_by, current_queue_cursor_format) VALUES ('Other', 'other', $1, 1) RETURNING id",
+    )
+    .bind(fixture.user)
+    .fetch_one(&fixture.db)
+    .await
+    .unwrap();
+    let items = fixture.queue_songs("de").await;
+    fixture.play(items[0], &[]).await;
+    fixture.rule(template, "song", "before", None).await;
+    fixture.tick().await;
+    let block = fixture.block_of(items[1]).await;
+    assert_eq!(fixture.wait_for(block, "ready").await.as_deref(), Some("e"));
+
+    drop(held);
+    hanging.await.unwrap().unwrap();
 }
 
 #[sqlx::test(migrations = "./migrations")]

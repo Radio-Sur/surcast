@@ -46,6 +46,7 @@ pub fn routes() -> Router<AppState> {
 /// without a process manager, and in a container the container keeps running.
 pub fn restart_process() -> ! {
     tracing::info!("Restarting to restore a backup");
+    crate::logs::flush_console();
     let mut arguments = std::env::args_os();
     let name = arguments.next().unwrap_or_default();
     // The program file may have been replaced by an update in the meantime.
@@ -55,5 +56,6 @@ pub fn restart_process() -> ! {
         .args(arguments)
         .exec();
     tracing::error!("Restarting failed, start the server again: {error}");
+    crate::logs::flush_console();
     std::process::exit(1);
 }

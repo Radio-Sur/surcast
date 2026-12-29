@@ -18,7 +18,7 @@ use crate::errors::{AppError, DbResult};
 use crate::songs::models::SongResponse;
 use crate::songs::repository;
 use crate::songs::tagging::{self, cover_too_large, Change, Cover, MAX_COVER_BYTES};
-use crate::stations::handlers::StationLifecycleLocks;
+use crate::stations::handlers::{find_streamer, for_each_station, StationLifecycleLocks};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -116,18 +116,88 @@ async fn show_in_queues(db: &PgPool, streamers: &StreamersMap, lifecycle: &Stati
             return;
         }
     };
-    for station_id in stations {
-        let streamer = {
-            let streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
-            streamers.get(&station_id).cloned()
-        };
-        match streamer {
-            Some(streamer) => {
-                if let Err(error) = streamer.push_queue_update().await {
-                    tracing::warn!(%station_id, %error, "the queue does not show the changed cover yet");
-                }
-            }
-            None => lifecycle.notify_queue_changed(station_id),
+    let shown = for_each_station(stations, "showing a changed cover in the queue", |station_id| {
+        let streamer = find_streamer(streamers, station_id);
+        if streamer.is_none() {
+            lifecycle.notify_queue_changed(station_id);
         }
+        async move {
+            match streamer {
+                Some(streamer) => streamer
+                    .push_queue_update()
+                    .await
+                    .map_err(|error| AppError::internal(error.to_string())),
+                None => Ok(()),
+            }
+        }
+    });
+    let _ = shown.await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::events::testsupport::{station, user};
+    use crate::stations::handlers::stream::tests::recording_streamer;
+    use crate::stations::handlers::stream::StationEvent;
+    use crate::streamer::testsupport::RecordingPipeline;
+    use crate::test_db::run_with_test_db;
+
+    #[tokio::test]
+    async fn a_changed_cover_is_shown_beside_a_station_that_hangs() {
+        run_with_test_db(async |db| {
+            let db = &db.pool;
+            let owner = user(db, "owner", "user").await;
+            let song: Uuid = sqlx::query_scalar("INSERT INTO songs (title, duration, file_path) VALUES ('A', 30, 'a.mp3') RETURNING id")
+                .fetch_one(db)
+                .await
+                .unwrap();
+            for name in ["One", "Two"] {
+                sqlx::query("INSERT INTO station_queue (station_id, song_id, position) VALUES ($1, $2, 0)")
+                    .bind(station(db, name, owner).await)
+                    .bind(song)
+                    .execute(db)
+                    .await
+                    .unwrap();
+            }
+            // In the order of `show_in_queues`: the first one hangs.
+            let stations: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT station_id FROM station_queue WHERE song_id = ANY($1)")
+                .bind(vec![song])
+                .fetch_all(db)
+                .await
+                .unwrap();
+            let (stuck, other) = (stations[0], stations[1]);
+            let (streamer, _events) = recording_streamer(db, stuck, Arc::new(RecordingPipeline::new())).await;
+            let mut queue = streamer.subscribe_queue();
+            let streamers = StreamersMap::default();
+            streamers.lock().unwrap().insert(stuck, streamer.clone());
+            let lifecycle = Arc::new(StationLifecycleLocks::default());
+            let mut notifications = lifecycle.subscribe_notifications();
+
+            // The streamer cannot read the songs of its queue.
+            let mut lock = db.begin().await.unwrap();
+            sqlx::query("LOCK TABLE songs IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await
+                .unwrap();
+            let show = tokio::spawn({
+                let (db, streamers, lifecycle) = (db.clone(), streamers.clone(), lifecycle.clone());
+                async move { show_in_queues(&db, &streamers, &lifecycle, &[song]).await }
+            });
+            let told = tokio::time::timeout(Duration::from_secs(5), notifications.recv()).await;
+            assert_eq!(
+                told.expect("nobody waits for the first"),
+                Ok(StationEvent::Queue { station_id: other })
+            );
+            assert!(!show.is_finished());
+
+            lock.rollback().await.unwrap();
+            show.await.unwrap();
+            assert!(queue.recv().await.unwrap().contains(&song.to_string()));
+            streamer.shutdown().await;
+        })
+        .await;
     }
 }

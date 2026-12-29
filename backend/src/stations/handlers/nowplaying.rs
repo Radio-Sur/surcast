@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::future::Future;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -10,13 +11,13 @@ use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::Json;
 use chrono::{DateTime, Utc};
+use futures::stream::{self, BoxStream};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::sync::broadcast::{self, error::RecvError};
-use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tokio::time::Instant;
-use tokio_stream::wrappers::UnboundedReceiverStream;
 use uuid::Uuid;
 
 use crate::api::router::{AppState, StreamersMap};
@@ -36,6 +37,9 @@ use crate::util::url_encode;
 /// Listener counts change all the time; a stream repeats itself for them at
 /// most this often.
 const LISTENERS_INTERVAL: Duration = Duration::from_secs(10);
+/// How long a station may take to tell its state. One that takes longer is
+/// shown like one that cannot tell.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(2);
 const HISTORY_LENGTH: usize = 5;
 
 /// What listeners are told a station plays.
@@ -107,18 +111,29 @@ pub async fn sse_nowplaying(
     State(state): State<AppState>,
 ) -> Result<Sse<impl futures::Stream<Item = Result<Event, Infallible>>>, AppError> {
     let stations = repository::find_all_stations(&state.db).await?;
-    let (tx, rx) = mpsc::unbounded_channel();
-    for station in stations {
-        tokio::spawn(watch_station(state.clone(), station.id, tx.clone()));
-    }
-    drop(tx);
-    let stream = UnboundedReceiverStream::new(rx).map(Ok::<_, Infallible>);
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+    let snapshots = stations.into_iter().map(|station| {
+        let (tx, rx) = watch::channel(None);
+        tokio::spawn(watch_station(state.clone(), station.id, tx));
+        newest(rx)
+    });
+    let events = stream::select_all(snapshots).map(Ok::<_, Infallible>);
+    Ok(Sse::new(events).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+}
+
+/// The snapshots of one station. Each takes the place of the one before, also
+/// when the client has not read that yet, so nothing piles up for a slow one.
+fn newest(rx: watch::Receiver<Option<Event>>) -> BoxStream<'static, Event> {
+    stream::unfold(rx, |mut rx| async move {
+        rx.changed().await.ok()?;
+        let event = rx.borrow_and_update().clone()?;
+        Some((event, rx))
+    })
+    .boxed()
 }
 
 /// Sends a snapshot now and after every change, until the client or the
 /// station is gone.
-async fn watch_station(state: AppState, station_id: Uuid, tx: mpsc::UnboundedSender<Event>) {
+async fn watch_station(state: AppState, station_id: Uuid, tx: watch::Sender<Option<Event>>) {
     let mut lifecycle = state.lifecycle.subscribe_notifications();
     let mut history = history::subscribe();
     let mut listeners = state.listeners.subscribe();
@@ -131,7 +146,7 @@ async fn watch_station(state: AppState, station_id: Uuid, tx: mpsc::UnboundedSen
         loop {
             match snapshot(&state, station_id, Program::new(status, streamer.as_deref())).await {
                 Ok(Some(payload)) => {
-                    if tx.send(nowplaying_event(payload)).is_err() {
+                    if tx.send(Some(nowplaying_event(payload))).is_err() {
                         return;
                     }
                 }
@@ -182,7 +197,11 @@ async fn next_status(statuses: &mut Option<broadcast::Receiver<StatusEvent>>) ->
 }
 
 async fn current_status(streamer: Option<&StationStreamer>) -> Option<StatusEvent> {
-    streamer?.status().await.ok()
+    in_time(STATUS_TIMEOUT, streamer?.status()).await
+}
+
+async fn in_time<E>(limit: Duration, status: impl Future<Output = Result<StatusEvent, E>>) -> Option<StatusEvent> {
+    tokio::time::timeout(limit, status).await.ok()?.ok()
 }
 
 fn nowplaying_event(payload: Value) -> Event {
@@ -1111,25 +1130,46 @@ mod tests {
         crate::test_db::run_with_test_db(async |db| {
             let Fixture { station, song, item } = fixture(&db.pool).await;
             let state = app_state(&db.pool, "");
-            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (tx, rx) = watch::channel(None);
             let watcher = tokio::spawn(watch_station(state, station, tx));
-            let next = async |rx: &mut mpsc::UnboundedReceiver<Event>| {
-                tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            let mut events = newest(rx);
+            let next = async |events: &mut BoxStream<'static, Event>| {
+                tokio::time::timeout(Duration::from_secs(5), events.next())
                     .await
                     .expect("an event")
                     .expect("an open stream")
             };
-            let _ = next(&mut rx).await;
+            let _ = next(&mut events).await;
             let history = history::PlayHistory::new(db.pool.clone(), station);
             history.begin_item(&queued(item, song, "Track", "Artist", 241, false)).await;
-            let _ = next(&mut rx).await;
+            let _ = next(&mut events).await;
             history.end().await;
-            let last = format!("{:?}", next(&mut rx).await);
+            let last = format!("{:?}", next(&mut events).await);
             assert!(last.contains("Artist - Track"), "{last}");
-            drop(rx);
+            drop(events);
             tokio::time::timeout(Duration::from_secs(5), watcher).await.unwrap().unwrap();
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_client_that_did_not_read_gets_the_newest_snapshot_only() {
+        let (tx, rx) = watch::channel(None);
+        let mut events = newest(rx);
+        for number in 1..=3 {
+            tx.send(Some(Event::default().data(format!("snapshot {number}")))).unwrap();
+        }
+        drop(tx);
+        let event = format!("{:?}", events.next().await.unwrap());
+        assert!(event.contains("snapshot 3"), "{event}");
+        assert!(events.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_station_that_does_not_tell_its_state_is_given_up() {
+        let silent = std::future::pending::<Result<StatusEvent, ()>>();
+        let status = tokio::time::timeout(Duration::from_secs(5), in_time(Duration::from_millis(10), silent)).await;
+        assert!(status.expect("an answer without the station").is_none());
     }
 
     #[test]

@@ -1,7 +1,9 @@
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::db::limit_lock_waits;
 use crate::errors::{AppError, DbResult};
+use crate::scheduling::service::auto_fill::lock_station_queue;
 use crate::songs::artists::{artists_sql, by_artist_sql};
 use crate::stations::models::*;
 use crate::streamer::SongInfo;
@@ -89,13 +91,51 @@ pub async fn insert_station(db: &PgPool, params: &CreateStationParams) -> Result
     Ok(())
 }
 
+/// Takes the queue lock of every station, for changes that can reach into any
+/// queue: which ones is only certain once they are locked. Must come before
+/// the locks of songs, playlists and stations, because whoever fills a queue
+/// has its lock while the foreign keys wait for those. The order keeps two
+/// such changes from blocking each other.
+///
+/// Every station waits until the transaction ends, so its own waits are
+/// limited from here on.
+pub(crate) async fn lock_all_queues(conn: &mut PgConnection) -> Result<(), AppError> {
+    limit_lock_waits(&mut *conn).await?;
+    // Sandboxes of demo accounts have a view of this name with one station.
+    let stations: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM public.stations ORDER BY id")
+        .fetch_all(&mut *conn)
+        .await
+        .db_error("failed to list stations to lock their queues")?;
+    for station_id in stations {
+        lock_station_queue(&mut *conn, station_id).await?;
+    }
+    Ok(())
+}
+
+/// Fails like [`delete_station`] while others hold what it has to lock, but
+/// changes nothing.
+pub(crate) async fn check_station_deletion(db: &PgPool, id: Uuid) -> Result<(), AppError> {
+    let mut tx = db.begin().await.db_error("failed to begin the check of a station deletion")?;
+    limit_lock_waits(&mut tx).await?;
+    lock_station_queue(&mut tx, id).await?;
+    sqlx::query("SELECT 1 FROM stations WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .db_error("failed to lock a station for its deletion")?;
+    tx.rollback().await.db_error("failed to end the check of a station deletion")
+}
+
 pub async fn delete_station(db: &PgPool, id: Uuid) -> Result<(), AppError> {
+    let mut tx = db.begin().await.db_error("failed to begin station deletion")?;
+    limit_lock_waits(&mut tx).await?;
+    lock_station_queue(&mut tx, id).await?;
     sqlx::query("DELETE FROM stations WHERE id = $1")
         .bind(id)
-        .execute(db)
+        .execute(&mut *tx)
         .await
         .db_error("failed to delete station")?;
-    Ok(())
+    tx.commit().await.db_error("failed to commit station deletion")
 }
 
 pub struct UpdateStationParams {
@@ -404,4 +444,37 @@ pub async fn find_all_station_ids(db: &PgPool) -> Result<Vec<(Uuid,)>, AppError>
         .fetch_all(db)
         .await
         .db_error("failed to query all stations")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::impatient;
+    use crate::test_db::run_with_test_db;
+
+    #[tokio::test]
+    async fn a_station_whose_queue_changes_is_not_deleted() {
+        run_with_test_db(async |db| {
+            let station: Uuid = sqlx::query_scalar(
+                "WITH u AS (INSERT INTO users (username, password_hash) VALUES ('owner', 'x') RETURNING id)
+                 INSERT INTO stations (name, created_by) SELECT 'Radio', id FROM u RETURNING id",
+            )
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+            let pool = impatient(&db.pool).await;
+
+            let mut tick = db.pool.begin().await.unwrap();
+            lock_station_queue(&mut tick, station).await.unwrap();
+            let error = delete_station(&pool, station).await.unwrap_err();
+            assert_eq!(error.code(), "CONFLICT");
+            assert!(find_station_by_id(&db.pool, station).await.unwrap().is_some());
+
+            tick.rollback().await.unwrap();
+            delete_station(&pool, station).await.unwrap();
+            assert!(find_station_by_id(&db.pool, station).await.unwrap().is_none());
+            pool.close().await;
+        })
+        .await;
+    }
 }

@@ -46,6 +46,40 @@ fn several_values_in_a_file_are_kept_whole() {
     }
 }
 
+#[tokio::test]
+async fn copies_get_the_artists_of_their_files_and_all_have_the_same_columns() {
+    use id3::TagLike;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("both.mp3");
+    // One silent MPEG frame.
+    let mut frame = vec![0xFF, 0xFB, 0x90, 0x64];
+    frame.resize(417, 0);
+    std::fs::write(&path, frame).unwrap();
+    let mut tag = id3::Tag::new();
+    tag.set_text("TPE1", "Kora & Kayah\0Sia");
+    tag.write_to_path(&path, id3::Version::Id3v24).unwrap();
+
+    // As in a seed from before there were any lists.
+    let mut songs = json!([
+        {"artist": "Kora & Kayah / Sia", "file_path": "both.mp3"},
+        {"artist": "Moby & Sia", "file_path": "gone.mp3"},
+        {"artist": "Moby", "file_path": "gone.mp3", "artists": ["Richard"], "artists_source": "manual"},
+    ]);
+    read_copies(folder.path().to_str().unwrap(), &mut songs).await.unwrap();
+    let lists: Vec<_> = songs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|song| (song["artists"].clone(), song["artists_source"].clone()))
+        .collect();
+    let expected = [
+        (json!(["Kora & Kayah", "Sia"]), json!("tags")),
+        (json!([]), json!("pending")),
+        (json!(["Richard"]), json!("manual")),
+    ];
+    assert_eq!(lists, expected);
+}
+
 async fn run(db: &PgPool, sql: &str) {
     sqlx::raw_sql(sql)
         .execute(db)

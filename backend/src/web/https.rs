@@ -3,6 +3,7 @@
 use std::convert::Infallible;
 use std::future::ready;
 use std::net::SocketAddr;
+use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,9 +13,10 @@ use axum::http::Request;
 use axum::Router;
 use hyper::body::Incoming;
 use hyper::service::service_fn;
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto;
 use hyper_util::server::graceful::{GracefulShutdown, Watcher};
+use tokio::io::AsyncBufReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -26,6 +28,32 @@ use super::service::{starts_with_tls, TlsService};
 
 /// How long a client may take to get to its first encrypted request.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a client may take to send the headers of a request, and how long a
+/// connection may wait for the next one.
+const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Lets the system end the connection once the other end has vanished without
+/// a word: it is asked after a minute of silence and has a minute to answer.
+/// Connections that are only quiet stay open.
+pub fn set_keepalive(stream: &TcpStream) {
+    for (level, option, value) in [
+        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 10),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 6),
+    ] {
+        let value: libc::c_int = value;
+        let length = std::mem::size_of_val(&value) as libc::socklen_t;
+        // SAFETY: `stream` keeps the descriptor open, and the pointer leads to
+        // a live integer of the given length.
+        let result = unsafe { libc::setsockopt(stream.as_raw_fd(), level, option, std::ptr::from_ref(&value).cast(), length) };
+        if result != 0 {
+            let error = std::io::Error::last_os_error();
+            tracing::debug!(%error, "keepalive is not available for a connection");
+            return;
+        }
+    }
+}
 
 /// The open port.
 pub(super) struct Listening {
@@ -88,6 +116,7 @@ async fn accept(
 }
 
 async fn serve(stream: TcpStream, address: SocketAddr, app: Router, tls: Arc<TlsService>, watcher: Watcher) {
+    set_keepalive(&stream);
     let handshake = async {
         let _ = stream.set_nodelay(true);
         if !starts_with_tls(&stream).await? {
@@ -95,7 +124,10 @@ async fn serve(stream: TcpStream, address: SocketAddr, app: Router, tls: Arc<Tls
             return Ok(None);
         }
         let config = tls.https_config().expect("the port is open only with a certificate");
-        TlsAcceptor::from(config).accept(stream).await.map(Some)
+        let mut stream = TlsAcceptor::from(config).accept(stream).await?;
+        // The limit for headers only begins with their first byte.
+        stream.fill_buf().await?;
+        Ok::<_, std::io::Error>(Some(stream))
     };
     let stream = match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await {
         Ok(Ok(Some(stream))) => stream,
@@ -113,11 +145,18 @@ async fn serve(stream: TcpStream, address: SocketAddr, app: Router, tls: Arc<Tls
         request.extensions_mut().insert(OverHttps);
         app.clone().call(request)
     });
-    let server = auto::Builder::new(TokioExecutor::new());
+    let server = server(HEADER_TIMEOUT);
     let connection = server.serve_connection_with_upgrades(TokioIo::new(stream), service);
     if let Err(error) = watcher.watch(connection).await {
         tracing::debug!(%address, %error, "an HTTPS connection broke");
     }
+}
+
+/// Speaks HTTP/1.1 and HTTP/2.
+pub(super) fn server(header_timeout: Duration) -> auto::Builder<TokioExecutor> {
+    let mut server = auto::Builder::new(TokioExecutor::new());
+    server.http1().timer(TokioTimer::new()).header_read_timeout(header_timeout);
+    server
 }
 
 async fn serve_plain(stream: TcpStream) {

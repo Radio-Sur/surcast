@@ -33,7 +33,7 @@ use uuid::Uuid;
 use crate::errors::{AppError, DbResult};
 use crate::songs::analysis::audio_duration_seconds;
 use crate::songs::cover::{image_type, read_embedded_cover_blocking};
-use crate::songs::files::resolve_library_path;
+use crate::songs::files::{finish_deletion, is_aside, resolve_library_path};
 use crate::songs::import::sha256_blocking;
 use crate::songs::models::ArtistsSource;
 use crate::songs::repository::{self, RewrittenFile};
@@ -139,6 +139,11 @@ async fn replace(db: &PgPool, music_dir: &str, song_id: Uuid, change: Change) ->
     if !repository::announce_rewritten_file(db, &song.file_path, song_id, &prepared.file.hash).await? {
         return Err(file_changed());
     }
+    // Before the transaction, because a copy can take long.
+    let kept = Beside::of(&original);
+    if tokio::fs::hard_link(&original, &kept.0).await.is_err() {
+        tokio::fs::copy(&original, &kept.0).await.map_err(io_error)?;
+    }
     let mut tx = db.begin().await.db_error("failed to begin writing tags")?;
     // Waits for whoever moves or deletes the song.
     let songs = repository::update_rewritten_file(&mut tx, &song.file_path, &prepared.file).await?;
@@ -147,10 +152,6 @@ async fn replace(db: &PgPool, music_dir: &str, song_id: Uuid, change: Change) ->
         .is_ok_and(|now| state(&now) == prepared.original);
     if !current || !songs.contains(&song_id) {
         return Err(file_changed());
-    }
-    let kept = Beside::of(&original);
-    if tokio::fs::hard_link(&original, &kept.0).await.is_err() {
-        tokio::fs::copy(&original, &kept.0).await.map_err(io_error)?;
     }
     tokio::fs::rename(&prepared.copy.0, &original).await.map_err(io_error)?;
     if let Err(error) = tx.commit().await {
@@ -191,17 +192,18 @@ fn is_beside(name: &str) -> bool {
     is_id && (extension.is_empty() || extension.strip_prefix('.').is_some_and(is_extension))
 }
 
-/// Deletes what was left beside songs when the server was killed while it
-/// wrote tags.
-pub async fn remove_leftovers(music_dir: String) {
-    let found = match tokio::task::spawn_blocking(move || find_leftovers(PathBuf::from(music_dir))).await {
+/// Tidies up what was left beside songs when the server was killed while it
+/// wrote tags or deleted files.
+pub async fn remove_leftovers(db: PgPool, music_dir: String) {
+    let root = PathBuf::from(&music_dir);
+    let (copies, deletions) = match tokio::task::spawn_blocking(move || find_leftovers(PathBuf::from(music_dir))).await {
         Ok(found) => found,
         Err(error) => {
-            tracing::warn!(%error, "looking for leftovers of written tags failed");
+            tracing::warn!(%error, "looking for leftovers in the library failed");
             return;
         }
     };
-    for path in found {
+    for path in copies {
         // Whatever is in use is gone once it is our turn.
         let _turn = LIBRARY_FILES.lock().await;
         match tokio::fs::remove_file(&path).await {
@@ -210,10 +212,16 @@ pub async fn remove_leftovers(music_dir: String) {
             Err(error) => tracing::warn!(path = %path.display(), %error, "a leftover of written tags stays"),
         }
     }
+    for folder in deletions {
+        if let Err(error) = finish_deletion(&db, &root, folder).await {
+            tracing::warn!(%error, "a leftover of deleted files stays");
+        }
+    }
 }
 
-fn find_leftovers(music_dir: PathBuf) -> Vec<PathBuf> {
-    let mut found = Vec::new();
+/// Copies of [`Beside`], and hidden folders of interrupted deletions.
+fn find_leftovers(music_dir: PathBuf) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut copies, mut deletions) = (Vec::new(), Vec::new());
     let mut folders = vec![music_dir];
     while let Some(folder) = folders.pop() {
         let entries = match std::fs::read_dir(&folder) {
@@ -226,14 +234,17 @@ fn find_leftovers(music_dir: PathBuf) -> Vec<PathBuf> {
         for entry in entries.flatten() {
             // Does not follow symlinks.
             let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
+            let has_name = |is_ours: fn(&str) -> bool| entry.file_name().to_str().is_some_and(is_ours);
+            if kind.is_dir() && has_name(is_aside) {
+                deletions.push(entry.path());
+            } else if kind.is_dir() {
                 folders.push(entry.path());
-            } else if kind.is_file() && entry.file_name().to_str().is_some_and(is_beside) {
-                found.push(entry.path());
+            } else if kind.is_file() && has_name(is_beside) {
+                copies.push(entry.path());
             }
         }
     }
-    found
+    (copies, deletions)
 }
 
 impl Drop for Beside {
@@ -1252,6 +1263,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_old_file_is_kept_before_the_song_is_locked() {
+        run_with_test_db(async |db| {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("song.mp3");
+            make_file(&path, FORMATS[0].1);
+            age(&path);
+            scan(&db.pool, folder.path()).await;
+            let id = repository::find_all_songs(&db.pool).await.unwrap()[0].id;
+            // Stops at the first change of the row.
+            sqlx::raw_sql(
+                "CREATE FUNCTION hold() RETURNS trigger LANGUAGE plpgsql AS
+                 $$ BEGIN PERFORM pg_advisory_xact_lock(42); RETURN NEW; END $$;
+                 CREATE TRIGGER hold BEFORE UPDATE ON songs FOR EACH ROW EXECUTE FUNCTION hold()",
+            )
+            .execute(&db.pool)
+            .await
+            .unwrap();
+            let mut holder = db.pool.begin().await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock(42)").execute(&mut *holder).await.unwrap();
+
+            let observed = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    let waits: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                        WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                    )
+                    .fetch_one(&db.pool)
+                    .await
+                    .unwrap();
+                    if waits {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let names = entries(folder.path());
+                holder.rollback().await.unwrap();
+                names
+            });
+            let (written, observed) = tokio::join!(
+                rewrite(&db.pool, folder.path().to_str().unwrap(), id, Change::Cover(None)),
+                observed
+            );
+            written.unwrap();
+            let names = observed.expect("the song is never changed");
+            assert_eq!(names.len(), 3, "the file, its changed copy and what is kept: {names:?}");
+            assert_eq!(entries(folder.path()), ["song.mp3"]);
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_file_changed_outside_waits_for_the_scanner() {
         run_with_test_db(async |db| {
             let folder = tempfile::tempdir().unwrap();
@@ -1276,34 +1338,37 @@ mod tests {
 
     #[tokio::test]
     async fn only_copies_left_by_a_kill_are_deleted() {
-        let folder = tempfile::tempdir().unwrap();
-        let album = folder.path().join("Artist/Album");
-        std::fs::create_dir_all(&album).unwrap();
-        let id = Uuid::new_v4();
-        for name in [format!(".surcast-{id}.mp3"), format!(".surcast-{id}")] {
-            std::fs::write(album.join(name), "copy").unwrap();
-        }
-        let made = Beside::of(&album.join("song.flac"));
-        std::fs::write(&made.0, "copy").unwrap();
-        let mut others = vec![
-            "song.mp3".to_owned(),
-            ".surcast-notes.mp3".to_owned(),
-            format!(".surcast-{id}.mp3.part"),
-            format!(".surcast-{id}."),
-            format!(".surcast-{id}x.mp3"),
-            format!(".surcast-{}.mp3", id.simple()),
-            format!(".surcast-{}.mp3", Uuid::nil()),
-            format!("surcast-{id}.mp3"),
-        ];
-        for name in &others {
-            std::fs::write(album.join(name), "kept").unwrap();
-        }
-        std::fs::create_dir(album.join(format!(".surcast-{id}.d"))).unwrap();
-        others.push(format!(".surcast-{id}.d"));
-        others.sort();
+        run_with_test_db(async |db| {
+            let folder = tempfile::tempdir().unwrap();
+            let album = folder.path().join("Artist/Album");
+            std::fs::create_dir_all(&album).unwrap();
+            let id = Uuid::new_v4();
+            for name in [format!(".surcast-{id}.mp3"), format!(".surcast-{id}")] {
+                std::fs::write(album.join(name), "copy").unwrap();
+            }
+            let made = Beside::of(&album.join("song.flac"));
+            std::fs::write(&made.0, "copy").unwrap();
+            let mut others = vec![
+                "song.mp3".to_owned(),
+                ".surcast-notes.mp3".to_owned(),
+                format!(".surcast-{id}.mp3.part"),
+                format!(".surcast-{id}."),
+                format!(".surcast-{id}x.mp3"),
+                format!(".surcast-{}.mp3", id.simple()),
+                format!(".surcast-{}.mp3", Uuid::nil()),
+                format!("surcast-{id}.mp3"),
+            ];
+            for name in &others {
+                std::fs::write(album.join(name), "kept").unwrap();
+            }
+            std::fs::create_dir(album.join(format!(".surcast-{id}.d"))).unwrap();
+            others.push(format!(".surcast-{id}.d"));
+            others.sort();
 
-        remove_leftovers(folder.path().to_str().unwrap().to_owned()).await;
-        assert_eq!(entries(&album), others);
+            remove_leftovers(db.pool.clone(), folder.path().to_str().unwrap().to_owned()).await;
+            assert_eq!(entries(&album), others);
+        })
+        .await;
     }
 
     #[tokio::test]

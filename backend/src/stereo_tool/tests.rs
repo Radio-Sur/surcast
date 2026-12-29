@@ -1,5 +1,6 @@
 //! The program of a station from start to end, with a stand-in for it.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,13 +14,17 @@ use uuid::Uuid;
 use super::program::{self, CheckError, Software};
 use super::session::{Processing, ProcessingState, ProcessingStatus, Settings, Timing};
 use super::testsupport::{is_alive, stand_in, started, LICENSE_KEY};
+use super::{repository, sync_all, Installation};
 use crate::broadcast::format::{AudioFormat, Container, EncoderSpec};
 use crate::broadcast::icecast_source::fake::FakeIcecast;
 use crate::broadcast::mixer::PcmSource;
 use crate::broadcast::output::MountOutput;
 use crate::broadcast::processing::Samples;
 use crate::broadcast::{BLOCK_FRAMES, BLOCK_SAMPLES, CHANNELS};
+use crate::events::testsupport::{station, user};
 use crate::events::{EventBus, StationEvents};
+use crate::stations::handlers::stream::tests::recording_streamer;
+use crate::stations::handlers::stream::StationLifecycleLocks;
 use crate::streamer::pipeline::{PipelineConfig, PipelineError, PipelineEvent, PipelineInstance, PlaybackPipelineFactory, TrackMetadata};
 use crate::streamer::testsupport::RecordingPipeline;
 use crate::streamer::StationStreamer;
@@ -562,6 +567,48 @@ async fn every_mount_gets_the_processed_program_and_its_titles_in_time() {
             .map(|sample| i16::from_le_bytes([sample[0], sample[1]]))
             .collect();
         assert_eq!(stretches(&heard), [original(0), processed(frames(running.delay)), original(0)]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_program_reaches_the_stations_beside_one_that_hangs() {
+    crate::test_db::run_with_test_db(async |db| {
+        let home = tempfile::tempdir().unwrap();
+        let installation = Installation::new(home.path());
+        installation.create().await.unwrap();
+        std::os::unix::fs::symlink(stand_in("good"), installation.program()).unwrap();
+        let owner = user(&db.pool, "owner", "user").await;
+        let mut running = HashMap::new();
+        let mut pipelines = Vec::new();
+        for name in ["One", "Two", "Three"] {
+            let id = station(&db.pool, name, owner).await;
+            repository::set_enabled(&db.pool, id, true).await.unwrap();
+            let (streamer, events) = recording_streamer(&db.pool, id, Arc::new(RecordingPipeline::new())).await;
+            running.insert(id, streamer);
+            pipelines.push(events);
+        }
+        // The one that would have its turn first.
+        let stuck = *running.keys().next().unwrap();
+        let streamers = Arc::new(Mutex::new(running.clone()));
+        let lifecycle = Arc::new(StationLifecycleLocks::default());
+        let held = lifecycle.lock(stuck).await;
+        let sync = tokio::spawn({
+            let (db, streamers, lifecycle, installation) = (db.pool.clone(), streamers.clone(), lifecycle.clone(), installation.clone());
+            async move { sync_all(&db, &streamers, &lifecycle, &installation).await }
+        });
+        for (id, streamer) in &running {
+            if *id != stuck {
+                let is_on = |status: &ProcessingStatus| status.state != ProcessingState::Off;
+                until("the program starts", || streamer.processing_status(), is_on).await;
+            }
+        }
+        assert_eq!(running[&stuck].processing_status().state, ProcessingState::Off);
+        drop(held);
+        sync.await.unwrap().unwrap();
+        for streamer in running.values() {
+            streamer.shutdown().await;
+        }
     })
     .await;
 }

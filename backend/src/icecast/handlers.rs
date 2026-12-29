@@ -9,24 +9,27 @@ use uuid::Uuid;
 use crate::api::router::StreamersMap;
 use crate::errors::AppError;
 use crate::icecast::IcecastManager;
-use crate::stations::handlers::stream::StationLifecycleLocks;
+use crate::stations::handlers::stream::{for_each_station, StationLifecycleLocks};
 
 use super::connection::{ConnectError, Server};
 use super::models::{self, IcecastMode, IcecastSettings, IcecastSettingsUpdate};
 
-/// Points every running station at the current server.
-async fn sync_stations(db: &PgPool, streamers: &StreamersMap, lifecycle: &StationLifecycleLocks) {
+/// Points every running station at the current server. Each reads the settings
+/// under its lifecycle lock, so the latest ones win however the calls overlap.
+async fn sync_stations(db: &PgPool, streamers: &StreamersMap, lifecycle: &Arc<StationLifecycleLocks>) {
     let stations: Vec<Uuid> = {
         let streamers = streamers.lock().unwrap_or_else(|error| error.into_inner());
         streamers.keys().copied().collect()
     };
-    futures::future::join_all(stations.into_iter().map(|station_id| async move {
-        let _guard = lifecycle.lock(station_id).await;
-        if let Err(error) = crate::mounts::sync_outputs(db, streamers, station_id).await {
-            tracing::warn!(%station_id, %error, "failed to apply Icecast settings to a running station");
+    let synced = for_each_station(stations, "applying the Icecast settings", |station_id| {
+        let (db, streamers, lifecycle) = (db.clone(), streamers.clone(), lifecycle.clone());
+        async move {
+            let _guard = lifecycle.lock(station_id).await;
+            crate::mounts::sync_outputs(&db, &streamers, station_id).await
         }
-    }))
-    .await;
+    });
+    // The settings are saved, so a failure is only logged.
+    let _ = synced.await;
 }
 
 pub async fn get_settings(
@@ -96,11 +99,11 @@ pub async fn patch_settings(
 async fn apply_settings(
     db: &PgPool,
     streamers: &StreamersMap,
-    lifecycle: &StationLifecycleLocks,
+    lifecycle: &Arc<StationLifecycleLocks>,
     icecast_manager: &IcecastManager,
     update: &IcecastSettingsUpdate,
 ) -> Result<IcecastSettings, AppError> {
-    let _turn = icecast_manager.settings_turn().await;
+    let turn = icecast_manager.settings_turn().await;
     let before = models::get_settings(db).await?.managed_server();
     let settings = models::update_settings(db, update).await?;
     match settings.managed_server() {
@@ -118,6 +121,8 @@ async fn apply_settings(
             }
         }
     }
+    // The server is in place; the stations may take their time.
+    drop(turn);
     sync_stations(db, streamers, lifecycle).await;
     Ok(settings)
 }
@@ -184,4 +189,46 @@ async fn connect_external(settings: &IcecastSettings) -> Result<(), ConnectError
     let server = Server::new(url, settings.external_accept_any_certificate)
         .ok_or_else(|| ConnectError::Unreachable("the address is invalid".to_owned()))?;
     server.connect(Duration::from_secs(5)).await.map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stations::handlers::stream::tests::recording_streamer;
+    use crate::streamer::testsupport::RecordingPipeline;
+    use crate::test_db::run_with_test_db;
+
+    #[tokio::test]
+    async fn a_station_that_hangs_does_not_hold_up_the_next_change_of_icecast() {
+        run_with_test_db(async |db| {
+            let dir = tempfile::tempdir().unwrap();
+            let manager = IcecastManager::new(dir.path().to_path_buf());
+            let streamers = StreamersMap::default();
+            let lifecycle = Arc::new(StationLifecycleLocks::default());
+            let station_id = Uuid::new_v4();
+            let (streamer, _events) = recording_streamer(&db.pool, station_id, Arc::new(RecordingPipeline::new())).await;
+            streamers.lock().unwrap().insert(station_id, streamer.clone());
+
+            let held = lifecycle.lock(station_id).await;
+            let mut waiting = lifecycle.test_hooks().lock_contended.contend_watcher();
+            let change = tokio::spawn({
+                let (db, streamers, lifecycle, manager) = (db.pool.clone(), streamers.clone(), lifecycle.clone(), manager.clone());
+                async move {
+                    let update = IcecastSettingsUpdate {
+                        enabled: Some(false),
+                        ..Default::default()
+                    };
+                    apply_settings(&db, &streamers, &lifecycle, &manager, &update).await
+                }
+            });
+            waiting.wait("the change to wait for the station").await.unwrap();
+            let next = tokio::time::timeout(Duration::from_secs(5), manager.settings_turn()).await;
+            assert!(next.is_ok(), "the next change gets its turn");
+            assert!(!change.is_finished());
+            drop(held);
+            assert!(!change.await.unwrap().unwrap().enabled);
+            streamer.shutdown().await;
+        })
+        .await;
+    }
 }

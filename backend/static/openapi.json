@@ -6895,7 +6895,7 @@
             "description": "Unknown account or role id"
           },
           "409": {
-            "description": "`LAST_ADMIN`"
+            "description": "`LAST_ADMIN`; `CONFLICT`: the account is in use at the moment, try again"
           }
         }
       },
@@ -6932,7 +6932,7 @@
             "description": "Not found"
           },
           "409": {
-            "description": "`LAST_ADMIN`"
+            "description": "`LAST_ADMIN`; `CONFLICT`: the account or something that belongs to it is in use at the moment, try again"
           }
         }
       }
@@ -7289,6 +7289,9 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "409": {
+            "description": "`CONFLICT`: the station is in use at the moment. It was not deleted and goes on as before; try again"
           },
           "500": {
             "description": "`STREAM_STOP_FAILED`"
@@ -7949,6 +7952,9 @@
           },
           "404": {
             "description": "No such playlist"
+          },
+          "409": {
+            "description": "`CONFLICT`: the playlist is in use at the moment. Nothing was deleted; try again"
           }
         }
       }
@@ -10631,6 +10637,9 @@
           "400": {
             "description": "Invalid body"
           },
+          "409": {
+            "description": "`CONFLICT`: a song is in use at the moment, for example by an import. Nothing was deleted; try again"
+          },
           "500": {
             "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
           }
@@ -10654,6 +10663,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "`CONFLICT`: a song is in use at the moment, for example by an import. Nothing was deleted; try again"
           }
         }
       }
@@ -10749,6 +10761,9 @@
           },
           "404": {
             "description": "No such song"
+          },
+          "409": {
+            "description": "`CONFLICT`: the song is in use at the moment, for example by an import. Nothing was deleted; try again"
           },
           "500": {
             "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
@@ -10953,6 +10968,9 @@
           },
           "404": {
             "description": "No such song, or it has no cover"
+          },
+          "503": {
+            "description": "The disk with the music does not answer"
           }
         }
       },
@@ -11180,6 +11198,9 @@
           "404": {
             "description": "No such file"
           },
+          "409": {
+            "description": "`CONFLICT`: the song is in use at the moment, for example by an import. Nothing was deleted; try again"
+          },
           "500": {
             "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
           }
@@ -11298,6 +11319,9 @@
           },
           "404": {
             "description": "No such folder"
+          },
+          "409": {
+            "description": "`CONFLICT`: a song is in use at the moment, for example by an import. Nothing was deleted; try again"
           },
           "500": {
             "description": "`STREAM_SYNC_FAILED`: saved, but the running station did not take it over"
@@ -12309,6 +12333,9 @@
           },
           "404": {
             "description": "No such demo account, station or playlist"
+          },
+          "409": {
+            "description": "`CONFLICT`: songs or stations are in use at the moment, for example by an import; try again"
           }
         }
       }
@@ -12349,6 +12376,9 @@
           },
           "404": {
             "description": "No such demo account"
+          },
+          "409": {
+            "description": "`CONFLICT`: songs or stations are in use at the moment, for example by an import; try again"
           }
         }
       }

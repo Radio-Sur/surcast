@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use serde_json::Map;
@@ -171,13 +171,14 @@ impl LogStore {
         }
     }
 
-    /// Waits until everything recorded so far is stored, though not for long.
+    /// Waits until everything recorded so far is stored and shown on the
+    /// console, though not for long: a dead disk or a stopped console never
+    /// takes it.
     pub fn flush(&self) {
-        let Some((_, queue)) = &self.writer else { return };
-        let (done, stored) = mpsc::channel();
-        if queue.send(Message::Flush(done)).is_ok() {
-            let _ = stored.recv_timeout(Duration::from_secs(2));
+        if let Some((_, queue)) = &self.writer {
+            super::flush_queue(queue, Message::Flush, super::FLUSH_PATIENCE);
         }
+        super::flush_console();
     }
 
     pub fn disk_error(&self) -> Option<String> {
@@ -391,6 +392,21 @@ mod tests {
         store.prune_at(3, Utc::now() + chrono::Duration::days(5));
         assert!(messages(&store).is_empty());
         assert!(store.files(Source::App).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_dead_disk_does_not_keep_the_program_from_ending() {
+        let mut store = LogStore::new(None);
+        // Nobody reads the queue, and it is full.
+        let (sender, _queue) = mpsc::sync_channel(1);
+        store.writer = Some((PathBuf::new(), sender));
+        say(&store, "a");
+        let (_, queue) = store.writer.as_ref().unwrap();
+        assert!(!crate::logs::flush_queue(
+            queue,
+            Message::Flush,
+            std::time::Duration::from_millis(20)
+        ));
     }
 
     #[tokio::test]

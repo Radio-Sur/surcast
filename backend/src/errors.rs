@@ -312,12 +312,19 @@ impl IntoResponse for AppError {
 }
 
 pub trait DbResult<T> {
+    /// Logs the failure with `ctx`. Whoever only had to wait too long for a
+    /// lock is told to try again.
     fn db_error(self, ctx: &str) -> Result<T, AppError>;
 }
 
-impl<T, E: std::fmt::Display> DbResult<T> for Result<T, E> {
+impl<T, E: std::fmt::Display + 'static> DbResult<T> for Result<T, E> {
     fn db_error(self, ctx: &str) -> Result<T, AppError> {
         self.map_err(|e| {
+            let error = (&e as &dyn std::any::Any).downcast_ref::<sqlx::Error>();
+            if error.is_some_and(crate::db::is_lock_conflict) {
+                tracing::warn!("{ctx}: {e}");
+                return AppError::conflict("The data is in use at the moment; try again".to_string());
+            }
             tracing::error!("{ctx}: {e}");
             AppError::internal("Database operation failed".to_string()).with_code("DB_ERROR")
         })

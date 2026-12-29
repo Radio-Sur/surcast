@@ -55,8 +55,7 @@ async fn test_update_user(db: PgPool) {
         role: Some(Role::Admin),
         ..Default::default()
     };
-    let previous = repository::update_user(&db, id, &changes).await.expect("update failed");
-    assert_eq!(previous, Role::Demo);
+    repository::update_user(&db, id, &changes).await.expect("update failed");
 
     let user = repository::find_user_by_id(&db, id).await.expect("find failed").expect("not found");
 

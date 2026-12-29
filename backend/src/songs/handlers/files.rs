@@ -85,8 +85,8 @@ pub async fn create_folder(
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "path": path }))))
 }
 
-/// Deletes a folder and everything below it: files from disk, their song rows
-/// (and queue entries) and the scanner tracking rows.
+/// Deletes a folder and everything below it: files, their songs (also in the
+/// queues) and the scanner tracking rows.
 pub async fn delete_folder(
     Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
@@ -100,18 +100,16 @@ pub async fn delete_folder(
         return Err(AppError::bad_request("Cannot delete the library root".into()));
     }
 
-    let songs = repository::find_songs_under_path(&db, &rel).await?;
-    let ids: Vec<Uuid> = songs.iter().map(|song| song.id).collect();
+    let deleted = files::delete_entry(&db, &config.music_dir, &rel, true).await?;
+    sync_station_queues(&db, &streamers, &lifecycle, &config.music_dir, deleted.stations, true).await?;
+    deleted.files?;
 
-    files::delete_folder_on_disk(&config.music_dir, &rel).await?;
-
-    let affected = repository::delete_songs_globally(&db, &ids).await?;
-    repository::delete_library_files_under_path(&db, &rel).await?;
-    sync_station_queues(&db, &streamers, &lifecycle, &config.music_dir, affected, true).await?;
-
-    Ok(Json(DeletedFilesResponse { deleted: ids.len() as i64 }))
+    Ok(Json(DeletedFilesResponse {
+        deleted: deleted.songs as i64,
+    }))
 }
 
+/// Deletes a file like [`delete_folder`].
 pub async fn delete_file(
     Extension(_auth_user): Extension<AuthUser>,
     State(db): State<PgPool>,
@@ -125,16 +123,13 @@ pub async fn delete_file(
         return Err(AppError::bad_request("Cannot delete the library root".into()));
     }
 
-    let songs = repository::find_songs_by_paths(&db, std::slice::from_ref(&rel)).await?;
-    let ids: Vec<Uuid> = songs.iter().map(|song| song.id).collect();
+    let deleted = files::delete_entry(&db, &config.music_dir, &rel, false).await?;
+    sync_station_queues(&db, &streamers, &lifecycle, &config.music_dir, deleted.stations, true).await?;
+    deleted.files?;
 
-    files::delete_file_on_disk(&config.music_dir, &rel).await?;
-
-    let affected = repository::delete_songs_globally(&db, &ids).await?;
-    repository::delete_library_file(&db, &rel).await?;
-    sync_station_queues(&db, &streamers, &lifecycle, &config.music_dir, affected, true).await?;
-
-    Ok(Json(DeletedFilesResponse { deleted: ids.len() as i64 }))
+    Ok(Json(DeletedFilesResponse {
+        deleted: deleted.songs as i64,
+    }))
 }
 
 /// Move or rename a file/folder. Song paths and scanner tracking follow.

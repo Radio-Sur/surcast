@@ -481,11 +481,10 @@ async fn startup_restore_continues_after_a_failing_station() {
 #[serial]
 async fn startup_restore_rechecks_desired_state_under_the_lock() {
     // The restore's `find_started_stations` snapshot can be stale by the
-    // time the per-station lock is acquired. Here the restore parks on
-    // station A's runtime-create hook (lock held, re-check already passed)
-    // while a concurrent Stop flips station B to stopped; the restore must
-    // re-check B under B's lock and skip it — `is_started=false` must never
-    // end up with a live runtime.
+    // time the per-station lock is acquired. Here another transition holds
+    // station B's lock while the restore wants it, and flips B to stopped;
+    // the restore must re-check B under B's lock and skip it —
+    // `is_started=false` must never end up with a live runtime.
     run_http_streamer_test(async |app| {
         let a = app.station_with_tone("Recheck aaa", "recheck-a").await?;
         let b = app.station_with_tone("Recheck bbb", "recheck-b").await?;
@@ -493,34 +492,30 @@ async fn startup_restore_rechecks_desired_state_under_the_lock() {
         app.set_desired_started(&b, true).await?;
 
         let lifecycle = session_hooks(app);
-        let hooks = lifecycle.test_hooks();
-        let _guard = LifecycleHookGuard { hooks };
-        hooks.before_runtime_create.arm();
+        let held = lifecycle.lock(b.id).await;
+        let mut contended = lifecycle.test_hooks().lock_contended.contend_watcher();
 
         // Run the startup restore (the same function main.rs calls) in a
-        // task; `find_started_stations` orders by name, so A comes first.
+        // task.
         let db = app.db.clone();
         let streamers = Arc::clone(&app.session().streamers);
-        let lifecycle = Arc::clone(&app.session().lifecycle);
+        let restore_lifecycle = Arc::clone(&lifecycle);
         let music_dir = app.config.music_dir.clone();
         let restore_task = tokio::spawn(async move {
-            surcast_backend::stations::handlers::stream::restore_started_stations(&db, &streamers, &lifecycle, &music_dir).await
+            surcast_backend::stations::handlers::stream::restore_started_stations(&db, &streamers, &restore_lifecycle, &music_dir).await
         });
-        // A is parked at the runtime-create hook: its re-check passed.
-        wait_notified(hooks.before_runtime_create.entered(), "restore to reach station A's runtime hook").await?;
-        assert!(!restore_task.is_finished(), "restore finished while station A was parked");
+        // Its snapshot says that B is started, and it waits for B's lock.
+        contended.wait("the restore to wait for station B").await?;
+        assert!(!restore_task.is_finished(), "restore finished while station B was locked");
 
-        // Concurrent Stop for B wins the race: B's desired state flips to
-        // stopped while the restore still holds A's lock.
         app.set_desired_started(&b, false).await?;
-
-        hooks.before_runtime_create.release();
+        drop(held);
         restore_task
             .await
             .map_err(|error| failure(format!("restore task panicked: {error}")))?;
 
         // Station A was restored and is playing; station B was stopped while
-        // the restore was waiting on A's lock and must NOT have a runtime.
+        // the restore was waiting for its lock and must NOT have a runtime.
         app.assert_lifecycle_state(&a, true, 1).await?;
         if app.is_started(&b).await? {
             return Err(failure("the concurrent stop of station B did not persist"));

@@ -14,6 +14,7 @@ use axum::Router;
 use chrono::Utc;
 use futures::{SinkExt, StreamExt};
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::service::TowerToHyperService;
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair, KeyUsagePurpose};
 use sqlx::PgPool;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -26,6 +27,7 @@ use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::certificate::{self_signed, PemPair, Problem};
+use super::https::server;
 use super::service::TlsService;
 use crate::test_db::run_with_test_db;
 
@@ -375,13 +377,67 @@ async fn stuck_and_broken_handshakes_hold_nobody_up() {
                 stuck.push(stream);
             }
         }
+        let client = Client::new(&authority.root);
+        let (mut greeted, _) = client.connect(&harness, "radio.test").await.unwrap();
         let asked = Instant::now();
-        harness.served_names(&Client::new(&authority.root)).await;
+        harness.served_names(&client).await;
         assert!(asked.elapsed() < Duration::from_secs(3));
 
-        // The silent ones are let go.
-        let closed = tokio::time::timeout(Duration::from_secs(12), stuck[0].read(&mut [0; 16])).await;
-        assert!(matches!(closed.expect("still open"), Ok(0) | Err(_)));
+        // The silent ones are let go, with and without a handshake.
+        let closed = async {
+            let closed = stuck[0].read(&mut [0; 16]).await;
+            assert!(matches!(closed, Ok(0) | Err(_)));
+            let closed = greeted.read(&mut [0; 16]).await;
+            assert!(matches!(closed, Ok(0) | Err(_)));
+        };
+        tokio::time::timeout(Duration::from_secs(12), closed).await.expect("still open");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn unfinished_headers_end_a_connection_and_slow_answers_do_not() {
+    let ask = async |request: &str| {
+        let (mut client, stream) = tokio::io::duplex(1024);
+        tokio::spawn(async move {
+            let service = TowerToHyperService::new(app());
+            let server = server(Duration::from_millis(100));
+            let _ = server.serve_connection_with_upgrades(TokioIo::new(stream), service).await;
+        });
+        client.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        let ended = tokio::time::timeout(Duration::from_secs(5), client.read_to_string(&mut answer)).await;
+        ended.expect("still open").unwrap();
+        answer
+    };
+    let unfinished = ask("GET /slow HTTP/1.1\r\nHost: radio").await;
+    assert!(!unfinished.contains("done"), "{unfinished}");
+    let slow = ask("GET /slow HTTP/1.1\r\nHost: radio.test\r\nConnection: close\r\n\r\n").await;
+    assert!(slow.ends_with("done"), "{slow}");
+}
+
+/// Without it, connections of clients that lost their network stay forever.
+#[tokio::test]
+async fn quiet_clients_are_asked_whether_they_are_still_there() {
+    run_with_test_db(async |db| {
+        let harness = Harness::new(db).await;
+        harness.upload(&Authority::new().sign("radio.test")).await;
+        let _quiet = harness.connect().await;
+        let port = format!(":{:04X}", harness.address().port());
+        let is_watched = || {
+            let connections = std::fs::read_to_string("/proc/net/tcp").unwrap();
+            connections.lines().any(|line| {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                // The server's end, established, with a timer of the kind for keepalive.
+                fields[1].ends_with(&port) && fields[3] == "01" && fields[5].starts_with("02:")
+            })
+        };
+        let watched = async {
+            while !is_watched() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), watched).await.expect("no keepalive");
     })
     .await;
 }

@@ -1,27 +1,49 @@
 //! Demo libraries are private copies; the assigned station and its runtime are shared.
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Path, State};
-use axum::http::Request;
+use axum::http::{Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use futures::future::BoxFuture;
+use futures::future::{join_all, BoxFuture};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, Executor, PgConnection, PgPool};
-use tokio::sync::{watch, Mutex, RwLock};
+use tokio::sync::{watch, Mutex, RwLock, RwLockReadGuard};
+use tokio::time::{error::Elapsed, timeout};
 use tower::Service;
 use uuid::Uuid;
 
 use crate::api::router::{router_for_state, AppState};
 use crate::auth::{middleware::authenticate, models::Role, repository};
 use crate::db::{schema_version, MIGRATIONS};
-use crate::errors::{AppError, DbResult};
+use crate::errors::{generic_code, AppError, DbResult};
 use crate::songs::artist_lists;
 use crate::songs::artists::ArtistNames;
+use crate::stations::repository::lock_all_queues;
+use crate::util::transfer_time;
+
+/// The largest body of a request, and the time a client has to send it besides
+/// the time its length needs.
+const BODY_LIMIT: usize = 2 * 1024 * 1024;
+const BODY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a request may take once it has arrived.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the database connections of a sandbox may take to end.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The body of a request. A client that does not tell its length gets the time
+/// for the largest one.
+async fn read_body(body: Body, limit: Duration) -> Result<Result<Bytes, axum::Error>, Elapsed> {
+    let length = body.size_hint().upper().and_then(|length| usize::try_from(length).ok());
+    let length = length.map_or(BODY_LIMIT, |length| length.min(BODY_LIMIT));
+    timeout(limit + transfer_time(length), axum::body::to_bytes(body, BODY_LIMIT)).await
+}
 
 type Slot = Arc<RwLock<Option<Arc<Workspace>>>>;
 
@@ -35,26 +57,83 @@ impl Registry {
         self.slots.lock().await.entry(id).or_default().clone()
     }
 
+    /// Closes all sandboxes. One that cannot be closed in time is left to the
+    /// end of the process.
     pub async fn shutdown(&self) {
         let slots: Vec<_> = self.slots.lock().await.values().cloned().collect();
-        for slot in slots {
-            let mut guard = slot.write().await;
-            if let Some(workspace) = guard.take() {
-                let _operations = workspace.gate.write().await;
-                workspace.cancelled.send_replace(true);
-                workspace.db.close().await;
+        let closing = slots.iter().map(|slot| async move {
+            if let Some(workspace) = slot.write().await.take() {
+                workspace.close().await;
             }
+        });
+        if timeout(CLOSE_TIMEOUT, join_all(closing)).await.is_err() {
+            tracing::warn!("some demo sandboxes are still in use");
         }
     }
 }
 
 pub struct Workspace {
-    pub gate: Arc<RwLock<()>>,
+    /// Held for reading by everything that uses the sandbox, and only by what
+    /// ends as soon as it is `cancelled`.
+    gate: RwLock<()>,
     pub generation: Uuid,
     pub station_id: Uuid,
     pub db: PgPool,
     pub music_dir: String,
-    pub cancelled: watch::Sender<bool>,
+    cancelled: watch::Sender<bool>,
+}
+
+impl Workspace {
+    /// Keeps the sandbox in place until the guard is dropped. `None` when it is
+    /// closed. Whoever holds the guard has to stop once it has `ended`.
+    pub async fn enter(&self) -> Option<RwLockReadGuard<'_, ()>> {
+        let operation = self.gate.read().await;
+        let is_closed = *self.cancelled.borrow();
+        (!is_closed).then_some(operation)
+    }
+
+    /// Waits until the sandbox is being closed.
+    pub async fn ended(&self) {
+        let mut cancelled = self.cancelled.subscribe();
+        let _ = cancelled.wait_for(|cancelled| *cancelled).await;
+    }
+
+    /// Carries out a request, unless it takes too long or the sandbox is
+    /// closed meanwhile.
+    async fn run(&self, request: impl Future<Output = Response>, limit: Duration) -> Response {
+        let Some(_operation) = self.enter().await else {
+            return being_reset();
+        };
+        tokio::select! {
+            () = self.ended() => being_reset(),
+            answer = timeout(limit, request) => answer.unwrap_or_else(|_| timed_out(StatusCode::GATEWAY_TIMEOUT)),
+        }
+    }
+
+    /// Ends the sockets and requests that use the sandbox and waits until they
+    /// are gone.
+    async fn close(&self) {
+        self.cancelled.send_replace(true);
+        let _operations = self.gate.write().await;
+        if timeout(CLOSE_TIMEOUT, self.db.close()).await.is_err() {
+            tracing::warn!(generation = %self.generation, "a demo sandbox still has open database connections");
+        }
+    }
+}
+
+fn being_reset() -> Response {
+    AppError::forbidden("Sandbox is being reset; refresh the page".into())
+        .with_code("DEMO_RESET")
+        .into_response()
+}
+
+fn timed_out(status: StatusCode) -> Response {
+    let (code, category) = generic_code(status);
+    (
+        status,
+        Json(json!({"error": "The request took too long", "code": code, "category": category})),
+    )
+        .into_response()
 }
 
 fn schema(generation: Uuid) -> String {
@@ -197,7 +276,7 @@ pub async fn workspace(state: &AppState, user: Uuid) -> Result<Arc<Workspace>, A
     }
     let (cancelled, _) = watch::channel(false);
     let result = Arc::new(Workspace {
-        gate: Arc::new(RwLock::new(())),
+        gate: RwLock::new(()),
         generation,
         station_id,
         db,
@@ -275,46 +354,56 @@ pub async fn dispatch(State(state): State<AppState>, mut req: Request<Body>, nex
     if !allowed(req.method().as_str(), &path) {
         return unavailable().into_response();
     }
+    // Many visitors share the account, so one who sends slowly must not hold
+    // the sandbox yet.
+    let body = std::mem::replace(req.body_mut(), Body::empty());
+    let body = match read_body(body, BODY_TIMEOUT).await {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return AppError::bad_request("Request body is too large".into()).into_response(),
+        Err(_) => return timed_out(StatusCode::REQUEST_TIMEOUT),
+    };
+    *req.body_mut() = Body::from(body.clone());
     let workspace = match workspace(&state, user.id).await {
         Ok(workspace) => workspace,
         Err(error) => return error.into_response(),
     };
-    let slot = state.demos.slot(user.id).await;
-    let _guard = slot.read().await;
-    let _operation = workspace.gate.read().await;
-    if *workspace.cancelled.borrow() {
-        return AppError::forbidden("Sandbox is being reset; refresh the page".into())
-            .with_code("DEMO_RESET")
-            .into_response();
-    }
-    // /me is always read from the authoritative user table, not the seed.
-    if path == "/api/auth/me" {
-        return next.run(req).await;
-    }
-    if let Err(error) = check_shared_access(&state, user.id, &workspace, &mut req).await {
-        return error.into_response();
-    }
-    let shared = path.starts_with("/api/stations/") || path.starts_with("/api/playlists");
-    let mut target = if shared {
-        state.clone()
-    } else {
-        scoped(&state, user.id, &workspace)
+    let request = async {
+        // /me is always read from the authoritative user table, not the seed.
+        if path == "/api/auth/me" {
+            return next.run(req).await;
+        }
+        if let Err(error) = check_shared_access(&state, user.id, &workspace, &mut req, &body).await {
+            return error.into_response();
+        }
+        let shared = path.starts_with("/api/stations/") || path.starts_with("/api/playlists");
+        let mut target = if shared {
+            state.clone()
+        } else {
+            scoped(&state, user.id, &workspace)
+        };
+        target.sandbox = Some(user.id);
+        let mut router = router_for_state(target);
+        // The root router already extracted URL parameters. Do not accumulate
+        // them a second time when routing the request into the sandbox.
+        req.extensions_mut().clear();
+        req.extensions_mut().insert(workspace.clone());
+        match Box::pin(router.call(req)).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        }
     };
-    target.sandbox = Some(user.id);
-    let mut router = router_for_state(target);
-    // The root router already extracted URL parameters. Do not accumulate
-    // them a second time when routing the request into the sandbox.
-    req.extensions_mut().clear();
-    req.extensions_mut().insert(workspace.clone());
-    match Box::pin(router.call(req)).await {
-        Ok(response) => response,
-        Err(never) => match never {},
-    }
+    workspace.run(request, REQUEST_TIMEOUT).await
 }
 
 // Station handlers use the real database/runtime, but a demo may reach only
 // its assigned station and its own playlist copies, including nested IDs.
-async fn check_shared_access(state: &AppState, user: Uuid, workspace: &Workspace, req: &mut Request<Body>) -> Result<(), AppError> {
+async fn check_shared_access(
+    state: &AppState,
+    user: Uuid,
+    workspace: &Workspace,
+    req: &mut Request<Body>,
+    bytes: &[u8],
+) -> Result<(), AppError> {
     let path = req.uri().path().to_owned();
     let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
     match parts.as_slice() {
@@ -372,11 +461,8 @@ async fn check_shared_access(state: &AppState, user: Uuid, workspace: &Workspace
     if matches!(req.method().as_str(), "GET" | "HEAD" | "DELETE") {
         return Ok(());
     }
-    let bytes = axum::body::to_bytes(std::mem::replace(req.body_mut(), Body::empty()), 2 * 1024 * 1024)
-        .await
-        .map_err(|_| AppError::bad_request("Request body is too large".into()))?;
     if !bytes.is_empty() {
-        let body: Value = serde_json::from_slice(&bytes).map_err(|_| AppError::bad_request("Invalid JSON request".into()))?;
+        let body: Value = serde_json::from_slice(bytes).map_err(|_| AppError::bad_request("Invalid JSON request".into()))?;
         for field in ["playlist_id", "source_playlist_id"] {
             if let Some(value) = body.get(field).filter(|v| !v.is_null()) {
                 let id: Uuid = serde_json::from_value(value.clone()).map_err(|_| AppError::bad_request("Invalid playlist ID".into()))?;
@@ -412,7 +498,6 @@ async fn check_shared_access(state: &AppState, user: Uuid, workspace: &Workspace
             check_songs(workspace, &[id]).await?;
         }
     }
-    *req.body_mut() = Body::from(bytes);
     Ok(())
 }
 
@@ -747,30 +832,67 @@ fn merge_in_seed(seed: &mut Value, keep: Uuid, remove: &[Uuid]) {
     }
 }
 
-/// Revoke demo sockets and files, without stopping the shared station.
-pub async fn retire(state: &AppState, user: Uuid) -> Result<(), AppError> {
+/// What becomes of an account whose sandbox is retired.
+pub enum Fate {
+    Changed(repository::UserChanges),
+    Deleted,
+}
+
+/// Changes or deletes the account together with its sandbox, if it has one:
+/// when either is refused, both stay. Revokes demo sockets and files, without
+/// stopping the shared station.
+pub async fn retire(state: &AppState, user: Uuid, fate: Fate) -> Result<(), AppError> {
+    let state = state.clone();
+    // Detached, so that a closed connection cannot leave a part of the sandbox.
+    tokio::spawn(async move { retire_with_account(&state, user, fate).await })
+        .await
+        .map_err(|_| AppError::internal("Sandbox retirement task failed".into()))?
+}
+
+async fn retire_with_account(state: &AppState, user: Uuid, fate: Fate) -> Result<(), AppError> {
     let slot = state.demos.slot(user).await;
     let mut guard = slot.write().await;
-    let generation: Option<Uuid> = sqlx::query_scalar("DELETE FROM demo_sandboxes WHERE user_id=$1 RETURNING generation")
-        .bind(user)
-        .fetch_optional(&state.auth_db)
-        .await
-        .db_error("retire sandbox")?;
+    // Should the rest fail, the sandbox is opened again on its next use.
     if let Some(workspace) = guard.take() {
-        let _operations = workspace.gate.write().await;
-        workspace.cancelled.send_replace(true);
-        workspace.db.close().await;
+        workspace.close().await;
     }
-    if let Some(generation) = generation {
+    let mut tx = state.auth_db.begin().await.db_error("begin retiring sandbox")?;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM demo_sandboxes WHERE user_id=$1)")
+        .bind(user)
+        .fetch_one(&mut *tx)
+        .await
+        .db_error("find sandbox to retire")?;
+    let mut retired: Option<Uuid> = None;
+    if exists {
+        lock_all_queues(&mut tx).await?;
+        retired = sqlx::query_scalar("DELETE FROM demo_sandboxes WHERE user_id=$1 RETURNING generation")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await
+            .db_error("retire sandbox")?;
         sqlx::query("DELETE FROM public.playlists WHERE created_by=$1")
             .bind(user)
-            .execute(&state.auth_db)
+            .execute(&mut *tx)
             .await
             .db_error("remove demo playlists")?;
-        sqlx::query(&format!("DROP SCHEMA IF EXISTS {} CASCADE", schema(generation)))
+    }
+    match fate {
+        Fate::Changed(changes) => repository::update_user_in(&mut tx, user, &changes).await?,
+        Fate::Deleted => {
+            if repository::delete_user_in(&mut tx, user).await? == 0 {
+                return Err(repository::user_not_found());
+            }
+        }
+    }
+    tx.commit().await.db_error("commit retiring sandbox")?;
+    if let Some(generation) = retired {
+        // The account is settled, so this is no failure of the request.
+        let dropped = sqlx::query(&format!("DROP SCHEMA IF EXISTS {} CASCADE", schema(generation)))
             .execute(&state.auth_db)
-            .await
-            .db_error("remove sandbox schema")?;
+            .await;
+        if let Err(error) = dropped {
+            tracing::error!(%user, %generation, %error, "the schema of a retired sandbox stays");
+        }
         let directory = std::path::PathBuf::from(music_dir(state, user));
         // This path is derived solely from the configured sandbox root and a
         // typed UUID, never from a request-supplied path or a source filename.
@@ -823,8 +945,16 @@ fn install_locked<'a>(
 ) -> BoxFuture<'a, Result<(), AppError>> {
     Box::pin(async move {
         seed["schema_version"] = json!(schema_version());
+        let library = format!("{}/{}", music_dir(state, user), seed["library_id"].as_str().unwrap_or_default());
+        artist_lists::read_copies(&library, &mut seed["songs"]).await?;
         let generation = Uuid::new_v4();
         let schema = schema(generation);
+        // Before the transaction, which would wait for the rows of requests
+        // that are still running. Should it fail, the sandbox is opened again
+        // on its next use.
+        if let Some(previous) = guard.take() {
+            previous.close().await;
+        }
         let mut tx = state.auth_db.begin().await.db_error("begin sandbox provisioning")?;
         // The per-user DB lock also serializes provisioning across server processes.
         let role: Option<Role> = sqlx::query_scalar("SELECT role FROM users WHERE id=$1 FOR UPDATE")
@@ -837,14 +967,6 @@ fn install_locked<'a>(
         }
         let station: Uuid = serde_json::from_value(seed["station_id"].clone())
             .map_err(|_| AppError::bad_request("Prepare the sandbox again to assign a shared station".into()))?;
-        let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM public.stations WHERE id=$1 FOR KEY SHARE")
-            .bind(station)
-            .fetch_optional(&mut *tx)
-            .await
-            .db_error("lock shared demo station")?;
-        if exists.is_none() {
-            return Err(AppError::not_found("Source station not found".into()));
-        }
         let retired: Option<(Uuid, Value)> = sqlx::query_as("SELECT generation, seed FROM public.demo_sandboxes WHERE user_id=$1")
             .bind(user)
             .fetch_optional(&mut *tx)
@@ -859,6 +981,40 @@ fn install_locked<'a>(
         }
         for table in ["users", "songs"] {
             insert_seed_rows(&mut tx, &format!("{schema}.{table}"), &seed[table], "").await?;
+        }
+        // Read-only catalog requests see only the assigned real station.
+        (&mut *tx).execute(format!(
+            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs, {schema}.artist_names CASCADE;
+             DROP TABLE {schema}.stations, {schema}.playlists CASCADE;
+             CREATE VIEW {schema}.stations AS SELECT * FROM public.stations WHERE id='{station}';
+             CREATE VIEW {schema}.station_songs AS SELECT * FROM public.station_songs WHERE station_id='{station}';
+             CREATE VIEW {schema}.station_mounts AS SELECT * FROM public.station_mounts WHERE station_id='{station}';
+             CREATE VIEW {schema}.listener_stats AS SELECT * FROM public.listener_stats WHERE station_id='{station}';
+             CREATE VIEW {schema}.artist_names AS SELECT * FROM public.artist_names;
+             CREATE VIEW {schema}.playlists AS SELECT * FROM public.playlists WHERE created_by='{user}';
+             CREATE VIEW {schema}.playlist_songs AS SELECT ps.* FROM public.playlist_songs ps JOIN {schema}.playlists p ON p.id=ps.playlist_id;"
+        ).as_str()).await.db_error("scope demo catalog")?;
+        // Lists in old seeds may be missing or made with other names.
+        artist_lists::split_copies(&mut tx).await?;
+        sqlx::query(&format!("DELETE FROM {schema}.icecast_settings"))
+            .execute(&mut *tx)
+            .await
+            .db_error("prepare sandbox output")?;
+        sqlx::query(&format!(
+            "INSERT INTO {schema}.icecast_settings SELECT * FROM public.icecast_settings"
+        ))
+        .execute(&mut *tx)
+        .await
+        .db_error("configure sandbox output")?;
+        // Last, because running stations wait for these locks.
+        lock_all_queues(&mut tx).await?;
+        let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM public.stations WHERE id=$1 FOR KEY SHARE")
+            .bind(station)
+            .fetch_optional(&mut *tx)
+            .await
+            .db_error("lock shared demo station")?;
+        if exists.is_none() {
+            return Err(AppError::not_found("Source station not found".into()));
         }
         // Real playlist rows keep station queue/schedule foreign keys valid;
         // request scoping keeps each demo's copies private from other accounts.
@@ -888,42 +1044,13 @@ fn install_locked<'a>(
             };
             insert_seed_rows(&mut tx, &format!("public.{table}"), &seed[table], conflict).await?;
         }
-        // Read-only catalog requests see only the assigned real station.
-        (&mut *tx).execute(format!(
-            "DROP TABLE {schema}.station_songs, {schema}.station_mounts, {schema}.listener_stats, {schema}.playlist_songs, {schema}.artist_names CASCADE;
-             DROP TABLE {schema}.stations, {schema}.playlists CASCADE;
-             CREATE VIEW {schema}.stations AS SELECT * FROM public.stations WHERE id='{station}';
-             CREATE VIEW {schema}.station_songs AS SELECT * FROM public.station_songs WHERE station_id='{station}';
-             CREATE VIEW {schema}.station_mounts AS SELECT * FROM public.station_mounts WHERE station_id='{station}';
-             CREATE VIEW {schema}.listener_stats AS SELECT * FROM public.listener_stats WHERE station_id='{station}';
-             CREATE VIEW {schema}.artist_names AS SELECT * FROM public.artist_names;
-             CREATE VIEW {schema}.playlists AS SELECT * FROM public.playlists WHERE created_by='{user}';
-             CREATE VIEW {schema}.playlist_songs AS SELECT ps.* FROM public.playlist_songs ps JOIN {schema}.playlists p ON p.id=ps.playlist_id;"
-        ).as_str()).await.db_error("scope demo catalog")?;
-        // Old seeds have no lists of artists, or lists made with other names.
-        let library = format!("{}/{}", music_dir(state, user), seed["library_id"].as_str().unwrap_or_default());
-        artist_lists::split_copies(&mut tx, &library).await?;
-        sqlx::query(&format!("DELETE FROM {schema}.icecast_settings"))
-            .execute(&mut *tx)
-            .await
-            .db_error("prepare sandbox output")?;
-        sqlx::query(&format!(
-            "INSERT INTO {schema}.icecast_settings SELECT * FROM public.icecast_settings"
-        ))
-        .execute(&mut *tx)
-        .await
-        .db_error("configure sandbox output")?;
         sqlx::query("INSERT INTO public.demo_sandboxes(user_id,generation,seed,ready) VALUES($1,$2,$3,true) ON CONFLICT(user_id) DO UPDATE SET generation=$2,seed=$3,ready=true,updated_at=NOW()")
         .bind(user).bind(generation).bind(&seed).execute(&mut *tx).await.db_error("publish sandbox")?;
         tx.commit().await.db_error("commit sandbox")?;
-        if let Some(previous) = guard.take() {
-            let _operations = previous.gate.write().await;
-            previous.cancelled.send_replace(true);
-            previous.db.close().await;
-        }
         if let Some((retired, old_seed)) = retired {
-            // All admitted REST/WS operations finished, old sockets are cancelled,
-            // and committed lifecycle operations were joined through their locks.
+            // The requests and sockets that used it have ended. Commands to
+            // the shared station that go on without them only use the real
+            // library.
             sqlx::query(&format!("DROP SCHEMA IF EXISTS demo_{} CASCADE", retired.simple()))
                 .execute(&state.auth_db)
                 .await
@@ -946,6 +1073,44 @@ fn install_locked<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_long_body_may_take_longer() {
+        let parts = futures::stream::unfold(0, |sent| async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            (sent < 3).then(|| (Ok::<_, std::convert::Infallible>(vec![b' '; 16 * 1024]), sent + 1))
+        });
+        let body = read_body(Body::from_stream(parts), Duration::from_millis(20)).await;
+        assert_eq!(body.expect("enough time").unwrap().len(), 48 * 1024);
+    }
+
+    #[tokio::test]
+    async fn an_endless_request_holds_up_neither_the_shutdown_nor_the_sandbox() {
+        let workspace = Arc::new(Workspace {
+            gate: RwLock::default(),
+            generation: Uuid::new_v4(),
+            station_id: Uuid::new_v4(),
+            db: PgPoolOptions::new().connect_lazy("postgres://127.0.0.1:1/none").unwrap(),
+            music_dir: String::new(),
+            cancelled: watch::Sender::new(false),
+        });
+        let registry = Registry::default();
+        let slot = registry.slot(Uuid::new_v4()).await;
+        *slot.write().await = Some(workspace.clone());
+        let scenario = async {
+            let answer = workspace.run(std::future::pending(), Duration::from_millis(50)).await;
+            assert_eq!(answer.status(), StatusCode::GATEWAY_TIMEOUT);
+
+            let request = workspace.run(std::future::pending(), REQUEST_TIMEOUT);
+            let (answer, ()) = tokio::join!(request, registry.shutdown());
+            assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+            assert!(slot.read().await.is_none());
+            assert!(workspace.db.is_closed());
+        };
+        // Less than the shutdown waits for a sandbox that does not close.
+        timeout(CLOSE_TIMEOUT / 2, scenario).await.expect("still waiting for a request");
+    }
+
     #[test]
     fn a_seed_follows_merged_songs() {
         let id = |number: u128| Uuid::from_u128(number);
