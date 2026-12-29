@@ -276,8 +276,9 @@ upgrade that changes it, songs are analyzed again, those in a queue first.
 
 Songs, speech and jingles are brought to one loudness, −16 LUFS unless a station
 sets another target. Every file is measured once with `ffmpeg`, in the
-background; after an upgrade the whole library is measured. DJs are not
-adjusted.
+background; after an upgrade the whole library is measured. DJs cannot be
+measured beforehand, so they are not adjusted, unless [master_me](#master_me)
+does it.
 
 ## Jingles
 
@@ -371,6 +372,30 @@ emergency audio, so a playlist with nothing but expired songs is silent. Songs
 and jingles you add to the queue yourself always play; the jingle deck and "the
 next one of the set" offer only what is valid today.
 
+## master_me
+
+[master_me](https://github.com/trummerschlunk/master_me) by Klaus Scheuermann
+masters the sound while the station plays: it evens out the loudness, compresses
+and limits. It is a part of Surcast, needs no installation and adds no delay.
+Turn it on in the *Settings* tab of a station, choose a preset for music, speech,
+EBU R128, podcasts or YouTube, and change the settings of each module if you
+like. Changes are heard at once and show in the levels on the same card.
+
+With *Even loudness* on, both work together:
+
+- Both use its target loudness.
+- By default master_me takes care only of what cannot be measured: DJs, and songs
+  and speech that are not measured yet. Everything else keeps its own dynamics.
+- It can also master the whole program instead, on top of the even loudness.
+
+Recordings of DJs contain what they sent, without mastering; recordings of the
+whole program contain what listeners heard. A station with master_me needs about
+a tenth of a processor core. If the server is too slow for it, listeners hear the
+original sound and the card says so.
+
+A station uses either master_me or Stereo Tool; turning one on turns the other
+off.
+
 ## Stereo Tool
 
 [Stereo Tool](https://www.thimeo.com/stereo-tool/) processes the sound of a
@@ -452,7 +477,7 @@ made afterwards.
 A report lists what could not be taken over. Among others these are podcasts, HLS
 streams, remote relays, requests of listeners, playlists on other servers, SFTP
 users, API keys, passkeys, custom Liquidsoap or Icecast configuration, and files on
-S3, Dropbox or SFTP.
+S3, Dropbox or SFTP. Sound processing is taken over from stations with master_me.
 
 The archive, and what Surcast keeps next to it to read it only once, contain
 password hashes and keys. Delete the archive in the panel when you are done, which
