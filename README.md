@@ -331,6 +331,10 @@ you stop or pause the station. A song that fails twice in a row is passed
 over. If none of the next files can be read either, for example because a network
 drive is gone, the queue waits as it is until they are back.
 
+Playback that hangs is given up after 30 seconds and started again in the same
+way. A file that does not answer at all, as on a network drive that stalls, is
+left out for as long as that lasts. Other stations go on meanwhile.
+
 **Emergency audio**, in the *Settings* tab, fills the silence meanwhile, and also
 when the queue is empty: after a few seconds listeners hear songs of a playlist
 you choose, until the queue plays again. Songs whose dates do not include today
