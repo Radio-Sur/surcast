@@ -375,18 +375,22 @@ next one of the set" offer only what is valid today.
 ## master_me
 
 [master_me](https://github.com/trummerschlunk/master_me) by Klaus Scheuermann
-masters the sound while the station plays: it evens out the loudness, compresses
-and limits. It is a part of Surcast, needs no installation and adds no delay.
-Turn it on in the *Settings* tab of a station, choose a preset for music, speech,
-EBU R128, podcasts or YouTube, and change the settings of each module if you
-like. Changes are heard at once and show in the levels on the same card.
+masters the whole program while the station plays: songs, DJs, jingles and speech
+together. It evens out the loudness, compresses and limits. It is a part of
+Surcast, needs no installation and adds no delay. Turn it on in the *Settings*
+tab of a station and choose a preset for music, speech, EBU R128, podcasts or
+YouTube.
 
-With *Even loudness* on, both work together:
+*Expert* mode shows every step that the sound passes, from the noise gate to the
+peak protection, with all of its settings and what it does at the moment: how
+much each compressor and the limiter turn down, also by frequency. Move a slider
+or type an exact value; changes are heard as soon as you save them. The browser
+remembers the mode. Going back to *Easy* mode keeps the changes.
 
-- Both use its target loudness.
-- By default master_me takes care only of what cannot be measured: DJs, and songs
-  and speech that are not measured yet. Everything else keeps its own dynamics.
-- It can also master the whole program instead, on top of the even loudness.
+With *Even loudness* on, both use its target loudness: songs, jingles and speech
+arrive at the right level, and master_me also takes care of what cannot be
+measured beforehand, DJs above all. It follows changes within seconds, so the
+first song after a DJ who was much quieter can be too loud for a moment.
 
 Recordings of DJs contain what they sent, without mastering; recordings of the
 whole program contain what listeners heard. A station with master_me needs about
