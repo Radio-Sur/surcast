@@ -349,11 +349,11 @@ async fn an_older_backup_is_brought_up_to_date() {
         let site = Site::new(&db.db_name);
         db.pool.close().await;
         let mut conn = site.connect().await;
-        // The database as version 3 left it: stations still had one address.
+        // The database as v0.0.6 left it: stations still had one address.
         const EMPTY: &str = "DROP SCHEMA public CASCADE; CREATE SCHEMA public";
         conn.execute(EMPTY).await.unwrap();
         let old = Migrator {
-            migrations: db::MIGRATIONS.iter().filter(|migration| migration.version <= 3).cloned().collect(),
+            migrations: db::MIGRATIONS.iter().filter(|migration| migration.version == 1).cloned().collect(),
             ..Migrator::DEFAULT
         };
         old.run_direct(&mut conn).await.unwrap();
@@ -377,7 +377,7 @@ async fn an_older_backup_is_brought_up_to_date() {
         assert_eq!(site.restore(&created.file_name).await, None);
 
         let mut conn = site.connect().await;
-        // Migration 4 moved the address, migration 7 added the default.
+        // The migrations moved the address and added the default.
         let station: (String, String, bool, bool) = sqlx::query_as(
             "SELECT s.name, m.path, s.is_started, s.loudness_enabled FROM stations s JOIN station_mounts m ON m.station_id = s.id",
         )

@@ -410,8 +410,7 @@ async fn test_resolve_station_id_from_slug(db: PgPool) {
     assert!(matches!(err, surcast_backend::errors::AppError::NotFound { .. }));
 }
 
-/// Upgrades a database of version 0002, the last one with one mount per
-/// station.
+/// Upgrades a database of v0.0.6, where every station had one address.
 #[sqlx::test(migrations = false)]
 async fn stations_keep_their_address_when_mounts_are_introduced(db: PgPool) {
     use sqlx::migrate::Migrator;
@@ -419,7 +418,7 @@ async fn stations_keep_their_address_when_mounts_are_introduced(db: PgPool) {
     let old = Migrator {
         migrations: sqlx::migrate!("./migrations")
             .iter()
-            .filter(|migration| migration.version <= 2)
+            .filter(|migration| migration.version == 1)
             .cloned()
             .collect(),
         ..Migrator::DEFAULT

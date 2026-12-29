@@ -105,8 +105,7 @@ has it for as long as the account may create playlists.
 Each playlist can be opened step by step: view it, change its songs, edit its
 name and settings, delete it. To put a playlist on air, in a schedule for
 example, an account must be able to view it. One that a station uses already
-stays there when somebody who cannot view it changes the program. After the
-upgrade to this version every role keeps the access to playlists it gave.
+stays there when somebody who cannot view it changes the program.
 
 DJs have separate accounts, kept per station, which cannot sign in to the panel.
 They have a page of their own, see [Live shows](#live-shows).
