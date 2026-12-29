@@ -268,6 +268,45 @@ fn otpauth_uri(username: &str, secret: &str) -> String {
     format!("otpauth://totp/{ISSUER}:{account}?secret={secret}&issuer={ISSUER}&algorithm=SHA1&digits={DIGITS}&period={STEP_SECONDS}")
 }
 
+/// The secret in an `otpauth://` address of another program, as it is stored
+/// here. `None` when the app shows codes for it that are not accepted here.
+pub(crate) fn secret_from_uri(uri: &str) -> Option<String> {
+    let uri = reqwest::Url::parse(uri.trim()).ok()?;
+    if uri.scheme() != "otpauth" || !uri.host_str()?.eq_ignore_ascii_case("totp") {
+        return None;
+    }
+    let mut secret = None;
+    for (name, value) in uri.query_pairs() {
+        let value = value.trim();
+        let is_known = match &*name {
+            "secret" => {
+                secret = normalize_secret(value);
+                true
+            }
+            "algorithm" => value.eq_ignore_ascii_case("SHA1"),
+            "digits" => value.parse() == Ok(DIGITS),
+            "period" => value.parse() == Ok(STEP_SECONDS),
+            "epoch" => value.parse() == Ok(0_i64),
+            _ => true,
+        };
+        if !is_known {
+            return None;
+        }
+    }
+    secret
+}
+
+/// Base32 as [`Secret::parse`] reads it.
+fn normalize_secret(entered: &str) -> Option<String> {
+    let secret: String = entered
+        .chars()
+        .filter(|character| !character.is_whitespace() && *character != '=')
+        .map(|character| character.to_ascii_uppercase())
+        .collect();
+    let is_valid = !secret.is_empty() && BASE32_NOPAD.decode(secret.as_bytes()).is_ok();
+    is_valid.then_some(secret)
+}
+
 /// What someone typed, told apart by its length.
 #[derive(Debug, PartialEq, Eq)]
 enum EnteredCode {
@@ -389,6 +428,33 @@ mod tests {
         assert_eq!(after(1_000, 1_000), None);
         assert_eq!(after(1_000, 999), None);
         assert_eq!(after(1_000, 1_001), Some(1_001));
+    }
+
+    #[test]
+    fn secrets_of_other_programs_are_taken_when_the_codes_are_the_same() {
+        const SECRET: &str = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+        for query in [
+            "secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=AzuraCast",
+            "issuer=A%26B&algorithm=sha1&digits=6&period=30&epoch=0&secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+            "secret=jbsw%20y3dp+ehpk3pxp+jbswy3dpehpk3pxp%3D%3D%3D",
+        ] {
+            let uri = format!("otpauth://totp/AzuraCast:Redaktor%40Example.com?{query}");
+            assert_eq!(secret_from_uri(&uri).as_deref(), Some(SECRET), "{query}");
+        }
+        for uri in [
+            "",
+            SECRET,
+            "otpauth://totp/a",
+            "otpauth://totp/a?secret=",
+            "otpauth://totp/a?secret=not-base-32",
+            "otpauth://hotp/a?secret=JBSWY3DPEHPK3PXP&counter=1",
+            "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256",
+            "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&digits=8",
+            "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&period=60",
+            "https://totp/a?secret=JBSWY3DPEHPK3PXP",
+        ] {
+            assert_eq!(secret_from_uri(uri), None, "{uri}");
+        }
     }
 
     #[test]

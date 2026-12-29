@@ -17,7 +17,7 @@ use crate::blocks::models::MAX_NAME_CHARS;
 use crate::blocks::{find_station, sync_station};
 use crate::errors::AppError;
 use crate::songs::analysis::analyze_clip;
-use crate::songs::handlers::{is_audio_file, mime_from_ext};
+use crate::songs::handlers::is_audio_file;
 
 const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 
@@ -142,18 +142,7 @@ async fn store(
     let Some(clip) = analyze_clip(&file.path).await else {
         return Ok(None);
     };
-    let jingle = NewJingle {
-        id,
-        name: display_name(&file_name),
-        file_path: file.path.to_string_lossy().into_owned(),
-        file_size: bytes as i64,
-        mime_type: mime_from_ext(&file_name),
-        duration_ms: (clip.duration * 1000.0).round() as i32,
-        cue_in: clip.cue_in,
-        cue_out: clip.cue_out.unwrap_or(0.0),
-        loudness: clip.loudness,
-        true_peak_db: clip.true_peak_db,
-    };
+    let jingle = NewJingle::new(id, display_name(&file_name), &file.path, bytes, &clip);
     let jingle = repository::insert_jingle(&db, station_id, set_id, &jingle).await?;
     file.stored = true;
     Ok(Some(jingle))

@@ -95,7 +95,7 @@ async fn pending_after(conn: &mut PgConnection, last: Uuid) -> Result<Vec<Pendin
 
 /// Splits the song if it is pending. Without `music_dir` only its credit
 /// counts, and not the tags of its file.
-pub(super) async fn settle(db: &PgPool, music_dir: Option<&str>, song: Uuid) -> Result<(), AppError> {
+pub(crate) async fn settle(db: &PgPool, music_dir: Option<&str>, song: Uuid) -> Result<(), AppError> {
     let songs: Vec<Pending> = sqlx::query_as("SELECT id, artist, file_path FROM songs WHERE id = $1 AND artists_source = 'pending'")
         .bind(song)
         .fetch_all(db)

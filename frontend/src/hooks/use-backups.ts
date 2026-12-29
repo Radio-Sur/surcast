@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type BackupUpload, backupsService } from "@/lib/services/backups";
+import { backupsService } from "@/lib/services/backups";
+import type { FileUpload } from "@/lib/upload-file";
 import type { BackupContents, BackupSettings, BackupStatus } from "@/types/backups";
 
 const KEY = ["backups"];
@@ -59,7 +60,7 @@ export function useDeleteBackup() {
 export function useUploadBackup() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (upload: BackupUpload) => backupsService.upload(upload),
+    mutationFn: (upload: FileUpload) => backupsService.upload(upload),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   });
 }

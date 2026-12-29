@@ -5,6 +5,8 @@ import enApiKeys from "./en/api-keys.json";
 import enArtists from "./en/artists.json";
 import enAuth from "./en/auth.json";
 import enAutoDj from "./en/auto-dj.json";
+import enAzuracast from "./en/azuracast.json";
+import enAzuracastSelection from "./en/azuracast-selection.json";
 import enBackups from "./en/backups.json";
 import enCalendar from "./en/calendar.json";
 import enCampaigns from "./en/campaigns.json";
@@ -41,6 +43,8 @@ import plApiKeys from "./pl/api-keys.json";
 import plArtists from "./pl/artists.json";
 import plAuth from "./pl/auth.json";
 import plAutoDj from "./pl/auto-dj.json";
+import plAzuracast from "./pl/azuracast.json";
+import plAzuracastSelection from "./pl/azuracast-selection.json";
 import plBackups from "./pl/backups.json";
 import plCalendar from "./pl/calendar.json";
 import plCampaigns from "./pl/campaigns.json";
@@ -100,6 +104,8 @@ const resources = {
     tts: enTts,
     "tts-rules": enTtsRules,
     "auto-dj": enAutoDj,
+    azuracast: enAzuracast,
+    "azuracast-selection": enAzuracastSelection,
     backups: enBackups,
     calendar: enCalendar,
     campaigns: enCampaigns,
@@ -138,6 +144,8 @@ const resources = {
     tts: plTts,
     "tts-rules": plTtsRules,
     "auto-dj": plAutoDj,
+    azuracast: plAzuracast,
+    "azuracast-selection": plAzuracastSelection,
     backups: plBackups,
     calendar: plCalendar,
     campaigns: plCampaigns,

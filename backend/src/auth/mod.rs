@@ -1,6 +1,7 @@
 pub mod handlers;
 pub mod middleware;
 pub mod models;
+pub(crate) mod passwords;
 pub mod permissions;
 pub mod repository;
 pub mod roles;

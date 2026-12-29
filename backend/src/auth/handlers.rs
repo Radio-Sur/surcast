@@ -5,7 +5,6 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
-use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Utc;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -13,16 +12,13 @@ use uuid::Uuid;
 use crate::api::AppState;
 use crate::auth::middleware::{current_account, decode_token, AuthUser, CurrentSession};
 use crate::auth::models::*;
+use crate::auth::passwords;
 use crate::auth::permissions::Access;
 use crate::auth::repository::{self, user_not_found, NewUser, UserChanges};
 use crate::auth::sessions::{self, Client, Tokens};
 use crate::auth::throttle::{LoginThrottle, ThrottleKey};
 use crate::config::Config;
 use crate::errors::{AppError, DbResult};
-
-/// Checked when the username is unknown, so that the answer takes as long as
-/// for a wrong password. The hash of a random, discarded password.
-const UNKNOWN_USER_HASH: &str = "$2y$12$fPPzIGnRTlNxYumI.WiSkeq4b8h5Q.uxXb1GxGeMyxfB6//YV/CvS";
 
 /// How long the second step of a login may take.
 const CHALLENGE_SECONDS: usize = 5 * 60;
@@ -43,7 +39,7 @@ pub async fn setup_init(
     if repository::count_users(&db).await? > 0 {
         return Err(AppError::bad_request("Setup already completed".into()).with_code("SETUP_ALREADY_COMPLETE"));
     }
-    let password_hash = hash_password(req.password).await?;
+    let password_hash = passwords::hash(req.password).await?;
     let user_id = Uuid::new_v4();
     let mut tx = db.begin().await.db_error("begin initial setup")?;
     sqlx::query("LOCK TABLE users IN EXCLUSIVE MODE")
@@ -83,14 +79,26 @@ pub async fn login(
 ) -> Result<Json<LoginResponse>, AppError> {
     let attempt = ThrottleKey::new(&req.username, client.address);
     throttle.attempt(attempt)?;
+    passwords::hold_refusal(check_login(&db, &config, &throttle, attempt, &client, req))
+        .await
+        .map(Json)
+}
 
-    let user = repository::find_user_by_username(&db, &req.username).await?;
+async fn check_login(
+    db: &PgPool,
+    config: &Config,
+    throttle: &LoginThrottle,
+    attempt: ThrottleKey,
+    client: &Client,
+    req: LoginRequest,
+) -> Result<LoginResponse, AppError> {
+    let user = repository::find_user_by_username(db, &req.username).await?;
     let password_hash = user
         .as_ref()
-        .map_or_else(|| UNKNOWN_USER_HASH.to_owned(), |user| user.password_hash.clone());
-    let valid = verify_password(req.password, password_hash).await?;
+        .map_or_else(|| passwords::NOBODY.to_owned(), |user| user.password_hash.clone());
+    let valid = passwords::verify(req.password.clone(), password_hash).await?;
     let user = user.filter(|_| valid).ok_or_else(invalid_credentials)?;
-    let needs_code = repository::has_two_factor(&db, user.id).await?;
+    let needs_code = repository::has_two_factor(db, user.id).await?;
     if needs_code {
         // Forgetting the failures here would give someone who knows the
         // password as many codes to try as they like.
@@ -102,18 +110,21 @@ pub async fn login(
     if !user.is_active {
         return Err(AppError::forbidden("This account is disabled".into()).with_code("ACCOUNT_DISABLED"));
     }
-    require_demo_ready(&db, &user).await?;
+    require_demo_ready(db, &user).await?;
+    if let Some(password_hash) = passwords::renew(&req.password, &user.password_hash).await? {
+        repository::replace_password_hash(db, &user, &password_hash).await?;
+    }
     if needs_code {
-        return Ok(Json(LoginResponse::Challenge {
+        return Ok(LoginResponse::Challenge {
             two_factor_required: true,
-            challenge: challenge(&user, &config)?,
-        }));
+            challenge: challenge(&user, config)?,
+        });
     }
     let mut tx = db.begin().await.db_error("begin login")?;
     let user = repository::record_login(&mut *tx, &user).await?.ok_or_else(invalid_credentials)?;
-    let tokens = sessions::start(&mut tx, &config, &user, &client).await?;
+    let tokens = sessions::start(&mut tx, config, &user, client).await?;
     tx.commit().await.db_error("commit login")?;
-    Ok(Json(LoginResponse::SignedIn(Box::new(signed_in(&db, &user, tokens).await?))))
+    Ok(LoginResponse::SignedIn(Box::new(signed_in(db, &user, tokens).await?)))
 }
 
 pub async fn refresh(
@@ -163,7 +174,7 @@ pub async fn change_password(
 
     confirm_password(&throttle, &user, req.current_password, client.address).await?;
 
-    let password_hash = hash_password(req.new_password).await?;
+    let password_hash = passwords::hash(req.new_password).await?;
     let mut tx = db.begin().await.db_error("begin password change")?;
     let user = repository::change_password(&mut tx, &user, &password_hash)
         .await?
@@ -183,7 +194,7 @@ pub(super) async fn confirm_password(
     // Otherwise a stolen session could guess the password without a limit.
     let attempt = ThrottleKey::new(&user.username, address);
     throttle.attempt(attempt)?;
-    if !verify_password(password, user.password_hash.clone()).await? {
+    if !passwords::verify(password, user.password_hash.clone()).await? {
         return Err(AppError::bad_request("The current password is wrong".into()).with_code("PASSWORD_WRONG"));
     }
     throttle.succeeded(attempt);
@@ -213,7 +224,7 @@ pub async fn create_user(
     validate_credentials(username, &req.password)?;
     let role = parse_role(&req.role)?;
     let display_name = valid_display_name(&req.display_name)?;
-    let password_hash = hash_password(req.password).await?;
+    let password_hash = passwords::hash(req.password).await?;
     let id = Uuid::new_v4();
     repository::create_user(
         &db,
@@ -241,7 +252,7 @@ pub async fn update_user(
     let password_hash = match req.password {
         Some(password) => {
             validate_password(&password)?;
-            Some(hash_password(password).await?)
+            Some(passwords::hash(password).await?)
         }
         None => None,
     };
@@ -340,31 +351,4 @@ fn validate_password(password: &str) -> Result<(), AppError> {
         return Err(AppError::bad_request("Password must contain 8–72 bytes".into()).with_code("PASSWORD_INVALID"));
     }
     Ok(())
-}
-
-async fn hash_password(password: String) -> Result<String, AppError> {
-    tokio::task::spawn_blocking(move || hash(password, DEFAULT_COST))
-        .await
-        .map_err(|_| AppError::internal("Password hashing task failed".into()))?
-        .db_error("failed to hash password")
-}
-
-async fn verify_password(password: String, password_hash: String) -> Result<bool, AppError> {
-    tokio::task::spawn_blocking(move || verify(password, &password_hash))
-        .await
-        .map_err(|_| AppError::internal("Password verification task failed".into()))?
-        .db_error("failed to verify password")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Another cost would tell unknown usernames apart by the response time.
-    #[test]
-    fn the_hash_for_unknown_users_costs_as_much_as_a_real_one() {
-        let parts: bcrypt::HashParts = UNKNOWN_USER_HASH.parse().unwrap();
-        assert_eq!(parts.get_cost(), DEFAULT_COST);
-        assert!(!verify("password123", UNKNOWN_USER_HASH).unwrap());
-    }
 }

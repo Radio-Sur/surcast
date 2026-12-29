@@ -430,6 +430,7 @@ pub(crate) fn router_for_state(state: AppState) -> Router {
         .route("/api/admin/tts/python/packages/{name}", delete(tts::handlers::uninstall_package))
         .merge(auth::sessions::routes())
         .merge(auth::two_factor::routes())
+        .merge(crate::azuracast::routes())
         .merge(crate::backups::routes())
         .merge(crate::campaigns::routes())
         .merge(crate::emergency::routes())

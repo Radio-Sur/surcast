@@ -27,15 +27,16 @@ pub struct BackupSettings {
 }
 
 impl BackupSettings {
+    pub const MAX_KEPT: i32 = 1000;
+
     pub fn validate(&mut self) -> Result<(), AppError> {
-        const MAX_KEPT: i32 = 1000;
         self.days.sort_unstable();
         self.days.dedup();
-        if self.days.iter().all(|day| (0..=6).contains(day)) && (0..=MAX_KEPT).contains(&self.keep_count) {
+        if self.days.iter().all(|day| (0..=6).contains(day)) && (0..=Self::MAX_KEPT).contains(&self.keep_count) {
             Ok(())
         } else {
             Err(
-                AppError::bad_request(format!("Days must be 0-6 and the number of backups 0-{MAX_KEPT}"))
+                AppError::bad_request(format!("Days must be 0-6 and the number of backups 0-{}", Self::MAX_KEPT))
                     .with_code("BACKUP_SCHEDULE_INVALID"),
             )
         }

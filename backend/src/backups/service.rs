@@ -21,9 +21,9 @@ use crate::config::Config;
 use crate::errors::AppError;
 use crate::events::{EventBus, EventData};
 
-/// The right to make or restore a backup. Also excludes other processes: the
-/// command line works next to a running server.
-pub(super) struct Lock {
+/// The right to make or restore a backup, or to import one of AzuraCast. Also
+/// excludes other processes: the command line works next to a running server.
+pub(crate) struct Lock {
     /// Closing it gives the lock back.
     _file: File,
 }

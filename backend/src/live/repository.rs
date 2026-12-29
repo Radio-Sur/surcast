@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::models::{Broadcast, LiveSettings, Recording, SaveLiveSettings, ScheduleEntry, ShowKind, Streamer};
@@ -27,7 +27,7 @@ pub async fn load_settings(db: &PgPool, station_id: Uuid) -> Result<LiveSettings
 }
 
 /// `dj_jingles` keeps its value when it is not given.
-pub async fn save_settings(db: &PgPool, station_id: Uuid, request: &SaveLiveSettings) -> Result<(), AppError> {
+pub async fn save_settings(db: impl PgExecutor<'_>, station_id: Uuid, request: &SaveLiveSettings) -> Result<(), AppError> {
     let settings = &request.settings;
     sqlx::query(&format!(
         "INSERT INTO station_live_settings (station_id, {SETTINGS_COLUMNS}) \
@@ -160,6 +160,14 @@ fn username_taken(error: sqlx::Error) -> AppError {
 /// `changes` must contain a username and a password.
 pub async fn insert_streamer(db: &PgPool, station_id: Uuid, changes: &StreamerChanges<'_>) -> Result<Uuid, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin saving a DJ account")?;
+    let id = insert_streamer_in(&mut tx, station_id, changes).await?;
+    tx.commit().await.db_error("failed to save a DJ account")?;
+    Ok(id)
+}
+
+/// [`insert_streamer`] for a transaction of the caller. A username that is
+/// taken makes the transaction unusable.
+pub(crate) async fn insert_streamer_in(conn: &mut PgConnection, station_id: Uuid, changes: &StreamerChanges<'_>) -> Result<Uuid, AppError> {
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO station_streamers \
              (station_id, username, password_hash, display_name, comments, is_active, enforce_schedule, record_clean, tracklist) \
@@ -175,11 +183,10 @@ pub async fn insert_streamer(db: &PgPool, station_id: Uuid, changes: &StreamerCh
     .bind(changes.enforce_schedule)
     .bind(changes.record_clean)
     .bind(changes.tracklist)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await
     .map_err(username_taken)?;
-    insert_schedule(&mut tx, id, changes.schedule.unwrap_or_default()).await?;
-    tx.commit().await.db_error("failed to save a DJ account")?;
+    insert_schedule(conn, id, changes.schedule.unwrap_or_default()).await?;
     Ok(id)
 }
 
@@ -279,6 +286,19 @@ pub(super) async fn find_login(db: &PgPool, station: &str, username: &str) -> Re
     .fetch_optional(db)
     .await
     .db_error("failed to look up a DJ login")
+}
+
+/// Stores the same password in another way, unless it was changed since
+/// `login` was loaded; `false` then. Sessions go on.
+pub(super) async fn replace_password_hash(db: &PgPool, login: &Login, password_hash: &str) -> Result<bool, AppError> {
+    let result = sqlx::query("UPDATE station_streamers SET password_hash = $3 WHERE id = $1 AND password_hash = $2")
+        .bind(login.streamer_id)
+        .bind(&login.password_hash)
+        .bind(password_hash)
+        .execute(db)
+        .await
+        .db_error("failed to replace the password hash of a DJ")?;
+    Ok(result.rows_affected() > 0)
 }
 
 /// A DJ account with everything that decides whether and how it goes on air.

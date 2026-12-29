@@ -11,6 +11,8 @@
   "add": "Dodaj",
   "adding": "Dodawanie...",
   "uploading": "Przesyłanie...",
+  "uploading_file": "Przesyłanie {{name}} – {{percent}}%",
+  "checking_file": "Sprawdzanie {{name}}…",
   "clear": "Wyczyść",
   "refresh": "Odśwież",
   "testing": "Testowanie...",

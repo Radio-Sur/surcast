@@ -177,7 +177,7 @@ impl Manifest {
 }
 
 /// Deletes the file unless it was finished.
-pub(super) struct PartialFile {
+pub(crate) struct PartialFile {
     path: PathBuf,
     published: bool,
 }

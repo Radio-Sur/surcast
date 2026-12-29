@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -9,6 +9,8 @@ use crate::blocks::plan;
 use crate::blocks::repository as rules;
 use crate::errors::{AppError, DbResult};
 use crate::scheduling::validity;
+use crate::songs::analysis::ClipAnalysis;
+use crate::songs::handlers::mime_from_ext;
 
 pub(super) fn set_not_found() -> AppError {
     AppError::not_found("Jingle set not found".into())
@@ -61,7 +63,7 @@ pub async fn find_set(db: &PgPool, station_id: Uuid, set_id: Uuid) -> Result<Jin
     fetch_sets(db, station_id, Some(set_id)).await?.pop().ok_or_else(set_not_found)
 }
 
-pub async fn insert_set(db: &PgPool, station_id: Uuid, request: &SaveSetRequest) -> Result<Uuid, AppError> {
+pub async fn insert_set(db: impl sqlx::PgExecutor<'_>, station_id: Uuid, request: &SaveSetRequest) -> Result<Uuid, AppError> {
     sqlx::query_scalar(
         "INSERT INTO station_jingle_sets (station_id, name, playback_order, show_title, keep_in_recordings)
          VALUES ($1, $2, $3, $4, $5) RETURNING id",
@@ -185,17 +187,47 @@ pub struct NewJingle {
     pub true_peak_db: Option<f32>,
 }
 
+impl NewJingle {
+    pub(crate) fn new(id: Uuid, name: String, path: &Path, bytes: u64, clip: &ClipAnalysis) -> Self {
+        let file_path = path.to_string_lossy().into_owned();
+        Self {
+            id,
+            name,
+            mime_type: mime_from_ext(&file_path),
+            file_path,
+            file_size: bytes as i64,
+            duration_ms: (clip.duration * 1000.0).round() as i32,
+            cue_in: clip.cue_in,
+            cue_out: clip.cue_out.unwrap_or(0.0),
+            loudness: clip.loudness,
+            true_peak_db: clip.true_peak_db,
+        }
+    }
+}
+
 /// Appends a jingle to a set, or a spot to the set of a campaign.
 pub async fn insert_jingle(db: &PgPool, station_id: Uuid, set_id: Uuid, jingle: &NewJingle) -> Result<Jingle, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin saving a jingle")?;
+    let stored = insert_jingle_in(&mut tx, station_id, set_id, jingle).await?;
+    tx.commit().await.db_error("failed to commit a jingle")?;
+    Ok(stored)
+}
+
+/// [`insert_jingle`] for a transaction of the caller.
+pub(crate) async fn insert_jingle_in(
+    conn: &mut PgConnection,
+    station_id: Uuid,
+    set_id: Uuid,
+    jingle: &NewJingle,
+) -> Result<Jingle, AppError> {
     sqlx::query("SELECT 1 FROM station_jingle_sets WHERE id = $1 AND station_id = $2 FOR UPDATE")
         .bind(set_id)
         .bind(station_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .db_error("failed to lock a jingle set")?
         .ok_or_else(set_not_found)?;
-    let stored = sqlx::query_as(
+    sqlx::query_as(
         "INSERT INTO station_jingles (id, set_id, name, position, file_path, file_size, mime_type, duration_ms, cue_in, cue_out,
                                       loudness, true_peak_db)
          SELECT $1, $2, $3, COALESCE(MAX(position) + 1, 0), $4, $5, $6, $7, $8, $9, $10, $11 FROM station_jingles WHERE set_id = $2
@@ -212,11 +244,9 @@ pub async fn insert_jingle(db: &PgPool, station_id: Uuid, set_id: Uuid, jingle: 
     .bind(jingle.cue_out)
     .bind(jingle.loudness)
     .bind(jingle.true_peak_db)
-    .fetch_one(&mut *tx)
+    .fetch_one(conn)
     .await
-    .db_error("failed to save a jingle")?;
-    tx.commit().await.db_error("failed to commit a jingle")?;
-    Ok(stored)
+    .db_error("failed to save a jingle")
 }
 
 pub async fn update_jingle(

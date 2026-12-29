@@ -6,7 +6,7 @@ pub(crate) mod deck;
 mod handlers;
 pub mod models;
 pub(crate) mod pool;
-mod repository;
+pub(crate) mod repository;
 mod upload;
 
 use axum::extract::DefaultBodyLimit;
@@ -23,7 +23,7 @@ use crate::blocks::queue::insert_manual;
 use crate::errors::AppError;
 
 pub(crate) use handlers::send_audio;
-pub(crate) use repository::remove_from_queue;
+pub(crate) use repository::{remove_from_queue, NewJingle};
 pub(crate) use upload::{delete_station_jingles, finish_deletion, store_files};
 
 pub fn routes() -> Router<AppState> {

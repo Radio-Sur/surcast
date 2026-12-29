@@ -33,6 +33,12 @@ describe("Sidebar", () => {
     render(<Sidebar />, { route: "/" });
     expect(await screen.findByText("Icecast")).toBeInTheDocument();
   });
+
+  it("keeps Backups marked on the import from AzuraCast", async () => {
+    render(<Sidebar />, { route: "/admin/azuracast" });
+    expect(await screen.findByRole("button", { name: "Backups" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("button", { current: "page" })).toHaveLength(1);
+  });
 });
 
 import { HttpResponse, http } from "msw";

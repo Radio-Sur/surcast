@@ -24,7 +24,7 @@ use crate::stations::repository::verify_station_exists;
 
 const MAX_NAME_CHARS: usize = 255;
 /// A fill queues all of them at once.
-const MAX_SONGS_AHEAD: i32 = 500;
+pub(crate) const MAX_SONGS_AHEAD: i32 = 500;
 const MAX_SONG_GAP: i32 = 1000;
 
 pub fn routes() -> Router<AppState> {

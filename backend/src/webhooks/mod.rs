@@ -18,6 +18,8 @@ use sqlx::PgPool;
 
 use crate::api::AppState;
 use crate::events::EventBus;
+pub(crate) use models::{ConfigChanges, Kind, SaveWebhookRequest};
+pub(crate) use repository::insert;
 
 /// Webhooks of a station and of the whole server differ only in their address.
 pub fn routes() -> Router<AppState> {

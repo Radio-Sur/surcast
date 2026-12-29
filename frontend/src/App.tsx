@@ -4,6 +4,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { AppLayout } from "@/components/layout/app-layout";
 import { RequireAccess } from "@/components/layout/require-access";
 import { AccountPage } from "@/pages/account";
+import { AdminAzuracastPage } from "@/pages/admin/azuracast";
 import { AdminBackupsPage } from "@/pages/admin/backups";
 import { AdminHttpsPage } from "@/pages/admin/https";
 import { AdminIcecastPage } from "@/pages/admin/icecast";
@@ -72,6 +73,7 @@ function Panel() {
                     <Route path="/admin/logs" element={<AdminLogsPage />} />
                     <Route path="/admin/stereo-tool" element={<AdminStereoToolPage />} />
                     <Route path="/admin/backups" element={<AdminBackupsPage />} />
+                    <Route path="/admin/azuracast" element={<AdminAzuracastPage />} />
                     <Route path="/admin/webhooks" element={<AdminWebhooksPage />} />
                     <Route path="/admin/https" element={<AdminHttpsPage />} />
                   </Route>

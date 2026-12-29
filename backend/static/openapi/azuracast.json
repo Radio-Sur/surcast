@@ -1,0 +1,1018 @@
+{
+  "paths": {
+    "/admin/azuracast": {
+      "get": {
+        "summary": "Backups of AzuraCast, the running import and the last one",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Also finds archives that were put into `directory` by hand, and begins to read them in the background.",
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzuracastStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        },
+        "operationId": "getAdminAzuracast",
+        "x-internal": true
+      }
+    },
+    "/admin/azuracast/upload": {
+      "post": {
+        "summary": "Upload a backup of AzuraCast",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Whether it is a usable backup is known once it was read, see `state`.",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(zip|gz|tgz|tzst|tar\\.zst)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored; its contents are being read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzuracastArchive"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`AZURACAST_NAME_INVALID`"
+          },
+          "403": {
+            "description": "Administrators only"
+          },
+          "409": {
+            "description": "`AZURACAST_NAME_TAKEN` or `AZURACAST_NO_SPACE`"
+          }
+        },
+        "operationId": "postAdminAzuracastUpload",
+        "x-internal": true
+      }
+    },
+    "/admin/azuracast/cancel": {
+      "post": {
+        "summary": "Cancel the import",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Songs that were added already stay in the library, everything else is undone. In the phase `statistics` the stations are there already and stay, too; only the rest of the statistics is left out.",
+        "responses": {
+          "204": {
+            "description": "It stops soon; also when none is running"
+          },
+          "403": {
+            "description": "Administrators only"
+          }
+        },
+        "operationId": "postAdminAzuracastCancel",
+        "x-internal": true
+      }
+    },
+    "/admin/azuracast/{file_name}": {
+      "delete": {
+        "summary": "Delete a backup of AzuraCast",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Also deletes everything that was read from it. What was imported stays.",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "`AZURACAST_NAME_INVALID`"
+          },
+          "403": {
+            "description": "Administrators only"
+          },
+          "404": {
+            "description": "`AZURACAST_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`AZURACAST_RUNNING`: it is being imported"
+          }
+        },
+        "operationId": "deleteAdminAzuracastItem",
+        "x-internal": true
+      }
+    },
+    "/admin/azuracast/{file_name}/contents": {
+      "get": {
+        "summary": "What a backup of AzuraCast contains",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzuracastInventory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`AZURACAST_NAME_INVALID`, `AZURACAST_INVALID` or `AZURACAST_TOO_OLD`"
+          },
+          "403": {
+            "description": "Administrators only"
+          },
+          "404": {
+            "description": "`AZURACAST_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`AZURACAST_NOT_READY`: it is still being read"
+          }
+        },
+        "operationId": "getAdminAzuracastContents",
+        "x-internal": true
+      }
+    },
+    "/admin/azuracast/{file_name}/import": {
+      "post": {
+        "summary": "Import a backup of AzuraCast",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "description": "Creates new, stopped stations. Nothing that exists is changed, apart from the settings of the server if they are chosen. Meanwhile no backup can be made or restored.",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AzuracastSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Started; follow `running` and `last_import`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "`last_import.id` once it is over"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`AZURACAST_SELECTION_INVALID`, `AZURACAST_NAME_INVALID`, `AZURACAST_INVALID` or `AZURACAST_TOO_OLD`"
+          },
+          "403": {
+            "description": "Administrators only"
+          },
+          "404": {
+            "description": "`AZURACAST_NOT_FOUND`"
+          },
+          "409": {
+            "description": "`AZURACAST_RUNNING`, `AZURACAST_NOT_READY`, or `BACKUP_RUNNING` while a backup is made or restored"
+          }
+        },
+        "operationId": "postAdminAzuracastImport",
+        "x-internal": true
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AzuracastStatus": {
+        "type": "object",
+        "required": [
+          "directory",
+          "free_bytes",
+          "archives",
+          "running",
+          "last_import"
+        ],
+        "properties": {
+          "directory": {
+            "type": "string",
+            "description": "Archives may also be put here by hand"
+          },
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Space left there"
+          },
+          "archives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AzuracastArchive"
+            },
+            "description": "Newest first"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AzuracastProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_import": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AzuracastReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AzuracastArchive": {
+        "type": "object",
+        "required": [
+          "file_name",
+          "bytes",
+          "modified_at",
+          "state",
+          "error",
+          "error_code"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "modified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "reading",
+              "ready",
+              "unusable"
+            ],
+            "description": "`reading`: its contents are being read, or wait for their turn; `ready`: it can be imported; `unusable`: see `error_code`"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "AZURACAST_INVALID"
+          }
+        },
+        "description": "A backup of AzuraCast"
+      },
+      "AzuracastProgress": {
+        "type": "object",
+        "required": [
+          "id",
+          "file_name",
+          "started_at",
+          "phase",
+          "done",
+          "total",
+          "current",
+          "cancelling"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "reading",
+              "files",
+              "saving",
+              "statistics"
+            ],
+            "description": "`reading` the database of AzuraCast, unpacking `files`, `saving` everything but the statistics at once, then the `statistics`"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Bytes while files are unpacked, otherwise rows"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "0 while it is not known"
+          },
+          "current": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file that is being unpacked"
+          },
+          "cancelling": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AzuracastInventory": {
+        "type": "object",
+        "required": [
+          "accounts",
+          "roles",
+          "stations"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "roles": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AzuracastStationInventory"
+            }
+          }
+        },
+        "description": "What an archive contains, as far as Surcast can take it over"
+      },
+      "AzuracastStationInventory": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "short_name",
+          "timezone",
+          "mounts",
+          "media",
+          "playlists",
+          "streamers",
+          "recordings",
+          "recordings_bytes",
+          "webhooks",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of the station in AzuraCast"
+          },
+          "name": {
+            "type": "string"
+          },
+          "short_name": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Europe/Warsaw"
+          },
+          "mounts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "media": {
+            "type": "object",
+            "required": [
+              "songs",
+              "files",
+              "bytes",
+              "folders"
+            ],
+            "properties": {
+              "songs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "files": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Songs whose file is in the archive. Backups can be made without media"
+              },
+              "bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Of the files in the archive"
+              },
+              "folders": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "songs",
+                    "bytes"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Empty for songs in no folder"
+                    },
+                    "songs": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "description": "Subfolders count for the first folder of their path"
+              }
+            }
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "enabled",
+                "scheduled",
+                "items"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The number of the playlist in AzuraCast"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "songs",
+                    "jingles",
+                    "group",
+                    "remote",
+                    "requests"
+                  ],
+                  "description": "`jingles` becomes a set of jingles, `group` a clock; `remote` and `requests` cannot be imported"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "scheduled": {
+                  "type": "boolean",
+                  "description": "Whether it has times of its own"
+                },
+                "items": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "description": "Songs, or the playlists of a group"
+                }
+              }
+            }
+          },
+          "streamers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "recordings": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Recordings of shows whose file is in the archive"
+          },
+          "recordings_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "webhooks": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "history": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Entries of the play history"
+          }
+        }
+      },
+      "AzuracastSelection": {
+        "type": "object",
+        "required": [
+          "accounts",
+          "settings",
+          "stations"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "boolean",
+            "description": "Accounts and roles"
+          },
+          "settings": {
+            "type": "boolean",
+            "description": "Public address, retention of the play history and the schedule of backups. They replace those of Surcast, but the retention never gets shorter and never fewer backups are kept"
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AzuracastStationSelection"
+            },
+            "description": "Each at most once"
+          }
+        },
+        "description": "At least one of them has to be chosen",
+        "additionalProperties": false
+      },
+      "AzuracastStationSelection": {
+        "type": "object",
+        "required": [
+          "id",
+          "media",
+          "playlists",
+          "settings",
+          "streamers",
+          "recordings",
+          "webhooks",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of the station in AzuraCast"
+          },
+          "media": {
+            "description": "Which files to import. Without them, songs that are in the library already are found by their path",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "all",
+                      "playlists"
+                    ],
+                    "description": "`playlists`: songs in the chosen playlists only"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "folders"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "folders"
+                    ]
+                  },
+                  "folders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Paths of `media.folders`"
+                  }
+                }
+              }
+            ]
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The number of the playlist in AzuraCast"
+            },
+            "description": "With their songs, schedules and rules. Files of jingles come along whatever `media` says"
+          },
+          "settings": {
+            "type": "boolean",
+            "description": "AutoDJ, transitions and live shows"
+          },
+          "streamers": {
+            "type": "boolean",
+            "description": "DJs with their passwords and schedules"
+          },
+          "recordings": {
+            "type": "boolean",
+            "description": "Past shows with their recordings"
+          },
+          "webhooks": {
+            "type": "boolean"
+          },
+          "history": {
+            "type": "boolean",
+            "description": "Play history and listener statistics"
+          }
+        },
+        "description": "Becomes a new, stopped station with its name, description and mounts",
+        "additionalProperties": false
+      },
+      "AzuracastReport": {
+        "type": "object",
+        "required": [
+          "id",
+          "file_name",
+          "state",
+          "error",
+          "error_code",
+          "started_at",
+          "finished_at",
+          "counts",
+          "stations",
+          "notices"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "AZURACAST_NO_SPACE"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "object",
+            "required": [
+              "songs",
+              "known_songs",
+              "playlists",
+              "jingles",
+              "program",
+              "mounts",
+              "streamers",
+              "recordings",
+              "webhooks",
+              "accounts",
+              "roles",
+              "history",
+              "listeners"
+            ],
+            "properties": {
+              "songs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "known_songs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Songs that were in the library already and are used from there"
+              },
+              "playlists": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "jingles": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "program": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Schedules, events, rotations, clocks and rules"
+              },
+              "mounts": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "streamers": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "recordings": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "webhooks": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "accounts": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "roles": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "history": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "listeners": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            },
+            "description": "How many of each were created"
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The new stations"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AzuracastNotice"
+            }
+          }
+        },
+        "description": "The outcome of an import. Songs that were added stay in the library even when it failed or was cancelled. It is `completed` as soon as the stations are saved; when the statistics after that were cancelled or failed, there is the notice `statistics_incomplete`"
+      },
+      "AzuracastNotice": {
+        "type": "object",
+        "required": [
+          "code",
+          "station",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "media_missing",
+              "media_remote_storage",
+              "media_unusable",
+              "manual_cue_points",
+              "covers_failed",
+              "jingles_unplayable",
+              "recordings_missing",
+              "recordings_expired",
+              "playlist_remote",
+              "playlist_requests",
+              "playlist_advanced",
+              "playlist_disabled",
+              "playlist_interrupts",
+              "playlist_merged",
+              "group_order",
+              "group_nested",
+              "group_unused",
+              "group_member_times",
+              "orders_mixed",
+              "jingle_weight",
+              "schedule_overlap",
+              "schedule_expired",
+              "schedule_dates_dropped",
+              "schedule_loop_once",
+              "schedule_timezone",
+              "station_renamed",
+              "mount_changed",
+              "mount_intros",
+              "remote_relays",
+              "hls_streams",
+              "podcasts",
+              "sftp_users",
+              "requests",
+              "custom_config",
+              "audio_processing",
+              "fallback_file",
+              "branding",
+              "streamer_password",
+              "webhook_unsupported",
+              "webhook_message",
+              "webhook_basic_auth",
+              "webhook_invalid",
+              "account_exists",
+              "account_password",
+              "two_factor_dropped",
+              "role_renamed",
+              "role_reduced",
+              "api_keys",
+              "passkeys",
+              "custom_fields",
+              "history_expired",
+              "listeners_expired",
+              "statistics_incomplete",
+              "lastfm_key"
+            ]
+          },
+          "station": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new name of the station it is about"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The playlist, account, mount, ... it is about"
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "description": "Something that could not be taken over as it was"
+      }
+    }
+  }
+}

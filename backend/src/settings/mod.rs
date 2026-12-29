@@ -9,7 +9,7 @@ use crate::errors::{AppError, DbResult};
 use crate::logs::{LogStore, Source};
 
 /// A hundred years; more overflows the dates of PostgreSQL.
-const MAX_DAYS: i32 = 36_500;
+pub(crate) const MAX_DAYS: i32 = 36_500;
 
 /// Retention periods in days. 0 keeps the data forever.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
@@ -40,7 +40,7 @@ impl SystemSettings {
     }
 }
 
-pub async fn load(db: &PgPool) -> Result<SystemSettings, AppError> {
+pub async fn load<'e>(db: impl sqlx::PgExecutor<'e>) -> Result<SystemSettings, AppError> {
     sqlx::query_as(
         "SELECT play_history_days, listener_stats_days, recordings_days, audit_log_days, log_days FROM system_settings WHERE id = 1",
     )

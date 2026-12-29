@@ -1,4 +1,4 @@
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::models::{default_required, Mount, MountSettings, UpdateMountRequest};
@@ -28,7 +28,7 @@ pub(crate) async fn is_on_offer(db: &PgPool, path: &str) -> Result<bool, AppErro
         .db_error("failed to look up an enabled mount")
 }
 
-pub async fn path_owner(db: &PgPool, path: &str) -> Result<Option<Uuid>, AppError> {
+pub async fn path_owner(db: impl PgExecutor<'_>, path: &str) -> Result<Option<Uuid>, AppError> {
     sqlx::query_scalar("SELECT id FROM station_mounts WHERE path = $1")
         .bind(path)
         .fetch_optional(db)
@@ -50,10 +50,18 @@ pub(crate) async fn insert_first(conn: &mut PgConnection, station_id: Uuid, path
 pub async fn insert(db: &PgPool, station_id: Uuid, settings: &MountSettings) -> Result<Mount, AppError> {
     let mut tx = db.begin().await.db_error("failed to begin mount creation")?;
     lock_station(&mut tx, station_id).await?;
+    let mount = insert_in(&mut tx, station_id, settings).await?;
+    tx.commit().await.db_error("failed to create the mount")?;
+    Ok(mount)
+}
+
+/// For a transaction of the caller, in which no one else changes the mounts
+/// of this station.
+pub(crate) async fn insert_in(conn: &mut PgConnection, station_id: Uuid, settings: &MountSettings) -> Result<Mount, AppError> {
     if settings.is_default {
-        clear_default(&mut tx, station_id).await?;
+        clear_default(&mut *conn, station_id).await?;
     }
-    let mount = sqlx::query_as(
+    sqlx::query_as(
         "INSERT INTO station_mounts
              (station_id, path, name, format, bitrate_kbps, sample_rate, channels, enabled, is_default, is_public, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
@@ -70,11 +78,9 @@ pub async fn insert(db: &PgPool, station_id: Uuid, settings: &MountSettings) -> 
     .bind(settings.enabled)
     .bind(settings.is_default)
     .bind(settings.is_public)
-    .fetch_one(&mut *tx)
+    .fetch_one(conn)
     .await
-    .map_err(|error| write_error(error, &settings.path))?;
-    tx.commit().await.db_error("failed to create the mount")?;
-    Ok(mount)
+    .map_err(|error| write_error(error, &settings.path))
 }
 
 pub async fn update(db: &PgPool, station_id: Uuid, mount_id: Uuid, request: UpdateMountRequest) -> Result<Mount, AppError> {

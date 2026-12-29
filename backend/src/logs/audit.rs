@@ -426,7 +426,7 @@ fn object(route: &str) -> Option<Object> {
         ["files", ..] => File,
         ["admin", "tts", "templates", "{id}", ..] => Row("id", "tts_templates", "name"),
         ["admin", "tts", "python", "packages", "{name}"] => Parameter("name"),
-        ["admin", "backups", "{file_name}", ..] => Parameter("file_name"),
+        ["admin", "azuracast" | "backups", "{file_name}", ..] => Parameter("file_name"),
         ["admin", "webhooks", "{webhook_id}", ..] => Row("webhook_id", "webhooks", "name"),
         ["stations", "{id}", rest @ ..] => match rest {
             ["holidays", "{holiday_id}"] => Row("holiday_id", "station_holidays", "name"),
@@ -625,6 +625,8 @@ mod tests {
             ),
             ("/api/admin/backups/{file_name}/restore", Some(Object::Parameter("file_name"))),
             ("/api/admin/backups/settings", None),
+            ("/api/admin/azuracast/{file_name}/import", Some(Object::Parameter("file_name"))),
+            ("/api/admin/azuracast/upload", None),
         ] {
             assert_eq!(object(route), expected, "{route}");
         }

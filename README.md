@@ -45,7 +45,7 @@ Copy `.env.example` to `.env` and adjust the values:
 | `TTS_DIR`             | TTS clips and the managed Python environment; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.tts` |
 | `RECORDINGS_DIR`      | Recordings of shows and of whole programs; keep it outside `MUSIC_DIR` | `<MUSIC_DIR>.recordings` |
 | `JINGLES_DIR`         | Uploaded jingles                              | `<MUSIC_DIR>.jingles`       |
-| `BACKUP_DIR`          | Backups made in the panel                     | `<MUSIC_DIR>.backups`       |
+| `BACKUP_DIR`          | Backups made in the panel, and those of AzuraCast to import | `<MUSIC_DIR>.backups` |
 | `STEREO_TOOL_DIR`     | The Stereo Tool program and presets           | `<MUSIC_DIR>.stereotool`    |
 | `LOG_DIR`             | Daily log files                               | `<MUSIC_DIR>.logs`          |
 | `LIVE_PORT`           | Port DJs connect to                           | `8005`                      |
@@ -415,6 +415,44 @@ surcast-backend restore <file>        # stop the server first
 docker compose stop backend
 docker compose run --rm backend ./surcast-backend restore /workspace/backups/<file>.zip
 ```
+
+## Importing from AzuraCast
+
+Surcast can take over the stations of an AzuraCast from November 2020 or later.
+
+1. In AzuraCast, open *Administration → Backups* and make a backup that includes
+   media. Without them the music has to be copied by other means.
+2. In Surcast, open *Administration → Backups → Import from AzuraCast* and
+   upload the file (`.zip`, `.tar.gz` or `.tzst`). A large one can also be copied
+   to the folder `azuracast` in `BACKUP_DIR`, which exists once that page was
+   opened. With Docker it is in the volume `backups`:
+   `docker compose cp backup.zip backend:/workspace/backups/azuracast/`. The file
+   appears in the list by itself and is read a few seconds after it is complete.
+3. Choose the stations and what to import: music (all, some folders, or only what
+   the chosen playlists play), playlists, settings, DJs, recordings, webhooks and
+   statistics, and for the whole server accounts and its settings.
+
+Nothing that is in Surcast already changes, apart from the settings of the server
+if you choose them; of the play history and of scheduled backups, the larger of
+both limits is then kept. The new stations are stopped, so look at them before
+you start them. Accounts and DJs keep their passwords, and addresses for
+listeners become `/listen/<station>/<mount>` as before. A station also keeps its
+short name, so players that read `/api/nowplaying` find it, until you rename it.
+
+When an import fails or is cancelled, no station is added; songs that were added
+stay, so the next attempt is faster. The statistics come last, when the stations
+are there already: cancelling them keeps the stations and what was saved so far.
+Until the import is over, no backup can be made or restored; a scheduled one is
+made afterwards.
+
+A report lists what could not be taken over. Among others these are podcasts, HLS
+streams, remote relays, requests of listeners, playlists on other servers, SFTP
+users, API keys, passkeys, custom Liquidsoap or Icecast configuration, and files on
+S3, Dropbox or SFTP.
+
+The archive, and what Surcast keeps next to it to read it only once, contain
+password hashes and keys. Delete the archive in the panel when you are done, which
+deletes both.
 
 ## Logs
 

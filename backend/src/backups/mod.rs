@@ -14,9 +14,14 @@ mod service;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use archive::free_bytes;
+pub(crate) use archive::{free_bytes, PartialFile};
 pub use cli::run_command;
+pub(crate) use create::RESERVED_BYTES;
+pub(crate) use error::BackupError;
+pub(crate) use models::BackupSettings;
+pub(crate) use repository::{load_settings, save_settings};
 pub use restore::restore_pending;
+pub(crate) use service::Lock;
 pub use service::{spawn_schedule, BackupService};
 
 use std::os::unix::process::CommandExt;

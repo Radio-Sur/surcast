@@ -21,6 +21,7 @@ use super::repository::{self, Account};
 use super::{credentials, LiveStatus};
 use crate::api::AppState;
 use crate::auth::models::TokenPurpose;
+use crate::auth::passwords;
 use crate::auth::throttle::{ClientAddress, LoginThrottle, ThrottleKey};
 use crate::broadcast::format::AudioFormat;
 use crate::config::Config;
@@ -112,12 +113,24 @@ async fn login(
     // Counted apart from accounts of the panel with the same name.
     let attempt = ThrottleKey::new(&format!("dj\0{}", request.username), address);
     throttle.attempt(attempt)?;
+    passwords::hold_refusal(check_login(&db, &config, &throttle, attempt, &request))
+        .await
+        .map(Json)
+}
+
+async fn check_login(
+    db: &PgPool,
+    config: &Config,
+    throttle: &LoginThrottle,
+    attempt: ThrottleKey,
+    request: &DjLoginRequest,
+) -> Result<DjSession, AppError> {
     let station = entered_station(&request.station);
     let refused = || AppError::unauthorized("Wrong station, username or password".into()).with_code("DJ_CREDENTIALS_INVALID");
-    let login = credentials::verify(&db, &station, &request.username, &request.password)
+    let login = credentials::verify(db, &station, &request.username, &request.password)
         .await?
         .ok_or_else(refused)?;
-    let account = repository::find_account(&db, login.streamer_id)
+    let account = repository::find_account(db, login.streamer_id)
         .await?
         // DJ software may put the name into the password, this form may not:
         // it would get around the limit for that name.
@@ -130,11 +143,11 @@ async fn login(
         return Err(AppError::forbidden("This account is disabled".into()).with_code("ACCOUNT_DISABLED"));
     }
     let expires_at = Utc::now() + TimeDelta::hours(TOKEN_HOURS);
-    let session = repository::start_session(&db, &login, expires_at).await?.ok_or_else(refused)?;
-    Ok(Json(DjSession {
+    let session = repository::start_session(db, &login, expires_at).await?.ok_or_else(refused)?;
+    Ok(DjSession {
         token: sign_token(account.id, session, expires_at, &config.jwt_secret)?,
         expires_at,
-    }))
+    })
 }
 
 /// Ends this session only. Also takes the token of one that is over already.
@@ -331,6 +344,30 @@ mod tests {
         let session = server.post("/api/dj/login").json(&login).await.json::<Value>();
         let token = session["token"].as_str().unwrap().to_owned();
         (id, Page { server, token })
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_refused_login_does_not_tell_how_the_password_is_stored(db: PgPool) {
+        let music = tempfile::tempdir().unwrap();
+        let state = state(&db, &music.path().to_string_lossy());
+        let station_id = station(&db, "Radio", user(&db, "owner", "user").await).await;
+        // Checked much faster than others.
+        let hash = "$argon2i$v=19$m=1024,t=2,p=1$UGhwU2FsdE9mMTZCeXRlcw$mqQd6P9BAfeNM/7omCx6y3P/qxxzSc3vYS6aHqT0tD4";
+        sqlx::query("INSERT INTO station_streamers (station_id, username, password_hash) VALUES ($1, 'ana', $2)")
+            .bind(station_id)
+            .bind(hash)
+            .execute(&db)
+            .await
+            .unwrap();
+        let throttle = Extension(Arc::new(LoginThrottle::default()));
+        let server = TestServer::new(router_for_state(state).layer(throttle));
+        for username in ["ana", "nobody"] {
+            let started = std::time::Instant::now();
+            let login = json!({ "station": "radio", "username": username, "password": "wrong horse" });
+            let answer = server.post("/api/dj/login").json(&login).await;
+            assert_eq!(answer.json::<Value>()["code"], "DJ_CREDENTIALS_INVALID", "{username}");
+            assert!(started.elapsed() >= passwords::REFUSAL_TIME, "{username}");
+        }
     }
 
     #[sqlx::test(migrations = "./migrations")]

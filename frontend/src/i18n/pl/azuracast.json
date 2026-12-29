@@ -1,0 +1,398 @@
+{
+  "title": "Import z AzuraCast",
+  "intro": "W AzuraCast otwórz Administracja → Kopie zapasowe, utwórz kopię razem z multimediami i prześlij ją tutaj. Import tylko dodaje nowe stacje, muzykę i konta: nic, co już jest w Surcast, się nie zmieni, chyba że wybierzesz zastąpienie ustawień serwera.",
+  "back": "Wróć do kopii zapasowych",
+  "upload": "Prześlij archiwum",
+  "uploaded": "Archiwum zostało przesłane. Surcast właśnie je odczytuje.",
+  "directory_hint": "Duże pliki można też skopiować do tego folderu na serwerze: {{directory}}. Same pojawią się na liście.",
+  "free_space": "Wolne miejsce na dysku: {{size}}",
+  "list_title": "Archiwa",
+  "empty": "Nie ma jeszcze żadnych archiwów.",
+  "passwords_hint": "Archiwa zawierają hasła, więc usuń je, gdy skończysz importować.",
+  "state_reading": "Odczytywanie",
+  "state_ready": "Gotowe",
+  "state_unusable": "Nie można go użyć",
+  "reading_hint": "Surcast sprawdza, co jest w środku. Przy dużym archiwum może to potrwać.",
+  "choose": "Wybierz, co zaimportować",
+  "delete": "Usuń",
+  "action_for": "{{action}}: {{name}}",
+  "delete_title": "Usunąć to archiwum?",
+  "delete_message": "Plik {{name}} zostanie trwale usunięty z serwera. Zawiera hasła, więc po imporcie nie powinien tu zostać. Wszystko, co zostało zaimportowane, pozostanie.",
+  "deleted": "Archiwum zostało usunięte.",
+  "selection_title": "Import z {{name}}",
+  "running_title": "Importowanie {{name}}",
+  "phase_reading": "Odczytywanie danych AzuraCast…",
+  "phase_files": "Rozpakowywanie muzyki, dżingli i nagrań…",
+  "phase_saving": "Zapisywanie stacji, playlist i kont…",
+  "phase_statistics": "Stacje są gotowe i zostaną. Zapisywanie historii odtwarzania i statystyk słuchaczy…",
+  "progress_bytes": "{{done}} z {{total}}",
+  "cancelling": "Przerywanie…",
+  "cancel_import": "Przerwij import",
+  "cancel_title": "Przerwać import?",
+  "cancel_message": "Żadna stacja nie zostanie dodana. Dodane już utwory zostaną w bibliotece, więc następna próba potrwa krócej.",
+  "cancel_keep": "Importuj dalej",
+  "skip_statistics": "Pomiń resztę statystyk",
+  "skip_statistics_title": "Pominąć resztę statystyk?",
+  "skip_statistics_message": "Nowe stacje i wszystko, co w nich jest, zostaną. Zabraknie tylko statystyk, które nie są jeszcze zapisane.",
+  "completed": "Import zakończony.",
+  "last_title": "Ostatni import",
+  "report_completed": "Zaimportowano {{name}}.",
+  "report_failed": "Import z {{name}} się nie udał.",
+  "report_cancelled": "Import z {{name}} został przerwany.",
+  "report_songs_stay": "Nie dodano żadnej stacji. Dodane utwory zostały w bibliotece, więc następna próba potrwa krócej.",
+  "report_unchanged": "Nic nie zostało dodane.",
+  "count_songs_one": "{{count, number}} nowy utwór",
+  "count_songs_few": "{{count, number}} nowe utwory",
+  "count_songs_many": "{{count, number}} nowych utworów",
+  "count_songs_other": "{{count, number}} nowego utworu",
+  "count_known_songs_one": "{{count, number}} utwór był już w bibliotece",
+  "count_known_songs_few": "{{count, number}} utwory były już w bibliotece",
+  "count_known_songs_many": "{{count, number}} utworów było już w bibliotece",
+  "count_known_songs_other": "{{count, number}} utworu było już w bibliotece",
+  "count_playlists_one": "{{count, number}} playlista",
+  "count_playlists_few": "{{count, number}} playlisty",
+  "count_playlists_many": "{{count, number}} playlist",
+  "count_playlists_other": "{{count, number}} playlisty",
+  "count_jingles_one": "{{count, number}} dżingiel",
+  "count_jingles_few": "{{count, number}} dżingle",
+  "count_jingles_many": "{{count, number}} dżingli",
+  "count_jingles_other": "{{count, number}} dżingla",
+  "count_program_one": "{{count, number}} pozycja programu",
+  "count_program_few": "{{count, number}} pozycje programu",
+  "count_program_many": "{{count, number}} pozycji programu",
+  "count_program_other": "{{count, number}} pozycji programu",
+  "count_mounts_one": "{{count, number}} mountpoint",
+  "count_mounts_few": "{{count, number}} mountpointy",
+  "count_mounts_many": "{{count, number}} mountpointów",
+  "count_mounts_other": "{{count, number}} mountpointu",
+  "count_streamers_one": "{{count, number}} DJ",
+  "count_streamers_few": "{{count, number}} DJ-ów",
+  "count_streamers_many": "{{count, number}} DJ-ów",
+  "count_streamers_other": "{{count, number}} DJ-a",
+  "count_recordings_one": "{{count, number}} nagranie",
+  "count_recordings_few": "{{count, number}} nagrania",
+  "count_recordings_many": "{{count, number}} nagrań",
+  "count_recordings_other": "{{count, number}} nagrania",
+  "count_webhooks_one": "{{count, number}} webhook",
+  "count_webhooks_few": "{{count, number}} webhooki",
+  "count_webhooks_many": "{{count, number}} webhooków",
+  "count_webhooks_other": "{{count, number}} webhooka",
+  "count_accounts_one": "{{count, number}} konto",
+  "count_accounts_few": "{{count, number}} konta",
+  "count_accounts_many": "{{count, number}} kont",
+  "count_accounts_other": "{{count, number}} konta",
+  "count_roles_one": "{{count, number}} rola",
+  "count_roles_few": "{{count, number}} role",
+  "count_roles_many": "{{count, number}} ról",
+  "count_roles_other": "{{count, number}} roli",
+  "count_history_one": "{{count, number}} wpis w historii odtwarzania",
+  "count_history_few": "{{count, number}} wpisy w historii odtwarzania",
+  "count_history_many": "{{count, number}} wpisów w historii odtwarzania",
+  "count_history_other": "{{count, number}} wpisu w historii odtwarzania",
+  "count_listeners_one": "{{count, number}} sesja słuchania",
+  "count_listeners_few": "{{count, number}} sesje słuchania",
+  "count_listeners_many": "{{count, number}} sesji słuchania",
+  "count_listeners_other": "{{count, number}} sesji słuchania",
+  "stations_title": "Nowe stacje",
+  "stations_stopped": "Nowe stacje są zatrzymane. Otwórz je, sprawdź ustawienia i uruchom, gdy wszystko będzie gotowe.",
+  "notices_title": "Co się zmieniło lub czego brakuje",
+  "notices_server": "Serwer",
+  "after_every_songs_one": "{{name}} (po każdym utworze)",
+  "after_every_songs_few": "{{name}} (co {{count, number}} utwory)",
+  "after_every_songs_many": "{{name}} (co {{count, number}} utworów)",
+  "after_every_songs_other": "{{name}} (co {{count, number}} utworu)",
+  "notices": {
+    "media_missing": {
+      "title": "Utwory bez pliku",
+      "title_one": "{{count, number}} utwór bez pliku",
+      "title_few": "{{count, number}} utwory bez pliku",
+      "title_many": "{{count, number}} utworów bez pliku",
+      "title_other": "{{count, number}} utworu bez pliku",
+      "help": "tej muzyki nie ma ani w archiwum, ani w bibliotece, więc brakuje jej na playlistach; prześlij ją i dodaj do nich"
+    },
+    "media_remote_storage": {
+      "title": "Muzyka w zdalnym magazynie",
+      "help": "kopie nie zawierają plików z S3, Dropboxa ani SFTP; prześlij muzykę do Surcast i dodaj ją do playlist"
+    },
+    "media_unusable": {
+      "title": "Pliki, których nie można użyć",
+      "title_one": "{{count, number}} plik, którego nie można użyć",
+      "title_few": "{{count, number}} pliki, których nie można użyć",
+      "title_many": "{{count, number}} plików, których nie można użyć",
+      "title_other": "{{count, number}} pliku, którego nie można użyć",
+      "help": "uszkodzone albo bez dźwięku; sprawdź oryginały i prześlij je ponownie"
+    },
+    "manual_cue_points": {
+      "title": "Utwory z ręcznie ustawionymi punktami cue lub wyciszeniami",
+      "title_one": "{{count, number}} utwór z ręcznie ustawionymi punktami cue lub wyciszeniami",
+      "title_few": "{{count, number}} utwory z ręcznie ustawionymi punktami cue lub wyciszeniami",
+      "title_many": "{{count, number}} utworów z ręcznie ustawionymi punktami cue lub wyciszeniami",
+      "title_other": "{{count, number}} utworu z ręcznie ustawionymi punktami cue lub wyciszeniami",
+      "help": "Surcast sam znajduje te miejsca; posłuchaj przejść, na których Ci zależy"
+    },
+    "covers_failed": {
+      "title": "Okładki, których nie udało się zapisać",
+      "title_one": "{{count, number}} okładka, której nie udało się zapisać",
+      "title_few": "{{count, number}} okładki, których nie udało się zapisać",
+      "title_many": "{{count, number}} okładek, których nie udało się zapisać",
+      "title_other": "{{count, number}} okładki, której nie udało się zapisać",
+      "help": "muzyka gra bez nich; okładkę dodasz podczas edycji utworu"
+    },
+    "jingles_unplayable": {
+      "title": "Pliki dżingli, których nie można odtworzyć",
+      "title_one": "{{count, number}} plik dżingla, którego nie można odtworzyć",
+      "title_few": "{{count, number}} pliki dżingli, których nie można odtworzyć",
+      "title_many": "{{count, number}} plików dżingli, których nie można odtworzyć",
+      "title_other": "{{count, number}} pliku dżingla, którego nie można odtworzyć",
+      "help": "uszkodzone albo bez dźwięku; dodaj działające pliki do zestawu dżingli"
+    },
+    "recordings_missing": {
+      "title": "Nagrania, których nie ma w archiwum",
+      "title_one": "{{count, number}} nagranie, którego nie ma w archiwum",
+      "title_few": "{{count, number}} nagrania, których nie ma w archiwum",
+      "title_many": "{{count, number}} nagrań, których nie ma w archiwum",
+      "title_other": "{{count, number}} nagrania, którego nie ma w archiwum",
+      "help": "usunięte wcześniej, trzymane w zdalnym magazynie albo pominięte w kopii; jeśli są potrzebne, zapisz je z AzuraCast"
+    },
+    "recordings_expired": {
+      "title": "Stare nagrania",
+      "title_one": "{{count, number}} stare nagranie",
+      "title_few": "{{count, number}} stare nagrania",
+      "title_many": "{{count, number}} starych nagrań",
+      "title_other": "{{count, number}} starego nagrania",
+      "help": "pominięte, bo Surcast nie przechowuje nagrań tak długo; możesz to zmienić na stronie System przed importem"
+    },
+    "playlist_remote": {
+      "title": "Zdalne playlisty",
+      "help": "Surcast gra tylko utwory z własnej biblioteki, więc zostały pominięte; prześlij utwory i utwórz z nich playlistę"
+    },
+    "playlist_requests": {
+      "title": "Playlisty z życzeniami słuchaczy",
+      "help": "w Surcast słuchacze nie mogą zamawiać utworów, więc zostały pominięte"
+    },
+    "playlist_advanced": {
+      "title": "Playlisty typu „Zaawansowane”",
+      "help": "zaimportowane, ale nic ich nie gra, bo robił to własny kod Liquidsoap; wybierz je w AutoDJ lub w harmonogramie"
+    },
+    "playlist_disabled": {
+      "title": "Wyłączone playlisty",
+      "help": "zaimportowane, ale nic ich nie gra; jeśli mają grać, wybierz je w AutoDJ lub w harmonogramie"
+    },
+    "playlist_interrupts": {
+      "title": "Playlisty, które przerywały utwór na antenie",
+      "help": "teraz czekają na koniec utworu; jeśli któraś musi być punktualna, dodaj wydarzenie, które zaczyna się dokładnie o czasie"
+    },
+    "playlist_merged": {
+      "title": "Playlisty grane jako jeden blok",
+      "help": "ich pliki grają teraz pojedynczo; jeśli muszą być razem, połącz je w jeden plik"
+    },
+    "group_order": {
+      "title": "Grupy playlist w losowej kolejności",
+      "help": "stały się zegarami, które zawsze mają tę samą kolejność; możesz ją zmienić w zegarze"
+    },
+    "group_nested": {
+      "title": "Grupy playlist, które zawierały inne grupy",
+      "help": "zegar nie może zawierać innego zegara, więc wewnętrzne grupy zostały pominięte; dodaj ich playlisty do zegara samodzielnie"
+    },
+    "group_unused": {
+      "title": "Zegary, których jeszcze nic nie gra",
+      "help": "AutoDJ gra albo zegar, albo kilka playlist; jeśli zegar ma grać, wybierz go w AutoDJ lub w wydarzeniu"
+    },
+    "group_member_times": {
+      "title": "Playlisty, które miały w grupie własne godziny",
+      "help": "zegar nie ma takich godzin, więc zostały w nim pominięte i nic ich nie gra; dodaj je do zegara, harmonogramu lub rotacji"
+    },
+    "orders_mixed": {
+      "title": "Playlisty o różnej kolejności",
+      "help": "AutoDJ ma jedną kolejność dla wszystkich swoich playlist, więc teraz je tasuje; możesz to zmienić w AutoDJ"
+    },
+    "jingle_weight": {
+      "title": "Dżingle dobierane według wagi",
+      "help": "teraz grają co stałą liczbę utworów, którą możesz zmienić w regułach dżingli"
+    },
+    "schedule_overlap": {
+      "title": "Zajęte już terminy",
+      "title_one": "{{count, number}} zajęty już termin",
+      "title_few": "{{count, number}} zajęte już terminy",
+      "title_many": "{{count, number}} zajętych już terminów",
+      "title_other": "{{count, number}} zajętego już terminu",
+      "help": "naraz może grać tylko jedna playlista, więc druga została pominięta; jeśli wolisz tamtą, zmień harmonogram"
+    },
+    "schedule_expired": {
+      "title": "Terminy, które już minęły",
+      "title_one": "{{count, number}} termin, który już minął",
+      "title_few": "{{count, number}} terminy, które już minęły",
+      "title_many": "{{count, number}} terminów, które już minęły",
+      "title_other": "{{count, number}} terminu, który już minął",
+      "help": "pominięte, bo nic by już wtedy nie zagrało"
+    },
+    "schedule_dates_dropped": {
+      "title": "Harmonogramy bez pierwszego i ostatniego dnia",
+      "help": "w Surcast rotacje i DJ-e nie mają takich dni, więc te godziny obowiązują od teraz; wyłącz je, gdy mają nie obowiązywać"
+    },
+    "schedule_loop_once": {
+      "title": "Playlisty grane tylko raz w swoim czasie",
+      "help": "teraz powtarzają się, aż ten czas minie; jeśli to za dużo, skróć go w harmonogramie"
+    },
+    "schedule_timezone": {
+      "title": "Strefa czasowa w AzuraCast",
+      "help": "godziny się nie zmieniły, ale Surcast używa zegara serwera; jeśli jego strefa jest inna, sprawdź harmonogram"
+    },
+    "station_renamed": {
+      "title": "Nowa nazwa stacji",
+      "help": "poprzednia była zajęta; możesz ją zmienić, edytując stację"
+    },
+    "mount_changed": {
+      "title": "Mountpointy o innym formacie lub przepływności",
+      "help": "Surcast nie ma poprzednich ustawień; sprawdź nowe w stacji, w części Mountpointy"
+    },
+    "mount_intros": {
+      "title": "Mountpointy z intrem",
+      "title_one": "{{count, number}} mountpoint z intrem",
+      "title_few": "{{count, number}} mountpointy z intrem",
+      "title_many": "{{count, number}} mountpointów z intrem",
+      "title_other": "{{count, number}} mountpointu z intrem",
+      "help": "kopie nie zawierają tych plików, a w Surcast nowi słuchacze od razu słyszą program"
+    },
+    "remote_relays": {
+      "title": "Zdalne przekaźniki",
+      "title_one": "{{count, number}} zdalny przekaźnik",
+      "title_few": "{{count, number}} zdalne przekaźniki",
+      "title_many": "{{count, number}} zdalnych przekaźników",
+      "title_other": "{{count, number}} zdalnego przekaźnika",
+      "help": "Surcast wysyła program tylko do swojego Icecasta; niech drugi serwer pobiera strumień stamtąd"
+    },
+    "hls_streams": {
+      "title": "Strumienie HLS",
+      "title_one": "{{count, number}} strumień HLS",
+      "title_few": "{{count, number}} strumienie HLS",
+      "title_many": "{{count, number}} strumieni HLS",
+      "title_other": "{{count, number}} strumienia HLS",
+      "help": "Surcast nadaje tylko przez Icecast; podaj słuchaczom adres mountpointu"
+    },
+    "podcasts": {
+      "title": "Podcasty",
+      "title_one": "{{count, number}} podcast",
+      "title_few": "{{count, number}} podcasty",
+      "title_many": "{{count, number}} podcastów",
+      "title_other": "{{count, number}} podcastu",
+      "help": "Surcast nie ma podcastów; zapisz odcinki z AzuraCast, zanim go wyłączysz"
+    },
+    "sftp_users": {
+      "title": "Użytkownicy SFTP",
+      "title_one": "{{count, number}} użytkownik SFTP",
+      "title_few": "{{count, number}} użytkowników SFTP",
+      "title_many": "{{count, number}} użytkowników SFTP",
+      "title_other": "{{count, number}} użytkownika SFTP",
+      "help": "Surcast nie ma dostępu przez SFTP; prześlij muzykę w panelu"
+    },
+    "requests": {
+      "title": "Życzenia słuchaczy",
+      "help": "w Surcast słuchacze nie mogą zamawiać utworów; jeśli masz na stronie formularz życzeń, usuń go"
+    },
+    "custom_config": {
+      "title": "Własna konfiguracja Liquidsoap lub Icecasta",
+      "help": "nie działa w Surcast, więc została pominięta; poszukaj podobnej opcji w ustawieniach stacji"
+    },
+    "audio_processing": {
+      "title": "Przetwarzanie dźwięku",
+      "help": "nie zostało przeniesione; w ustawieniach stacji możesz przetwarzać dźwięk programem Stereo Tool"
+    },
+    "fallback_file": {
+      "title": "Dźwięk na wypadek awarii",
+      "help": "kopie go nie zawierają; w ustawieniach stacji, w części Dźwięk awaryjny, wybierz playlistę"
+    },
+    "branding": {
+      "title": "Własny styl, skrypt lub okładka stron publicznych",
+      "help": "Surcast nie ma stron publicznych, więc zostały pominięte"
+    },
+    "streamer_password": {
+      "title": "DJ-e, którzy potrzebują nowego hasła",
+      "help": "poprzedniego nie można przenieść, więc ich konta są nieaktywne; w zakładce DJ ustaw hasło i aktywuj je"
+    },
+    "webhook_unsupported": {
+      "title": "Webhooki do usług, których Surcast nie zna",
+      "help": "zostały pominięte; to samo może zrobić webhook typu „Strona lub program”"
+    },
+    "webhook_message": {
+      "title": "Webhooki z własnym tekstem",
+      "help": "wysyłają teraz gotowy tekst; wpisz swój ponownie w webhooku"
+    },
+    "webhook_basic_auth": {
+      "title": "Webhooki, które wymagają nazwy użytkownika i hasła",
+      "help": "Surcast nie może ich wysłać, więc te webhooki są wyłączone; użyj adresu, który działa bez nich"
+    },
+    "webhook_invalid": {
+      "title": "Webhooki z ustawieniami, których nie można użyć",
+      "help": "zostały pominięte; dodaj je ponownie z właściwym adresem"
+    },
+    "account_exists": {
+      "title": "Konta, które już tu były",
+      "help": "nie zostały zmienione; jeśli potrzebują dostępu do nowych stacji, nadaj im rolę"
+    },
+    "account_password": {
+      "title": "Konta, które potrzebują nowego hasła",
+      "help": "poprzedniego nie można przenieść, więc są wyłączone; ustaw hasło i aktywuj je na stronie Użytkownicy"
+    },
+    "two_factor_dropped": {
+      "title": "Konta bez logowania dwuetapowego",
+      "help": "nie udało się go przenieść, więc teraz wystarcza samo hasło; poproś właścicieli, aby włączyli je ponownie"
+    },
+    "role_renamed": {
+      "title": "Nowe nazwy ról",
+      "help": "poprzednie były zajęte; możesz je zmienić na stronie Użytkownicy"
+    },
+    "role_reduced": {
+      "title": "Role z mniejszą liczbą uprawnień",
+      "help": "niektórych uprawnień nie ma w Surcast albo dałyby dostęp do muzyki wszystkich stacji; sprawdź na stronie Użytkownicy, czy pozostałe wystarczą"
+    },
+    "api_keys": {
+      "title": "Klucze API",
+      "title_one": "{{count, number}} klucz API",
+      "title_few": "{{count, number}} klucze API",
+      "title_many": "{{count, number}} kluczy API",
+      "title_other": "{{count, number}} klucza API",
+      "help": "programy napisane dla AzuraCast nie działają z Surcast; nowe tokeny API utworzysz na stronie Moje konto"
+    },
+    "passkeys": {
+      "title": "Klucze dostępu (passkey)",
+      "title_one": "{{count, number}} klucz dostępu (passkey)",
+      "title_few": "{{count, number}} klucze dostępu (passkey)",
+      "title_many": "{{count, number}} kluczy dostępu (passkey)",
+      "title_other": "{{count, number}} klucza dostępu (passkey)",
+      "help": "działają tylko pod adresem AzuraCast; tutaj zaloguj się hasłem"
+    },
+    "custom_fields": {
+      "title": "Własne pola utworów",
+      "title_one": "{{count, number}} własne pole utworów",
+      "title_few": "{{count, number}} własne pola utworów",
+      "title_many": "{{count, number}} własnych pól utworów",
+      "title_other": "{{count, number}} własnego pola utworów",
+      "help": "Surcast nie ma takich pól, więc ich zawartość została pominięta"
+    },
+    "history_expired": {
+      "title": "Stare wpisy w historii odtwarzania",
+      "title_one": "{{count, number}} stary wpis w historii odtwarzania",
+      "title_few": "{{count, number}} stare wpisy w historii odtwarzania",
+      "title_many": "{{count, number}} starych wpisów w historii odtwarzania",
+      "title_other": "{{count, number}} starego wpisu w historii odtwarzania",
+      "help": "pominięte, bo Surcast nie przechowuje historii tak długo; możesz to zmienić na stronie System przed importem"
+    },
+    "listeners_expired": {
+      "title": "Stare wpisy w statystykach słuchaczy",
+      "title_one": "{{count, number}} stary wpis w statystykach słuchaczy",
+      "title_few": "{{count, number}} stare wpisy w statystykach słuchaczy",
+      "title_many": "{{count, number}} starych wpisów w statystykach słuchaczy",
+      "title_other": "{{count, number}} starego wpisu w statystykach słuchaczy",
+      "help": "pominięte, bo Surcast nie przechowuje tych statystyk tak długo; możesz to zmienić na stronie System przed importem"
+    },
+    "statistics_incomplete": {
+      "title": "Niepełne statystyki",
+      "help": "ich zapisywanie zostało przerwane lub się nie udało, więc brakuje części historii odtwarzania lub statystyk słuchaczy; cała reszta jest kompletna"
+    },
+    "lastfm_key": {
+      "title": "Klucz Last.fm",
+      "help": "Surcast odczytuje go ze zmiennej LASTFM_API_KEY; jeśli chcesz używać Last.fm, ustaw ją na serwerze"
+    }
+  }
+}

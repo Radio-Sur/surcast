@@ -11,6 +11,8 @@
   "add": "Add",
   "adding": "Adding...",
   "uploading": "Uploading...",
+  "uploading_file": "Uploading {{name}} – {{percent}}%",
+  "checking_file": "Checking {{name}}…",
   "clear": "Clear",
   "refresh": "Refresh",
   "testing": "Testing...",

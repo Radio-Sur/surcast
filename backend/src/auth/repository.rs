@@ -236,6 +236,19 @@ pub async fn change_password(conn: &mut PgConnection, user: &User, password_hash
     .db_error("failed to change password")
 }
 
+/// Stores the same password in another way, unless it was changed since
+/// `user` was loaded. Nobody is signed out.
+pub async fn replace_password_hash(db: &PgPool, user: &User, password_hash: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE users SET password_hash = $3 WHERE id = $1 AND password_hash = $2")
+        .bind(user.id)
+        .bind(&user.password_hash)
+        .bind(password_hash)
+        .execute(db)
+        .await
+        .db_error("failed to replace a password hash")?;
+    Ok(())
+}
+
 /// `false` when there is no such account.
 pub async fn sign_out_everywhere(conn: &mut PgConnection, id: Uuid) -> Result<bool, AppError> {
     let result = sqlx::query("UPDATE users SET token_version = token_version + 1 WHERE id = $1")

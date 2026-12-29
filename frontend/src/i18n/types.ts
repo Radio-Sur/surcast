@@ -2,6 +2,8 @@ import type enApiKeys from "./en/api-keys.json";
 import type enArtists from "./en/artists.json";
 import type enAuth from "./en/auth.json";
 import type enAutoDj from "./en/auto-dj.json";
+import type enAzuracast from "./en/azuracast.json";
+import type enAzuracastSelection from "./en/azuracast-selection.json";
 import type enBackups from "./en/backups.json";
 import type enCalendar from "./en/calendar.json";
 import type enCampaigns from "./en/campaigns.json";
@@ -60,6 +62,8 @@ export type TranslationResources = {
   tts: typeof enTts;
   "tts-rules": typeof enTtsRules;
   "auto-dj": typeof enAutoDj;
+  azuracast: typeof enAzuracast;
+  "azuracast-selection": typeof enAzuracastSelection;
   backups: typeof enBackups;
   calendar: typeof enCalendar;
   campaigns: typeof enCampaigns;

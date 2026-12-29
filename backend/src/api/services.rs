@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::extract::FromRef;
 
 use super::AppState;
+use crate::azuracast::AzuracastService;
 use crate::backups::BackupService;
 use crate::config::Config;
 use crate::events::EventBus;
@@ -14,6 +15,7 @@ use crate::web::TlsService;
 #[derive(Clone)]
 pub struct Services {
     pub tts: Arc<TtsService>,
+    pub azuracast: Arc<AzuracastService>,
     pub events: Arc<EventBus>,
     pub logs: Arc<LogStore>,
     pub backups: Arc<BackupService>,
@@ -29,6 +31,7 @@ impl Services {
     pub fn with_logs(config: &Config, logs: Arc<LogStore>) -> Self {
         Self {
             tts: TtsService::new(&config.tts_dir),
+            azuracast: AzuracastService::new(config),
             events: EventBus::new(),
             logs,
             backups: BackupService::new(config),
@@ -47,4 +50,11 @@ macro_rules! extractable {
     };
 }
 
-extractable!(tts: TtsService, events: EventBus, logs: LogStore, backups: BackupService, tls: TlsService);
+extractable!(
+    tts: TtsService,
+    azuracast: AzuracastService,
+    events: EventBus,
+    logs: LogStore,
+    backups: BackupService,
+    tls: TlsService,
+);

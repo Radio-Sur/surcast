@@ -21,9 +21,9 @@ use crate::scheduling::service::fill_queue_from_schedule;
 use crate::stations::handlers::stream::StationLifecycleLocks;
 
 /// A week.
-const MAX_SEPARATION_MINUTES: i32 = 7 * 24 * 60;
+pub(crate) const MAX_SEPARATION_MINUTES: i32 = 7 * 24 * 60;
 /// Weights are added up when a playlist is drawn.
-const MAX_WEIGHT: i32 = 1000;
+pub(crate) const MAX_WEIGHT: i32 = 1000;
 
 async fn get_auto_fill_response(db: &PgPool, station_id: Uuid) -> Result<AutoFillResponse, AppError> {
     let config = repository::find_auto_fill_config(db, station_id).await?.unwrap_or_default();

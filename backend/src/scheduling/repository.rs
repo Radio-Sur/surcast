@@ -36,7 +36,11 @@ pub async fn find_schedule_by_id(db: &PgPool, id: Uuid) -> Result<Option<Station
     .db_error("failed to find schedule")
 }
 
-pub async fn insert_schedule(db: &PgPool, station_id: Uuid, schedule: &ScheduleInput) -> Result<StationSchedule, AppError> {
+pub async fn insert_schedule(
+    db: impl sqlx::PgExecutor<'_>,
+    station_id: Uuid,
+    schedule: &ScheduleInput,
+) -> Result<StationSchedule, AppError> {
     let program = &schedule.program;
     sqlx::query_as(&format!(
         "INSERT INTO station_schedules (station_id, day_of_week, start_time, end_time, source_type, playlist_id, clock_id, start_mode,
@@ -122,7 +126,7 @@ pub async fn find_event_by_id(db: &PgPool, id: Uuid) -> Result<Option<StationSch
     .db_error("failed to find schedule event")
 }
 
-pub async fn insert_event(db: &PgPool, station_id: Uuid, event: &EventInput) -> Result<StationScheduleEvent, AppError> {
+pub async fn insert_event(db: impl sqlx::PgExecutor<'_>, station_id: Uuid, event: &EventInput) -> Result<StationScheduleEvent, AppError> {
     let EventInput {
         program,
         recurrence,
@@ -224,7 +228,7 @@ pub async fn find_auto_fill_config(db: impl sqlx::PgExecutor<'_>, station_id: Uu
     .db_error("failed to load AutoDJ settings")
 }
 
-pub async fn upsert_auto_fill_config(db: &PgPool, station_id: Uuid, config: &StationAutoFill) -> Result<(), AppError> {
+pub async fn upsert_auto_fill_config(db: impl sqlx::PgExecutor<'_>, station_id: Uuid, config: &StationAutoFill) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO station_auto_fill (station_id, enabled, mode, source_type, source_playlist_id, clock_id, avoid_artist_repeat,
                                         min_song_gap, songs_ahead, song_separation_minutes, artist_separation_minutes,
@@ -282,7 +286,7 @@ pub async fn find_playlist_name_string(db: &PgPool, playlist_id: Uuid) -> Result
 }
 
 pub async fn insert_auto_fill_playlist(
-    db: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     station_id: Uuid,
     playlist_id: Uuid,
     weight: i32,
@@ -489,7 +493,7 @@ pub async fn list_rotations(db: impl sqlx::PgExecutor<'_>, station_id: Uuid) -> 
     .db_error("failed to list rotations")
 }
 
-pub async fn insert_rotation(db: &PgPool, station_id: Uuid, request: &SaveRotationRequest) -> Result<Rotation, AppError> {
+pub async fn insert_rotation(db: impl sqlx::PgExecutor<'_>, station_id: Uuid, request: &SaveRotationRequest) -> Result<Rotation, AppError> {
     sqlx::query_as(&format!(
         "INSERT INTO station_rotations AS r (station_id, playlist_id, name, enabled, position, pace, every, minute_of_hour, mode, days,
                                              window_start, window_end)

@@ -15,6 +15,7 @@ use crate::events::EventData;
 const PARTS: &[&str] = &[
     include_str!("../../static/openapi.json"),
     include_str!("../../static/openapi/auto-dj.json"),
+    include_str!("../../static/openapi/azuracast.json"),
     include_str!("../../static/openapi/backups.json"),
     include_str!("../../static/openapi/campaigns.json"),
     include_str!("../../static/openapi/dj.json"),

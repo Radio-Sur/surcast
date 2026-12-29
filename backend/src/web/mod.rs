@@ -14,6 +14,7 @@ use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::api::AppState;
+pub(crate) use models::normalize_public_url;
 pub use redirect::redirect_to_https;
 pub(crate) use service::starts_with_tls;
 pub use service::TlsService;

@@ -1,13 +1,7 @@
-import { api, httpClient } from "@/lib/api";
+import { httpClient } from "@/lib/api";
 import type { HttpClient } from "@/lib/http-client";
+import { acceptedFileName, type FileUpload, uploadFile } from "@/lib/upload-file";
 import type { Backup, BackupContents, BackupSettings, BackupStatus } from "@/types/backups";
-
-export interface BackupUpload {
-  file: File;
-  /** From 0 to 1. */
-  onProgress: (fraction: number) => void;
-  signal: AbortSignal;
-}
 
 export function createBackupsService(client: HttpClient) {
   return {
@@ -18,25 +12,15 @@ export function createBackupsService(client: HttpClient) {
     /** The id of `last_restore` once the server is back. */
     restore: (fileName: string) =>
       client.post<{ id: string }>(`/admin/backups/${encodeURIComponent(fileName)}/restore`),
-    upload: ({ file, onProgress, signal }: BackupUpload) =>
-      api
-        .post<Backup>("/admin/backups/upload", file, {
-          params: { file_name: uploadName(file.name) },
-          headers: { "Content-Type": "application/zip" },
-          signal,
-          onUploadProgress: ({ progress }) => onProgress(progress ?? 0),
-        })
-        .then((response) => response.data),
+    upload: (upload: FileUpload) =>
+      uploadFile<Backup>("/admin/backups/upload", uploadName(upload.file.name), "application/zip", upload),
   };
 }
 
 export const backupsService = createBackupsService(httpClient);
 
-/** Browsers rename downloads to `name (1).zip`, which the server refuses. */
 export function uploadName(name: string) {
-  const base = name.replace(/\.zip$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-");
-  const trimmed = base.replace(/^[^A-Za-z0-9]+/, "").replace(/-+$/, "");
-  return `${trimmed.slice(0, 96) || "backup"}.zip`;
+  return acceptedFileName(name.replace(/\.zip$/i, ""), ".zip", "backup");
 }
 
 /** Address for links, which cannot send headers. */

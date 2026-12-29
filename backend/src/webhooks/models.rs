@@ -239,25 +239,25 @@ pub struct DeliveryPage {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct ConfigChanges {
-    url: Option<String>,
-    secret: Option<String>,
-    chat_id: Option<String>,
-    token: Option<String>,
-    partner_id: Option<String>,
-    partner_key: Option<String>,
-    station_key_id: Option<String>,
+    pub url: Option<String>,
+    pub secret: Option<String>,
+    pub chat_id: Option<String>,
+    pub token: Option<String>,
+    pub partner_id: Option<String>,
+    pub partner_key: Option<String>,
+    pub station_key_id: Option<String>,
 }
 
 /// Absent fields keep their value, or get their default in a new webhook.
 #[derive(Deserialize)]
 pub struct SaveWebhookRequest {
-    name: Option<String>,
-    kind: Option<Kind>,
-    enabled: Option<bool>,
-    events: Option<Vec<String>>,
+    pub name: Option<String>,
+    pub kind: Option<Kind>,
+    pub enabled: Option<bool>,
+    pub events: Option<Vec<String>>,
     #[serde(default)]
-    config: ConfigChanges,
-    message: Option<String>,
+    pub config: ConfigChanges,
+    pub message: Option<String>,
 }
 
 /// What the user decides about a webhook, validated.

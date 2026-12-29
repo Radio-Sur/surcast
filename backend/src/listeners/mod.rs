@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use tokio::sync::{broadcast, RwLock};
 use uuid::Uuid;
 
-pub(crate) use identity::{split_tag, ListenerKey};
+pub(crate) use identity::{split_tag, ListenerKey, MAX_USER_AGENT};
 
 /// How often the Icecast stats endpoint is polled for live UI updates.
 pub const LIVE_POLL_INTERVAL: Duration = Duration::from_secs(2);

@@ -67,7 +67,7 @@ impl SettingsUpdate {
 
 /// Scheme, host and port, without a trailing slash. Empty stays empty: the
 /// address is unknown.
-fn normalize_public_url(url: &str) -> Option<String> {
+pub(crate) fn normalize_public_url(url: &str) -> Option<String> {
     let url = url.trim();
     if url.is_empty() {
         return Some(String::new());

@@ -20,6 +20,8 @@ import type enNav from "@/i18n/en/nav.json";
 interface Page {
   /** Covers everything below it, except for `/`. */
   path: string;
+  /** Another page that belongs to it and has no menu entry of its own. */
+  alsoPath?: string;
   allowed: (access: AccountAccess) => boolean;
 }
 
@@ -61,7 +63,13 @@ export const ADMIN_NAV: NavItem[] = [
   { path: "/admin/tts", icon: RecordVoiceOver, label: "tts", allowed: ({ isAdmin }) => isAdmin },
   { path: "/admin/https", icon: HttpsIcon, label: "https", allowed: ({ can }) => can("system.settings") },
   { path: "/admin/webhooks", icon: WebhookIcon, label: "webhooks", allowed: ({ can }) => can("system.settings") },
-  { path: "/admin/backups", icon: BackupIcon, label: "backups", allowed: ({ isAdmin }) => isAdmin },
+  {
+    path: "/admin/backups",
+    alsoPath: "/admin/azuracast",
+    icon: BackupIcon,
+    label: "backups",
+    allowed: ({ isAdmin }) => isAdmin,
+  },
   { path: "/admin/stereo-tool", icon: GraphicEqIcon, label: "stereo_tool", allowed: ({ isAdmin }) => isAdmin },
   { path: "/admin/logs", icon: ArticleIcon, label: "logs", allowed: ({ isAdmin }) => isAdmin },
 ];
@@ -70,8 +78,11 @@ export const ACCOUNT_PAGE: Page = { path: "/account", allowed: ({ isDemo }) => !
 
 const PAGES: Page[] = [...MAIN_NAV, ...ADMIN_NAV, ACCOUNT_PAGE];
 
-export function isWithin(page: Page, pathname: string): boolean {
-  return matchPath({ path: page.path, end: page.path === "/" }, pathname) !== null;
+export function isWithin({ path, alsoPath }: Page, pathname: string): boolean {
+  return (
+    matchPath({ path, end: path === "/" }, pathname) !== null ||
+    (alsoPath !== undefined && matchPath({ path: alsoPath, end: false }, pathname) !== null)
+  );
 }
 
 /** Pages missing from the lists above are closed to everyone. */

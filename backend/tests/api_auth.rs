@@ -417,3 +417,68 @@ async fn repeated_failures_are_throttled_per_username_and_address(pool: PgPool) 
     assert_eq!(attempt("ADMIN", "admin123", "203.0.113.1").await.status_code(), 429);
     assert_eq!(attempt("admin", "admin123", "203.0.113.2").await.status_code(), 200);
 }
+
+/// Accounts imported from AzuraCast have hashes made by PHP.
+#[sqlx::test(migrations = "./migrations")]
+async fn an_argon2_hash_is_replaced_at_the_first_login(pool: PgPool) {
+    const PASSWORD: &str = "Redaktor-Haslo-9";
+    let (server, earlier) = signed_in(pool.clone()).await;
+    let set_hash = async |hash: &str| {
+        sqlx::query("UPDATE users SET password_hash = $1")
+            .bind(hash)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    let stored = async || -> String {
+        sqlx::query_scalar("SELECT password_hash FROM users")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let works = async |session: &Value| {
+        let me = server.get("/api/auth/me").add_header("Authorization", bearer(session)).await;
+        me.status_code() == 200
+    };
+
+    let php = "$argon2id$v=19$m=65536,t=4,p=1$THlqMlZremJEdHZoZmc1QQ$Q3ehZjUUYwhQAV571IHFXDnFnAQjfO2ugYQ/ADqXfI4";
+    set_hash(php).await;
+    assert_eq!(login(&server, "admin", "admin123").await.status_code(), 401);
+    assert_eq!(stored().await, php);
+    let first = login(&server, "admin", PASSWORD).await;
+    assert_eq!(first.status_code(), 200, "{}", first.text());
+    let replaced = stored().await;
+    assert!(replaced.starts_with("$2b$12$"), "{replaced}");
+    assert!(works(&earlier).await, "nobody is signed out");
+    assert!(works(&first.json()).await);
+    assert_eq!(login(&server, "admin", PASSWORD).await.status_code(), 200);
+    assert_eq!(stored().await, replaced);
+
+    // bcrypt would accept every password that begins like this one.
+    let long = "$argon2id$v=19$m=1024,t=2,p=1$UGhwU2FsdE9mMTZCeXRlcw$hOrz+u7VSEVZjNRbiWSohsy9X7I7AvSiqINpnq6wJSI";
+    set_hash(long).await;
+    assert_eq!(login(&server, "admin", &"x".repeat(80)).await.status_code(), 200);
+    assert_eq!(stored().await, long);
+
+    set_hash("!").await;
+    let refused = login(&server, "admin", PASSWORD).await;
+    assert_eq!(refused.status_code(), 401);
+    assert_eq!(refused.json::<Value>()["code"], "AUTH_INVALID_CREDENTIALS");
+}
+
+/// Whether an account exists, and how its password is stored.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_time_of_a_refused_login_tells_nothing(pool: PgPool) {
+    let (server, _) = signed_in(pool.clone()).await;
+    // Checked much faster than others.
+    sqlx::query("UPDATE users SET password_hash = $1")
+        .bind("$argon2id$v=19$m=1024,t=2,p=1$UGhwU2FsdE9mMTZCeXRlcw$hOrz+u7VSEVZjNRbiWSohsy9X7I7AvSiqINpnq6wJSI")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for username in ["admin", "nobody"] {
+        let started = std::time::Instant::now();
+        assert_eq!(login(&server, username, "wrong").await.status_code(), 401);
+        assert!(started.elapsed() >= std::time::Duration::from_secs(1), "{username}");
+    }
+}

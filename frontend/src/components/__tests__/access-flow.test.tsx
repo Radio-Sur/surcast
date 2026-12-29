@@ -111,6 +111,12 @@ describe("Forbidden addresses", () => {
       expect(await screen.findByRole("heading", { name: "No access" }, { timeout: 5000 })).toBeVisible();
     },
   );
+
+  it("keeps the import from AzuraCast to administrators", async () => {
+    setupAuth({ role: "user", permissions: permissions({ global: ["system.settings"] }) });
+    openApp("/admin/azuracast");
+    expect(await screen.findByRole("heading", { name: "No access" }, { timeout: 5000 })).toBeVisible();
+  });
 });
 
 describe("An account without a role", () => {

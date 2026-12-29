@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { resetAuthState } from "@/mocks/handlers/auth";
 import { resetAutoDjState } from "@/mocks/handlers/auto-dj";
+import { resetAzuracastState } from "@/mocks/handlers/azuracast";
 import { resetBackupsState } from "@/mocks/handlers/backups";
 import { resetCampaignsState } from "@/mocks/handlers/campaigns";
 import { resetEmergencyState } from "@/mocks/handlers/emergency";
@@ -116,6 +117,7 @@ afterEach(() => {
   resetJinglesState();
   resetCampaignsState();
   resetBackupsState();
+  resetAzuracastState();
   resetAutoDjState();
   resetScheduleState();
 });

@@ -1,6 +1,7 @@
 pub mod api;
 pub mod api_keys;
 pub mod auth;
+pub mod azuracast;
 pub mod backups;
 pub mod blocks;
 pub mod broadcast;

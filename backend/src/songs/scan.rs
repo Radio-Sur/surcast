@@ -54,7 +54,7 @@ impl DiskFile {
     }
 }
 
-pub(super) fn unix_mtime(metadata: &std::fs::Metadata) -> i64 {
+pub(crate) fn unix_mtime(metadata: &std::fs::Metadata) -> i64 {
     metadata
         .modified()
         .ok()

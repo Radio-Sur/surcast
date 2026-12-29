@@ -29,8 +29,18 @@ use surcast_backend::webhooks;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::oneshot;
 
-#[tokio::main]
-async fn main() {
+/// How long files that are being read or written may hold up the end of the
+/// process. Importing an archive takes hours; the next start tidies up.
+const SHUTDOWN_PATIENCE: Duration = Duration::from_secs(5);
+
+fn main() {
+    let runtime = tokio::runtime::Runtime::new().expect("Failed to start the async runtime");
+    runtime.block_on(run());
+    // Dropping it instead would wait for them without a limit.
+    runtime.shutdown_timeout(SHUTDOWN_PATIENCE);
+}
+
+async fn run() {
     // .env is the local source of truth; without the override, a stale
     // exported JWT_SECRET silently wins and fails validation.
     let _ = dotenvy::dotenv_override();
@@ -93,6 +103,7 @@ async fn main() {
     events::spawn_publishers(listeners_state.clone(), services.events.clone());
 
     live::recover(&pool, &config).await;
+    services.azuracast.recover(&pool).await;
     program_recording::start(pool.clone(), &config).await;
 
     // Startup restore: every station persisted as started is started again,
@@ -139,6 +150,7 @@ async fn main() {
         .expect("Failed to bind TCP listener — is port already in use?");
 
     let restarting = services.backups.clone();
+    let azuracast = services.azuracast.clone();
     let im = icecast_manager.clone();
     let shutdown_streamers = streamers.clone();
     let shutdown_events = services.events.clone();
@@ -152,6 +164,7 @@ async fn main() {
             () = restarting.restart_requested() => {}
         }
         tracing::info!("Shutting down...");
+        azuracast.stop_reading();
         demos.shutdown().await;
         if let Some(live_server) = live_server {
             live_server.shutdown().await;

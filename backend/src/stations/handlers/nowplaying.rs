@@ -593,7 +593,7 @@ async fn find_history(db: &PgPool, stations: &[Uuid]) -> Result<Vec<PlayedSong>,
 
 /// The IANA name of the zone schedules run in. `TZ` comes first, as for
 /// every local time in the process.
-static TIME_ZONE: LazyLock<String> = LazyLock::new(|| {
+pub(crate) static TIME_ZONE: LazyLock<String> = LazyLock::new(|| {
     let system = || iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     std::env::var("TZ").map_or_else(|_| system(), |zone| zone_name(&zone).map_or_else(system, str::to_owned))
 });

@@ -3,6 +3,7 @@ import { apiKeysHandlers } from "./handlers/api-keys";
 import { artistsHandlers } from "./handlers/artists";
 import { authHandlers } from "./handlers/auth";
 import { autoDjHandlers } from "./handlers/auto-dj";
+import { azuracastHandlers } from "./handlers/azuracast";
 import { backupsHandlers } from "./handlers/backups";
 import { campaignsHandlers } from "./handlers/campaigns";
 import { emergencyHandlers } from "./handlers/emergency";
@@ -58,5 +59,6 @@ export const server = setupServer(
   ...jinglesHandlers,
   ...campaignsHandlers,
   ...backupsHandlers,
+  ...azuracastHandlers,
   ...autoDjHandlers,
 );

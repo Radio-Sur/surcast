@@ -190,6 +190,12 @@ pub async fn update_streamer(
     Json(mut request): Json<SaveStreamerRequest>,
 ) -> Result<Json<Streamer>, AppError> {
     let station_id = find_station(&db, &station).await?;
+    let current = find_streamer(&db, station_id, id).await?;
+    // Imported names may break today's rules. They stay valid until somebody
+    // changes them.
+    if request.username.as_ref() == Some(&current.username) {
+        request.username = None;
+    }
     let (password_hash, schedule) = prepare(&mut request).await?;
     let changes = changes(&request, password_hash.as_deref(), schedule.as_deref());
     if !repository::update_streamer(&db, station_id, id, &changes).await? {

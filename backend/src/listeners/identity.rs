@@ -3,7 +3,7 @@
 use jsonwebtoken::{Algorithm, EncodingKey};
 
 /// Characters of a player's name that are looked at.
-pub(super) const MAX_USER_AGENT: usize = 500;
+pub(crate) const MAX_USER_AGENT: usize = 500;
 const TAG: &str = "surcast/";
 /// An unpadded base64url SHA-256.
 const HASH_LENGTH: usize = 43;
@@ -17,7 +17,7 @@ impl ListenerKey {
 
     /// Identifies a listener without revealing the address: an HMAC-SHA256 of
     /// the address and the player.
-    pub(super) fn hash(&self, address: &str, user_agent: &str) -> String {
+    pub(crate) fn hash(&self, address: &str, user_agent: &str) -> String {
         // Dual-stack sockets report IPv4 listeners as mapped IPv6 addresses.
         let address = address.strip_prefix("::ffff:").unwrap_or(address);
         jsonwebtoken::crypto::sign(format!("listener\n{address}\n{user_agent}").as_bytes(), &self.0, Algorithm::HS256)

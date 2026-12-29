@@ -579,6 +579,7 @@ mod tests {
         "/users",
         "/roles",
         "/admin/artist-names",
+        "/admin/azuracast",
         "/admin/tts/",
         "/admin/backups",
         "/admin/logs",

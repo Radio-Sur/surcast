@@ -33,6 +33,13 @@ pub async fn find_role(db: &PgPool, id: Uuid) -> Result<Option<RoleResponse>, Ap
 /// role does not exist.
 pub async fn save_role(db: &PgPool, id: Uuid, role: &RoleDefinition, create: bool) -> Result<bool, AppError> {
     let mut tx = db.begin().await.db_error("begin role save")?;
+    let saved = write_role(&mut tx, id, role, create).await?;
+    tx.commit().await.db_error("commit role save")?;
+    Ok(saved)
+}
+
+/// [`save_role`] as part of a transaction, which cannot go on after an error.
+pub(crate) async fn write_role(conn: &mut PgConnection, id: Uuid, role: &RoleDefinition, create: bool) -> Result<bool, AppError> {
     let statement = if create {
         "INSERT INTO roles (id, name, description, permissions, all_stations_permissions, all_playlists_permissions) \
          VALUES ($1, $2, $3, $4, $5, $6)"
@@ -47,7 +54,7 @@ pub async fn save_role(db: &PgPool, id: Uuid, role: &RoleDefinition, create: boo
         .bind(&role.permissions)
         .bind(&role.all_stations_permissions)
         .bind(&role.all_playlists_permissions)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await;
     if let Err(sqlx::Error::Database(error)) = &saved {
         if error.is_unique_violation() {
@@ -58,16 +65,8 @@ pub async fn save_role(db: &PgPool, id: Uuid, role: &RoleDefinition, create: boo
         return Ok(false);
     }
 
-    save_grants(&mut tx, id, ("role_stations", "station_id"), &role.stations, "Station not found").await?;
-    save_grants(
-        &mut tx,
-        id,
-        ("role_playlists", "playlist_id"),
-        &role.playlists,
-        "Playlist not found",
-    )
-    .await?;
-    tx.commit().await.db_error("commit role save")?;
+    save_grants(conn, id, ("role_stations", "station_id"), &role.stations, "Station not found").await?;
+    save_grants(conn, id, ("role_playlists", "playlist_id"), &role.playlists, "Playlist not found").await?;
     Ok(true)
 }
 

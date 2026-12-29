@@ -384,7 +384,7 @@ async fn at_low_priority<T: Send + 'static>(work: impl FnOnce() -> T + Send + 's
 /// MD5 of the packets of the first audio stream as they are stored, so that
 /// tags and covers make no difference. Empty when there is no audio, `None`
 /// when the file could not be read at all.
-fn content_hash_blocking(path: &std::path::Path) -> Option<String> {
+pub(crate) fn content_hash_blocking(path: &std::path::Path) -> Option<String> {
     /// Of no data.
     const NOTHING: &str = "d41d8cd98f00b204e9800998ecf8427e";
     let output = std::process::Command::new("ffmpeg")

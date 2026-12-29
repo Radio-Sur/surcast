@@ -47,7 +47,7 @@ pub async fn resolve_playlist_id(db: &PgPool, id_or_slug: &str) -> Result<Uuid, 
 }
 
 pub async fn insert_playlist(
-    db: &PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     id: Uuid,
     name: &str,
     description: &str,

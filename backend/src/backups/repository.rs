@@ -1,19 +1,19 @@
 use chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::error::BackupError;
 use super::models::{BackupSettings, FinishedRun, Trigger};
 use crate::errors::{AppError, DbResult};
 
-pub async fn load_settings(db: &PgPool) -> Result<BackupSettings, AppError> {
+pub async fn load_settings(db: impl PgExecutor<'_>) -> Result<BackupSettings, AppError> {
     sqlx::query_as("SELECT enabled, days, time, keep_count, include_music, include_recordings FROM backup_settings WHERE id = 1")
         .fetch_one(db)
         .await
         .db_error("failed to load the backup settings")
 }
 
-pub async fn save_settings(db: &PgPool, settings: &BackupSettings) -> Result<(), AppError> {
+pub async fn save_settings(db: impl PgExecutor<'_>, settings: &BackupSettings) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE backup_settings SET enabled = $1, days = $2, time = $3, keep_count = $4, include_music = $5, include_recordings = $6, \
          schedule_changed_at = CASE WHEN (enabled, days, time) IS DISTINCT FROM ($1, $2, $3) THEN $7 ELSE schedule_changed_at END \

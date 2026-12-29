@@ -18,7 +18,7 @@ use crate::config::Config;
 use crate::program_recording::is_program_file;
 
 /// Never fill the disk to the last byte: PostgreSQL may share it.
-pub(super) const RESERVED_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const RESERVED_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct Created {

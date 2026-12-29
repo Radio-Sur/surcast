@@ -23,6 +23,7 @@ use super::protocol::{read_head, Head, HeadError};
 use super::repository::{self, Dj};
 use super::session::Session;
 use crate::api::StreamersMap;
+use crate::auth::passwords;
 use crate::broadcast::engine::{LiveInput, LiveRefused, LiveSession};
 use crate::errors::AppError;
 use crate::events::EventBus;
@@ -315,9 +316,13 @@ impl Harbor {
         }
         // Clients may try without a password first, to learn how to log in.
         let (username, password) = head.credentials().ok_or(Refusal::Unauthorized)?;
+        passwords::hold_refusal(self.check_login(&username, &password, mount, address)).await
+    }
+
+    async fn check_login(&self, username: &str, password: &str, mount: &str, address: IpAddr) -> Result<Dj, Refusal> {
         let login = {
             let _permit = self.password_checks.acquire().await.expect("never closed");
-            credentials::verify(&self.db, &station_of(mount), &username, &password).await?
+            credentials::verify(&self.db, &station_of(mount), username, password).await?
         };
         match login {
             // Deleted or given a new password in the meantime, if there is no

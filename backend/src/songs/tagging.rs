@@ -165,10 +165,10 @@ async fn replace(db: &PgPool, music_dir: &str, song_id: Uuid, change: Change) ->
 /// A file in the folder of the original, deleted when dropped unless it was
 /// renamed. It is hidden, so neither the scanner nor the file browser sees it.
 /// Exists only while [`LIBRARY_FILES`] is held.
-struct Beside(PathBuf);
+pub(crate) struct Beside(pub(crate) PathBuf);
 
 impl Beside {
-    fn of(original: &Path) -> Self {
+    pub(crate) fn of(original: &Path) -> Self {
         let mut name = format!("{BESIDE_PREFIX}{}", Uuid::new_v4());
         if let Some(extension) = original.extension() {
             name.push('.');

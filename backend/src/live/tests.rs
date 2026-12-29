@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::harbor::{LiveServer, OnAir, Refusal, Stations};
 use super::recordings;
 use super::testsupport::{duration_of, encode};
+use crate::auth::passwords::REFUSAL_TIME;
 use crate::broadcast::engine::LiveSession;
 use crate::events::EventBus;
 use crate::test_db::run_with_test_db;
@@ -536,9 +537,13 @@ async fn an_unfinished_handshake_ends_like_an_unfinished_request() {
 async fn guessing_passwords_is_stopped() {
     run_with_test_db(async |db| {
         let harness = Harness::new(db).await;
-        for _ in 0..10 {
-            assert!(harness.ask(&source("/radio", "dj", "guess")).await.contains(" 401 "));
+        let started = Instant::now();
+        let guess = source("/radio", "dj", "guess");
+        for answer in futures::future::join_all((0..10).map(|_| harness.ask(&guess))).await {
+            assert!(answer.contains(" 401 "), "{answer}");
         }
+        // This hash is checked much faster than others, which must not show.
+        assert!(started.elapsed() >= REFUSAL_TIME);
         let answer = harness.ask(&source("/radio", "dj", PASSWORD)).await;
         assert!(answer.starts_with("HTTP/1.0 429 Too many failed logins"), "{answer}");
         assert!(harness.ask(&metadata("mount=/radio&song=x", "dj")).await.contains(" 429 "));

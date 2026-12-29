@@ -5,7 +5,8 @@ use crate::errors::AppError;
 /// Why a backup or a restore could not be made.
 #[derive(Debug)]
 pub enum BackupError {
-    /// Another backup or restore has the turn, maybe of another process.
+    /// Another backup, restore or import has the turn, maybe of another
+    /// process.
     Running,
     NotFound,
     NameInvalid,
@@ -51,7 +52,7 @@ impl std::fmt::Display for BackupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         const MIB: u64 = 1024 * 1024;
         match self {
-            Self::Running => f.write_str("Another backup or restore is running"),
+            Self::Running => f.write_str("Another backup, restore or import is running"),
             Self::NotFound => f.write_str("Backup not found"),
             Self::NameInvalid => {
                 f.write_str("The name of a backup ends in .zip and contains only letters, digits, '.', '-' and '_', at most 100 characters")

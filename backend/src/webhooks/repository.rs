@@ -1,6 +1,6 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::models::{Delivery, Settings, Webhook};
@@ -29,7 +29,7 @@ pub async fn find(db: &PgPool, station_id: Option<Uuid>, id: Uuid) -> Result<Web
         .ok_or_else(|| AppError::not_found("Webhook not found".into()))
 }
 
-pub async fn insert(db: &PgPool, station_id: Option<Uuid>, settings: &Settings) -> Result<Webhook, AppError> {
+pub async fn insert(db: impl PgExecutor<'_>, station_id: Option<Uuid>, settings: &Settings) -> Result<Webhook, AppError> {
     sqlx::query_as(
         "INSERT INTO webhooks (station_id, name, kind, enabled, events, config, message, allow_private_targets)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *",

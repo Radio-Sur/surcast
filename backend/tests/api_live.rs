@@ -307,6 +307,25 @@ async fn invalid_dj_accounts_are_refused(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn an_imported_dj_with_a_space_in_the_name_can_be_edited(db: PgPool) {
+    let api = Api::new(db).await;
+    let dj = api.create_dj(json!({"username": "dj", "password": "password"})).await;
+    sqlx::query("UPDATE station_streamers SET username = 'DJ Mike'")
+        .execute(&api.db)
+        .await
+        .unwrap();
+    let route = format!("streamers/{}", dj["id"].as_str().unwrap());
+    let edited = api
+        .station("PUT", &route, Some(json!({"username": "DJ Mike", "comments": "Rock"})))
+        .await;
+    assert_eq!(edited.status_code(), 200);
+    let edited = edited.json::<Value>();
+    assert_eq!((&edited["username"], &edited["comments"]), (&json!("DJ Mike"), &json!("Rock")));
+    let renamed = api.station("PUT", &route, Some(json!({"username": "DJ Mika"}))).await;
+    assert_refused(&renamed, 400, "STREAMER_USERNAME_INVALID");
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn another_station_cannot_reach_djs_and_recordings(db: PgPool) {
     let api = Api::new(db).await;
     let dj = api.create_dj(json!({"username": "dj", "password": "password"})).await;

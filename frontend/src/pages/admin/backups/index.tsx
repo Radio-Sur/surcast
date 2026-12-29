@@ -2,17 +2,17 @@ import Backup from "@mui/icons-material/Backup";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Card from "@mui/material/Card";
-import CardContent from "@mui/material/CardContent";
 import LinearProgress from "@mui/material/LinearProgress";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { CopyButton } from "@/components/copy-button";
+import { UploadButton, UploadProgress, useFileUpload } from "@/components/file-upload";
 import { PageHeader } from "@/components/page-header";
-import { useBackups, useDeleteBackup } from "@/hooks/use-backups";
+import { useBackups, useDeleteBackup, useUploadBackup } from "@/hooks/use-backups";
 import { ErrorCode, errorMessage } from "@/lib/error-codes";
 import { formatBytes } from "@/lib/format-bytes";
 import { formatDateTime } from "@/lib/format-date-time";
@@ -25,36 +25,7 @@ import { BackupList } from "./backup-list";
 import { CreateDialog } from "./create-dialog";
 import { RestoreDialog, RestoreProgress } from "./restore-dialog";
 import { ScheduleForm } from "./schedule-form";
-import { UploadButton, UploadProgress, useBackupUpload } from "./upload-button";
-
-function Section({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
-  return (
-    <Card variant="outlined" sx={{ borderRadius: 3 }}>
-      <CardContent sx={{ p: { xs: 2, sm: 3 }, "&:last-child": { pb: { xs: 2, sm: 3 } } }}>
-        <Box
-          sx={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 1,
-            mb: 2,
-          }}
-        >
-          <Typography variant="h6" component="h2">
-            {title}
-          </Typography>
-          {detail && (
-            <Typography variant="body2" color="text.secondary">
-              {detail}
-            </Typography>
-          )}
-        </Box>
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
+import { Section } from "./section";
 
 function Failure({ run, children }: { run: BackupRun; children: ReactNode }) {
   return (
@@ -101,7 +72,7 @@ function Backups({ status, onRestore }: { status: BackupStatus; onRestore: (id: 
   const { t, i18n } = useTranslation(["backups", "common"]);
   const { showError, showSnackbar } = useSnackbar();
   const remove = useDeleteBackup();
-  const upload = useBackupUpload();
+  const upload = useFileUpload(useUploadBackup(), { uploaded: t("uploaded"), failed: "Failed to upload the backup" });
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   const { running } = status;
@@ -123,7 +94,10 @@ function Backups({ status, onRestore }: { status: BackupStatus; onRestore: (id: 
         subtitle={t("subtitle")}
         actions={
           <>
-            <UploadButton disabled={!!upload.progress} onPick={upload.start} />
+            <Button component={Link} to="/admin/azuracast">
+              {t("import_azuracast")}
+            </Button>
+            <UploadButton label={t("upload")} accept=".zip" disabled={!!upload.progress} onPick={upload.start} />
             <Button
               variant="contained"
               startIcon={<Backup />}

@@ -19,7 +19,7 @@ use crate::util::normalize_lexically;
 /// has: an upload may use the file of another one that is refused. The scanner
 /// has [`LIBRARY_FILES`](crate::songs::tagging::LIBRARY_FILES) while it
 /// imports, so that is taken first by whoever needs both.
-static FILES_OF_SONGS: Mutex<()> = Mutex::const_new(());
+pub(crate) static FILES_OF_SONGS: Mutex<()> = Mutex::const_new(());
 
 /// How the song file reached the music directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,7 +254,7 @@ async fn canonical_path(music_dir: &str, file_path: &str) -> PathBuf {
     canonical.unwrap_or_else(|_| normalize_lexically(Path::new(&path)))
 }
 
-fn suffixed_name(relative: &str, counter: u32) -> String {
+pub(crate) fn suffixed_name(relative: &str, counter: u32) -> String {
     match relative.rfind('.') {
         Some(dot) if dot > 0 => format!("{} ({}).{}", &relative[..dot], counter, &relative[dot + 1..]),
         _ => format!("{relative} ({counter})"),
