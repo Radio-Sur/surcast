@@ -53,7 +53,6 @@ jobs:
 
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          toolchain: stable
           components: llvm-tools-preview
           cache-workspaces: ./backend
 
@@ -132,7 +131,8 @@ jobs:
         run: |
           set -o pipefail
           genhtml coverage/lcov.backend.info -o coverage/html/backend --ignore-errors source 2>&1 | tail -n 10
-          (cd frontend && genhtml coverage/lcov.info -o ../coverage/html/frontend --ignore-errors source 2>&1 | tail -n 10)
+          # Made by Vitest itself. genhtml refuses its data, in which functions are on lines without any.
+          cp -r frontend/coverage/lcov-report coverage/html/frontend
           test -f coverage/html/backend/index.html || { echo "backend index.html missing"; exit 1; }
           test -f coverage/html/frontend/index.html || { echo "frontend index.html missing"; exit 1; }
           printf '%s\n' '<!DOCTYPE html>' '<html lang="en">' '<head><meta charset="utf-8"><title>surcast coverage</title></head>' '<body>' '<h1>surcast coverage</h1>' '<ul>' '<li><a href="backend/">backend (Rust)</a></li>' '<li><a href="frontend/">frontend (TypeScript)</a></li>' '</ul>' '</body>' '</html>' > coverage/html/index.html
