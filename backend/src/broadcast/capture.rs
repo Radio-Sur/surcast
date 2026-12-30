@@ -302,7 +302,7 @@ mod tests {
     impl PcmSource for Playout {
         fn read(&mut self, out: &mut [i16]) -> usize {
             let mut count = 0;
-            for frame in out.chunks_exact_mut(CHANNELS) {
+            for frame in out.as_chunks_mut::<CHANNELS>().0 {
                 let Some(item) = self.current().filter(|_| self.is_open) else {
                     break;
                 };

@@ -146,7 +146,7 @@ impl Contender {
         let share = passed_share(self.window, at);
         let is_due = self.committed as f64 <= share * self.planned as f64 + ROUNDING;
         let chances = later.iter().filter(|time| is_open(self.window, **time)).count() as i64;
-        (is_due || owed > chances).then(|| share - self.committed as f64 / self.planned as f64)
+        (is_due || owed > chances).then_some(share - self.committed as f64 / self.planned as f64)
     }
 }
 

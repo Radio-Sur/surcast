@@ -121,7 +121,9 @@ impl Chain {
         self.load.add(cpu_time().saturating_sub(began), samples.len() / CHANNELS);
 
         let step = if is_wanted { 1.0 } else { -1.0 } / FADE as f32;
-        for (frame, mastered) in samples.chunks_exact_mut(CHANNELS).zip(mastered.chunks_exact(CHANNELS)) {
+        let (samples, _) = samples.as_chunks_mut::<CHANNELS>();
+        let (mastered, _) = mastered.as_chunks::<CHANNELS>();
+        for (frame, mastered) in samples.iter_mut().zip(mastered) {
             self.share = (self.share + step).clamp(0.0, 1.0);
             if self.share == 0.0 {
                 self.limiter.recover(1);
@@ -131,7 +133,7 @@ impl Chain {
                 let original = f32::from(frame[channel]);
                 original + (mastered[channel] * SCALE - original) * self.share
             });
-            frame.copy_from_slice(&self.limiter.limit(mixed));
+            *frame = self.limiter.limit(mixed);
         }
     }
 }
@@ -218,8 +220,8 @@ mod tests {
 
     impl PcmSource for Song {
         fn read(&mut self, out: &mut [i16]) -> usize {
-            for frame in out.chunks_exact_mut(CHANNELS) {
-                frame.copy_from_slice(&tone(self.loudness, self.position));
+            for frame in out.as_chunks_mut::<CHANNELS>().0 {
+                *frame = tone(self.loudness, self.position);
                 self.position += 1;
             }
             out.len()

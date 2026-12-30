@@ -206,7 +206,9 @@ impl Emergency {
             song[filled..filled + samples.len()].copy_from_slice(samples);
             filled += samples.len();
         }
-        for (frame, song) in out.chunks_exact_mut(CHANNELS).zip(song.chunks_exact(CHANNELS)) {
+        let (out, _) = out.as_chunks_mut::<CHANNELS>();
+        let (song, _) = song.as_chunks::<CHANNELS>();
+        for (frame, song) in out.iter_mut().zip(song) {
             for (sample, song) in frame.iter_mut().zip(song) {
                 // The fade is at most 1, so the faded sample always fits.
                 *sample = sample.saturating_add((i64::from(*song) * *left as i64 / FADE as i64) as i16);
@@ -278,7 +280,7 @@ mod tests {
             for block in out.chunks_mut(BLOCK_SAMPLES) {
                 self.mixer.render(&mut self.playout, block, &mut Parts::new(), &mut self.events);
             }
-            out.chunks_exact(CHANNELS).map(|frame| frame[0]).collect()
+            out.as_chunks::<CHANNELS>().0.iter().map(|frame| frame[0]).collect()
         }
 
         fn events(&mut self) -> Vec<MixerEvent> {

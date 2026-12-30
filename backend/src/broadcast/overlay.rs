@@ -504,13 +504,13 @@ impl Layer {
         if voice.is_empty() && release.is_none() && self.volume.is_full() && self.limiter.is_open() {
             return;
         }
-        let mut voice = voice.chunks_exact(CHANNELS);
-        for (index, frame) in out.chunks_exact_mut(CHANNELS).enumerate() {
+        let mut voice = voice.as_chunks::<CHANNELS>().0.iter();
+        for (index, frame) in out.as_chunks_mut::<CHANNELS>().0.iter_mut().enumerate() {
             let volume = self.volume.next();
             let voice = voice.next().unwrap_or(&[0; CHANNELS]);
             let fade = release.map_or(1.0, |left| left.saturating_sub(index) as f32 / RELEASE as f32);
             let sum = [0, 1].map(|channel| f32::from(frame[channel]) * volume + f32::from(voice[channel]) * fade);
-            frame.copy_from_slice(&self.limiter.limit(sum));
+            *frame = self.limiter.limit(sum);
         }
     }
 
@@ -648,7 +648,7 @@ mod tests {
             if !self.open {
                 return 0;
             }
-            for frame in out.chunks_exact_mut(CHANNELS) {
+            for frame in out.as_chunks_mut::<CHANNELS>().0 {
                 frame.fill(if self.gap.contains(&self.position) { 0 } else { self.level });
                 self.position += 1;
             }
@@ -744,7 +744,7 @@ mod tests {
             for block in out.chunks_mut(BLOCK_SAMPLES) {
                 self.mixer.render(&mut self.playout, block, &mut Parts::new(), &mut self.events);
             }
-            out.chunks_exact(CHANNELS).map(|frame| frame[0]).collect()
+            out.as_chunks::<CHANNELS>().0.iter().map(|frame| frame[0]).collect()
         }
 
         fn events(&mut self) -> Vec<MixerEvent> {

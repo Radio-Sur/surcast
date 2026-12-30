@@ -38,6 +38,18 @@ updates:
         update-types: ["minor", "patch"]
         patterns: ["*"]
 
+  # A new version brings new lints, so it may need changes in the code.
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "18:00"
+      timezone: "Europe/Warsaw"
+    labels: ["dependencies", "backend"]
+    commit-message:
+      prefix: "chore(deps)"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

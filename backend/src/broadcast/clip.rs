@@ -91,11 +91,11 @@ fn run(source: ClipSource, blocks: &mpsc::Sender<[i16; BLOCK_SAMPLES]>, length: 
         };
         let Some(buffer) = sample.buffer() else { continue };
         let bytes = buffer.map_readable()?;
-        let samples = bytes.chunks_exact(size_of::<f32>());
+        let (samples, _) = bytes.as_chunks::<{ size_of::<f32>() }>();
         let skipped = to_skip.min(samples.len());
         to_skip -= skipped;
-        for bytes in samples.skip(skipped).take(left) {
-            let sample = f32::from_le_bytes(bytes.try_into().expect("four bytes"));
+        for sample in samples.iter().skip(skipped).take(left) {
+            let sample = f32::from_le_bytes(*sample);
             // The conversion saturates.
             block[filled] = (f64::from(sample) * source.gain * 32_768.0).round() as i16;
             filled += 1;
@@ -130,7 +130,7 @@ mod tests {
         drop(blocks);
         let mut left = Vec::new();
         while let Some(block) = receiver.blocking_recv() {
-            left.extend(block.chunks_exact(CHANNELS).map(|frame| {
+            left.extend(block.as_chunks::<CHANNELS>().0.iter().map(|frame| {
                 assert_eq!(frame[0], frame[1]);
                 frame[0]
             }));

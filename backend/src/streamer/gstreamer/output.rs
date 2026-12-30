@@ -220,12 +220,12 @@ impl PcmSource for Program {
                 break;
             };
             let (frames, _) = chunk.buffer[chunk.offset..].as_chunks::<FRAME_BYTES>();
-            let targets = out[written..].chunks_exact_mut(CHANNELS);
+            let (targets, _) = out[written..].as_chunks_mut::<CHANNELS>();
             let count = frames.len().min(targets.len());
-            for (target, frame) in targets.zip(frames) {
+            for (target, frame) in targets.iter_mut().zip(frames) {
                 let [a, b, c, d, e, f, g, h] = *frame;
                 let samples = [[a, b, c, d], [e, f, g, h]].map(|bytes| f32::from_le_bytes(bytes) * SCALE);
-                target.copy_from_slice(&reading.limiter.limit(samples));
+                *target = reading.limiter.limit(samples);
             }
             written += count * CHANNELS;
             chunk.offset += count * FRAME_BYTES;

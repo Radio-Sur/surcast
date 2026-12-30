@@ -8,7 +8,11 @@ use crate::scheduling::validity::{Validity, ValidityChange};
 text_enum!(
     /// How a set chooses its next jingle. `Shuffle` plays every jingle once
     /// before any is repeated.
-    PlaybackOrder { Shuffle, Random, Sequential }
+    PlaybackOrder {
+        Shuffle,
+        Random,
+        Sequential
+    }
 );
 
 #[derive(Debug, Serialize, sqlx::FromRow)]

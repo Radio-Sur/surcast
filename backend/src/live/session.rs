@@ -178,7 +178,7 @@ async fn play(
 fn copy_samples(block: &PcmBlock, samples: &mut Vec<i16>) {
     samples.clear();
     if let Ok(map) = block.map_readable() {
-        samples.extend(map.chunks_exact(2).map(|sample| i16::from_le_bytes([sample[0], sample[1]])));
+        samples.extend(map.as_chunks::<2>().0.iter().map(|sample| i16::from_le_bytes(*sample)));
     }
 }
 

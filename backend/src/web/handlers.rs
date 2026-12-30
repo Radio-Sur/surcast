@@ -116,10 +116,12 @@ pub async fn upload_certificate(
     State(config): State<Config>,
     State(tls): State<Arc<TlsService>>,
     Json(upload): Json<CertificateUpload>,
-) -> Result<Json<WebSettings>, Response> {
-    Certificate::parse(upload.certificate_pem.as_bytes(), upload.private_key_pem.as_bytes())
-        .and_then(|certificate| certificate.check_validity(Utc::now()))
-        .map_err(unusable_certificate)?;
+) -> Response {
+    let checked = Certificate::parse(upload.certificate_pem.as_bytes(), upload.private_key_pem.as_bytes())
+        .and_then(|certificate| certificate.check_validity(Utc::now()));
+    if let Err(problem) = checked {
+        return unusable_certificate(problem);
+    }
     change(&db, &config, &tls, |stored| {
         stored.uploaded = Some(PemPair {
             certificate: upload.certificate_pem,
@@ -129,7 +131,7 @@ pub async fn upload_certificate(
         Ok(())
     })
     .await
-    .map_err(IntoResponse::into_response)
+    .into_response()
 }
 
 pub async fn create_certificate(

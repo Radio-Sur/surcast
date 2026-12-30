@@ -1050,8 +1050,10 @@ mod tests {
             .unwrap_or_else(|_| panic!("{path} delivers nothing"));
         let samples = decode.unwrap().stdout;
         let loudest = samples
-            .chunks_exact(2)
-            .map(|sample| i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs())
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|sample| i16::from_le_bytes(*sample).unsigned_abs())
             .max();
         assert!(loudest > Some(5_000), "{path} is silent: {loudest:?}");
         let codec = String::from_utf8(probe.unwrap().stdout).unwrap().trim().to_owned();

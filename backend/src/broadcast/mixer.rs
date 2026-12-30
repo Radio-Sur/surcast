@@ -145,7 +145,7 @@ impl Ramp {
 
     fn apply(&mut self, samples: &mut [i16], gain: impl Fn(i64, i64) -> i64) {
         let length = self.length as i64;
-        for frame in samples.chunks_exact_mut(CHANNELS).take(self.length - self.position) {
+        for frame in samples.as_chunks_mut::<CHANNELS>().0.iter_mut().take(self.length - self.position) {
             let gain = gain(self.position as i64, length);
             for sample in frame {
                 // The gain is at most 1, so the result always fits.
@@ -620,7 +620,9 @@ mod tests {
             for block in out.chunks_mut(BLOCK_SAMPLES) {
                 self.mixer.render(&mut self.song, block, &mut Parts::new(), &mut self.events);
             }
-            out.chunks_exact(CHANNELS)
+            out.as_chunks::<CHANNELS>()
+                .0
+                .iter()
                 .map(|frame| {
                     assert_eq!(frame[1], -frame[0]);
                     frame[0]

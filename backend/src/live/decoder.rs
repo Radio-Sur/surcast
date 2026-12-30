@@ -218,8 +218,10 @@ mod tests {
                     let map = buffer.map_readable().unwrap();
                     outcome.seconds += map.len() as f64 / 4.0 / 44_100.0;
                     let peak = map
-                        .chunks_exact(2)
-                        .map(|sample| i16::from_le_bytes([sample[0], sample[1]]).saturating_abs());
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|sample| i16::from_le_bytes(*sample).saturating_abs());
                     outcome.peak = outcome.peak.max(peak.max().unwrap_or(0));
                 }
                 Some(Ok(Decoded::Title(title))) => outcome.titles.push(title),

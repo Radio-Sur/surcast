@@ -234,7 +234,9 @@ mod tests {
             for block in out.chunks_mut(BLOCK_SAMPLES) {
                 self.mixer.render(&mut self.playout, block, &mut Parts::new(), &mut self.events);
             }
-            out.chunks_exact(CHANNELS)
+            out.as_chunks::<CHANNELS>()
+                .0
+                .iter()
                 .map(|frame| {
                     assert_eq!(frame[0], frame[1]);
                     frame[0]

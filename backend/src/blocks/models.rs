@@ -18,7 +18,13 @@ pub(crate) use text_enum;
 
 text_enum!(
     /// What makes a rule insert a block.
-    Trigger { Song, PlaylistStart, PlaylistEnd, Schedule, Interval }
+    Trigger {
+        Song,
+        PlaylistStart,
+        PlaylistEnd,
+        Schedule,
+        Interval
+    }
 );
 text_enum!(Placement { Before, After });
 text_enum!(

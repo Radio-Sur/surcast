@@ -14,9 +14,6 @@ jobs:
         with:
           submodules: recursive
       - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-          components: rustfmt
       - name: Check formatting
         working-directory: ./backend
         run: cargo fmt --all -- --check

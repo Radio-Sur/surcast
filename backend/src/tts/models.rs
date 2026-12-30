@@ -13,7 +13,11 @@ text_enum!(
     /// `None` renders just in time (the block is due after the current or the
     /// following song). The other modes render earlier, so they accept only
     /// templates whose tags are known in advance.
-    Pregenerate { None, SongsAhead, Playlist }
+    Pregenerate {
+        None,
+        SongsAhead,
+        Playlist
+    }
 );
 text_enum!(BlockStatus {
     Pending,

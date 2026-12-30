@@ -1,0 +1,5 @@
+# The version everybody builds with: CI, `nix develop` and rustup. Newer ones
+# bring new lints, which CI treats as errors, so Dependabot proposes them.
+[toolchain]
+channel = "1.101.0"
+components = ["clippy", "rustfmt"]

@@ -4186,7 +4186,7 @@ mod tests {
             let blocks = lengths_ms.iter().sum::<u64>() / 20 + 75;
             let mut audio = vec![0; blocks as usize * BLOCK_SAMPLES];
             let mut ticks = tokio::time::interval(Duration::from_millis(20));
-            for block in audio.chunks_exact_mut(BLOCK_SAMPLES) {
+            for block in audio.as_chunks_mut::<BLOCK_SAMPLES>().0 {
                 ticks.tick().await;
                 harness.program.read(block);
             }
@@ -4310,10 +4310,7 @@ mod tests {
 
     fn samples(block: &PcmBlock) -> Vec<i16> {
         let bytes = block.map_readable().unwrap();
-        bytes
-            .chunks_exact(2)
-            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
-            .collect()
+        bytes.as_chunks::<2>().0.iter().map(|sample| i16::from_le_bytes(*sample)).collect()
     }
 
     #[tokio::test]
@@ -4824,7 +4821,9 @@ mod tests {
                 // The levels of the WAV and of the MP3 in every 10 ms: one is
                 // constant, and the other swings around zero.
                 let heard: Vec<[i32; 2]> = audio
-                    .chunks_exact(samples_in_ms(10))
+                    .as_chunks::<{ samples_in_ms(10) }>()
+                    .0
+                    .iter()
                     .map(|step| {
                         let left: Vec<i32> = step.iter().step_by(CHANNELS).map(|sample| i32::from(*sample)).collect();
                         let swing = left.iter().max().unwrap() - left.iter().min().unwrap();

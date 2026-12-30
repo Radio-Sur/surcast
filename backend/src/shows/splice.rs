@@ -92,10 +92,10 @@ fn scaled(block: &PcmBlock, gain: impl Fn(usize) -> f32) -> PcmBlock {
         return block.clone();
     };
     let mut bytes = Vec::with_capacity(map.len());
-    for (frame, samples) in map.chunks_exact(FRAME_BYTES).enumerate() {
+    for (frame, samples) in map.as_chunks::<FRAME_BYTES>().0.iter().enumerate() {
         let gain = gain(frame);
-        for sample in samples.chunks_exact(2) {
-            let value = f32::from(i16::from_le_bytes([sample[0], sample[1]])) * gain;
+        for sample in samples.as_chunks::<2>().0 {
+            let value = f32::from(i16::from_le_bytes(*sample)) * gain;
             bytes.extend_from_slice(&(value as i16).to_le_bytes());
         }
     }
@@ -125,7 +125,7 @@ mod tests {
         let mut take = |splicer: &mut Splicer| {
             while let Some(block) = splicer.pop() {
                 let map = block.map_readable().unwrap();
-                out.extend(map.chunks_exact(FRAME_BYTES).map(|frame| {
+                out.extend(map.as_chunks::<FRAME_BYTES>().0.iter().map(|frame| {
                     assert_eq!(frame[..2], frame[2..], "both channels are treated alike");
                     i16::from_le_bytes([frame[0], frame[1]])
                 }));

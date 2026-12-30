@@ -260,7 +260,9 @@ fn slot(number: u64) -> usize {
 fn crossfade(from: &Samples, to: &mut Samples, done: u64) {
     const LENGTH: i32 = FADE as i32 * BLOCK_FRAMES as i32;
     let start = done as i32 * BLOCK_FRAMES as i32;
-    for ((from, to), position) in from.chunks_exact(CHANNELS).zip(to.chunks_exact_mut(CHANNELS)).zip(start..) {
+    let (from, _) = from.as_chunks::<CHANNELS>();
+    let (to, _) = to.as_chunks_mut::<CHANNELS>();
+    for ((from, to), position) in from.iter().zip(to).zip(start..) {
         for (from, to) in from.iter().zip(to) {
             *to = ((i32::from(*from) * (LENGTH - position) + i32::from(*to) * position) / LENGTH) as i16;
         }
@@ -525,7 +527,7 @@ mod tests {
             })
             .collect();
         assert_eq!((faded[0], faded[1]), (10_000, 10_000));
-        for pair in faded.chunks_exact(CHANNELS).collect::<Vec<_>>().windows(2) {
+        for pair in faded.as_chunks::<CHANNELS>().0.windows(2) {
             assert!((0..=20).contains(&(pair[0][0] - pair[1][0])), "{pair:?}");
         }
         assert!(*faded.last().unwrap() < -19_900);

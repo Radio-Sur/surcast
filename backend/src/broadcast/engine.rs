@@ -532,10 +532,7 @@ mod tests {
 
     fn samples(block: &PcmBlock) -> Vec<i16> {
         let bytes = block.map_readable().unwrap();
-        bytes
-            .chunks_exact(2)
-            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
-            .collect()
+        bytes.as_chunks::<2>().0.iter().map(|sample| i16::from_le_bytes(*sample)).collect()
     }
 
     #[test]

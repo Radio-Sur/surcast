@@ -221,17 +221,24 @@ impl Supervisor {
     }
 
     async fn keep_running(&mut self, settings: Option<Settings>, slot: &mut Option<Running>) -> Infallible {
-        let Some(settings) = settings else {
-            self.report.send_replace(Report::new(ProcessingState::Off, None));
-            let _ = self.engine.send(Command::Off);
-            return std::future::pending().await;
-        };
+        match settings {
+            Some(settings) => self.run_until_given_up(&settings, slot).await,
+            None => {
+                self.report.send_replace(Report::new(ProcessingState::Off, None));
+                let _ = self.engine.send(Command::Off);
+            }
+        }
+        // Until the settings change.
+        std::future::pending().await
+    }
+
+    async fn run_until_given_up(&mut self, settings: &Settings, slot: &mut Option<Running>) {
         self.report.send_replace(Report::new(ProcessingState::Starting, None));
         let mut backoff = Backoff::new(self.timing.retry_first, self.timing.retry_max);
         let mut failures = 0;
         loop {
             let started = Instant::now();
-            let failure = self.run_once(&settings, slot).await;
+            let failure = self.run_once(settings, slot).await;
             if let Some(running) = slot.take() {
                 running.stop().await;
             }
@@ -247,7 +254,7 @@ impl Supervisor {
                 ..Report::new(ProcessingState::Bypassed, Some(failure.to_string()))
             });
             if given_up {
-                return std::future::pending().await;
+                return;
             }
             tokio::time::sleep(backoff.delay()).await;
         }
@@ -338,8 +345,8 @@ async fn send(mut stdin: ChildStdin, mut blocks: mpsc::Receiver<Samples>, sent: 
     }
     let mut bytes = vec![0; BLOCK_BYTES];
     while let Some(block) = blocks.recv().await {
-        for (bytes, sample) in bytes.chunks_exact_mut(2).zip(block) {
-            bytes.copy_from_slice(&sample.to_le_bytes());
+        for (bytes, sample) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(block) {
+            *bytes = sample.to_le_bytes();
         }
         // First, because the answer can arrive before the call returns.
         sent.fetch_add(1, Ordering::Relaxed);
@@ -375,8 +382,8 @@ async fn receive(stdout: ChildStdout, answers: mpsc::Sender<Samples>, sent: &Ato
             return Broken::Because(Failure::TooMuchAudio);
         }
         let mut block = [0; BLOCK_SAMPLES];
-        for (sample, bytes) in block.iter_mut().zip(bytes.chunks_exact(2)) {
-            *sample = i16::from_le_bytes([bytes[0], bytes[1]]);
+        for (sample, bytes) in block.iter_mut().zip(bytes.as_chunks::<2>().0) {
+            *sample = i16::from_le_bytes(*bytes);
         }
         if answers.send(block).await.is_err() {
             // The audio thread hung up: see `send`.

@@ -16,7 +16,7 @@ Password: `demo1234`
 - **Docker** or
 - **Nix** (for the dev shell) or 
 - Running the pieces manually:
-  - Rust (stable) + `sqlx-cli`, `cargo-watch`
+  - Rust (rustup installs the version in `rust-toolchain.toml`) + `sqlx-cli`, `cargo-watch`
   - [bun](https://bun.sh)
   - PostgreSQL 16
   - Icecast 2 and `ffmpeg` (with the `ebur128` filter) on `$PATH`

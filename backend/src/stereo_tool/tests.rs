@@ -65,8 +65,8 @@ fn processed(delay: i64) -> Stretch {
 fn stretches(heard: &[i16]) -> Vec<Stretch> {
     let mut found: Vec<(Stretch, usize)> = Vec::new();
     let mut gap = 0;
-    let mut frames = heard.chunks_exact(CHANNELS).enumerate().peekable();
-    let decode = |frame: &[i16]| {
+    let mut frames = heard.as_chunks::<CHANNELS>().0.iter().enumerate().peekable();
+    let decode = |frame: &[i16; CHANNELS]| {
         let sign = frame[0].signum();
         let position = i64::from(frame[1] * sign - 1) * POSITIONS as i64 + i64::from(frame[0] * sign - 1);
         (sign < 0, position)
@@ -130,8 +130,8 @@ impl Station {
                 let mut position = 0;
                 while !stopped.load(Ordering::Relaxed) {
                     let mut samples: Samples = [0; BLOCK_SAMPLES];
-                    for frame in samples.chunks_exact_mut(CHANNELS) {
-                        frame.copy_from_slice(&numbered(position));
+                    for frame in samples.as_chunks_mut::<CHANNELS>().0 {
+                        *frame = numbered(position);
                         position += 1;
                     }
                     let started = Instant::now();
@@ -450,8 +450,8 @@ struct Numbered(usize);
 
 impl PcmSource for Numbered {
     fn read(&mut self, out: &mut [i16]) -> usize {
-        for frame in out.chunks_exact_mut(CHANNELS) {
-            frame.copy_from_slice(&numbered(self.0));
+        for frame in out.as_chunks_mut::<CHANNELS>().0 {
+            *frame = numbered(self.0);
             self.0 += 1;
         }
         out.len()
@@ -563,8 +563,10 @@ async fn every_mount_gets_the_processed_program_and_its_titles_in_time() {
             .unwrap();
         let heard: Vec<i16> = decoded
             .stdout
-            .chunks_exact(2)
-            .map(|sample| i16::from_le_bytes([sample[0], sample[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|sample| i16::from_le_bytes(*sample))
             .collect();
         assert_eq!(stretches(&heard), [original(0), processed(frames(running.delay)), original(0)]);
     })

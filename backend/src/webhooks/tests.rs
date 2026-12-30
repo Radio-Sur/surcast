@@ -99,7 +99,7 @@ impl Target {
 
     async fn take(&self, count: usize) -> Vec<Received> {
         eventually("requests at the target", async || self.count() >= count).await;
-        self.notes.lock().unwrap().received.drain(..).collect()
+        std::mem::take(&mut self.notes.lock().unwrap().received)
     }
 }
 

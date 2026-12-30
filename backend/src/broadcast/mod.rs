@@ -43,8 +43,8 @@ pub(crate) fn pcm_block(samples: &[i16]) -> PcmBlock {
     {
         let buffer = buffer.get_mut().expect("not shared yet");
         let mut bytes = buffer.map_writable().expect("system memory is writable");
-        for (bytes, sample) in bytes.chunks_exact_mut(2).zip(samples) {
-            bytes.copy_from_slice(&sample.to_le_bytes());
+        for (bytes, sample) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(samples) {
+            *bytes = sample.to_le_bytes();
         }
     }
     buffer

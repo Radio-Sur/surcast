@@ -1436,8 +1436,8 @@ mod tests {
     fn playlist_edges_fire_even_when_the_end_is_known_late() {
         let playlist = Some(Uuid::new_v4());
         let mut queue = queue("abcd");
-        for index in 1..=2 {
-            queue.items[index].origin_playlist_id = playlist;
+        for item in &mut queue.items[1..=2] {
+            item.origin_playlist_id = playlist;
         }
         queue.items[1].playlist_first = true;
         let edge = |trigger, placement| rule(trigger, placement).with(|rule| rule.playlist_id = playlist);
