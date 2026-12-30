@@ -622,7 +622,14 @@ async fn songs_outside_their_dates_are_never_chosen_in_any_mode(db: PgPool) {
             let mut played = station.play(8).await;
             played.sort_unstable();
             played.dedup();
-            assert_eq!(played, songs, "{source} {mode}");
+            assert!(
+                played.iter().all(|title| songs.contains(&title.as_str())),
+                "{source} {mode}: {played:?}"
+            );
+            // The others may leave a song out for longer than this.
+            if !matches!(mode, "random" | "oldest") {
+                assert_eq!(played, songs, "{source} {mode}");
+            }
         }
     }
 }
